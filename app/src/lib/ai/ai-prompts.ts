@@ -92,6 +92,7 @@ export interface MonitorAnalyzePromptContext {
     mcpFailure?: string;
     checkedAt: string;
     location?: string;
+    inMaintenance?: boolean;
   }>;
   testReportHtml?: string;
 }
@@ -819,7 +820,8 @@ EXPLANATION:
 
     // Calculate anomaly flags
     const latestResult = recentResults[0];
-    const downCount = recentResults.filter((r) => r.status === "down").length;
+    // As on the monitor page, a check inside a maintenance window is not a failure.
+    const downCount = recentResults.filter((r) => r.status === "down" && !r.inMaintenance).length;
     const hasPerformanceDegradation = latestResult?.responseTimeMs && 
       stats24h.p95ResponseMs && 
       latestResult.responseTimeMs > stats24h.p95ResponseMs * 1.5;
@@ -833,7 +835,7 @@ EXPLANATION:
 
     // Format recent results for context (escape error messages to prevent injection)
     const recentResultsSummary = recentResults.slice(0, 5).map((r) => 
-      `- ${r.checkedAt}: ${r.status.toUpperCase()}${r.responseTimeMs ? ` (${r.responseTimeMs}ms)` : ""}${r.errorMessage ? ` - ${AISecurityService.escapeForPrompt(r.errorMessage.substring(0, 100))}` : ""}${r.mcpFailure ? ` [MCP failure: ${AISecurityService.escapeForPrompt(r.mcpFailure.substring(0, 30))}]` : ""}${r.location ? ` [${r.location}]` : ""}`
+      `- ${r.checkedAt}: ${r.status.toUpperCase()}${r.responseTimeMs ? ` (${r.responseTimeMs}ms)` : ""}${r.errorMessage ? ` - ${AISecurityService.escapeForPrompt(r.errorMessage.substring(0, 100))}` : ""}${r.mcpFailure ? ` [MCP failure: ${AISecurityService.escapeForPrompt(r.mcpFailure.substring(0, 30))}]` : ""}${r.location ? ` [${r.location}]` : ""}${r.inMaintenance ? " [during planned maintenance]" : ""}`
     ).join("\n");
 
     // Include HTML report context for synthetic monitors (truncated and escaped)

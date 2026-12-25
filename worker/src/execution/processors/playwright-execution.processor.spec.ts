@@ -516,7 +516,8 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.anything(),
           ...(kind === 'job'
             ? [expect.objectContaining({ finalStatus: 'passed' })]
-            : []),
+            : [undefined]),
+          expect.any(Date),
         );
       },
     );
@@ -552,6 +553,8 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.any(String),
           undefined,
           mockDbService.db,
+          undefined,
+          expect.any(Date),
         );
       });
 
@@ -589,6 +592,8 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.any(String),
           expect.anything(), // Can be undefined or error message
           mockDbService.db,
+          undefined,
+          expect.any(Date),
         );
       });
 
@@ -776,6 +781,8 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.any(String),
           'Cancellation requested by user',
           mockDbService.db,
+          undefined,
+          expect.any(Date),
         );
       });
 
@@ -847,6 +854,7 @@ describe('PlaywrightExecutionProcessor', () => {
           'Interrupted by worker restart',
           expect.anything(),
           undefined,
+          expect.any(Date),
         );
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -882,6 +890,7 @@ describe('PlaywrightExecutionProcessor', () => {
                 finalStatus: 'timeout',
                 withReason: true,
               }),
+          expect.any(Date),
         );
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -917,6 +926,7 @@ describe('PlaywrightExecutionProcessor', () => {
           RUN_CANCELLATION_MARKER,
           expect.anything(),
           undefined,
+          expect.any(Date),
         );
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -1112,6 +1122,7 @@ describe('PlaywrightExecutionProcessor', () => {
           'Tests failed',
           mockDbService.db,
           expect.objectContaining({ finalStatus: 'failed' }),
+          expect.any(Date),
         );
       });
 
@@ -1132,6 +1143,7 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.stringContaining('First failure'),
           mockDbService.db,
           expect.objectContaining({ finalStatus: 'failed' }),
+          expect.any(Date),
         );
       });
 
@@ -1173,6 +1185,7 @@ describe('PlaywrightExecutionProcessor', () => {
               withReason: true,
               hasReport: true,
             },
+            expect.any(Date),
           );
           expect(
             mockJobNotificationService.handleJobNotifications,
@@ -1309,6 +1322,26 @@ describe('PlaywrightExecutionProcessor', () => {
         await processor.process(job);
 
         expect(mockDbService.syncJobStatusFromRuns).toHaveBeenCalledWith(jobId);
+      });
+
+      it.each([
+        [
+          'once for the spending limit',
+          'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
+          1,
+        ],
+        ['not at all for any other block', 'Subscription required', 0],
+      ])('sends the limit notice %s', async (_name, reason, times) => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason,
+        });
+
+        await processor.process(createMockJob(mockJobTask));
+
+        expect(mockHardStopNotificationService.notify.mock.calls).toEqual(
+          Array(times).fill([mockJobTask.organizationId, runId, reason]),
+        );
       });
     });
 
@@ -1517,6 +1550,8 @@ describe('PlaywrightExecutionProcessor', () => {
           '12', // 12345ms = 12 seconds
           undefined,
           mockDbService.db,
+          undefined,
+          expect.any(Date),
         );
       });
 
@@ -1567,7 +1602,8 @@ describe('PlaywrightExecutionProcessor', () => {
             expect.anything(),
             ...(kind === 'job'
               ? [expect.objectContaining({ finalStatus: 'passed' })]
-              : []),
+              : [undefined]),
+            expect.any(Date),
           );
         },
       );
@@ -2082,6 +2118,8 @@ describe('PlaywrightExecutionProcessor', () => {
           '0',
           undefined,
           mockDbService.db,
+          undefined,
+          expect.any(Date),
         );
       });
 
@@ -2136,6 +2174,8 @@ describe('PlaywrightExecutionProcessor', () => {
           '3600',
           undefined,
           mockDbService.db,
+          undefined,
+          expect.any(Date),
         );
       });
     });

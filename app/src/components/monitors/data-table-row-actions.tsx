@@ -134,7 +134,8 @@ export function DataTableRowActions<TData>({
         throw new Error(result?.error || "Failed to delete monitor");
       }
 
-      toast.success(`Monitor "${monitor.name}" deleted successfully.`, {
+      toast.success("Monitor deleted successfully", {
+        description: `Monitor "${monitor.name}" has been permanently removed.`,
         id: deleteToastId, // Update the loading toast
         duration: 5000, // Add auto-dismiss after 5 seconds
       });

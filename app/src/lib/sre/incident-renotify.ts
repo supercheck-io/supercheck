@@ -31,8 +31,8 @@ const MAX_PER_TICK = 50;
 /** Hard bound on claims per tick (per kind), including ones given straight back (maintenance, org cap). */
 const MAX_CLAIMS_PER_TICK = 500;
 
-/** Incidents found held for maintenance are skipped by this process's claims for a few minutes, so a large held
- * backlog cannot fill every tick's claim budget for the length of the window. Per process; a recheck after the TTL. */
+/** Incidents found held (maintenance, or every check switched off) are skipped by this process's claims for a few
+ * minutes, so a large held backlog cannot fill every tick's claim budget. Per process; a recheck after the TTL. */
 const HELD_TTL_MS = 5 * 60_000;
 const HELD_MAX = 2_000;
 const heldUntil = new Map<string, number>();
@@ -286,8 +286,8 @@ let stopping = false;
 /**
  * Sends the one escalation step and due reminders (first after N minutes, then every M minutes, at most K) to incidents
  * still unacknowledged. Escalations go first, also before each next reminder, and are never rate limited. A page held by
- * maintenance or by the reminder cap gives its claim back without using anything up. A failed send is retried with
- * backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count toward the
+ * maintenance, by checks that are all switched off or by the reminder cap gives its claim back without using anything
+ * up. A failed send is retried with backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count toward the
  * per-tick budget, and an org over its reminder cap is skipped for the rest of the tick, so one busy or held org cannot
  * starve the others. Needs only Postgres. Returns the number of pages tried; `stats.failed` counts those that failed
  * everywhere. `now` fixes the clock for tests; otherwise what is due is judged at each claim, as a tick can take minutes.
@@ -300,8 +300,10 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     skip.push(claim.id);
     await release(claim, claim.attempt - 1, null);
   };
-  const heldForMaintenance = async (claim: Claim) => {
-    if (!(await incidentHeldForMaintenance(claim.id, claim.at).catch(() => false))) return false;
+  const isHeld = async (claim: Claim) => {
+    // Lazy import: incident-lifecycle imports the notifier.
+    const { incidentChecksSwitchedOff } = await import("./incident-lifecycle");
+    if (!(await incidentHeldForMaintenance(claim.id, claim.at).catch(() => false)) && !(await incidentChecksSwitchedOff(claim.id).catch(() => false))) return false;
     rememberHeld(claim.id, claim.at);
     return true;
   };
@@ -344,7 +346,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     while (!stopping && escalationSends < MAX_PER_TICK && escalationClaims++ < MAX_CLAIMS_PER_TICK) {
       const claim = await claimEscalation(clock(), skip, served);
       if (!claim) return;
-      if (await heldForMaintenance(claim)) {
+      if (await isHeld(claim)) {
         await giveBack(claim);
         continue;
       }
@@ -376,7 +378,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     const claim = await claimReminder(clock(), skip, cappedOrgs);
     if (!claim) break;
     // Maintenance windows extend incidentHeldForMaintenance: a held send gives its claim back, so paging resumes after.
-    if (await heldForMaintenance(claim)) {
+    if (await isHeld(claim)) {
       await giveBack(claim);
       continue;
     }

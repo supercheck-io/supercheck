@@ -30,6 +30,7 @@ import {
 } from "@/lib/create-actions";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { holdNavigation } from "@/hooks/use-unsaved-navigation-guard";
 
 type NavId = keyof typeof NAV;
 type Gate = "investigate" | "orgAdmin" | "superAdmin" | "mcp";
@@ -117,7 +118,8 @@ export function CommandSearch({
   const go = (url: string) => {
     setOpen(false);
     setOpenMobile(false);
-    router.push(url);
+    // A page with unsaved changes asks first.
+    if (!holdNavigation(url)) router.push(url);
   };
 
   // Command palette toggle only

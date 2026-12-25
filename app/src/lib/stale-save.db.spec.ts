@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { NextRequest } from "next/server";
 import postgres from "postgres";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "@/db/schema";
 
@@ -101,6 +101,22 @@ describe("monitor", () => {
     await recordSchedulingFailure(id, PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
     expect((await read(id)).status).toBe("down");
     expect((await put(id, { name: "Anna", expectedUpdatedAt: loaded })).status).toBe(200);
+  });
+
+  it.each([["was up", true], ["was never checked", false]])("counts failures in a row from the first when a monitor that %s finds no location to run in", async (_name, checked) => {
+    const { id } = await seed();
+    await mockDatabase.update(schema.monitors).set({ config: { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 50, strategy: "majority" } } }).where(eq(schema.monitors.id, id));
+    if (checked) await mockDatabase.insert(schema.monitorResults).values({ monitorId: id, checkedAt: new Date(Date.now() - 60_000), status: "up", isUp: true });
+    await recordSchedulingFailure(id, PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
+    const down = and(eq(schema.monitorResults.monitorId, id), eq(schema.monitorResults.isUp, false));
+    await mockDatabase.update(schema.monitorResults).set({ alertsSentForFailure: 2 }).where(down);
+    await recordSchedulingFailure(id, PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
+    const failures = await mockDatabase
+      .select({ count: schema.monitorResults.consecutiveFailureCount, statusChanged: schema.monitorResults.isStatusChange, alerts: schema.monitorResults.alertsSentForFailure })
+      .from(schema.monitorResults)
+      .where(down)
+      .orderBy(schema.monitorResults.consecutiveFailureCount);
+    expect(failures).toEqual([{ count: 1, statusChanged: true, alerts: 2 }, { count: 2, statusChanged: false, alerts: 2 }]);
   });
 
   it("lets the same save be retried after its schedule could not be updated", async () => {

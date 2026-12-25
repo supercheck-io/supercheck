@@ -30,6 +30,7 @@ function runJob(
   uploadReport = jest
     .fn()
     .mockResolvedValue({ success: true, reportUrl: 'https://s3/r' }),
+  mergeRunMetadata = jest.fn().mockResolvedValue(undefined),
 ) {
   const service = new ExecutionService(
     { get: () => undefined } as unknown as ConfigService,
@@ -41,7 +42,7 @@ function runJob(
     } as never,
     {
       storeReportMetadata: jest.fn().mockResolvedValue(undefined),
-      mergeRunMetadata: jest.fn().mockResolvedValue(undefined),
+      mergeRunMetadata,
     } as never,
     {} as never,
     { uploadReport } as never,
@@ -208,6 +209,46 @@ describe('Playwright job results', () => {
       },
     ]);
   });
+
+  it.each([
+    [
+      'names the scripts when none of them holds a test',
+      ['Error: No tests found'],
+      'No test found in the script of: a, b',
+    ],
+    [
+      'keeps the error of a script that does not load',
+      ['SyntaxError: b.spec.js', 'Error: No tests found'],
+      'Script execution failed. See the report for details.',
+    ],
+  ])('%s', async (_name, messages, error) => {
+    const result = await runJob(
+      { suites: [], errors: messages.map((message) => ({ message })) },
+      { error: 'Process exited with code 1' },
+    );
+    expect(result).toMatchObject({ success: false, error });
+    expect(result.results.map((r) => r.error)).toEqual([error, error]);
+  });
+
+  it.each([
+    ['a script holds no test', ['a'], { a: 'passed', b: 'failed' }, ['b']],
+    ['the report names no test at all', [], {}, []],
+  ])(
+    'stores the outcome of each test of the run when %s',
+    async (_name, reported, testStatuses, testsNotRun) => {
+      const mergeRunMetadata = jest.fn().mockResolvedValue(undefined);
+      await runJob(
+        { suites: reported.map((id) => spec(`001-${id}.spec.ts`, 'passed')) },
+        { success: true, exitCode: 0 },
+        undefined,
+        mergeRunMetadata,
+      );
+      expect(mergeRunMetadata).toHaveBeenCalledWith(
+        'run-1',
+        expect.objectContaining({ testStatuses, testsNotRun }),
+      );
+    },
+  );
 
   it('says why a run failed that ended without a report', async () => {
     // A script that calls process.exit(0): Playwright exits 0 and writes nothing.

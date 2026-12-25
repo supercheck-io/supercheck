@@ -15,6 +15,7 @@ const mockSelectQueue: unknown[][] = [];
 const mockWheres: unknown[] = [];
 const mockSet = jest.fn();
 let mockUpdateError: unknown;
+let mockDeletedMeanwhile = false;
 jest.mock("@/utils/db", () => ({
   db: {
     select: () => ({
@@ -32,7 +33,7 @@ jest.mock("@/utils/db", () => ({
           where: () => ({
             returning: async () => {
               if (mockUpdateError) throw mockUpdateError;
-              return [{ id: TAG, ...values }];
+              return mockDeletedMeanwhile ? [] : [{ id: TAG, ...values }];
             },
           }),
         };
@@ -56,6 +57,7 @@ beforeEach(() => {
   mockWheres.length = 0;
   mockSet.mockClear();
   mockUpdateError = undefined;
+  mockDeletedMeanwhile = false;
 });
 
 describe("tag rename", () => {
@@ -78,6 +80,16 @@ describe("tag rename", () => {
     expect((await put({ name: " release-1 " })).status).toBe(200);
     expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ name: "release-1" }));
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "tag_updated", resourceId: TAG, metadata: expect.objectContaining({ previousTagName: "prod" }) }));
+  });
+
+  it("answers 404 when the tag is deleted while it is being saved", async () => {
+    mockSelectQueue.push([{ id: TAG, name: "prod", color: "#000000" }], []);
+    mockDeletedMeanwhile = true;
+    jest.mocked(logAuditEvent).mockClear();
+    const res = await put({ name: "staging" });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Tag not found" });
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
   it("still lets a tag whose stored name predates the rules change color", async () => {

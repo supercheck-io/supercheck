@@ -45,6 +45,28 @@ export async function canPersistRunCallback(
   );
 }
 
+/**
+ * Whether recovery closed this run as stalled while its worker was cut off, so the customer gets no result.
+ * Deleting a run fences it too, but then its row is gone: a customer cannot use that to run for free.
+ */
+export async function closedAsStalled(
+  tx: Pick<ExecutionUsageTransaction, 'select'>,
+): Promise<boolean> {
+  const scope = callbacks.getStore();
+  if (!scope) return false;
+  const [run] = await tx
+    .select({ id: schema.runs.id })
+    .from(schema.runs)
+    .where(eq(schema.runs.id, scope.runId))
+    .for('update');
+  if (!run) return false;
+  const [owner] = await tx
+    .select({ revokedAt: schema.runCallbacks.revokedAt })
+    .from(schema.runCallbacks)
+    .where(eq(schema.runCallbacks.runId, scope.runId));
+  return !!owner?.revokedAt;
+}
+
 /** Ownership lasts through uploads and final persistence, independently of BullMQ/pods. */
 export async function withRunCallback<T>(
   db: Database,

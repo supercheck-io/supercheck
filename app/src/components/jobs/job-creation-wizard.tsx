@@ -18,6 +18,8 @@ import { Loader2, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Test } from "./schema";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { useHydrated } from "@/hooks/use-hydrated";
+import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,7 +47,18 @@ interface JobAlertConfig {
   autoResolveIncident?: boolean;
 }
 
+/** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
 export function JobCreationWizard() {
+  const hydrated = useHydrated();
+  if (hydrated) return <JobCreationSteps />;
+  return (
+    <div className="flex min-h-[400px] items-center justify-center">
+      <SupercheckLoading size="md" message="Loading job wizard..." />
+    </div>
+  );
+}
+
+function JobCreationSteps() {
   const openedProjectId = useOpenedProjectId();
   // Drafts are per project, so a draft from another project never seeds this one.
   const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
@@ -175,20 +188,20 @@ export function JobCreationWizard() {
 
   const handleJobNext = (data: Record<string, unknown>) => {
     // Validate that at least one test is selected
-    const tests = Array.isArray(data.tests) ? data.tests : [];
-    if (tests.length === 0) {
+    if (formData.tests.length === 0) {
       toast.error("Validation Error", {
         description: "Please select at least one test for the job"
       });
       return;
     }
 
-    setFormData({
+    // The form hands over only the test ids. Keep the tests themselves, which Back shows again.
+    setFormData((prev) => ({
       name: (data.name as string) || "",
       description: (data.description as string) || "",
       cronSchedule: (data.cronSchedule as string) || "",
-      tests: tests,
-    });
+      tests: prev.tests,
+    }));
     setCurrentStep("alerts");
   };
 
@@ -243,6 +256,7 @@ export function JobCreationWizard() {
       setIsSubmitting(true);
       const finalData = {
         ...formData,
+        tests: formData.tests.map(({ id }) => ({ id })),
         alertConfig: alertConfig,
         jobType: "playwright" as const,
       };

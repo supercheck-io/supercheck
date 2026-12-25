@@ -25,7 +25,8 @@ interface AICreateButtonProps {
   onAnalyzing?: (isAnalyzing: boolean) => void;
   onStreamingStart?: () => void;
   onStreamingUpdate?: (text: string) => void;
-  onStreamingEnd?: () => void;
+  /** `generated` is false when no usable script came back. */
+  onStreamingEnd?: (generated: boolean) => void;
   initialPrompt?: string;
   initialIsOpen?: boolean;
   isLoadingPrompt?: boolean;
@@ -176,6 +177,7 @@ export function AICreateButton({
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let generated = false;
 
     try {
       const response = await fetch("/api/ai/create-test", {
@@ -261,6 +263,7 @@ export function AICreateButton({
       });
 
       onAICreateSuccess(script, explanation);
+      generated = true;
       setIsDialogOpen(false);
       setUserRequest("");
     } catch (error) {
@@ -291,7 +294,7 @@ export function AICreateButton({
         duration: 5000,
       });
     } finally {
-      onStreamingEnd?.();
+      onStreamingEnd?.(generated);
       setIsProcessing(false);
       onAnalyzing?.(false);
     }

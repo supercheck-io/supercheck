@@ -69,11 +69,11 @@ it("reports the organization's capacity alongside its runs", async () => {
   });
 });
 
-it("lists every queued run a plan allows, so the count is right", async () => {
+it("lists every queued run, also above 100, so the count is right and none looks ended", async () => {
   jest
     .mocked(checkCapacityLimits)
-    .mockResolvedValue({ runningCapacity: 10, queuedCapacity: 100 });
-  mockRows = Array.from({ length: 100 }, (_, i) => ({
+    .mockResolvedValue({ runningCapacity: 10, queuedCapacity: 150 });
+  mockRows = Array.from({ length: 150 }, (_, i) => ({
     id: `run-${i}`,
     jobId: null,
     status: "queued",
@@ -81,7 +81,7 @@ it("lists every queued run a plan allows, so the count is right", async () => {
     projectName: "P",
   }));
   const { queued } = await (await GET()).json();
-  expect(queued).toHaveLength(100);
+  expect(queued).toHaveLength(150);
 });
 
 it("still answers with zero capacity when the organization has no active entitlement", async () => {

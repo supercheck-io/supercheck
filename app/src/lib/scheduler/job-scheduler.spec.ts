@@ -567,7 +567,8 @@ describe("legacy repeatables during the job scheduler rollout", () => {
   const schedulerQueue = { getJobScheduler: jest.fn(), removeJobScheduler: jest.fn() };
   const nextMinute = Math.ceil(Date.now() / 60_000) * 60_000 + 60_000;
   const coveringScheduler = { key: "scheduled-job-job-1", iterationCount: 4, pattern: "* * * * *", tz: "UTC", next: nextMinute };
-  const legacyTick = { ...scheduledJob, id: "repeat:md5:1", repeatJobKey: "md5", attemptsMade: 0, timestamp: Date.now(), opts: { delay: 0 } } as unknown as Parameters<typeof processScheduledJob>[0];
+  const makeLegacyTick = (pattern?: string) => ({ ...scheduledJob, id: "repeat:md5:1", repeatJobKey: "md5", attemptsMade: 0, timestamp: Date.now(), opts: { delay: 0, ...(pattern && { repeat: { pattern } }) } }) as unknown as Parameters<typeof processScheduledJob>[0];
+  const legacyTick = makeLegacyTick();
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -625,7 +626,7 @@ describe("legacy repeatables during the job scheduler rollout", () => {
   it("drops a legacy tick left on the cron the job had before an edit, even when the scheduler does not cover its slot", async () => {
     schedulerQueue.getJobScheduler.mockResolvedValue({ key: "scheduled-job-job-1", iterationCount: 1, next: Date.now() + 3_600_000 });
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *" }]));
-    const stale = { ...legacyTick, opts: { delay: 0, repeat: { pattern: "0 * * * *" } } } as typeof legacyTick;
+    const stale = makeLegacyTick("0 * * * *");
     await expect(processScheduledJob(stale)).resolves.toEqual({ success: true });
     expect(schedulerQueue.removeJobScheduler).toHaveBeenCalledWith("md5");
     expect(db.select).toHaveBeenCalledTimes(1); // no run
@@ -637,7 +638,7 @@ describe("legacy repeatables during the job scheduler rollout", () => {
       .mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: null }]))
       .mockReturnValueOnce(selectRows([{ status: "active" }]));
     // Cron cleared: not stale, so it reaches the schedule_cleared cleanup instead of returning early.
-    await processScheduledJob({ ...legacyTick, opts: { delay: 0, repeat: { pattern: "*/5 * * * *" } } } as typeof legacyTick);
+    await processScheduledJob(makeLegacyTick("*/5 * * * *"));
     expect(deleteScheduledJob).toHaveBeenCalled();
   });
 

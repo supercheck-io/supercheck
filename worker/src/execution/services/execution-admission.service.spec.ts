@@ -33,6 +33,23 @@ it('holds allowance and concurrency until the final callback drains', async () =
   await execution;
   expect(finish).toHaveBeenCalledWith(reservation, 4000);
 });
+it('dates the end of a run before it waits for the database', async () => {
+  const service = new ExecutionAdmissionService({} as never);
+  jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+  jest.spyOn(service, 'finish').mockImplementation(() => {
+    clock.mockReturnValue(31_000);
+    return Promise.resolve();
+  });
+  try {
+    const result = await service.run('org', 'run', 'k6', 10000, () =>
+      Promise.resolve({ billableMs: 1 }),
+    );
+    expect(result.finishedAtMs).toBe(1_000);
+  } finally {
+    clock.mockRestore();
+  }
+});
 it('retains observed execution usage on an upload failure', async () => {
   const service = new ExecutionAdmissionService({} as never);
   jest.spyOn(service, 'reserve').mockResolvedValue(reservation);

@@ -165,9 +165,11 @@ export async function sendMailToRecipients(
       await mailer.sendMail({ ...setup.sender, to, ...message });
       sentCount++;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      // Scrubbed: the server's reply often quotes the rejected address.
-      onWarn?.(`SMTP delivery failed for a recipient: ${scrubString(msg)}`);
+      // Scrubbed, as it is logged and shown to the customer: it can name the mail server or quote the rejected address.
+      const msg = scrubString(
+        error instanceof Error ? error.message : String(error),
+      );
+      onWarn?.(`SMTP delivery failed for a recipient: ${msg}`);
       failedRecipients.push(to);
       errors[to] = msg;
       const code = (error as { code?: unknown })?.code;

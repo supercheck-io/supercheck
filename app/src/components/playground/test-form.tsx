@@ -193,7 +193,9 @@ export function TestForm({
   const performanceMode = isPerformanceMode || testCase.type === "performance";
 
   // Linked Requirement State
-  const [linkedReq, setLinkedReq] = useState<{ id: string; title: string; externalUrl?: string | null } | null>(initialLinkedRequirement || null);
+  const [savedLinkedReq, setLinkedReq] = useState<{ id: string; title: string; externalUrl?: string | null } | null>(null);
+  // The prop arrives after its own load, so it is read here and not copied into state.
+  const linkedReq = savedLinkedReq ?? initialLinkedRequirement ?? null;
 
   useEffect(() => {
     if (testId) {
@@ -841,7 +843,7 @@ export function TestForm({
               setTestCase({ ...testCase, title: [...e.target.value].slice(0, 255).join("") })
             }
             placeholder="Enter test title"
-            className={cn("h-10 text-muted-foreground")}
+            className="h-10"
             disabled={isRunning}
           />
         </div>
@@ -879,7 +881,7 @@ export function TestForm({
           maxLength={1000}
           style={{ overflowY: "auto", minHeight: 100, maxHeight: 150 }}
           className={cn(
-            "min-h-[100px] text-muted-foreground",
+            "min-h-[100px]",
             isRunning ? "opacity-70 cursor-not-allowed" : ""
           )}
           disabled={isRunning}

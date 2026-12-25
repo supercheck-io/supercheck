@@ -721,6 +721,7 @@ describe("updates", () => {
   it.each([
     ["renamed", () => ({ title: "Renamed" })],
     ["moved to a start that has passed", () => ({ localStartTime: oneOff(-30).localStartTime, startsOn: oneOff(-30).startsOn })],
+    ["moved to a start a moment ago, inside the ended occurrence", () => ({ localStartTime: oneOff(-2).localStartTime, startsOn: oneOff(-2).startsOn })],
   ])("keeps an ended occurrence over when its series is %s", async (_name, edit) => {
     const series = await createMaintenanceWindow(actor, { ...oneOff(-60), durationMinutes: 120, recurrence: "daily" }, "api");
     if (!series.ok) throw new Error(series.error);
@@ -833,6 +834,19 @@ describe("updates", () => {
     if (!created.ok) throw new Error(created.error);
     await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '30 minutes' WHERE id = ${created.window.id}`;
     expect(await updateMaintenanceWindow(actor, created.window.id, { title: "Renamed" })).toMatchObject({ ok: true, window: { title: "Renamed", state: "active" } });
+  });
+
+  it.each([false, true])("a rename does not skip a repeat that began before the scheduler moved the series on (unchanged schedule sent too: %s)", async (withSchedule) => {
+    const schedule = { ...oneOff(-30), recurrence: "daily" as const };
+    const series = await createMaintenanceWindow(actor, schedule, "api");
+    if (!series.ok) throw new Error(series.error);
+    // Still at yesterday's occurrence: the scheduler was down when today's began.
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = occurrence_starts_at - interval '1 day', occurrence_ends_at = occurrence_ends_at - interval '1 day' WHERE id = ${series.window.id}`;
+    const { recurrence, timezone, localStartTime, durationMinutes, startsOn } = schedule;
+    const sent = withSchedule ? { recurrence, timezone, localStartTime, durationMinutes, startsOn, endsOn: null, weekdays: null, monthDay: null } : {};
+    expect(await updateMaintenanceWindow(actor, series.window.id, { title: "Renamed", ...sent })).toMatchObject({ ok: true, window: { title: "Renamed" } });
+    expect(await advanceMaintenanceWindows()).toBe(1);
+    expect(await getMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { title: "Renamed", state: "active" } });
   });
 
   it("never brings back an occurrence that already ran after the schedule is lengthened", async () => {

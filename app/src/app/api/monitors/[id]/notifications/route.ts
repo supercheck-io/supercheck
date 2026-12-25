@@ -299,11 +299,13 @@ export async function DELETE(
       return await forbiddenOrNotFound(userId, monitor.organizationId, "Insufficient permissions to update monitor notifications", "Monitor not found");
     }
 
-    let rawBody: unknown;
-    const read = await readJsonBody(request, MAX_BODY_BYTES);
-    if (read instanceof NextResponse) return read;
-    rawBody = read.body;
-    const { notificationProviderId } = rawBody as Record<string, any>;
+    // The documented form is the query parameter; a JSON body with the same name works too.
+    let notificationProviderId: unknown = request.nextUrl.searchParams.get("notificationProviderId");
+    if (notificationProviderId === null) {
+      const read = await readJsonBody(request, MAX_BODY_BYTES);
+      if (read instanceof NextResponse) return read;
+      notificationProviderId = (read.body as Record<string, unknown>).notificationProviderId;
+    }
 
     if (typeof notificationProviderId !== "string" || !isUuid(notificationProviderId)) {
       return NextResponse.json(

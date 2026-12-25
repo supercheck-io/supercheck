@@ -23,7 +23,8 @@ export function validateScriptSyntax(script: string): ScriptValidationResult {
       errorType: "length",
     };
   }
-  const result = transpileTypeScript(script);
+  // Unused imports are kept, or a duplicate import passes here and throws in the k6 detection that follows.
+  const result = transpileTypeScript(script, { preserveValueImports: true });
   if (!result.success) {
     return {
       valid: false,
@@ -54,7 +55,8 @@ export function validateScriptSyntax(script: string): ScriptValidationResult {
   } catch (error) {
     return {
       valid: false,
-      error: `Syntax error: ${error instanceof Error ? error.message : "Invalid script"}`,
+      // The position points into the transpiled code, not the user's script.
+      error: `Syntax error: ${error instanceof Error ? error.message.replace(/ \(\d+:\d+\)$/, "") : "Invalid script"}`,
       errorType: "syntax",
     };
   }

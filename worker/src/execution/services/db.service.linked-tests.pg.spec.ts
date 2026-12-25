@@ -127,6 +127,51 @@ suite('DbService.getLinkedTestsWithStatus (PostgreSQL)', () => {
     expect(result.map((r) => r.status)).toEqual(['failed', 'failed']);
   });
 
+  it('does not take the run status for a test the run did not run', async () => {
+    const ctx = await seed();
+    await testDb.db.insert(schema.testRequirements).values([
+      { testId: ctx.a.id, requirementId: ctx.requirement.id },
+      { testId: ctx.b.id, requirementId: ctx.requirement.id },
+    ]);
+    const statuses = async () =>
+      Object.fromEntries(
+        (await service.getLinkedTestsWithStatus(ctx.requirement.id, 'org')).map(
+          (r) => [r.testId, r.status],
+        ),
+      );
+
+    await run(ctx, 'passed', '2026-01-02T00:00:00Z', {
+      testStatuses: { [ctx.a.id]: 'passed' },
+    });
+    expect(await statuses()).toEqual({
+      [ctx.a.id]: 'passed',
+      [ctx.b.id]: null,
+    });
+
+    // Its last own result, from an older run, still counts.
+    await run(ctx, 'failed', '2026-01-01T00:00:00Z', {
+      testStatuses: { [ctx.a.id]: 'passed', [ctx.b.id]: 'failed' },
+    });
+    expect(await statuses()).toEqual({
+      [ctx.a.id]: 'passed',
+      [ctx.b.id]: 'failed',
+    });
+  });
+
+  it('uses the run status when the report said nothing about any test', async () => {
+    const ctx = await seed();
+    await testDb.db
+      .insert(schema.testRequirements)
+      .values([{ testId: ctx.a.id, requirementId: ctx.requirement.id }]);
+    await run(ctx, 'passed', '2026-01-01T00:00:00Z');
+    await run(ctx, 'failed', '2026-01-02T00:00:00Z', { testStatuses: {} });
+    const result = await service.getLinkedTestsWithStatus(
+      ctx.requirement.id,
+      'org',
+    );
+    expect(result.map((r) => r.status)).toEqual(['failed']);
+  });
+
   it('ignores a cancelled run: the latest non-cancelled run decides coverage', async () => {
     const ctx = await seed();
     await testDb.db

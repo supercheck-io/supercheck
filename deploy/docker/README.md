@@ -51,7 +51,7 @@ This section covers the main variables the Compose files forward. Advanced tunab
 | `ALLOWED_EMAIL_DOMAINS` | Optional comma-separated signup allowlist (default: empty = allow all) |
 | `STATUS_PAGE_HIDE_BRANDING` | Hide the `Powered by Supercheck` footer on all public status and incident pages when set to `true` (default: `false`) |
 | `NEXT_PUBLIC_APP_URL` | Browser-reachable app origin, including scheme and port, with no trailing slash (bundled stack: derived as `https://${APP_DOMAIN}` when set, otherwise `http://localhost:${APP_HOST_PORT:-3000}`; external-services variant requires an explicit value) |
-| `DATABASE_URL` | PostgreSQL connection. For an external server that requires TLS, add `?sslmode=require` (or `verify-full`): app, worker and migrations then verify the server certificate against the system CAs, so a private CA must be trusted in those containers. `sslmode=disable` turns TLS off |
+| `DATABASE_URL` | PostgreSQL connection. For an external server that requires TLS, add `?sslmode=require` (or `verify-full`): Supercheck then verifies the server certificate against the system CAs, so a private CA must be trusted in those containers. `sslmode=disable` turns TLS off |
 
 OAuth (`GITHUB_*` / `GOOGLE_*`) is optional in self-hosted mode.
 
@@ -71,8 +71,8 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 |----------|-------------|---------|
 | `ALLOW_INTERNAL_TARGETS` | `true` lets monitors target private, loopback and reserved addresses, and lets webhook notifications go to private addresses. Passed to the app, worker and `monitor-control` | `false` |
 | `CORS_ALLOWED_ORIGINS` | App-side: comma-separated additional trusted origins for browser integrations | Empty |
-| `DEVICE_AUTH_ENABLED` | Let `supercheck login` sign in through the browser (device authorization). When `false` the CLI asks users to create a token in the dashboard instead. Needs Redis and database migration 0032 | `false` |
-| `MCP_SERVER_ENABLED` | Remote MCP server sign-in (OAuth 2.1 for MCP clients). Off by default; needs migration 0036 and `BETTER_AUTH_URL` set to the public HTTPS URL | `false` |
+| `DEVICE_AUTH_ENABLED` | Let `supercheck login` sign in through the browser (device authorization). When `false` the CLI asks users to create a token in the dashboard instead. | `false` |
+| `MCP_SERVER_ENABLED` | Remote MCP server sign-in (OAuth 2.1 for MCP clients). Off by default; needs `BETTER_AUTH_URL` set to the public HTTPS URL | `false` |
 | `MCP_JWKS_URL` | Where the MCP server loads its own token-signing keys. Defaults to `http://localhost:$PORT/api/auth/jwks` (same process), so it works behind a CDN that blocks the server calling its public URL. An override must serve this app's own keys | loopback |
 | `MCP_ALLOWED_ORIGINS` | Comma-separated exact browser origins (no wildcards) allowed to call `/api/mcp`, for browser-based MCP clients. The app's own origin is always allowed; `CORS_ALLOWED_ORIGINS` does not apply to MCP, so list any browser client origin here | Empty |
 | `MCP_DYNAMIC_CLIENT_REGISTRATION` | With the MCP server on, accept self-registering clients. `false` accepts only clients that identify themselves with a Client ID Metadata Document | `true` |
@@ -153,7 +153,7 @@ Full documentation: **[supercheck.io/docs/app/deployment](https://supercheck.io/
 
 ## AI SRE
 
-Configure an AI provider to use AI SRE. Investigations and Copilot are enabled by default; automatic alert triage is opt-in. Migrations run when the app starts.
+Configure an AI provider to use AI SRE. Investigations and Copilot are enabled by default; automatic alert triage is opt-in.
 
 Automatic alert triage is off by default, so investigations are manual. Set `SRE_AUTOMATION_ENABLED=true` to opt in (it can incur AI-provider charges), or `SRE_ENABLED=false` to disable AI SRE. After changing `.env`, run `sudo docker compose up -d --force-recreate app worker` with the configured profiles.
 

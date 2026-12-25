@@ -132,6 +132,24 @@ describe("SreIncidentsList", () => {
     mockIsMobile.mockReturnValue(false);
   });
 
+  it("sorts Age by the time open that it shows, not by the creation date", () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString() as never;
+    render(
+      <SreIncidentsList
+        incidents={[
+          incidentFixture(1, { createdAt: ago(100), resolvedAt: ago(99), status: "resolved" }),
+          incidentFixture(2, { createdAt: ago(5), resolvedAt: null }),
+          incidentFixture(3, { createdAt: ago(20), resolvedAt: ago(10), status: "resolved" }),
+        ]}
+        loadError={null}
+      />,
+    );
+    const ages = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0].textContent);
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Age$/ }));
+    expect([["#1", "#2", "#3"], ["#3", "#2", "#1"]]).toContainEqual(ages());
+  });
+
   it("sorts by incident number from the # header", () => {
     render(
       <SreIncidentsList

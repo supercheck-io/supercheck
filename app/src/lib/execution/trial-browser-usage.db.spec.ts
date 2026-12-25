@@ -66,7 +66,7 @@ const setUsed = (orgId: string, share: number) =>
 
 /** Only this test's organizations: other seeded rows in the shared database must not leak into the count. */
 const runFor = async (orgIds: string[]) => {
-  const deliver = jest.fn().mockResolvedValue(true);
+  const deliver = jest.fn().mockResolvedValue({ done: true });
   await sendTrialReminders({ now: NOW, deliver });
   return deliver.mock.calls.map(([d]) => d).filter((d) => orgIds.includes(d.organizationId)).map((d) => [d.kind, d.organizationId, d.recipients] as const);
 };
@@ -104,7 +104,7 @@ describe("trial browser-minute usage emails", () => {
 
   it("retries on the next run when delivery failed", async () => {
     const { orgId } = await seedTrial(0.6);
-    const failing = jest.fn().mockResolvedValue(false);
+    const failing = jest.fn().mockResolvedValue({ done: false });
     await sendTrialReminders({ now: NOW, deliver: failing });
     expect(await runFor([orgId])).toHaveLength(1);
   });

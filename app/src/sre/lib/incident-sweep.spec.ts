@@ -17,7 +17,7 @@ jest.mock("@/utils/db", () => {
   };
 });
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: jest.fn(), error: jest.fn() }) }));
-jest.mock("@/lib/sre/incident-lifecycle", () => ({ recoverableTrigger: jest.fn(), incidentHasFailingCheck: jest.fn(), recoveryInCurrentOpenPeriod: jest.fn() }));
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ recoverableTrigger: jest.fn(), incidentHasFailingCheck: jest.fn(), openedByAlert: jest.fn(), recoveryInCurrentOpenPeriod: jest.fn() }));
 const mockGate = jest.fn();
 jest.mock("@/sre/lib/feature-gates", () => ({ isSreBackgroundAlertTriageEnabled: () => mockGate() }));
 const mockHandleRecovery = jest.fn();

@@ -50,6 +50,16 @@ describe("checkHeartbeatRateLimit (B4)", () => {
     await expect(checkHeartbeatRateLimit("abc", "203.0.113.9")).resolves.toMatchObject({ allowed: true });
   });
 
+  // The shared client waits for as long as Redis is away; it does not fail.
+  it("allows when Redis does not answer", async () => {
+    jest.useFakeTimers();
+    mockEval.mockReturnValue(new Promise(() => {}));
+    const result = checkHeartbeatRateLimit("abc", "203.0.113.9");
+    await jest.advanceTimersByTimeAsync(2500);
+    jest.useRealTimers();
+    await expect(Promise.race([result, "still waiting"])).resolves.toMatchObject({ allowed: true });
+  });
+
   it("release gives both slots back", async () => {
     const zrem = jest.fn(async () => 1);
     mockConnection.mockResolvedValue({ eval: jest.fn(async () => [1, 0]), zrem });

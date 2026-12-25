@@ -289,6 +289,8 @@ export async function PUT(
       })
       .where(eq(tags.id, tagId))
       .returning();
+    // Deleted since it was read above.
+    if (!updatedTag) return NextResponse.json({ error: 'Tag not found' }, { status: 404 });
 
     const { name: previousTagName, color: previousColor } = existingTag[0];
     if (updatedTag.name !== previousTagName || updatedTag.color !== previousColor) {

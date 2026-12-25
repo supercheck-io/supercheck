@@ -52,13 +52,10 @@ describe.each([
   afterEach(() => sessionStorage.clear());
 
   it("shows the schedule warning alongside the created toast", async () => {
-    if (Wizard === JobCreationWizardK6) {
-      // The k6 wizard takes its test from the per-project draft.
-      sessionStorage.setItem(
-        "k6-job-test-draft:p1",
-        JSON.stringify({ id: "t1", name: "Checkout" })
-      );
-    }
+    // Both wizards take the selected test from the per-project draft.
+    const test = { id: "t1", name: "Checkout" };
+    sessionStorage.setItem("k6-job-test-draft:p1", JSON.stringify(test));
+    sessionStorage.setItem("playwright-job-draft:p1", JSON.stringify({ name: "", description: "", cronSchedule: "", tests: [test] }));
     render(<Wizard />);
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));

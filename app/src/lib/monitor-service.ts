@@ -22,6 +22,7 @@ import { cronFallbackMinutes } from "@/lib/heartbeat/schedule";
 import { heartbeatSchedule } from "@/lib/heartbeat/state";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { WITHOUT_HEARTBEAT_TOKEN } from "@/lib/monitor-response";
+import { unchangedSince } from "@/lib/unchanged-since";
 
 // This is a conceptual service layer, actual Next.js API routes would call these functions.
 // Updated to support dual scoping (organization + project) for multi-tenant architecture.
@@ -200,6 +201,12 @@ export class MonitorTargetChangedError extends Error {
 /** A save that sent the `updatedAt` it loaded, over a monitor changed since. Same wording as for jobs. */
 export const MONITOR_CONFLICT_ERROR = "Monitor changed since you opened it — reload";
 
+/** A guarded write matched no row: a conflict while the monitor is still there; a deleted one is left to the caller's 404. */
+export async function refuseIfMonitorExists(executor: Pick<typeof db, "select">, monitorId: string, message?: string): Promise<void> {
+  const [row] = await executor.select({ id: monitorTable.id }).from(monitorTable).where(and(eq(monitorTable.id, monitorId), liveMonitor(monitorTable)));
+  if (row) throw new MonitorTargetChangedError(message);
+}
+
 export async function updateMonitorHandler(
   monitorId: string,
   data: Partial<MonitorApiData>,
@@ -208,6 +215,8 @@ export async function updateMonitorHandler(
     providerSync?: { ids: string[]; organizationId: string; projectId: string; storedIds?: string[] };
     /** Write only while the target, SSL Check and secret references still match what the checks saw. */
     expectSecretState?: SecretStateSnapshot;
+    /** The `updatedAt` a merged config or alertConfig was read with: write only while the monitor is unchanged since. */
+    expectedUpdatedAt?: string | null;
   } = {},
 ) {
   // Fetch existing monitor to compare old frequency/enabled status
@@ -291,12 +300,16 @@ export async function updateMonitorHandler(
       .update(monitorTable)
       .set(setData)
       .where(
-        options.expectSecretState === undefined
-          ? eq(monitorTable.id, monitorId)
-          : and(eq(monitorTable.id, monitorId), secretStateUnchanged(monitorTable, options.expectSecretState)),
+        and(
+          eq(monitorTable.id, monitorId),
+          liveMonitor(monitorTable),
+          unchangedSince(monitorTable.updatedAt, options.expectedUpdatedAt),
+          options.expectSecretState && secretStateUnchanged(monitorTable, options.expectSecretState),
+        ),
       )
       .returning();
-    if (rows.length === 0 && options.expectSecretState !== undefined) throw new MonitorTargetChangedError();
+    if (rows.length === 0 && options.expectedUpdatedAt !== undefined) await refuseIfMonitorExists(executor, monitorId, MONITOR_CONFLICT_ERROR);
+    if (rows.length === 0 && options.expectSecretState !== undefined) await refuseIfMonitorExists(executor, monitorId);
     if (rows.length > 0 && providerSync) {
       const kept = await syncMonitorProviderRows(
         executor, monitorId, providerSync.ids, providerSync.organizationId, providerSync.projectId, providerSync.storedIds,

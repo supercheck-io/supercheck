@@ -213,7 +213,7 @@ const keepEscapes = (s: string) => s.replace(/[\ue000-\ue07f]/g, (c) => "\\" + S
 function renderInlineMarkdown(source: string, citations?: CitationContext) {
   const nodes: ReactNode[] = [];
   const text = citations ? markCitations(hideEscapes(source), citations) : hideEscapes(source);
-  const pattern = /(\[\[cite:[^\]]+\]\]|\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]*\))/g;
+  const pattern = /(\[\[cite:[^\]]+\]\]|\*\*[^*]+\*\*|(?<![\w*])\*(?![\s*])[^*]*[^\s*]\*(?![\w*])|`[^`]+`|\[[^\]]+\]\([^)\s]*\))/g;
   const parts = text.split(pattern);
 
   parts.forEach((part, index) => {
@@ -229,6 +229,12 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
       // Bold text can hold a citation marker; render it inside the bold span.
       const inner = part.slice(2, -2);
       nodes.push(<strong key={`${part}-${index}`}>{citations ? renderInlineMarkdown(inner, citations) : showEscapes(inner)}</strong>);
+      return;
+    }
+
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      const inner = part.slice(1, -1);
+      nodes.push(<em key={`${part}-${index}`}>{citations ? renderInlineMarkdown(inner, citations) : showEscapes(inner)}</em>);
       return;
     }
 

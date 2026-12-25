@@ -74,6 +74,29 @@ test('test', async ({ page }) => {
   ]);
 });
 
+test('should parse dialogs and popups', async ({ testParse }) => {
+  const code = `import { test, expect } from '@playwright/test';
+
+test('test', async ({ page }) => {
+  page.once('dialog', dialog => {
+    console.log(\`Dialog message: \${dialog.message()}\`);
+    dialog.dismiss().catch(() => {});
+  });
+  await page.getByRole('button', { name: 'Delete' }).click();
+  const page1Promise = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'Open' }).click();
+  const page1 = await page1Promise;
+  await page1.getByRole('button', { name: 'Pay' }).click();
+});`;
+  const { actions } = await testParse(code);
+  expect(actions).toMatchObject([
+    { name: 'openPage' },
+    { name: 'click', signals: [{ name: 'dialog' }] },
+    { name: 'click', signals: [{ name: 'popup', popupAlias: 'page1' }] },
+    { name: 'click', pageAlias: 'page1' },
+  ]);
+});
+
 test('should parse selectOption', async ({ testParse }) => {
   const code = `import { test, expect } from '@playwright/test';
 

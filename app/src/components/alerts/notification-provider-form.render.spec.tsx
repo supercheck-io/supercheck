@@ -136,6 +136,30 @@ describe("NotificationProviderForm fields", () => {
   });
 });
 
+describe("switching the channel type", () => {
+  it("creates the channel although another type's hidden field holds half-typed text, and does not send that text", async () => {
+    const onSuccess = jest.fn().mockResolvedValue(undefined);
+    render(<NotificationProviderForm onSuccess={onSuccess} />);
+    fireEvent.change(screen.getByPlaceholderText(/On-call alerts/), { target: { value: "Ops" } });
+    fireEvent.change(screen.getByPlaceholderText(/oncall@example/), { target: { value: "half-typed@" } });
+    await pickType("Slack");
+    fireEvent.change(screen.getByPlaceholderText(/hooks\.slack\.com/), { target: { value: "https://hooks.slack.com/services/T0/B0/x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create channel" }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(onSuccess.mock.calls[0][0]).toMatchObject({ type: "slack", config: { name: "Ops" } });
+    expect(onSuccess.mock.calls[0][0].config).not.toHaveProperty("emails");
+  });
+
+  it("names only the saved secrets of the channel's own type", () => {
+    render(
+      <NotificationProviderForm
+        initialData={{ name: "Pager", type: "slack", config: { name: "Pager" } as never, maskedFields: ["webhookUrl", "url", "botToken"] }}
+      />,
+    );
+    expect(screen.getByText(/^Saved secrets \(Webhook URL\) are hidden/)).toBeInTheDocument();
+  });
+});
+
 describe("Test connection result", () => {
   it("renders the result inline, not only as a toast", async () => {
     global.fetch = jest.fn().mockResolvedValue({ json: async () => ({ success: false, error: "boom" }) }) as never;

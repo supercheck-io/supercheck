@@ -289,6 +289,16 @@ export const createNotificationProviderSchema = (
     }
   });
 
+/** The config fields each channel type shows. Text left in another type's fields must not be checked, named or saved. */
+const TYPE_FIELDS: Record<NotificationProviderType, string[]> = {
+  email: ["emails"],
+  slack: ["webhookUrl", "channel"],
+  webhook: ["preset", "url", "method", "headers", "bodyTemplate"],
+  telegram: ["botToken", "chatId"],
+  discord: ["discordWebhookUrl"],
+  teams: ["teamsWebhookUrl"],
+};
+
 const MASKED_FIELD_LABELS: Record<string, string> = {
   webhookUrl: "Webhook URL",
   url: "URL",
@@ -530,9 +540,9 @@ export function NotificationProviderForm({
     useState<WebhookTestDetails | null>(null);
 
   const maskedFields = initialData?.maskedFields;
-  const friendlyMaskedFields = (maskedFields ?? []).map(
-    (field) => MASKED_FIELD_LABELS[field] ?? field
-  );
+  const friendlyMaskedFields = (maskedFields ?? [])
+    .filter((field) => initialData && TYPE_FIELDS[initialData.type].includes(field))
+    .map((field) => MASKED_FIELD_LABELS[field] ?? field);
   const maskedFieldSet = useMemo(
     () => new Set(maskedFields ?? []),
     [maskedFields],
@@ -582,7 +592,11 @@ export function NotificationProviderForm({
     unknown,
     z.output<ReturnType<typeof createNotificationProviderSchema>>
   >({
-    resolver: zodResolver(notificationProviderSchema),
+    resolver: (values, context, options) => {
+      const shown = ["name", ...TYPE_FIELDS[values.type]];
+      const config = Object.fromEntries(Object.entries(values.config).filter(([field]) => shown.includes(field))) as FormValues["config"];
+      return zodResolver(notificationProviderSchema)({ ...values, config }, context, options);
+    },
     mode: "onSubmit", // Only validate on submit, not on every change
     defaultValues: initialData
       ? {
@@ -929,7 +943,7 @@ export function NotificationProviderForm({
         className="flex min-h-0 flex-1 flex-col"
       >
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4 sm:py-5">
-          {(maskedFields?.length ?? 0) > 0 && (
+          {friendlyMaskedFields.length > 0 && selectedType === initialData?.type && (
             <p className="text-sm text-muted-foreground">
               Saved secrets ({friendlyMaskedFields.join(", ")}) are hidden. Leave a field blank to keep its saved value.
               {maskedFieldSet.has("headers") && initialData?.type === "webhook"

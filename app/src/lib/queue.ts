@@ -1,3 +1,4 @@
+import { LIVE_JOB_TYPES } from "./remove-empty-queue";
 import { waitForRedisReady } from "./redis-ready";
 import { getExecutionPolicy, assertExecutionWorkload, ExecutionWorkloadError, type ExecutionPolicy } from "./execution/execution-policy";
 import crypto from "crypto";
@@ -359,9 +360,11 @@ const queueState = getQueueSingleton();
 // Queue event subscription type
 export type QueueEventType = "test" | "job";
 
+type QueueRedisOptions = RedisOptions & { retryStrategy?: NonNullable<RedisOptions["retryStrategy"]> };
+
 export function buildRedisOptions(
-  overrides: Partial<RedisOptions> = {}
-): RedisOptions {
+  overrides: Partial<QueueRedisOptions> = {}
+): QueueRedisOptions {
   const host = process.env.REDIS_HOST || "localhost";
   const port = parseInt(process.env.REDIS_PORT || "6379");
   const password = process.env.REDIS_PASSWORD;
@@ -1463,9 +1466,7 @@ async function restoreDisabledCapacityQueues(
   for (const code of codes) {
     const queue = new Queue(k6QueueName(code), queueSettings);
     queue.on("error", (err) => queueLogger.error({ err, code }, "Retained K6 queue error"));
-    const counts = await queue.getJobCounts(
-      "active", "waiting", "delayed", "paused", "prioritized", "waiting-children"
-    );
+    const counts = await queue.getJobCounts(...LIVE_JOB_TYPES);
     if (Object.values(counts).every((count) => count === 0)) {
       await queue.close();
       continue;
@@ -1486,9 +1487,7 @@ async function reapDisabledCapacityQueues(): Promise<void> {
     const queue = queueState.capacityK6Queues[code];
     if (!queue || queueState.k6Queues[code]) continue;
     try {
-      const counts = await queue.getJobCounts(
-        "active", "waiting", "delayed", "paused", "prioritized", "waiting-children"
-      );
+      const counts = await queue.getJobCounts(...LIVE_JOB_TYPES);
       if (Object.values(counts).some((count) => count > 0) || queueState.k6Queues[code]) continue;
       delete queueState.capacityK6Queues[code];
       delete queueState.retiredK6At[code];

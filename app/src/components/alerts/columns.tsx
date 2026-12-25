@@ -186,7 +186,20 @@ export const columns: ColumnDef<AlertHistory>[] = [
         </TableBadge>
       );
       const attempts = deliveryAttempts(row.original);
-      if (attempts.length === 0) return badge;
+      const reason = row.original.metadata?.errorMessage;
+      if (attempts.length === 0) {
+        if (!reason) return badge;
+        return (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button type="button" className="rounded-md" aria-label={`${status}: ${reason}`}>
+                {badge}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-sm break-words">{reason}</TooltipContent>
+          </Tooltip>
+        );
+      }
       return (
         <Tooltip>
           <TooltipTrigger asChild>

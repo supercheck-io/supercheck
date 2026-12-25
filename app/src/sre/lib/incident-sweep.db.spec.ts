@@ -103,7 +103,7 @@ async function jobRun(t: Tenant, status: "passed" | "failed", completedMinutesAg
 /** An incident opened by an alert (trigger alert event linked), last alerted `alertMinutesAgo` ago. */
 async function incident(
   t: Tenant,
-  opts: { source?: "monitor" | "job"; sourceId?: string; alertMinutesAgo?: number; createdMinutesAgo?: number; manual?: boolean; acked?: boolean; status?: "triggered" | "resolved"; withAlert?: boolean; type?: string } = {},
+  opts: { source?: "monitor" | "job"; sourceId?: string; alertMinutesAgo?: number; createdMinutesAgo?: number; manual?: boolean; acked?: boolean; status?: "triggered" | "resolved"; withAlert?: boolean; type?: string; role?: "trigger" | "related" } = {},
 ) {
   const source = opts.source ?? "monitor";
   const sourceId = opts.sourceId ?? (source === "monitor" ? t.monitorId : t.jobId);
@@ -144,7 +144,7 @@ async function incident(
       firedAt: alertAt,
     })
     .returning();
-  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: row.id, alertEventId: event.id, role: "trigger", alertFiredAt: alertAt });
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: row.id, alertEventId: event.id, role: opts.role ?? "trigger", alertFiredAt: alertAt });
   return row.id;
 }
 
@@ -248,10 +248,18 @@ describe("recovery reconcile", () => {
     expect((await statusOf(id))[id]).toBe("triggered");
   });
 
-  it("never touches manual, acknowledged or source-less incidents", async () => {
+  it("resolves an incident a person opened from an alert once its check is up again", async () => {
     const t = await tenant();
     await setMonitor(t, "up", 10);
-    const manual = await incident(t, { manual: true, alertMinutesAgo: 30 });
+    const id = await incident(t, { manual: true, alertMinutesAgo: 30 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
+
+  it("never touches declared, acknowledged or source-less incidents", async () => {
+    const t = await tenant();
+    await setMonitor(t, "up", 10);
+    const manual = await incident(t, { manual: true, role: "related", alertMinutesAgo: 30 });
     const acked = await incident(t, { acked: true, alertMinutesAgo: 30 });
     const noSource = await incident(t, { withAlert: false, alertMinutesAgo: 30 });
     expect(await reconcileRecoveries()).toBe(0);

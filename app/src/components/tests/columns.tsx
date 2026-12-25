@@ -131,7 +131,7 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "title",
-    meta: { label: "Title", fill: true },
+    meta: { label: "Title", fill: true, fillMinClass: "min-w-44" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -213,6 +213,9 @@ export const columns: ColumnDef<Test>[] = [
         </div>
       );
     },
+    // Listed from low to high.
+    sortingFn: (a, b) =>
+      priorities.findIndex((p) => p.value === a.original.priority) - priorities.findIndex((p) => p.value === b.original.priority),
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id));
     },

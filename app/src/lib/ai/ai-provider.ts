@@ -462,37 +462,3 @@ export function getProviderGenerationOptions(
     ? {}
     : { temperature: options.temperature };
 }
-
-/**
- * Map provider-specific errors to standardized error messages.
- * Sanitizes error messages to prevent API key leakage.
- */
-export function mapProviderError(error: unknown): Error {
-  const errorMessage =
-    error instanceof Error ? error.message : String(error);
-
-  // Map common error types
-  if (
-    errorMessage.includes("401") ||
-    errorMessage.toLowerCase().includes("unauthorized") ||
-    errorMessage.toLowerCase().includes("invalid api key")
-  ) {
-    return new Error("AI_AUTH_ERROR: Invalid API credentials");
-  }
-  if (
-    errorMessage.includes("429") ||
-    errorMessage.toLowerCase().includes("rate limit")
-  ) {
-    return new Error("AI_RATE_LIMIT: Provider rate limit exceeded");
-  }
-  if (
-    errorMessage.toLowerCase().includes("timeout") ||
-    (error instanceof Error && error.name === "AbortError")
-  ) {
-    return new Error("AI_TIMEOUT: Request timed out");
-  }
-
-  // Sanitize to prevent API key leakage
-  const sanitizedMessage = errorMessage.replace(/api[_\s]*key/gi, "[REDACTED]");
-  return new Error(`AI_ERROR: ${sanitizedMessage}`);
-}

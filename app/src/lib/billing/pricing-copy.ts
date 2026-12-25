@@ -42,7 +42,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "How do AI credits work?",
     answer:
-      "Each plan includes a monthly pool of AI credits for test generation, test fixes, and failure analysis, subject to fair use. Automated bulk use and abuse are restricted. Your account shows your monthly allowance and remaining credits. Each accepted action reserves one credit before generation or analysis starts; the credit is returned if the AI fails or produces no output. There are no AI credit overages; upgrade or wait for your next billing cycle when the pool is exhausted.",
+      "Each plan includes a monthly pool of AI credits for test generation, test fixes, and failure analysis, subject to fair use. Automated bulk use and abuse are restricted. Your account shows your monthly allowance and remaining credits. Each accepted action reserves one credit before generation or analysis starts; the credit is returned if the AI produces no output. There are no AI credit overages; upgrade or wait for your next billing cycle when the pool is exhausted.",
   },
   {
     question: "What counts as an AI SRE investigation?",

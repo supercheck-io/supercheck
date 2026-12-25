@@ -295,6 +295,23 @@ describe('execution reservation lease (embedded PostgreSQL)', () => {
     ).toBe(0);
   });
 
+  it('still charges a finished run when the database is away for a moment', async () => {
+    const finish = jest
+      .spyOn(service, 'finish')
+      .mockRejectedValueOnce(
+        Object.assign(new Error('closed'), { code: 'CONNECTION_CLOSED' }),
+      );
+    try {
+      await service.run(orgId, 'run-1', 'playwright', 60_000, () =>
+        Promise.resolve({ billableMs: 5_000 }),
+      );
+    } finally {
+      finish.mockRestore();
+    }
+    expect(await playwrightUsedMs()).toBe(5_000);
+    expect((await reservations())[0].finished_at).not.toBeNull();
+  });
+
   it('settles reservations held by this process at shutdown so capacity is not blocked', async () => {
     let release!: () => void;
     const running = service.run(

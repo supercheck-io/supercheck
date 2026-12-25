@@ -3,14 +3,14 @@ import type {
   LanguageModelV3StreamPart,
   LanguageModelV3StreamResult,
 } from "@ai-sdk/provider";
-import { tool } from "ai";
+import { APICallError, tool } from "ai";
 import { z } from "zod";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 
 import { logger } from "@/lib/logger/index";
 import { runSreAgent } from "./agent-runner";
 
-jest.mock("@/lib/logger/index", () => ({ logger: { info: jest.fn() } }));
+jest.mock("@/lib/logger/index", () => ({ logger: { info: jest.fn(), error: jest.fn() } }));
 jest.mock("@/lib/sre/sre-daily-token-limit", () => ({
   assertSreDailyTokenLimit: jest.fn(),
   recordSreTokenUsage: jest.fn(),
@@ -181,6 +181,23 @@ describe("runSreAgent", () => {
     expect(JSON.stringify(model.doStreamCalls[1]!.prompt)).toContain("Investigation is partial");
     expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).not.toContain("Investigation is partial");
     expect(recordSreTokenUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs a failed model call without the prompt", async () => {
+    const printed = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        throw new APICallError({ message: "provider said no", url: "https://ai.example.test", requestBodyValues: { prompt: "private evidence" }, statusCode: 500, isRetryable: false });
+      },
+    });
+    await expect(
+      runSreAgent({ model, validateConfiguration: false, system: "s", prompt: "private evidence", budget: { maxSteps: 1, maxOutputTokens: 100, timeoutMs: 10_000 } }),
+    ).rejects.toThrow();
+    expect(printed).not.toHaveBeenCalled();
+    printed.mockRestore();
+    const [fields] = jest.mocked(logger.error).mock.calls[0]!;
+    expect(JSON.stringify(fields)).toContain("provider said no");
+    expect(JSON.stringify(fields)).not.toContain("private evidence");
   });
 
   it("fails closed when the model ends on tool calls without a report", async () => {

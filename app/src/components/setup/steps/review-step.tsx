@@ -298,7 +298,7 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
       {pings.map((item) => (
         <Alert key={item.key} variant="warning" data-testid="setup-ping-url">
           <p className="text-sm font-medium">Ping URL for {item.label}</p>
-          <p className="text-xs">Copy it now. It is shown only once; you can reveal it later from the monitor.</p>
+          <p className="text-xs">Copy it now. You can reveal it again later from the monitor.</p>
           <div className="mt-2 flex items-center gap-2">
             <code className="min-w-0 flex-1 break-all font-mono text-xs">{results[item.key].pingUrl}</code>
             <CopyValueButton value={results[item.key].pingUrl as string} label="Copy ping URL" />

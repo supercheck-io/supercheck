@@ -227,6 +227,7 @@ export async function PUT(
         )
       )
       .returning();
+      if (!row) return null; // Deleted since it was read above.
 
       await logAuditEvent({
       userId: context.userId,
@@ -245,6 +246,7 @@ export async function PUT(
     }, tx, { strict: true });
       return row;
     });
+    if (!updated) return NextResponse.json({ error: "Variable not found" }, { status: 404 });
 
     return NextResponse.json({
       ...updated,

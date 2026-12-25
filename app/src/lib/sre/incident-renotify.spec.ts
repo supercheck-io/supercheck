@@ -9,7 +9,7 @@ jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn()
 const mockHeld = jest.fn();
 jest.mock("@/lib/sre/incident-maintenance", () => ({ incidentHeldForMaintenance: (...a: unknown[]) => mockHeld(...a) }));
 const mockAssignable = jest.fn();
-jest.mock("./incident-lifecycle", () => ({ isAssignableUser: (...a: unknown[]) => mockAssignable(...a) }));
+jest.mock("./incident-lifecycle", () => ({ isAssignableUser: (...a: unknown[]) => mockAssignable(...a), incidentChecksSwitchedOff: async () => false }));
 jest.mock("@/lib/notification-providers/crypto", () => ({
   decryptNotificationProviderConfig: (config: { broken?: boolean }) => {
     if (config.broken) throw new Error("bad envelope");

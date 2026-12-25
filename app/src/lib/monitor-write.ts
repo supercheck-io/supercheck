@@ -327,7 +327,8 @@ export async function mirrorProviderRowsToAlertConfig(tx: Pick<typeof db, "selec
   // Unlinking the last channel of an enabled alert that cannot open incidents would leave an alert that never delivers.
   const invalid = enabledAlertConfigError(normalized.value);
   if (invalid) throw new AlertConfigConflictError(invalid);
-  await tx.update(monitors).set({ alertConfig: normalized.value }).where(eq(monitors.id, monitorId));
+  // updatedAt too, so an edit that read the monitor before this link is refused instead of undoing it.
+  await tx.update(monitors).set({ alertConfig: normalized.value, updatedAt: new Date() }).where(eq(monitors.id, monitorId));
 }
 
 /**
@@ -428,6 +429,17 @@ export function syntheticFrequencyError(type: unknown, frequencyMinutes: unknown
   return !Number.isFinite(minutes) || minutes < SYNTHETIC_MIN_FREQUENCY_MINUTES
     ? `Synthetic monitors can run no more often than every ${SYNTHETIC_MIN_FREQUENCY_MINUTES} minutes`
     : null;
+}
+
+/** The same rule on an update. An unchanged pair passes, so a legacy monitor can still be paused, renamed or sent back whole. */
+export function syntheticFrequencyUpdateError(
+  sent: { type?: unknown; frequencyMinutes?: unknown },
+  stored: { type: unknown; frequencyMinutes: unknown },
+): string | null {
+  const type = sent.type ?? stored.type;
+  const frequencyMinutes = sent.frequencyMinutes ?? stored.frequencyMinutes;
+  if (type === stored.type && frequencyMinutes === stored.frequencyMinutes) return null;
+  return syntheticFrequencyError(type, frequencyMinutes);
 }
 
 export const MIN_FREQUENCY_MINUTES = 1;

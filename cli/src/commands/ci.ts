@@ -120,10 +120,10 @@ ciCommand.command('init')
       path: file,
       secretsRequired: [
         { name: 'SUPERCHECK_TOKEN', kind: 'repository secret', note: 'Create a dedicated CLI token in the dashboard; do not reuse an interactive login key.' },
-        { name: 'SUPERCHECK_URL', kind: 'repository variable', note: 'Self-hosted only. Leave unset (or blank) to use the API URL in supercheck.config.ts, which defaults to Supercheck Cloud.' },
       ],
       reminders: [
-        'The workflow file does not create these secrets. A person must add them in the repository settings.',
+        'The workflow file does not create this secret. A person must add it in the repository settings.',
+        'Self-hosted only: set the repository variable SUPERCHECK_URL, unless supercheck.config.ts already has your API URL.',
         'The workflow caches supercheck.state.json between deploys. Caches can be evicted, so also commit the file; a newly committed supercheck.state.json starts a fresh cache chain (the cache key includes its hash). Never commit its .lock file.',
       ],
     })

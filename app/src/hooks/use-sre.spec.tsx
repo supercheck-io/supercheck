@@ -2,18 +2,22 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
-import { useSreIncidentPageData, useSreIncidents } from "./use-sre";
+import { useSreIncidentPageData, useSreIncidents, useSreIncidentTimeline } from "./use-sre";
 import { getSreIncidentsQueryKey } from "@/lib/sre/query-keys";
 
 const getSreIncidents = jest.fn();
 const getSreIncidentDetails = jest.fn();
+const getSreIncidentTimeline = jest.fn();
 jest.mock("@/actions/sre-ai", () => ({ getSreCopilotChatHistories: jest.fn() }));
 jest.mock("@/actions/sre-incidents", () => ({
   getSreIncidentAnalytics: jest.fn(),
   getSreIncidentDetails: (...args: unknown[]) => getSreIncidentDetails(...args),
   getSreIncidents: (...args: unknown[]) => getSreIncidents(...args),
 }));
-jest.mock("@/actions/sre-incident-lifecycle", () => ({ getSreIncidentAssignees: jest.fn(), getSreIncidentTimeline: jest.fn() }));
+jest.mock("@/actions/sre-incident-lifecycle", () => ({
+  getSreIncidentAssignees: jest.fn(),
+  getSreIncidentTimeline: (...args: unknown[]) => getSreIncidentTimeline(...args),
+}));
 jest.mock("@/actions/sre-similar-incidents", () => ({ getSreSimilarIncidents: jest.fn() }));
 jest.mock("@/actions/sre-services", () => ({
   getSreServiceDetail: jest.fn(),
@@ -60,6 +64,35 @@ describe("useSreIncidentPageData", () => {
     expect(getSreIncidentDetails).toHaveBeenCalledTimes(1);
     await act(() => jest.advanceTimersByTimeAsync(elapsedMs));
     expect(getSreIncidentDetails).toHaveBeenCalledTimes(calls);
+    client.clear();
+  });
+});
+
+describe("useSreIncidentTimeline", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    getSreIncidentTimeline.mockResolvedValue({ success: true, events: [] });
+  });
+
+  it("loads a closed incident's timeline once", async () => {
+    const { client, wrapper } = setup();
+    renderHook(() => useSreIncidentTimeline("inc-1", false), { wrapper });
+    await act(() => jest.advanceTimersByTimeAsync(120_000));
+    expect(getSreIncidentTimeline).toHaveBeenCalledTimes(1);
+    client.clear();
+  });
+
+  it("polls while live, then loads once more when the incident closes", async () => {
+    const { client, wrapper } = setup();
+    const { rerender } = renderHook(({ live }) => useSreIncidentTimeline("inc-1", live), { wrapper, initialProps: { live: true } });
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    expect(getSreIncidentTimeline).toHaveBeenCalledTimes(2);
+
+    rerender({ live: false });
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(getSreIncidentTimeline).toHaveBeenCalledTimes(3);
+    await act(() => jest.advanceTimersByTimeAsync(120_000));
+    expect(getSreIncidentTimeline).toHaveBeenCalledTimes(3);
     client.clear();
   });
 });

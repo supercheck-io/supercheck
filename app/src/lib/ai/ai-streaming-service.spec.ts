@@ -9,6 +9,68 @@ import { streamText } from "ai";
 import { aiRateLimiter } from "./ai-rate-limiter";
 import { AIStreamingService } from "./ai-streaming-service";
 
+describe("a provider failure, through the real AI SDK", () => {
+  const real = jest.requireActual<typeof import("ai")>("ai");
+  const { MockLanguageModelV3, simulateReadableStream } = jest.requireActual<typeof import("ai/test")>("ai/test");
+  const usage = { inputTokens: { total: 1 }, outputTokens: { total: 1 } };
+  const failure = (statusCode: number) =>
+    new real.APICallError({ message: "provider said no", url: "https://ai.example.test", requestBodyValues: { prompt: "my-private-script" }, statusCode, isRetryable: false });
+  const answer = async (doStream: () => Promise<unknown>) => {
+    jest.mocked(streamText).mockImplementation(((options: Parameters<typeof real.streamText>[0]) =>
+      real.streamText({ ...options, maxRetries: 0, model: new MockLanguageModelV3({ doStream: doStream as never }) } as never)) as never);
+    const onNoContent = jest.fn(async () => undefined);
+    const { stream } = await AIStreamingService.generateStreamingResponse({ prompt: "my-private-script", orgId: "org", onNoContent });
+    return { body: await new Response(stream).text(), onNoContent };
+  };
+  let logged: jest.SpyInstance;
+  beforeEach(() => { logged = jest.spyOn(console, "error").mockImplementation(() => undefined); });
+  afterEach(() => logged.mockRestore());
+
+  it("ends with an error, not as done, when the provider breaks off in the middle of the answer", async () => {
+    const { body } = await answer(async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "stream-start", warnings: [] },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: "half a scr" },
+          { type: "error", error: failure(500) },
+          { type: "finish", finishReason: { unified: "error", raw: "error" }, usage },
+        ],
+      }),
+    }));
+    expect(body).toContain("half a scr");
+    expect(body).toContain('"type":"error"');
+    expect(body).not.toContain('"type":"done"');
+  });
+
+  it("says when the provider's rate limit was hit, and gives the credit back", async () => {
+    const { body, onNoContent } = await answer(async () => { throw Object.assign(failure(429), { message: "429 Too Many Requests" }); });
+    expect(body).toContain('"code":"rate_limit"');
+    expect(onNoContent).toHaveBeenCalledTimes(1);
+  });
+
+  // The SDK quotes a response it cannot read in the message, and providers echo the prompt in it.
+  const unreadable = () => new real.JSONParseError({ text: "my-private-script", cause: new Error("bad json") });
+
+  it("keeps the customer's prompt out of the error when the request cannot start", async () => {
+    jest.mocked(streamText).mockImplementation(() => { throw unreadable(); });
+    const error = await AIStreamingService.generateStreamingResponse({ prompt: "my-private-script", orgId: "org" }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(/^AI_FIX_ERROR: JSON parsing failed/);
+    expect([error, ...logged.mock.calls].map(String).join("\n")).not.toContain("my-private-script");
+  });
+
+  it.each([
+    ["an error answer", () => failure(500), "provider said no"],
+    ["an unreadable answer", unreadable, "JSON parsing failed"],
+  ])("keeps the customer's prompt out of the server log: %s", async (_name, error, expected) => {
+    await answer(async () => { throw error(); });
+    const { inspect } = jest.requireActual<typeof import("node:util")>("node:util");
+    const output = logged.mock.calls.map((args) => inspect(args, { depth: 10 })).join("\n");
+    expect(output).toContain(expected);
+    expect(output).not.toContain("my-private-script");
+  });
+});
+
 describe("AI streaming lifecycle", () => {
   beforeEach(() => jest.clearAllMocks());
   it("aborts the provider when the HTTP request disconnects", async () => {

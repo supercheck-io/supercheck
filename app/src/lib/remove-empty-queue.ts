@@ -1,5 +1,8 @@
-import type { Queue } from "bullmq";
+import type { JobType, Queue } from "bullmq";
 import type Redis from "ioredis";
+
+// BullMQ 6 keeps new paused work in wait. Its Redis scripts still read the legacy paused list until resume.
+export const LIVE_JOB_TYPES: JobType[] = ["active", "waiting", "delayed", "paused" as JobType, "prioritized", "waiting-children"];
 
 // Everything a queue without jobs leaves in Redis. Job hashes exist only for jobs in one of the sets below.
 const LIVE_LISTS = ["wait", "paused", "active"];
@@ -25,7 +28,7 @@ return 1
  * queue usable when it has a job, including one added while this runs (BullMQ's `obliterate` would delete that job).
  */
 export async function removeQueueIfEmpty(queue: Queue, redis: Redis): Promise<boolean> {
-  const counts = await queue.getJobCounts("active", "waiting", "delayed", "paused", "prioritized", "waiting-children");
+  const counts = await queue.getJobCounts(...LIVE_JOB_TYPES);
   if (Object.values(counts).some((count) => count > 0)) return false;
   await queue.clean(0, 0, "completed");
   await queue.clean(0, 0, "failed");

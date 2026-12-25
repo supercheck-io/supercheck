@@ -29,9 +29,14 @@ beforeEach(() => {
 
 describe("guardProject", () => {
   it("answers 401 to a signed-out caller even from another origin", async () => {
-    requireAuth.mockRejectedValue(new Error("no session"));
+    requireAuth.mockRejectedValue(new Error("Authentication required"));
     const res = (await call("POST", { origin: "https://evil.example" })) as NextResponse;
     expect(res.status).toBe(401);
+  });
+
+  it("does not tell a user to sign in when the session cannot be read", async () => {
+    requireAuth.mockRejectedValue(new Error("connection refused"));
+    await expect(call("GET")).rejects.toThrow("connection refused");
   });
 
   it("refuses a cross-origin write from a signed-in session before resolving the project", async () => {

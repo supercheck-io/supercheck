@@ -191,7 +191,7 @@ describe('ConsumerWatchdogService', () => {
   it('pings and kicks a client shared by several workers once per probe', async () => {
     jest.useFakeTimers();
     const a = fakeWorker({ call: hung() });
-    const b = fakeWorker({}, { client: a.worker.client });
+    const b = fakeWorker({}, { client: Promise.resolve(a.redis) });
     unregister = registerConsumer(() => [a.worker, b.worker]);
     for (let i = 0; i < 3; i++) await probeHung(i * 15_000);
     expect(a.redis.call).toHaveBeenCalledTimes(3);

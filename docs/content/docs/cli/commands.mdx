@@ -34,7 +34,7 @@ Minimum versions (`supercheck --version`):
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 - **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
-- **Newer than 0.9.0:** `job get --include-script`.
+- **Newer than 0.9.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, and service names in `maintenance --service`.
 
 ## Common tasks
 
@@ -100,7 +100,7 @@ Work on any command, before or after the subcommand.
 | `3` | Configuration error: missing config, invalid schema |
 | `4` | Network or API error: unreachable, or any API error response other than 401, such as not found (404), a conflict (409) or a 5xx. Exceptions: `whoami`, `login --token` and `link` exit `2` on 403 (the token's owner lost access), browser `login` exits `2` when the request is denied or expires, or the server has browser login turned off, and `destroy` exits `4` on any error while it lists resources, including a 401 |
 | `5` | Timeout: operation or stream idle |
-| `130` | Interrupted (Ctrl+C during a stream) |
+| `130` | Interrupted with Ctrl+C. `deploy` finishes the change in progress first; press it again to stop at once |
 
 - A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`.
 - Other invalid values, such as `requirement create --title Login --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` in `monitor create --name API --type http_request`.

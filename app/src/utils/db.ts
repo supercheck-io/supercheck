@@ -1,3 +1,5 @@
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { PgPreparedQuery } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "@/db/schema";
@@ -33,6 +35,22 @@ const client = postgres(connectionString, {
 });
 
 export const postgresClient = client;
+
+// Drizzle writes a failed query's values (session and reset tokens, emails) into the error's message, and many callers log
+// what they catch. Every query runs through this method, which needs the values only for that and for a cache we do not use.
+(PgPreparedQuery.prototype as unknown as {
+  queryWithCache: (sql: string, values: unknown[], run: () => Promise<unknown>) => Promise<unknown>;
+}).queryWithCache = async (sql, _values, run) => {
+  try {
+    return await run();
+  } catch (e) {
+    const error = e as Error & { detail?: string; where?: string };
+    // PostgreSQL's own copies of the values: "Key (email)=(...) already exists.", and an excerpt of unreadable JSON.
+    delete error.detail;
+    delete error.where;
+    throw new DrizzleQueryError(sql, [], error);
+  }
+};
 
 // Use custom Pino logger for Drizzle queries
 // In development: use Pino logger (controlled by LOG_DB_QUERIES env var)

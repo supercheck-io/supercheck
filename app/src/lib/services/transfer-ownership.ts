@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { member, organization, projectMembers, projects, user } from "@/db/schema";
 import { emailAppUrl } from "@/emails/base-layout";
@@ -56,6 +56,15 @@ export async function transferOwnership(input: {
     // One message for both: a suspended account could not act as owner, and platform administrators are never team members.
     if (!isCredentialOwnerActive(newOwner) || newOwner.role === "super_admin") {
       throw new TransferOwnershipError("This member can't become the owner. Choose someone else.", 409);
+    }
+
+    // An account can open only one organization it owns (see selectDefaultOrganization), so a second one would lock
+    // everybody out of the other's billing and deletion. The lock makes two transfers to one person take turns.
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, newOwnerUserId)).for("no key update");
+    const [owned] = await tx.select({ id: member.id }).from(member)
+      .where(and(eq(member.userId, newOwnerUserId), eq(member.role, "org_owner"), ne(member.organizationId, organizationId))).limit(1);
+    if (owned) {
+      throw new TransferOwnershipError("This member already owns another organization, and an account can own only one. Choose someone else, or ask them to transfer or delete theirs first.", 409);
     }
 
     await tx.update(member).set({ role: "org_admin" }).where(eq(member.id, current.id));
