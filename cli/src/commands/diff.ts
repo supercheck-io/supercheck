@@ -12,6 +12,7 @@ import {
   reportSecretsNotCompared,
 } from '../utils/reconcile.js'
 import { buildLocalResources, fetchRemoteResources } from '../utils/resources.js'
+import { managedKinds } from '../config/schema.js'
 import { withSpinner } from '../utils/spinner.js'
 import { rejectGlobTestRefs } from '../utils/validation.js'
 
@@ -35,7 +36,7 @@ export const diffCommand = new Command('diff')
     const { localResources, remoteResources } = await withSpinner(
       'Comparing local and remote resources...',
       async () => {
-        const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
+        const remote = await fetchRemoteResources(client, managedKinds(config))
         const local = state.resolveTests(state.apply(builtLocal, remote, cwd))
         return { localResources: local, remoteResources: remote }
       },

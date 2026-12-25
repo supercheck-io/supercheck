@@ -6,6 +6,7 @@ import { logger } from './logger.js'
 import { unknownLocationsMessage } from './locations.js'
 import { alertThresholdProblems, mayBeStored, monitorDefinitionProblems, TARGET_REQUIRED } from './monitor-definition.js'
 import { routingKeyFromEnv } from './pagerduty.js'
+import { stepLinks } from './escalation-steps.js'
 import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 import { tagNameError } from './tag-validation.js'
 
@@ -180,10 +181,11 @@ export function selectedLocations(definition: Definition | undefined): string[] 
   return selection && (selection.locations as unknown[]).map(String)
 }
 
-export type RefType = 'test' | 'monitor' | 'notificationProvider'
+export type RefType = 'test' | 'monitor' | 'notificationProvider' | 'onCallSchedule'
 
-/** The notification providers a monitor or job alerts, and the test a synthetic monitor runs. */
+/** The notification providers a monitor or job alerts, the test a synthetic monitor runs, and what an escalation policy pages. */
 export function linksOf(type: string, definition: Definition = {}): Array<[RefType, string]> {
+  if (type === 'escalationPolicy') return stepLinks(definition)
   if (type !== 'monitor' && type !== 'job') return []
   const { notificationProviders } = (definition.alertConfig ?? {}) as { notificationProviders?: unknown }
   const { testId } = (definition.config ?? {}) as { testId?: unknown }

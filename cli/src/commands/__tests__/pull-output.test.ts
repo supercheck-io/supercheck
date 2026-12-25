@@ -20,6 +20,10 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
 let existingConfig: unknown = null
 jest.unstable_mockModule('../../config/loader.js', () => ({ tryLoadConfig: async () => existingConfig }))
 jest.unstable_mockModule('../../utils/resources.js', () => ({
+  fetchOnCallSchedules: async () => resources['/api/on-call/schedules'] ?? [],
+  fetchEscalationPolicies: async () => resources['/api/on-call/policies'] ?? [],
+  onCallScheduleToDefinition: (item: unknown) => item,
+  escalationPolicyToDefinition: (item: unknown) => item,
   fetchAllPages: async (_client: unknown, path: string) => resources[path] ?? [],
   fetchRemoteRequirements: async () => {
     if (requirementsError) throw requirementsError

@@ -17,8 +17,10 @@ import { changeProblems, failOnProblems, linksOf, missingValue, selectedLocation
 import { fetchLocationCodes } from '../utils/locations.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { resolveTagIds, setAssignedTags } from '../utils/tag-assignment.js'
+import { withStepTargets } from '../utils/escalation-steps.js'
 import { compactLocationConfig } from '../utils/location-config.js'
 import { buildLocalResources, fetchRemoteResources, getApiEndpoint } from '../utils/resources.js'
+import { managedKinds } from '../config/schema.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { normalizeTestTypeForApi, rejectGlobTestRefs, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
@@ -111,7 +113,7 @@ export function assertReferencesResolvable(
 ): void {
   const creates = (type: string) => actionable.filter((c) => c.type === type && c.action === 'create')
   const created = (type: string) => new Set(creates(type).map((c) => (type === 'test' ? normalizeTestRef(c.name) : c.name)))
-  const pendingNames = { test: created('test'), monitor: created('monitor'), notificationProvider: created('notificationProvider') }
+  const pendingNames = { test: created('test'), monitor: created('monitor'), notificationProvider: created('notificationProvider'), onCallSchedule: created('onCallSchedule') }
   const createdIds = new Set(actionable.filter((c) => c.action === 'create' && c.id).map((c) => `${c.type}:${c.id}`))
   // deploy --delete runs deletes last; a link to a resource it deletes would vanish with it.
   const deletingIds = new Set(actionable.filter((c) => c.action === 'delete' && c.id).map((c) => `${c.type}:${c.id}`))
@@ -151,6 +153,7 @@ export function assertReferencesResolvable(
 }
 
 const UPGRADE_REQUIREMENTS = 'This Supercheck server does not support managing requirements through the API; upgrade the server or remove `requirements` from the config.'
+const ON_CALL_UNAVAILABLE = 'On-call is not switched on for this organization, or this Supercheck server does not have it. Contact support to turn it on, or remove `onCallSchedules` and `escalationPolicies` from the config.'
 const MAX_TAGS_PER_RESOURCE = 10 // server limit for tests (api/tests/[id]/tags) and monitors (api/monitors/[id]/tags)
 const STATUS_PAGE_PROBE_ID = '00000000-0000-4000-8000-000000000000'
 const UPGRADE_MONITOR_TAGS = 'This Supercheck server does not support monitor tag assignment. Upgrade the server or remove `tags` from the monitors.'
@@ -218,6 +221,7 @@ export async function preflightDeploy(
       if (!(error instanceof ApiRequestError && (error.statusCode === 400 || error.statusCode === 404))) throw error
     }
   }
+  if (writes.some((c) => c.type === 'onCallSchedule' || c.type === 'escalationPolicy')) await probe('/api/on-call/schedules', ON_CALL_UNAVAILABLE)
   // Needs an existing monitor to probe; without one, the monitor tag step maps the same error right after the create.
   if (tagged.some((c) => c.type === 'monitor') && remoteMonitorIds[0]) await probe(`/api/monitors/${encodeURIComponent(remoteMonitorIds[0])}/tags`, UPGRADE_MONITOR_TAGS)
 }
@@ -245,7 +249,9 @@ export async function checkPlan(
   failOnProblems(problems)
   const idsOf = (type: string) => new Set(remote.filter((item) => item.type === type).map((item) => item.id))
   // Unchanged definitions are checked too: their links can point at a resource this deploy deletes.
-  assertReferencesResolvable(changes, state, { test: idsOf('test'), monitor: idsOf('monitor'), notificationProvider: idsOf('notificationProvider') })
+  // Schedules are read only when the config manages them; without any, the server checks a policy's schedule.
+  const schedules = idsOf('onCallSchedule')
+  assertReferencesResolvable(changes, state, { test: idsOf('test'), monitor: idsOf('monitor'), notificationProvider: idsOf('notificationProvider'), ...(schedules.size > 0 ? { onCallSchedule: schedules } : {}) })
   await preflightDeploy(client, actionable, [...idsOf('monitor')], { dryRun: preview })
 }
 
@@ -368,6 +374,7 @@ async function applyChange(
       if ((change.type === 'job' || change.type === 'requirement') && Array.isArray(rawBody.tests)) {
         rawBody.tests = rawBody.tests.map((ref) => opts.state.resolve('test', String(ref)))
       }
+      if (change.type === 'escalationPolicy') rawBody.steps = withStepTargets(rawBody, (type, ref) => opts.state.resolve(type, ref))
       if (change.type === 'monitor' && rawBody.type === 'synthetic_test' && rawBody.config && typeof rawBody.config === 'object') {
         const config = { ...rawBody.config as Record<string, unknown> }
         if (typeof config.testId === 'string') config.testId = opts.state.resolve('test', config.testId)
@@ -418,7 +425,7 @@ async function applyChange(
         }
 
         const data = response.data as Record<string, unknown>
-        const entity = (data[change.type] ?? data.provider ?? data.variable ?? data.job ?? data.test ?? data) as Record<string, unknown>
+        const entity = (data[change.type] ?? data.provider ?? data.variable ?? data.job ?? data.test ?? data.schedule ?? data.policy ?? data) as Record<string, unknown>
         const id = entity.id
         if (typeof id !== 'string') throw new CLIError('Create succeeded but returned no ID. Inspect remote state before retrying.', ExitCode.ApiError)
         try { opts.state.record(change.type, change.name, id, change.id ?? change.local?.id) } catch {
@@ -432,7 +439,8 @@ async function applyChange(
       case 'update': {
         const id = change.id ?? change.remote!.id
         // Skip the PUT only when the definition carries nothing but tags.
-        if (Object.keys(body).length > 0 || !tagRefs) await client.put(`${endpoint}/${encodeURIComponent(id)}`, body)
+        if (endpoint.startsWith('/api/on-call/')) await client.patch(`${endpoint}/${encodeURIComponent(id)}`, body)
+        else if (Object.keys(body).length > 0 || !tagRefs) await client.put(`${endpoint}/${encodeURIComponent(id)}`, body)
         opts.state.record(change.type, change.name, id)
         if (tagRefs) await applyTags(client, `${endpoint}/${encodeURIComponent(id)}`, tagRefs, id)
         return { success: true }
@@ -535,7 +543,7 @@ export const deployCommand = new Command('deploy')
           const built = buildLocalResources(config, cwd)
           // Before resolveTests: it would pull the UUID out of a glob and bind it to one test.
           rejectGlobTestRefs(built)
-          const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
+          const remote = await fetchRemoteResources(client, managedKinds(config))
           const local = state.resolveTests(state.apply(built, remote, cwd))
           return { localResources: local, remoteResources: remote }
         },
@@ -626,7 +634,7 @@ export const deployCommand = new Command('deploy')
         ...actionable.filter((c) => c.action === 'delete'),
       ]
 
-      const rank = ['notificationProvider', 'tag', 'variable', 'test', 'monitor', 'job', 'requirement', 'statusPage']
+      const rank = ['notificationProvider', 'tag', 'variable', 'test', 'monitor', 'job', 'requirement', 'statusPage', 'onCallSchedule', 'escalationPolicy']
       ordered.sort((a, b) => {
         if (a.action === 'delete' || b.action === 'delete') {
           return a.action === b.action ? rank.indexOf(b.type) - rank.indexOf(a.type) : a.action === 'delete' ? 1 : -1

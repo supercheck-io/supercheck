@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals'
 
 const T1 = '019a0000-0000-7000-8000-000000000001'
 const M1 = '019a0000-0000-7000-8000-0000000000a1'
+const S1 = '019a0000-0000-7000-8000-0000000000e1'
 const calls: Array<{ method: string; path: string; body?: unknown }> = []
 let tagPostError: Error | undefined
 const post = jest.fn(async (path: string, body?: unknown) => {
@@ -11,6 +12,8 @@ const post = jest.fn(async (path: string, body?: unknown) => {
     return { data: [] }
   }
   const id = path === '/api/status-pages' ? '019a0000-0000-7000-8000-0000000000c1' : path.includes('/components') ? 'comp' : '019a0000-0000-7000-8000-0000000000b1'
+  if (path === '/api/on-call/schedules') return { data: { schedule: { id: S1 } } }
+  if (path === '/api/on-call/policies') return { data: { policy: { id } } }
   if (path === '/api/requirements') return { data: { requirement: { id } } }
   if (path === '/api/status-pages') return { data: { statusPage: { id } } }
   if (path === '/api/monitors') return { data: { monitor: { id: M1 } } }
@@ -18,18 +21,19 @@ const post = jest.fn(async (path: string, body?: unknown) => {
   return { data: { component: { id } } }
 })
 const put = jest.fn(async (path: string, body?: unknown) => { calls.push({ method: 'PUT', path, body }); return { data: {} } })
+const patch = jest.fn(async (path: string, body?: unknown) => { calls.push({ method: 'PATCH', path, body }); return { data: {} } })
 const del = jest.fn(async () => ({ data: {} }))
 const get = jest.fn(async (path: string) => ({ data: path === '/api/tags' ? [{ id: 'tag-smoke', name: 'smoke' }] : { components: [] } }))
 const record = jest.fn()
 
 let local: unknown[] = []
 let remote: unknown[] = []
-jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ post, put, delete: del, get, getText: async () => ({ data: '' }) }) }))
+jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ post, put, patch, delete: del, get, getText: async () => ({ data: '' }) }) }))
 jest.unstable_mockModule('../../config/loader.js', () => ({ loadConfig: async () => ({ config: {} }) }))
 jest.unstable_mockModule('../../utils/resources.js', () => ({
   buildLocalResources: () => local,
   fetchRemoteResources: async () => remote,
-  getApiEndpoint: (type: string) => ({ requirement: '/api/requirements', statusPage: '/api/status-pages', monitor: '/api/monitors', test: '/api/tests' })[type],
+  getApiEndpoint: (type: string) => ({ requirement: '/api/requirements', statusPage: '/api/status-pages', monitor: '/api/monitors', test: '/api/tests', onCallSchedule: '/api/on-call/schedules', escalationPolicy: '/api/on-call/policies' })[type],
 }))
 jest.unstable_mockModule('../../utils/validation.js', () => ({
   normalizeTestTypeForApi: (t: string) => (t === 'agent' ? 'agent' : 'browser'), validateScripts: async () => [], validateScriptTypeMatch: () => null, rejectGlobTestRefs: () => {},
@@ -49,6 +53,7 @@ jest.unstable_mockModule('../../utils/managed.js', () => ({
     resolve: (_type: string, ref: string) => {
       if (ref === 'playwright/home.pw.ts') return T1
       if (ref === 'API') return M1
+      if (ref === 'Primary') return S1
       return ref
     },
   }),
@@ -92,6 +97,33 @@ describe('deploy requirements and status pages', () => {
     expect(writes[4].body).toEqual({ name: 'Web', monitorIds: [M1], position: 0 })
     expect(writes[5].body).toEqual({ status: 'published' })
     expect(JSON.stringify(calls)).not.toContain('subdomain')
+  })
+
+  const schedule = { name: 'Primary', timezone: 'UTC', rotation: 'daily', handoffTime: '09:00', memberIds: [T1] }
+  const policy = { name: 'Production', steps: [{ targetType: 'schedule', targetId: 'Primary', waitMinutes: 5 }, { targetType: 'user', targetId: T1, waitMinutes: 10 }] }
+
+  it('creates a schedule before the escalation policy that names it', async () => {
+    local = [{ type: 'escalationPolicy', name: 'Production', definition: policy }, { type: 'onCallSchedule', name: 'Primary', definition: schedule }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    expect(calls).toEqual([
+      { method: 'POST', path: '/api/on-call/schedules', body: schedule },
+      { method: 'POST', path: '/api/on-call/policies', body: { ...policy, steps: [{ ...policy.steps[0], targetId: S1 }, policy.steps[1]] } },
+    ])
+    expect(record).toHaveBeenCalledWith('onCallSchedule', 'Primary', S1, undefined)
+  })
+
+  it('updates a schedule with PATCH', async () => {
+    local = [{ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } }]
+    remote = [{ id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule, handoffTime: '10:00' } }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    expect(calls).toEqual([{ method: 'PATCH', path: `/api/on-call/schedules/${S1}`, body: schedule }])
+  })
+
+  it('stops before any write while on-call is switched off', async () => {
+    local = [{ type: 'tag', name: 'new', definition: { name: 'new' } }, { type: 'onCallSchedule', name: 'Primary', definition: schedule }]
+    get.mockRejectedValueOnce(new ApiRequestError('Not found', 404))
+    await expect(deployCommand.parseAsync(['node', 'deploy', '--force'])).rejects.toThrow('On-call is not switched on')
+    expect(calls).toEqual([])
   })
 
   it('sends the agent type for an agent test instead of browser', async () => {
