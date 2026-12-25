@@ -558,9 +558,47 @@ export async function resolveIncident(
 
   const now = new Date();
   const result = await db.transaction(async (tx) => {
-    // Alert processing locks alert rows before the incident; this locks them after it. Its organization lock keeps the
-    // two from running together, so they cannot deadlock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${actor.organizationId}))`);
+
+    // A passing check never ends these alerts (an expiring certificate), so the person's resolve does. Left firing, they
+    // kept the service degraded for good. A failure that a check does end keeps its state: the check may still be failing.
+    // A later firing reuses the alert row and may have joined another incident, so one that another open incident still
+    // holds is not this incident's to end: the last of them does.
+    // Locked before the incident, as when a source is deleted: the deletion does not take the organization lock.
+    const otherIncident = alias(sreIncidents, "other_incident");
+    const alerts = await tx
+      .select({ id: sreAlertEvents.id })
+      .from(sreAlertEvents)
+      .where(
+        and(
+          eq(sreAlertEvents.organizationId, actor.organizationId),
+          eq(sreAlertEvents.projectId, actor.projectId),
+          eq(sreAlertEvents.status, "firing"),
+          not(recoverableTrigger()!),
+          inArray(
+            sreAlertEvents.id,
+            tx.select({ id: sreIncidentAlerts.alertEventId }).from(sreIncidentAlerts).where(eq(sreIncidentAlerts.incidentId, incidentId)),
+          ),
+          notInArray(
+            sreAlertEvents.id,
+            tx
+              .select({ id: sreIncidentAlerts.alertEventId })
+              .from(sreIncidentAlerts)
+              .innerJoin(otherIncident, eq(otherIncident.id, sreIncidentAlerts.incidentId))
+              .where(
+                and(
+                  eq(otherIncident.organizationId, actor.organizationId),
+                  eq(otherIncident.projectId, actor.projectId),
+                  ne(otherIncident.status, "resolved"),
+                  ne(otherIncident.id, incidentId),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(sreAlertEvents.id)
+      .for("update");
+
     const [updated] = await tx
       .update(sreIncidents)
       .set({
@@ -593,41 +631,12 @@ export async function resolveIncident(
         : null;
     }
 
-    // A passing check never ends these alerts (an expiring certificate), so the person's resolve does. Left firing, they
-    // kept the service degraded for good. A failure that a check does end keeps its state: the check may still be failing.
-    // A later firing reuses the alert row and may have joined another incident, so one that another open incident still
-    // holds is not this incident's to end: the last of them does.
-    const otherIncident = alias(sreIncidents, "other_incident");
-    await tx
-      .update(sreAlertEvents)
-      .set({ status: "resolved", resolvedAt: now })
-      .where(
-        and(
-          eq(sreAlertEvents.organizationId, actor.organizationId),
-          eq(sreAlertEvents.projectId, actor.projectId),
-          eq(sreAlertEvents.status, "firing"),
-          not(recoverableTrigger()!),
-          inArray(
-            sreAlertEvents.id,
-            tx.select({ id: sreIncidentAlerts.alertEventId }).from(sreIncidentAlerts).where(eq(sreIncidentAlerts.incidentId, incidentId)),
-          ),
-          notInArray(
-            sreAlertEvents.id,
-            tx
-              .select({ id: sreIncidentAlerts.alertEventId })
-              .from(sreIncidentAlerts)
-              .innerJoin(otherIncident, eq(otherIncident.id, sreIncidentAlerts.incidentId))
-              .where(
-                and(
-                  eq(otherIncident.organizationId, actor.organizationId),
-                  eq(otherIncident.projectId, actor.projectId),
-                  ne(otherIncident.status, "resolved"),
-                  ne(otherIncident.id, incidentId),
-                ),
-              ),
-          ),
-        ),
-      );
+    if (alerts.length > 0) {
+      await tx
+        .update(sreAlertEvents)
+        .set({ status: "resolved", resolvedAt: now })
+        .where(inArray(sreAlertEvents.id, alerts.map((alert) => alert.id)));
+    }
 
     await tx.insert(sreIncidentTimelineEvents).values({
       incidentId,

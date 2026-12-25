@@ -284,7 +284,7 @@ describe("resolveIncident", () => {
 
   it("treats an already resolved incident as success without notifying again", async () => {
     updateQueue.push([]);
-    selectQueue.push([{ ...ref, status: "resolved" }]);
+    selectQueue.push([], [], [], [{ ...ref, status: "resolved" }]); // its alerts (with two subqueries), then the incident
     expect(await resolveIncident(actor, incidentId, "done")).toMatchObject({ ok: true, changed: false });
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
