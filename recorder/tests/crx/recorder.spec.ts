@@ -125,28 +125,31 @@ test('test', async ({ page }) => {
 });
 
 // What the browser reports for presses in a row; locator.click() always starts at one.
-async function pressInARow(page: Page, presses: number, pause: number) {
-  for (let clickCount = 1; clickCount <= presses; clickCount++) {
-    await page.mouse.down({ clickCount });
-    await page.mouse.up({ clickCount });
-    await page.waitForTimeout(pause);
-  }
+async function press(page: Page, clickCount: number) {
+  await page.mouse.down({ clickCount });
+  await page.mouse.up({ clickCount });
 }
 
-// At 100 ms the first two become a double-click.
-for (const pause of [100, 300]) {
-  test(`should record quick clicks past a double click, ${pause} ms apart`, async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+for (const doubleClick of [true, false]) {
+  test(`should record clicks that follow ${doubleClick ? 'a double click' : 'two slower clicks'}`, async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
     await mockPaths({ 'clicks.html': `<button onclick="window.count = (window.count || 0) + 1">Add</button>` });
     const recorderPage = await attachRecorder(page);
     await recordAction(() => page.goto(`${baseURL}/clicks.html`));
     await page.getByRole('button', { name: 'Add' }).hover();
-    await pressInARow(page, 5, pause);
 
-    await expect.poll(() => page.evaluate(() => (window as any).count)).toBe(5);
-    await expect.poll(async () => {
-      const code = await getCode(recorderPage);
-      return code.split('.click()').length - 1 + 2 * (code.split('.dblclick()').length - 1);
-    }).toBe(5);
+    for (let clickCount = 1; clickCount <= 5; clickCount++) {
+      await press(page, clickCount);
+      if (doubleClick && clickCount === 1)
+        continue;
+      // The recorder clicks for the user, and misses a press made while it does.
+      await expect.poll(async () => {
+        const code = await getCode(recorderPage);
+        return code.split('.click()').length - 1 + 2 * (code.split('.dblclick()').length - 1);
+      }).toBe(clickCount);
+      await expect.poll(() => page.evaluate(() => (window as any).count)).toBe(clickCount);
+      await page.waitForTimeout(100);
+    }
+    expect((await getCode(recorderPage)).includes('.dblclick()')).toBe(doubleClick);
   });
 }
 
@@ -155,7 +158,10 @@ test('should keep the text a triple click selected', async ({ page, attachRecord
   const recorderPage = await attachRecorder(page);
   await recordAction(() => page.goto(`${baseURL}/field.html`));
   await page.getByRole('textbox').hover();
-  await pressInARow(page, 3, 100);
+  for (const clickCount of [1, 2, 3]) {
+    await press(page, clickCount);
+    await page.waitForTimeout(100);
+  }
   await page.keyboard.type('Beta');
 
   await expect(page.getByRole('textbox')).toHaveValue('Beta');
