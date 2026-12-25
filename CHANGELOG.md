@@ -37,6 +37,28 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
+- **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
+- **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
+- **Publish now in project setup.** The status page is published on the first try. It used to end as **Failed**.
+- **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
+- **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
+- **Minutes you are billed for.** Time a run spends waiting for our infrastructure, and a synthetic check our infrastructure lost, are no longer counted.
+- **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
+- **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
+- **Incidents that stayed open.** An incident you opened from an alert now ends when its last check recovers or is deleted. Reminders pause while every check behind the incident is paused.
+- **Ended maintenance.** Moving the start of a repeating window you ended no longer starts it again, and renaming a window no longer skips a repeat that has just begun.
+- **Cut-off AI answers.** When the AI service fails halfway, the app now says so instead of showing the part it got as finished. A failed **AI Create** can no longer empty the editor.
+- **Duplicate imports.** A script that imports the same name twice now gets that reason. It used to say "Validation service error".
+- **Requirement coverage.** Coverage updates when a linked test or job is deleted or a job's tests change, and a test that never ran no longer counts as passed.
+- **Location limits.** A project limited to one location keeps the limit when that location is switched off. It used to change to all locations.
+- **Run charts.** Daily run counts use your own time zone, as the other charts do.
+- **Failed deliveries.** The notification history now shows why a delivery failed.
+- **Webhook subscriptions.** A webhook that still has to be verified is no longer announced as subscribed.
+- **Status page feed.** An outage that is still going on stays in the RSS feed, however many newer updates there are.
+- **Lists.** Priority sorts by importance and incident age by the time shown. On phones, names are no longer cut to a few letters.
+- **Reports.** The full-screen button no longer covers the report's own controls.
+- **Job runs in lists.** A run appears as soon as its job starts, and long queues show every run's status.
 - **Secrets in console output and reports.** The live and stored console output of a run now also hides a secret that a script prints URL-encoded, base64-encoded (also as part of a login header) or with colour codes inside it. The stored summary of a k6 run hides secrets too. Reports now also hide a secret in which Playwright highlights the characters that differ from the expected value.
 - **Far-away targets.** Monitors and webhook alerts no longer fail when a server with both IPv4 and IPv6 addresses takes more than a quarter of a second to accept the connection.
 - **Valid URLs shown as down.** HTTP and website monitors now check addresses that contain `..`, `@`, `data:` or similar in the path or query, or a host such as `localhost.example.com`, instead of always failing them.
