@@ -181,7 +181,7 @@ const initializeBullBoard = async (): Promise<NextBullBoardAdapterState> => {
         displayName: "Status Page Jobs",
       }),
       new BullMQAdapter(getIncidentRenotifyQueue() ?? (await boardOnlyQueue("sre-incident-renotify")), {
-        displayName: "Incident Re-notify",
+        displayName: "Incident Sweep",
       }),
       new BullMQAdapter(getMobilePushQueue() ?? (await boardOnlyQueue(MOBILE_PUSH_QUEUE)), { displayName: "Mobile Alerts" }),
       new BullMQAdapter(await boardOnlyQueue(DELETION_QUEUE), { displayName: "Deletion Purge" }),

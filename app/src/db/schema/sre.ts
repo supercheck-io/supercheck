@@ -453,15 +453,15 @@ export const sreIncidents = pgTable(
     mitigatedAt: timestamp("mitigated_at", { withTimezone: true }),
     resolutionSummary: text("resolution_summary"),
     postmortem: jsonb("postmortem").$type<SrePostmortem>(),
-    /** When the latest unacknowledged reminder was sent (claimed). Cleared on reopen. */
+    /** When the latest unacknowledged reminder was sent (written after the send). Cleared on reopen. */
     renotifiedAt: timestamp("renotified_at", { withTimezone: true }),
-    /** Reminders sent in this open period (the claim counts them). Reset on reopen. */
+    /** Reminders sent in this open period. Reset on reopen. */
     renotifyCount: smallint("renotify_count").notNull().default(0),
     /** Set when a person lowers the severity: no more reminders this open period. */
     renotifyStoppedAt: timestamp("renotify_stopped_at", { withTimezone: true }),
     /** Set once when the escalation step fires (or its target was gone). Reset on reopen. */
     escalatedAt: timestamp("escalated_at", { withTimezone: true }),
-    /** Failed reminder sends in a row, and when the next attempt may be claimed (backoff). Reset on success and reopen. */
+    /** Attempts at the due reminder so far, and until when it is claimed or waits for a retry. Reset on success and reopen. */
     renotifyFailures: smallint("renotify_failures").notNull().default(0),
     renotifyRetryAt: timestamp("renotify_retry_at", { withTimezone: true }),
     /** Same for the escalation step. */
