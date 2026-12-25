@@ -49,6 +49,10 @@ export class RecorderCollection extends EventEmitter {
     this._enabled = enabled;
   }
 
+  isEnabled() {
+    return this._enabled;
+  }
+
   async performAction(actionInContext: actions.ActionInContext) {
     await this._addAction(actionInContext, async () => {
       await performAction(this._pageAliases, actionInContext);

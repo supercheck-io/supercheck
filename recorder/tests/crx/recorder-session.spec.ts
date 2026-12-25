@@ -5,11 +5,11 @@ import { editCode, getCode } from './utils';
 declare function attach(tab: chrome.tabs.Tab, mode?: 'inspecting'): Promise<void>;
 
 // Starts a recording the way the toolbar icon does, in the popup window: the side panel needs a real click.
-async function startFromIcon(extensionServiceWorker: Worker, page: Page) {
+async function startFromIcon(extensionServiceWorker: Worker, page: Page, mode?: 'inspecting') {
   const context = page.context();
   const recorderPagePromise = context.waitForEvent('page', p => p.url().includes('/index.html'));
   await page.bringToFront();
-  await extensionServiceWorker.evaluate(async () => {
+  await extensionServiceWorker.evaluate(async mode => {
     for (let attempt = 0; typeof (globalThis as any).attach !== 'function' && attempt < 200; attempt++)
       await new Promise(resolve => setTimeout(resolve, 50));
     if ((await chrome.storage.sync.get('sidepanel')).sidepanel !== false) {
@@ -18,8 +18,8 @@ async function startFromIcon(extensionServiceWorker: Worker, page: Page) {
     }
     const { id: windowId } = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
     const [tab] = await chrome.tabs.query({ active: true, windowId });
-    await attach(tab);
-  });
+    await attach(tab, mode);
+  }, mode);
   return await recorderPagePromise;
 }
 
@@ -168,6 +168,79 @@ test('should keep edits when the next action is recorded', async ({ page, attach
 
   await recorderPage.getByTitle('Clear', { exact: true }).click();
   await expect.poll(() => getCode(recorderPage)).not.toContain('the form is ready');
+});
+
+test('should define the other tabs after clearing', async ({ page, attachRecorder, recordAction, baseURL, mockPaths }) => {
+  // a mocked path can miss the first request of a new tab, so the tab opens a real file
+  await mockPaths({ 'root.html': `<button onclick="window.open('/input/button.html')">Open</button>` });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/root.html`));
+  const popupPromise = page.waitForEvent('popup');
+  await recordAction(() => page.locator('button').click());
+  const popup = await popupPromise;
+
+  await recorderPage.getByTitle('Clear', { exact: true }).click();
+  const start = [
+    `test('test', async ({ page, context }) => {`,
+    `  await page.goto('${baseURL}/root.html');`,
+    `  const page1 = await context.newPage();`,
+    `  await page1.goto('${baseURL}/input/button.html');`,
+  ];
+  await expect.poll(() => getCode(recorderPage)).toContain([...start, '});'].join('\n'));
+  await popup.locator('button').click();
+  await expect.poll(() => getCode(recorderPage)).toContain([...start, `  await page1.getByRole('button', { name: 'Click me' }).click();`, '});'].join('\n'));
+});
+
+test('should start at the open page after clearing while stopped', async ({ page, attachRecorder, recordAction, baseURL }) => {
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/empty.html`));
+  const record = async (code: string[]) => {
+    await recordButton(recorderPage).click();
+    await expect(page.locator('x-pw-glass').getByTitle('Record', { exact: true })).toHaveClass(/toggled/);
+    await page.locator('textarea').click();
+    await expect.poll(() => getCode(recorderPage)).toBe(code.join('\n'));
+  };
+  const clear = async () => {
+    await recordButton(recorderPage).click();
+    await recorderPage.getByTitle('Clear', { exact: true }).click();
+    await expect.poll(() => getCode(recorderPage)).not.toContain('await page');
+  };
+  const goto = `  await page.goto('${baseURL}/input/textarea.html');`;
+  const click = `  await page.locator('textarea').click();`;
+  const header = `import { test, expect } from '@playwright/test';\n`;
+
+  await clear();
+  await page.goto(`${baseURL}/input/textarea.html`);
+  await record([header, `test('test', async ({ page }) => {`, goto, click, '});']);
+
+  // the test is still empty after its title is edited
+  await clear();
+  await editCode(recorderPage, [header, `test('checkout', async ({ page }) => {`, '});'].join('\n'));
+  // the code is loaded
+  await page.waitForTimeout(1000);
+  await record([header, `test('checkout', async ({ page }) => {`, goto, click, '});']);
+
+  // a test pasted meanwhile has its own start, even with a step the recorder does not know
+  await clear();
+  const pasted = [header, `test('test', async ({ page }) => {`, `  await page.locator('textarea').hover();`];
+  await editCode(recorderPage, [...pasted, '});'].join('\n'));
+  await expect(recorderPage.locator('.source-line-error-widget')).toBeVisible();
+  await record([...pasted, click, '});']);
+
+  // also when recording begins before the editor has loaded it
+  await clear();
+  const complete = [header, `test('test', async ({ page }) => {`, `  await page.goto('${baseURL}/empty.html');`];
+  await editCode(recorderPage, [...complete, '});'].join('\n'));
+  await record([...complete, click, '});']);
+});
+
+test('should start at the open page when recording begins after picking a locator', async ({ context, page, extensionServiceWorker, baseURL }) => {
+  const tabPromise = context.waitForEvent('page', p => p.url() === 'about:blank');
+  const recorderPage = await startFromIcon(extensionServiceWorker, page, 'inspecting');
+  const tab = await tabPromise;
+  await tab.goto(`${baseURL}/input/textarea.html`);
+  await recordButton(recorderPage).click();
+  await expect.poll(() => getCode(recorderPage)).toContain(`  await page.goto('${baseURL}/input/textarea.html');`);
 });
 
 test('should replay in every recording, not only the first', async ({ page, extensionServiceWorker }) => {
