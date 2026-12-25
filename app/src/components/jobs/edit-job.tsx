@@ -41,6 +41,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import TestSelector from "@/components/shared/test-selector";
+import { holdNavigation } from "@/hooks/use-unsaved-navigation-guard";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import CronScheduler from "./cron-scheduler";
 
@@ -657,7 +658,9 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               <div className="flex justify-end space-x-4 mt-6">
                 <Button
                   variant="outline"
-                  onClick={() => router.push("/jobs")}
+                  onClick={() => {
+                    if (!holdNavigation("/jobs")) router.push("/jobs");
+                  }}
                   type="button"
                 >
                   Cancel

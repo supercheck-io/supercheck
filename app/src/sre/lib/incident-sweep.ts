@@ -4,7 +4,7 @@ import { and, eq, gte, isNotNull, isNull, ne, not, or, sql, type SQL } from "dri
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { incidentHasFailingCheck, openedByAlert, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
-import { isMultiLocationMonitor, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
+import { isMultiLocationMonitor, jobRecoveryAt, monitorRecoveryAt, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
@@ -132,6 +132,9 @@ type RecoveryCandidate = {
 // The source's own latest failure: the incident's last alert can belong to another check that joined later.
 const latestFiredAt = sql<string>`max(${sreAlertEvents.firedAt})`;
 
+const recoveryThreshold = (config: typeof monitors.alertConfig | typeof jobs.alertConfig) =>
+  sql`greatest(1, floor((${config}->>'recoveryThreshold')::float))`;
+
 async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
   const monitorRows = await db
     .select({
@@ -155,7 +158,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     )
     .where(
       and(
-        openAutomaticIncident(monitors.alertConfig, "monitor", now, sql`${monitors.lastStatusChangeAt}`),
+        openAutomaticIncident(monitors.alertConfig, "monitor", now, monitorRecoveryAt(recoveryThreshold(monitors.alertConfig))),
         liveMonitor(),
         eq(monitors.status, "up"),
         // Resolving first would leave a reminder that is on its way uncounted; the recovery signal follows it.
@@ -189,7 +192,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     )
     .where(
       and(
-        openAutomaticIncident(jobs.alertConfig, "job", now, sql`(select max(r.completed_at) from ${runs} r where r.job_id = ${jobs.id})`),
+        openAutomaticIncident(jobs.alertConfig, "job", now, jobRecoveryAt(sql`${sreAlertEvents.firedAt}`, recoveryThreshold(jobs.alertConfig))),
         liveJob(),
       ),
     )

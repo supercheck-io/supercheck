@@ -116,6 +116,24 @@ describe("EditJob with unsaved changes", () => {
     return screen.findByPlaceholderText("Enter job name");
   };
 
+  it("lets Cancel stay or discard unsaved edits", async () => {
+    const input = await openForm();
+    fireEvent.change(input, { target: { value: "Edited" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Stay on page" }));
+    expect(input).toHaveValue("Edited");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave page" }));
+    expect(mockRouter.push).toHaveBeenCalledWith("/jobs");
+  });
+
+  it("cancels an unchanged job immediately", async () => {
+    await openForm();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(mockRouter.push).toHaveBeenCalledWith("/jobs");
+  });
+
   it("does not ask after only an API key change, which is already saved", async () => {
     render(<><a href="/elsewhere">Elsewhere</a><EditJob jobId="j1" initialJobData={job} /></>);
     await screen.findByPlaceholderText("Enter job name");

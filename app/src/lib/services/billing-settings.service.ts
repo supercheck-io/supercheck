@@ -165,12 +165,22 @@ class BillingSettingsService {
         .where(eq(billingSettings.organizationId, organizationId)).for("update");
       if (!current) throw new Error("Billing settings are unavailable");
       // Leaving the plan default with a partial edit starts from the plan default, never from "off".
-      if (current.spendingLimitSource !== "custom" && updateData.spendingLimitSource === "custom") {
-        const planCap = await this.getEffectiveSpendingLimit(organizationId, tx);
-        if (planCap.limitCents !== null) {
+      const leavingDefault = current.spendingLimitSource !== "custom" && updateData.spendingLimitSource === "custom";
+      const sent = current.notificationsSentThisPeriod;
+      const legacy = (key: number) => key === -1 || key === -2 || key === -3;
+      const migrateKeys = updateData.spendingLimitSource && sent?.some(legacy);
+      if (leavingDefault || migrateKeys) {
+        const { limitCents } = await this.getEffectiveSpendingLimit(organizationId, tx);
+        if (leavingDefault && limitCents !== null) {
           updateData.enableSpendingLimit ??= true;
-          if (updateData.monthlySpendingLimitCents === undefined) updateData.monthlySpendingLimitCents = planCap.limitCents;
+          if (updateData.monthlySpendingLimitCents === undefined) updateData.monthlySpendingLimitCents = limitCents;
           updateData.hardStopOnLimit ??= true;
+        }
+        // Bind old amount-less warnings to the previous cap before changing it.
+        if (migrateKeys && sent) {
+          updateData.notificationsSentThisPeriod = limitCents
+            ? sent.map((key) => legacy(key) ? key - limitCents * 10 : key)
+            : sent.filter((key) => !legacy(key));
         }
       }
       const enabled = updateData.enableSpendingLimit ?? current.enableSpendingLimit;
@@ -298,9 +308,8 @@ class BillingSettingsService {
         .from(organization).where(eq(organization.id, organizationId)).for("update");
       if (!org || (periodStart !== undefined &&
         org.usagePeriodStart?.getTime() !== periodStart?.getTime())) return;
-      const settings = await tx.query.billingSettings.findFirst({
-        where: eq(billingSettings.organizationId, organizationId),
-      });
+      const [settings] = await tx.select().from(billingSettings)
+        .where(eq(billingSettings.organizationId, organizationId)).for("update");
       if (!settings) return;
 
       // Positive keys identify quota/resource thresholds; negative keys identify
