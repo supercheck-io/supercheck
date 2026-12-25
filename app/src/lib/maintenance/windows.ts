@@ -596,9 +596,12 @@ export async function updateMaintenanceWindow(
   const data = parsed.data;
   // Fields that cannot be edited are ignored, but a body with nothing to change is a mistake.
   if (Object.values(data).every((value) => value === undefined)) return { ok: false, code: "invalid", error: `Nothing to update. Send at least one of: ${Object.keys(windowUpdateSchema.shape).join(", ")}` };
-  const scheduleEdit = Object.keys(scheduleFields).some((key) => data[key as keyof typeof data] !== undefined);
+  const stored = scheduleOf(row);
+  // The dashboard sends the whole schedule with every save, so only a field that differs is an edit of it.
+  const scheduleEdit = (Object.keys(scheduleFields) as (keyof WindowSchedule)[])
+    .some((key) => data[key] !== undefined && JSON.stringify(data[key] ?? null) !== JSON.stringify(stored[key] ?? null));
   if (state === "active" && row.recurrence === "once" && scheduleEdit) return { ok: false, code: "conflict", error: "This window is in progress. End or extend it instead of changing its schedule." };
-  const merged: WindowSchedule = { ...scheduleOf(row), ...Object.fromEntries(Object.entries(data).filter(([key, value]) => key in scheduleFields && value !== undefined)) };
+  const merged: WindowSchedule = { ...stored, ...Object.fromEntries(Object.entries(data).filter(([key, value]) => key in scheduleFields && value !== undefined)) };
   // Days sent for a schedule that does not use them would be dropped silently, so refuse them.
   if (data.weekdays != null && merged.recurrence !== "weekly") return { ok: false, code: "invalid", error: "weekdays need a weekly recurrence", fieldErrors: { weekdays: "weekdays need a weekly recurrence" } };
   if (data.monthDay != null && merged.recurrence !== "monthly") return { ok: false, code: "invalid", error: "monthDay needs a monthly recurrence", fieldErrors: { monthDay: "monthDay needs a monthly recurrence" } };
@@ -617,7 +620,6 @@ export async function updateMaintenanceWindow(
   // Edits apply to future occurrences only: an active occurrence keeps its times, and a window that is not running
   // takes one that has begun only if it began just now ("start now"). Without a schedule change the stored one stays:
   // the scheduler moves it on, also to a repeat that has begun by now.
-  const stored = scheduleOf(row);
   let occurrence: Occurrence | null = row.occurrenceStartsAt && row.occurrenceEndsAt && (state === "active" || !scheduleEdit)
     ? { startsAt: row.occurrenceStartsAt, endsAt: row.occurrenceEndsAt }
     : nextOccurrence(merged, now, new Date(now.getTime() - START_NOW_GRACE_MS - 1));

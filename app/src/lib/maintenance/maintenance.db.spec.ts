@@ -836,12 +836,15 @@ describe("updates", () => {
     expect(await updateMaintenanceWindow(actor, created.window.id, { title: "Renamed" })).toMatchObject({ ok: true, window: { title: "Renamed", state: "active" } });
   });
 
-  it("a rename does not skip a repeat that began before the scheduler moved the series on", async () => {
-    const series = await createMaintenanceWindow(actor, { ...oneOff(-30), recurrence: "daily" }, "api");
+  it.each([false, true])("a rename does not skip a repeat that began before the scheduler moved the series on (unchanged schedule sent too: %s)", async (withSchedule) => {
+    const schedule = { ...oneOff(-30), recurrence: "daily" as const };
+    const series = await createMaintenanceWindow(actor, schedule, "api");
     if (!series.ok) throw new Error(series.error);
     // Still at yesterday's occurrence: the scheduler was down when today's began.
     await client`UPDATE maintenance_windows SET occurrence_starts_at = occurrence_starts_at - interval '1 day', occurrence_ends_at = occurrence_ends_at - interval '1 day' WHERE id = ${series.window.id}`;
-    expect(await updateMaintenanceWindow(actor, series.window.id, { title: "Renamed" })).toMatchObject({ ok: true, window: { title: "Renamed" } });
+    const { recurrence, timezone, localStartTime, durationMinutes, startsOn } = schedule;
+    const sent = withSchedule ? { recurrence, timezone, localStartTime, durationMinutes, startsOn, endsOn: null, weekdays: null, monthDay: null } : {};
+    expect(await updateMaintenanceWindow(actor, series.window.id, { title: "Renamed", ...sent })).toMatchObject({ ok: true, window: { title: "Renamed" } });
     expect(await advanceMaintenanceWindows()).toBe(1);
     expect(await getMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { title: "Renamed", state: "active" } });
   });
