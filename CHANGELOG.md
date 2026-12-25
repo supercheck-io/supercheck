@@ -40,6 +40,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
 - **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
 - **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
+- **Jobs without a description.** You can now edit the schedule, tests and alerts of a job that the CLI or API created without a description.
 - **Publish now in project setup.** The status page is published on the first try. It used to end as **Failed**.
 - **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
 - **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.

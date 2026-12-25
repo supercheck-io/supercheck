@@ -53,8 +53,8 @@ const warning =
   "Job saved, but its schedule could not be registered. Save it again to retry.";
 
 // Walk the edit flow up to a changed form, then click the save button.
-async function saveEditedJob() {
-  render(<EditJob jobId="j1" initialJobData={job} />);
+async function saveEditedJob(initial: Omit<typeof job, "description"> & { description?: string } = job) {
+  render(<EditJob jobId="j1" initialJobData={initial} />);
 
   fireEvent.change(await screen.findByPlaceholderText("Enter job name"), {
     target: { value: "Nightly updated" },
@@ -83,6 +83,12 @@ describe("EditJob save", () => {
       })
     );
     expect(toast.success).toHaveBeenCalled();
+  });
+
+  it("saves a job the API or CLI created without a description", async () => {
+    mockUpdateJob.mockResolvedValue({ success: true, job: {} });
+    await saveEditedJob({ ...job, description: undefined });
+    await waitFor(() => expect(mockUpdateJob).toHaveBeenCalledWith(expect.objectContaining({ name: "Nightly updated", description: "" }), "p1"));
   });
 
   it("sends an Auto incident severity as null, so a stored one is cleared", async () => {
