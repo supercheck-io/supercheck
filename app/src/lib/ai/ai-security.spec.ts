@@ -227,6 +227,18 @@ describe("AISecurityService", () => {
       }
     });
 
+    it("accepts the configured storage over http in production, and nothing else over http", () => {
+      const env = { ...process.env };
+      Object.assign(process.env, { NODE_ENV: "production", S3_ENDPOINT: "http://rustfs:9000" });
+      try {
+        expect(AISecurityService.validateReportUrl("http://rustfs:9000/bucket/file.md")).toBe(true);
+        expect(AISecurityService.validateReportUrl("http://mybucket.s3.amazonaws.com/file.md")).toBe(false);
+        expect(AISecurityService.validateReportUrl("ftp://rustfs:9000/bucket/file.md")).toBe(false);
+      } finally {
+        process.env = env;
+      }
+    });
+
     it("should reject invalid URLs", () => {
       expect(AISecurityService.validateReportUrl("not-a-url")).toBe(false);
       expect(AISecurityService.validateReportUrl("")).toBe(false);
