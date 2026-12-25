@@ -1,8 +1,8 @@
 /** @jest-environment node */
-import { APICallError, RetryError } from "ai";
+import { APICallError, JSONParseError, RetryError, TypeValidationError } from "ai";
 import pino from "pino";
 import { pinoConfig } from "./pino-config";
-import { scrubSerializedError } from "@/lib/log-safe-error";
+import { safeErrorFields, scrubSerializedError } from "@/lib/log-safe-error";
 import { SreAgentIncompleteResponseError } from "@/sre/lib/agent-runner";
 
 function capturedLogger() {
@@ -141,6 +141,27 @@ describe("AI errors", () => {
     expect(line).not.toContain("THE PROMPT");
     expect(line).not.toContain("THE RESPONSE");
     expect(line).toContain('"statusCode":400');
+  });
+
+  // The SDK quotes what it could not read in the message. That text may look like a stack trace.
+  const page = "<html>THE RESPONSE\n    at line (page.html:1)\nMORE OF THE RESPONSE</html>";
+  const unreadable = () => {
+    try {
+      return JSON.parse(page);
+    } catch (cause) {
+      return new JSONParseError({ text: page, cause });
+    }
+  };
+  it.each([
+    ["text that is not JSON", unreadable],
+    ["JSON of the wrong shape", () => new TypeValidationError({ value: { reply: page }, cause: new Error("expected a string"), context: { field: "choices" } })],
+    ["the call that got it", () => new APICallError({ message: "Invalid JSON response", url: "https://ai.example.com", requestBodyValues: {}, statusCode: 200, responseBody: page, cause: unreadable() })],
+  ])("keep a response the SDK could not read out of the log: %s", (_name, make) => {
+    const { logger, lines } = capturedLogger();
+    logger.warn({ err: make(), fields: safeErrorFields(make()) }, "brief failed");
+
+    expect(JSON.stringify(lines[0])).not.toContain("THE RESPONSE");
+    expect(lines[0].err).toMatchObject({ message: expect.stringMatching(/(JSON parsing|Type validation) failed.*: \[redacted\]$/) });
   });
 });
 

@@ -99,31 +99,37 @@ const STRIP_TIME_MODIFIER =
 const STRIP_LEGACY_TIME_MODIFIER =
   /\b(?:(?:start|end)?(?:days|hours|minutes|months)ago|searchtimespan(?:days|hours|minutes|months)|(?:start|end)timeu?)\s*=\s*(?:"\d[^"]*"|\d[^\s)\]|]*)/gi;
 
-const TOKENS = new RegExp(
-  `"(?:[^"\\\\]|\\\\.)*"|[[\\]]|\\|\\s*(?:(?:eval|where)\\b)?|${STRIP_TIME_MODIFIER.source}|${STRIP_LEGACY_TIME_MODIFIER.source}`,
-  'gi',
-);
+// Quoted text and the fields of an eval or where are no time modifiers.
+const KEEP = '"[^"]*"|\\|\\s*(?:eval|where)\\b(?:"[^"]*"|[^"|])*';
+
+function stripTimeModifiers(query: string) {
+  // An escape or a single quote changes where a quote ends, and a subsearch can hand its text and fields to the outer
+  // search as modifiers: with any of these, strip everywhere.
+  const keep = /[\\'[]/.test(query) ? '' : `${KEEP}|`;
+  let stripped = query;
+  let previous: string;
+  // Again until nothing changes: removing one modifier can join the parts of another.
+  do {
+    previous = stripped;
+    for (const modifier of [STRIP_TIME_MODIFIER, STRIP_LEGACY_TIME_MODIFIER]) {
+      stripped = stripped.replace(
+        new RegExp(keep + modifier.source, 'gi'),
+        (part) => (/^["|]/.test(part) ? part : ' '),
+      );
+    }
+  } while (stripped !== previous);
+  return stripped;
+}
 
 export function prepareSpl(query: string) {
   assertReadOnlySpl(query);
-  // Quoted text is no modifier, and neither is a field in a top-level eval or where. In a subsearch such a field still
-  // counts as one: "return" hands it to the outer search.
-  let depth = 0;
-  let expression = false;
-  const stripped = query
-    .replace(TOKENS, (token) => {
-      if (token === '[') depth += 1;
-      else if (token === ']') depth = Math.max(0, depth - 1);
-      else if (token.startsWith('|')) {
-        if (depth === 0) expression = /[a-z]$/i.test(token);
-      } else if (!token.startsWith('"')) {
-        return expression && depth === 0 ? token : ' ';
-      }
-      return token;
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
-  return /^(?:search\b|\|)/i.test(stripped) ? stripped : `search ${stripped}`;
+  const stripped = stripTimeModifiers(query).replace(/\s+/g, ' ').trim();
+  const spl = /^(?:search\b|\|)/i.test(stripped)
+    ? stripped
+    : `search ${stripped}`;
+  // Again: removing a modifier can put a blocked command right after its pipe.
+  assertReadOnlySpl(spl);
+  return spl;
 }
 
 function exportUrl(ctx: ProviderContext) {

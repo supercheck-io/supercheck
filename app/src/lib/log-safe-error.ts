@@ -1,8 +1,13 @@
 import { scrubString } from "@/lib/sentry-scrub";
 
+// The AI SDK quotes a response it could not read in the message. It can hold anything, even stack frames, so drop the rest.
+function dropQuotedResponse(value: string): string {
+  return value.replace(/((?:JSON parsing|Type validation) failed[^\n]*?: )(?:Text|Value): [\s\S]*/, "$1[redacted]");
+}
+
 function text(value: unknown): string {
   try {
-    return scrubString(value instanceof Error ? value.message : String(value));
+    return scrubString(dropQuotedResponse(value instanceof Error ? value.message : String(value)));
   } catch {
     return "[unprintable]"; // a log line must never throw from inside a catch block
   }
@@ -44,6 +49,10 @@ export function scrubSerializedError(serialized: unknown, depth = 0): unknown {
     if ("responseBody" in out) delete out.data;
     delete out.requestBodyValues;
     delete out.responseBody;
+    if (typeof out.name === "string" && out.name.startsWith("AI_")) {
+      delete out.text;
+      delete out.value;
+    }
     for (const key of ["message", "stack"]) {
       if (typeof out[key] === "string") out[key] = scrubStack(out[key] as string);
     }
@@ -60,7 +69,7 @@ export function scrubSerializedError(serialized: unknown, depth = 0): unknown {
 // A stack is message line(s), "    at ..." frames, and for a cause chain "caused by: <message>" lines and their
 // frames. Scrub the message parts, keep the frames.
 function scrubStack(value: string): string {
-  return value
+  return dropQuotedResponse(value)
     .split(/(?=\ncaused by: )/)
     .map((part) => {
       const frames = part.search(/\n\s+at /);
