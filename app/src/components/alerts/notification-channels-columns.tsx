@@ -49,6 +49,7 @@ export function channelUsageText(usage: NotificationChannel["usage"]): string | 
     usage.monitors ? `${usage.monitors} ${usage.monitors === 1 ? "monitor" : "monitors"}` : "",
     usage.jobs ? `${usage.jobs} ${usage.jobs === 1 ? "job" : "jobs"}` : "",
     usage.policy ? "incident policy" : "",
+    usage.onCall ? "on-call policy" : "",
   ].filter(Boolean);
   const text = parts.join(", ");
   return text ? text[0].toUpperCase() + text.slice(1) : undefined;
@@ -119,7 +120,7 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
   {
     id: "usage",
     meta: { label: "Used by" },
-    accessorFn: (channel) => (channel.usage ? channel.usage.monitors + channel.usage.jobs + (channel.usage.policy ? 1 : 0) : 0),
+    accessorFn: (channel) => (channel.usage ? channel.usage.monitors + channel.usage.jobs + (channel.usage.policy ? 1 : 0) + (channel.usage.onCall ? 1 : 0) : 0),
     header: ({ column }) => <DataTableColumnHeader column={column} title="Used by" />,
     cell: ({ row }) => {
       const text = channelUsageText(row.original.usage);
