@@ -59,6 +59,25 @@ describe("website monitor SSL check while creating", () => {
     });
   });
 
+  it.each([
+    ["website", /^Content Validation/],
+    ["http_request", /^Response Content Validation/],
+  ] as const)("expects a typed keyword to be present on a new %s monitor", async (monitorType, section) => {
+    const onSave = jest.fn();
+    mockParams.set("type", monitorType);
+    render(<MonitorForm hideAlerts monitorType={monitorType} onSave={onSave} />);
+
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: section }));
+    fireEvent.change(await screen.findByLabelText("Keyword"), { target: { value: "Welcome" } });
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    mockParams.set("type", "website");
+    expect(onSave.mock.calls[0][0].apiData.config).toMatchObject({ keywordInBody: "Welcome", keywordInBodyShouldBePresent: true });
+  });
+
   it("never saves the SSL check as on for an http:// target", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
