@@ -3,6 +3,7 @@
 process.env.DATABASE_URL = "postgres://u:p@127.0.0.1:1/x";
 
 import { eq, sql } from "drizzle-orm";
+import { PgPreparedQuery } from "drizzle-orm/pg-core";
 import { inspect } from "node:util";
 import { session } from "@/db/schema";
 
@@ -20,5 +21,17 @@ it.each<[string, () => PromiseLike<unknown>]>([
   const error = await query().then(() => undefined, (e: Error & { cause: { code: string } }) => e);
   expect(error?.message).toMatch(/^Failed query: [^]*\$1/);
   expect(error?.cause.code).toBe("ECONNREFUSED");
+  expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("_secret");
+});
+
+it("keeps the value that PostgreSQL names for a duplicate out of the error, and its code and constraint in", async () => {
+  const duplicate = Object.assign(new Error("duplicate key value violates unique constraint"), {
+    code: "23505", constraint_name: "user_email_unique", detail: "Key (email)=(mail_secret) already exists.",
+  });
+  const { queryWithCache } = PgPreparedQuery.prototype as unknown as {
+    queryWithCache: (sql: string, values: unknown[], run: () => Promise<unknown>) => Promise<unknown>;
+  };
+  const error = await queryWithCache("insert into t values ($1)", ["mail_secret"], () => Promise.reject(duplicate)).catch((e: Error) => e);
+  expect(error).toMatchObject({ cause: { code: "23505", constraint_name: "user_email_unique" } });
   expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("_secret");
 });

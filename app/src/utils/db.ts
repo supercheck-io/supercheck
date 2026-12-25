@@ -44,6 +44,8 @@ export const postgresClient = client;
   try {
     return await run();
   } catch (error) {
+    // PostgreSQL's own copy of the values: "Key (email)=(...) already exists."
+    delete (error as { detail?: string }).detail;
     throw new DrizzleQueryError(sql, [], error as Error);
   }
 };
