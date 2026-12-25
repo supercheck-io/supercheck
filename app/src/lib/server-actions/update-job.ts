@@ -443,7 +443,7 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
         try {
           for (const requirementId of await requirementIdsOfTests([...currentTestIds, ...testIds])) await updateCoverageSnapshot(requirementId);
         } catch (coverageError) {
-          console.error(`Error refreshing requirement coverage for job ${validatedData.jobId} (job still saved):`, coverageError);
+          console.error("Error refreshing requirement coverage (job still saved):", validatedData.jobId, coverageError);
         }
       }
 
