@@ -276,6 +276,20 @@ describe('Variable Resolver', () => {
       expect(extractVariableNames(script)).toEqual(['TYPED']);
     });
 
+    it('reads past an unclosed quote or comment in a script that does not parse', () => {
+      expect(extractVariableNames(`it's: x; getVariable("A"); // getVariable("GONE")\n/* getSecret("B")`)).toEqual(['A', 'B']);
+    });
+
+    it.each([
+      ['escaped quotes', '\\"'.repeat(100_000)],
+      ['unclosed comments', '/*a'.repeat(70_000)],
+      ['many different names', Array.from({ length: 40_000 }, (_, i) => `getFile('${i}');`).join('') + ': x'],
+    ])('stays fast on %s', (_name, script) => {
+      const start = performance.now();
+      extractVariableNames(script);
+      expect(performance.now() - start).toBeLessThan(1_500);
+    });
+
     describe('Positive Cases', () => {
       it('should extract getVariable calls', () => {
         const script = `

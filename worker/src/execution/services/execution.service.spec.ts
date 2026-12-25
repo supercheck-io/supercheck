@@ -759,6 +759,35 @@ describe('single Playwright execution outcome', () => {
     );
   });
 
+  it('reads the failure count from output that holds a very long number', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+    };
+    Object.assign(service, {
+      logger: { log: jest.fn(), debug: jest.fn() },
+      containerExecutorService: {
+        resolveWorkerDir: () => Promise.resolve('/worker'),
+        resolveBrowsersPath: () => Promise.resolve('/browsers'),
+      },
+      executeCommandSafely: jest.fn().mockResolvedValue({
+        success: false,
+        stdout: `${'1'.repeat(150_000)}\n  12 failed\n`,
+        stderr: '',
+      }),
+    });
+    const startedAt = Date.now();
+    const { error } = await service.executePlaywrightDirectly(
+      { scriptContent: 'test()', fileName: 'a.spec.ts' },
+      '/tmp/no-report-here',
+      false,
+    );
+    expect(error).toBe('12 failed. See the report for details.');
+    // It took 7 s and blocked every other run on the worker.
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+  });
+
   it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (
@@ -828,6 +857,75 @@ describe('single Playwright execution outcome', () => {
       'two: Error: two broke',
       'three: Error: three broke',
     ]);
+  });
+
+  it('shortens a very long name and error after it hides secrets', async () => {
+    const secret = 'topsecret-value';
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (
+        dir: string,
+        env: Record<string, string>,
+      ) => Promise<string[]>;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 't'.repeat(100_000),
+                tests: [
+                  {
+                    results: [
+                      {
+                        status: 'failed',
+                        error: {
+                          message: `${'x'.repeat(990)}${secret}${'x'.repeat(100_000)}`,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const [reason] = await service.playwrightFailures('/tmp/reports', {
+      SUPERCHECK_SECRETS_B64: Buffer.from(
+        JSON.stringify({ KEY: secret }),
+      ).toString('base64'),
+    });
+    expect(reason.length).toBeLessThan(2_100);
+    expect(reason).not.toContain('topsecret');
+  });
+
+  it('stays fast on many failing tests with a long blank name', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (dir: string) => Promise<string[]>;
+    };
+    const failing = { tests: [{ results: [{ status: 'failed' }] }] };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            suites: [
+              { title: ' '.repeat(1_000_000), specs: Array(200).fill(failing) },
+            ],
+          },
+        ],
+      }),
+    });
+    const start = performance.now();
+    await expect(service.playwrightFailures('/tmp/reports')).resolves.toEqual([
+      'Unnamed test',
+      'Unnamed test',
+      'Unnamed test',
+    ]);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   it('names the first failing test and its error from results.json, without ANSI codes', async () => {

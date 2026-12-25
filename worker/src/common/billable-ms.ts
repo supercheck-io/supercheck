@@ -52,6 +52,9 @@ export function getBillableVirtualUsers(error: unknown): number | undefined {
   return undefined;
 }
 
+/** Even virtual users that do nothing take 0.1 MB each, and a k6 container has 1.5 GB. */
+const MAX_K6_VIRTUAL_USERS = 15_000;
+
 /** Read native k6 progress before bounded console storage truncates it. */
 export function createK6AllocationTracker() {
   let pending = '';
@@ -66,7 +69,7 @@ export function createK6AllocationTracker() {
               /^running \([^)]{1,40}\),\s*\d+\/(\d+) VUs(?:,|$)/.exec(pending);
             if (match) {
               const allocated = Number(match[1]);
-              if (Number.isSafeInteger(allocated))
+              if (allocated <= MAX_K6_VIRTUAL_USERS)
                 maximum = Math.max(maximum ?? 0, allocated);
             }
           }

@@ -22,6 +22,20 @@ describe("sanitizeTestScript", () => {
     const source = "test('status 🚀', async () => {});\n";
     expect(sanitizeTestScript(source)).toBe(source);
   });
+
+  it("stays fast on a long run of blanks or unfinished comments", () => {
+    const start = performance.now();
+    for (const text of [" ".repeat(50_000), "\n".repeat(50_000), "/*# sourceMappingURL=".repeat(50_000)]) {
+      expect(sanitizeTestScript(`${text}x`)).toBe(`${text}x\n`);
+    }
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("removes source map comments in the middle of a script with the blank lines before them", () => {
+    expect(sanitizeTestScript("a;  \n\n \n//# sourceMappingURL=x\nb; /*# sourceMappingURL=y */ c;\t\r\n\n")).toBe(
+      "a;\n\nb;  c;\n",
+    );
+  });
 });
 
 describe("decodeStoredTestScript", () => {
