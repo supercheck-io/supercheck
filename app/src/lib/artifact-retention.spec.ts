@@ -367,6 +367,6 @@ describe("Artifact retention strategies", () => {
     expect(execute).toHaveBeenCalledWith(false, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     // Compare-and-delete release of this run's own token.
     expect(redis.eval).toHaveBeenCalledWith(expect.stringContaining('"del"'), 1, "cleanup:monitor_results:lock", redis.set.mock.calls[0][1]);
-    expect(jest.mocked(Queue).mock.calls[0][1]?.defaultJobOptions?.attempts).toBe(2);
+    expect(jest.mocked(Queue).mock.calls[0][1]).toMatchObject({ defaultJobOptions: { attempts: 2 } });
   });
 });

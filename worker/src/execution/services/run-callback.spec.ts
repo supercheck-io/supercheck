@@ -18,6 +18,7 @@ import {
   RunCallbackBusyError,
   lockRecoverableRunCallbacks,
   canPersistK6Result,
+  closedAsStalled,
 } from './run-callback';
 
 jest.setTimeout(60_000);
@@ -124,6 +125,33 @@ describe.each(engines)('whole callback fencing (%s)', (engine) => {
     }
     expect(await db.select().from(schema.reports)).toHaveLength(1);
   });
+
+  // A customer can delete a run that is still going; that must not make it look like our fault.
+  it.each([
+    ['nothing happened', async () => {}, false],
+    [
+      'recovery closed it',
+      () => db.transaction((tx) => lockRecoverableRunCallbacks(tx, [runId])),
+      true,
+    ],
+    [
+      'the customer deleted it',
+      () => exec(`DELETE FROM runs WHERE id = '${runId}'`),
+      false,
+    ],
+  ])(
+    'tells a run that recovery closed from any other: %s',
+    async (_name, meanwhile: () => Promise<unknown>, expected) => {
+      await withRunCallback(db, runId, async () => {
+        await exec(
+          "UPDATE run_callbacks SET heartbeat_at = now() - interval '3 minutes'",
+        );
+        await meanwhile();
+        expect(await db.transaction(closedAsStalled)).toBe(expected);
+      });
+      expect(await db.transaction(closedAsStalled)).toBe(false);
+    },
+  );
 
   it('keeps the callback error when the cleanup write fails, so an unrecoverable error stays unrecoverable', async () => {
     const flaky = new Proxy(db, {

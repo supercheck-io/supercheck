@@ -198,6 +198,8 @@ export interface K6ExecutionResult {
   durationMs: number;
   /** Container run time evidenced by Kubernetes across all launches; 0 if none started. */
   billableMs?: number;
+  /** When the run ended, before its reservation was settled. */
+  finishedAtMs?: number;
   billingVirtualUsers?: number;
   summary: Record<string, unknown> | null;
   thresholdsPassed: boolean;
