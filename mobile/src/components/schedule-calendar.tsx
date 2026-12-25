@@ -91,6 +91,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
             <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={styles.bars}>
               {weekBars(week).map(({ shift, column, days: length, first, last }) => (
                 <View key={shift.startsAt} style={[styles.slot, { left: `${(column / 7) * 100}%`, width: `${(length / 7) * 100}%`, paddingLeft: first ? 2 : 0, paddingRight: last ? 2 : 0 }]}>
+                  <View style={[styles.under, { backgroundColor: colors.page }]} />
                   <View style={[styles.bar, look(shift), !shift.person && !first && { borderLeftWidth: 0 }, over(shift) && styles.past]}>
                     <Txt kind="badge" color={shift.person ? "text" : "failureText"} numberOfLines={1} maxFontSizeMultiplier={GRID_SCALE}>
                       {length === 1 ? (shift.person ? initials(shift.person.name) : "–") : shift.person?.id === userId ? "You" : (shift.person?.name ?? "Nobody")}
@@ -102,6 +103,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
                 const [short] = day.short;
                 return short ? (
                   <View key={column} style={[styles.slot, { top: BAR + 4, left: `${(column / 7) * 100}%`, width: `${100 / 7}%`, paddingHorizontal: 2 }]}>
+                    <View style={[styles.under, { backgroundColor: colors.page }]} />
                     <View style={[styles.bar, look(short), over(short) && styles.past]}>
                       <Txt kind="badge" color={short.person ? "text" : "failureText"} numberOfLines={1} maxFontSizeMultiplier={GRID_SCALE}>{`${short.person ? initials(short.person.name) : "–"}${day.short.length > 1 ? "+" : ""}`}</Txt>
                     </View>
@@ -168,6 +170,8 @@ const styles = StyleSheet.create({
   number: { minWidth: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   bars: { position: "absolute", top: 41, left: 0, right: 0, height: BAR * 2 + 4 },
   slot: { position: "absolute", top: 0, height: BAR },
+  /** Keeps the shading of the selected day out of the see-through bar colours. */
+  under: { position: "absolute", top: 0, bottom: 0, left: 2, right: 2, borderRadius: 5 },
   bar: { height: BAR, borderRadius: 5, paddingHorizontal: 4, justifyContent: "center", overflow: "hidden" },
   past: { opacity: 0.55 },
   panel: { paddingTop: 16, paddingBottom: 12, gap: 8 },
