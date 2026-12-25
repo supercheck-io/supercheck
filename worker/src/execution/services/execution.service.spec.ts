@@ -859,6 +859,49 @@ describe('single Playwright execution outcome', () => {
     ]);
   });
 
+  it('shortens a very long name and error after it hides secrets', async () => {
+    const secret = 'topsecret-value';
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (
+        dir: string,
+        env: Record<string, string>,
+      ) => Promise<string[]>;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 't'.repeat(100_000),
+                tests: [
+                  {
+                    results: [
+                      {
+                        status: 'failed',
+                        error: {
+                          message: `${'x'.repeat(990)}${secret}${'x'.repeat(100_000)}`,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const [reason] = await service.playwrightFailures('/tmp/reports', {
+      SUPERCHECK_SECRETS_B64: Buffer.from(
+        JSON.stringify({ KEY: secret }),
+      ).toString('base64'),
+    });
+    expect(reason.length).toBeLessThan(2_100);
+    expect(reason).not.toContain('topsecret');
+  });
+
   it('stays fast on many failing tests with a long blank name', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       playwrightFailures: (dir: string) => Promise<string[]>;

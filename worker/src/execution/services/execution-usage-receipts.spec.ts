@@ -324,6 +324,39 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
     expect(state.org.k6VuMinutesUsed).toBe(11);
   });
 
+  it('saves the result and holds the receipt for review when the usage is more than the ledger can hold', async () => {
+    const input = {
+      ...completion,
+      eventType: 'k6_execution' as const,
+      virtualUsers: 1_000_000,
+      durationMs: 60_000,
+    };
+    const persist = jest.fn(persistResult);
+    const service = new UsageTrackerService(database);
+    const logged = jest.spyOn(service['logger'], 'error').mockReturnValue();
+    await service.completeRunWithUsage(input, persist);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('needs a manual review: Usage exceeds'),
+    );
+    await service.trackK6Execution(orgId, 1_000_000, 60_000, { runId });
+    await service.reconcilePendingExecutionUsage();
+    expect(persist).toHaveBeenCalledTimes(1);
+    const state = await snapshot();
+    expect(state.events).toHaveLength(0);
+    expect(state.org.k6VuMinutesUsed).toBe(0);
+    expect(state.receipts).toHaveLength(1);
+    expect(state.receipts[0]).toMatchObject({
+      nextAttemptAt: null,
+      settledAt: null,
+      metadata: {
+        durationMs: 60_000,
+        virtualUsers: 1_000_000,
+        requiresAllocationReconciliation: true,
+      },
+    });
+    expect(Number(state.receipts[0].units)).toBe(0);
+  });
+
   it('holds old-period receipts for review instead of charging the new period', async () => {
     await persistExecutionReceipt(database, completion, persistResult);
     await database

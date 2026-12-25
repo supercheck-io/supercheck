@@ -54,7 +54,7 @@ import { parsePositiveIntEnv } from '../../common/utils/positive-int-env';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 /**
- * More than a real summary holds, about 40,000 checks. The summary is masked, rendered and saved with the run, and the
+ * More than a real summary holds, about 30,000 different checks. The summary is masked, rendered and saved with the run, and the
  * app loads it again, so it must stay smaller than a file that is only read.
  */
 const MAX_SUMMARY_VALUES = 250_000;
@@ -926,10 +926,15 @@ export class K6ExecutionService {
               (text) => redactConsoleText(text, redactionSecrets) ?? '',
             )
           : null) ||
-        execResult.error ||
-        (summaryUnreadable && !timedOut && !interrupted && !execResult.cancelled
+        // 99 is k6's code for crossed thresholds, whose names are in the summary.
+        (summaryUnreadable &&
+        [0, 99].includes(exitCode) &&
+        !timedOut &&
+        !interrupted &&
+        !execResult.cancelled
           ? SUMMARY_UNREADABLE_ERROR
           : null) ||
+        execResult.error ||
         (!summary && !execResult.cancelled && exitCode !== 0
           ? `k6 exited with code ${exitCode} before producing a summary`
           : null);

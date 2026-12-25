@@ -28,6 +28,13 @@ export function parseRunJson(
         throw new Error('The JSON file is nested too deep');
       // ] }
     } else if (byte === 0x5d || byte === 0x7d) depth--;
+    // e E after a digit: the database writes 1e308 out in full.
+    else if (
+      (byte === 0x65 || byte === 0x45) &&
+      file[i - 1] >= 0x30 &&
+      file[i - 1] <= 0x39
+    )
+      values += 20;
   }
   if (values > maxValues) throw new Error('The JSON file has too many entries');
   return JSON.parse(file.toString('utf8')) as unknown;

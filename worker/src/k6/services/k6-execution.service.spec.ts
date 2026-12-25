@@ -2077,7 +2077,7 @@ describe('K6ExecutionService', () => {
     });
 
     /** Runs a script that left this text as its summary.json. */
-    const runWithSummary = async (summary: string | Buffer) => {
+    const runWithSummary = async (summary: string | Buffer, exitCode = 0) => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
       // Earlier tests can leave queued readFile results behind.
@@ -2104,12 +2104,12 @@ describe('K6ExecutionService', () => {
         .spyOn(service, 'allocateDashboardPort' as never)
         .mockResolvedValue(0 as never);
       jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
-        exitCode: 0,
+        exitCode,
         billableMs: 1000,
         billingVirtualUsers: 1,
         stdout: '',
         stderr: '',
-        error: null,
+        error: exitCode ? `Process exited with code ${exitCode}` : null,
         timedOut: false,
         cancelled: false,
       } as never);
@@ -2162,16 +2162,19 @@ describe('K6ExecutionService', () => {
     });
 
     it.each([
-      ['holds too many entries', `[${'0,'.repeat(300_000)}0]`],
+      ['holds too many entries', `{"a":[${'0,'.repeat(300_000)}0]}`],
       ['is too large', JSON.stringify({ a: 'a'.repeat(11 * 1024 * 1024) })],
       ['is no object', '"text"'],
       ['is damaged', '{"metrics":'],
     ])('does not pass a run whose summary.json %s', async (_name, summary) => {
-      expect(await runWithSummary(summary)).toMatchObject({
-        success: false,
-        summary: null,
-        error: expect.stringContaining('summary.json') as unknown,
-      });
+      for (const exitCode of [0, 99])
+        expect(
+          await runWithSummary(Buffer.from(summary), exitCode),
+        ).toMatchObject({
+          success: false,
+          summary: null,
+          error: expect.stringContaining('summary.json') as unknown,
+        });
     });
 
     it('reads a summary.json of the wrong shape as one without metrics', async () => {

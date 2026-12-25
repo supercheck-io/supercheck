@@ -246,6 +246,23 @@ describe('PlaywrightExecutionProcessor', () => {
       );
     });
 
+    it.each([
+      ['test', mockTestTask],
+      ['job', mockJobTask],
+    ])(
+      'does not store the console output of a %s in the queue',
+      async (_name, task) => {
+        expect(await processor.process(createMockJob<any>(task))).toMatchObject(
+          {
+            success: true,
+            reportUrl: expect.any(String) as unknown,
+            stdout: '',
+            stderr: '',
+          },
+        );
+      },
+    );
+
     it('claims the run for the tenant the queue payload carries', async () => {
       await processor.process(createMockJob(mockTestTask));
       expect(mockDbService.claimRunExecution).toHaveBeenCalledWith(

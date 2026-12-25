@@ -35,6 +35,15 @@ describe('parseRunJson', () => {
     );
   });
 
+  it('counts a number with an exponent as many entries, because the database writes out its zeros', () => {
+    expect(() => parseRunJson(Buffer.from('[1e308,5E-324]'), 20)).toThrow(
+      'too many entries',
+    );
+    expect(parseRunJson(Buffer.from('[true,false,"1e308"]'), 5)).toHaveLength(
+      3,
+    );
+  });
+
   it('refuses JSON nested so deep that reading or saving it fails', () => {
     const nest = (depth: number) =>
       `${'{"a":['.repeat(depth / 2)}"]}"${']}'.repeat(depth / 2)}`;

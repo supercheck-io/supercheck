@@ -281,6 +281,13 @@ describe('scrubSecretsFromReportDir', () => {
 });
 
 describe('scrubJson', () => {
+  it('stays fast on many short texts with an escape', () => {
+    const checks = Array.from({ length: 5_000 }, (_, i) => `\u001b[31m${i}`);
+    const start = performance.now();
+    expect(scrubJson(checks, { A: 'token-alpha' })).toEqual(checks);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
   const secrets = { A: 'token-alpha', B: 'token-bravo', C: 'metrics' };
 
   it('keeps every entry whose name differs only in a secret', () => {

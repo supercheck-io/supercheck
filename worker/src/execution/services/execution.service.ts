@@ -121,6 +121,9 @@ interface PlaywrightExecutionResult {
   billableMs?: number; // Container run time evidenced by Kubernetes
 }
 
+/** A job result repeats the failure text for each of its tests, and alerts and the run hold it too. */
+const MAX_FAILURE_TEXT_CHARS = 1_000;
+
 /** The test id in a job's `NNN-<testId>.spec.ts`. Read once per name: a script can write a very long one. */
 const jobTestId = (file: string) =>
   file
@@ -1509,7 +1512,9 @@ export class ExecutionService implements OnModuleDestroy {
           // Name the failing tests and their errors from the report, so `run get` says why without opening it. The
           // summary line is missing when the runner's output could not be read, or only in part.
           // The lookbehind starts one match per number: without it a very long one blocks the worker for minutes.
-          const summary = execResult.stdout?.match(/(?<!\d)(\d+ failed)/)?.[1];
+          const summary = execResult.stdout?.match(
+            /(?<!\d)(\d{1,9} failed)/,
+          )?.[1];
           const failures = await this.playwrightFailures(
             extractedReportsDir,
             runtimeEnvOverrides,
@@ -1905,7 +1910,8 @@ export class ExecutionService implements OnModuleDestroy {
         ? (stripAnsi(redact(text))
             .split('\n')
             .map((line) => line.trim())
-            .find(Boolean) ?? '')
+            .find(Boolean)
+            ?.slice(0, MAX_FAILURE_TEXT_CHARS) ?? '')
         : '';
     try {
       const report = await this.loadPlaywrightReport(extractedReportsDir);

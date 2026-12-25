@@ -226,12 +226,13 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
       const receipt = await this.db.query.executionUsageReceipts.findFirst({
         where: eq(schema.executionUsageReceipts.id, id),
       });
-      if (
-        !receipt ||
-        receipt.settledAt ||
-        receipt.metadata?.requiresAllocationReconciliation === true
-      )
+      if (!receipt || receipt.settledAt) return;
+      if (receipt.metadata?.requiresAllocationReconciliation === true) {
+        this.logger.error(
+          `Execution usage receipt ${id} needs a manual review: ${receipt.lastError}`,
+        );
         return;
+      }
       const k6 = receipt.eventType === 'k6_execution';
       await this.recordUsageEvent(
         receipt.organizationId,
