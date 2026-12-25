@@ -376,17 +376,49 @@ describe("a send that never finishes", () => {
   ] as const)("a slow %s that succeeds after its claim ran out still counts, so it is not repeated for ever", async (_kind, schedule, column) => {
     await policy({ ...schedule, user: randomUUID() });
     const id = await incident();
-    let finish: (sent: boolean) => void = () => undefined;
-    notifyIncidentEvent.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-    const slow = renotifyUnacknowledgedIncidents(at(15));
-    while (notifyIncidentEvent.mock.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    const finish = await slowSend(15);
     // A second replica takes over and is slow too.
     await dieDuringSend(21);
-    finish(true);
-    await slow;
+    await finish(true);
     expect((await row(id))[column]).not.toBeNull();
     expect(await renotifyUnacknowledgedIncidents(at(40))).toBe(0);
     expect(notifyIncidentEvent).toHaveBeenCalledTimes(2);
+  });
+
+  /** Starts a tick whose one send stays open; returns how to finish it. */
+  async function slowSend(minute: number) {
+    const before = notifyIncidentEvent.mock.calls.length;
+    let finish: (sent: boolean) => void = () => undefined;
+    notifyIncidentEvent.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const tick = renotifyUnacknowledgedIncidents(at(minute));
+    while (notifyIncidentEvent.mock.calls.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+    return async (sent: boolean) => {
+      finish(sent);
+      await tick;
+    };
+  }
+
+  it("a slow failure does not free a claim that another replica holds by now", async () => {
+    await policy({ escalate: 30, user: randomUUID() });
+    await incident();
+    const first = await slowSend(30);
+    const second = await slowSend(36);
+    await first(false);
+    // Still held by the second replica: its page must not go out a second time.
+    expect(await renotifyUnacknowledgedIncidents(at(39))).toBe(0);
+    await second(true);
+    expect(sends("escalated")).toHaveLength(2);
+  });
+
+  it("a very late success of one reminder does not undo the next one", async () => {
+    await policy({ first: 15, repeat: 5, max: 3 });
+    const id = await incident();
+    const first = await slowSend(15);
+    await renotifyUnacknowledgedIncidents(at(21));
+    await renotifyUnacknowledgedIncidents(at(27));
+    expect((await row(id)).renotify_count).toBe(2);
+    await first(true);
+    expect((await row(id)).renotify_count).toBe(2);
   });
 
   it("leaves the claim to run out when the outcome cannot be saved, and goes on with the other incidents", async () => {

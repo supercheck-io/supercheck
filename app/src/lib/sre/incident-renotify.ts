@@ -308,7 +308,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
       return !report.skipped;
     }
     if (stats) stats.failed++;
-    if (claim.attempt < MAX_SEND_FAILURES) await release(claim, claim.attempt, new Date(claim.at.getTime() + retryDelayMs(claim.attempt)));
+    if (claim.attempt < MAX_SEND_FAILURES) await release(claim, claim.attempt, new Date(clock().getTime() + retryDelayMs(claim.attempt)));
     // Given up: the page stays used (a later reminder follows the schedule), and the timeline says it never got through.
     else if (await markSent(claim)) await noteOnTimeline(claim.id, { kind: claim.kind, ...message.reminder, reached: 0, failed: true, attempts: MAX_SEND_FAILURES, channels: [], emailed: 0 });
     return false;

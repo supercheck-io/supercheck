@@ -225,6 +225,21 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
     }
   });
 
+  it("counts the wait before a retry from when the send failed, so a slow failure does not go again at once", async () => {
+    jest.useFakeTimers({ now });
+    try {
+      escalationClaims.push([escalation()]);
+      notifyIncidentEvent.mockImplementationOnce(async () => {
+        jest.setSystemTime(now.getTime() + 3 * 60_000);
+        return false;
+      });
+      await renotifyUnacknowledgedIncidents();
+      expect(updates).toEqual([{ escalateFailures: 1, escalateRetryAt: new Date(now.getTime() + 5 * 60_000) }]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("gives up without sending when five attempts never finished", async () => {
     escalationClaims.push([escalation({ attempt: 6 })]);
     const stats = { failed: 0 };
