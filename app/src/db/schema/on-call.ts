@@ -6,7 +6,7 @@
 =================================== */
 
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, jsonb, pgTable, smallint, text, time, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { check, date, index, integer, jsonb, pgTable, smallint, time, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
 import { notificationProviders } from "./notification";
