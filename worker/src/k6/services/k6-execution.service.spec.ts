@@ -611,6 +611,48 @@ describe('K6ExecutionService', () => {
         'Trial load tests are limited to 5 virtual users',
       );
     });
+    it.each([
+      ['a script that does not load', { exitCode: 107 }, 1],
+      ['a refused configuration', { exitCode: 104 }, 1],
+      ['a test aborted in setup()', { exitCode: 108 }, 1],
+      [
+        'a teardown() that failed after a load the live stream missed',
+        { exitCode: 107, stdout: 'running (00m03.0s), 0/20 VUs, 120 complete' },
+        20,
+      ],
+      [
+        'a script error with cut output',
+        { exitCode: 107, stdoutTruncated: true },
+        undefined,
+      ],
+      ['a passed run without evidence', { exitCode: 0 }, undefined],
+      ['a crashed container', { exitCode: 137 }, undefined],
+      ['a cancelled run', { exitCode: 107, cancelled: true }, undefined],
+      ['a timed-out run', { exitCode: 107, timedOut: true }, undefined],
+    ])('reports the virtual users of %s', async (_name, outcome, expected) => {
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        success: false,
+        stdout: '',
+        stderr: '',
+        duration: 1000,
+        billableMs: 1000,
+        timedOut: false,
+        started: true,
+        error: null,
+        ...outcome,
+      });
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-codes',
+        'run-codes-abc',
+        {},
+        60000,
+      );
+      expect(result.billingVirtualUsers).toBe(expected);
+    });
+
     it('passes the cluster-unavailable flag from the container executor through', async () => {
       mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
         success: false,

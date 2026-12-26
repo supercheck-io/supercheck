@@ -59,6 +59,8 @@ import { VariableResolverService } from '../../common/services/variable-resolver
  */
 const MAX_SUMMARY_VALUES = 250_000;
 const MAX_SUMMARY_BYTES = 10 * 1024 * 1024;
+/** k6's codes for a refused configuration, a script error and an aborted test. */
+const K6_EARLY_EXIT_CODES = [104, 107, 108];
 export const SUMMARY_UNREADABLE_ERROR =
   "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.";
 /** A threshold is named after its metric and tags, which can be any text of the script. */
@@ -1291,6 +1293,20 @@ export class K6ExecutionService {
       this.activeK6Runs.delete(uniqueRunId);
 
       const timedOut = containerResult.timedOut;
+
+      // The live stream may have dropped lines; the saved output has them.
+      if (allocation.value() === undefined)
+        allocation.write(`\n${containerResult.stdout}\n`);
+      // These codes also follow a failed teardown(), after the load ran. Only complete output without a progress line
+      // shows that k6 stopped before the load: loading the script and setup() use one virtual user.
+      const stoppedBeforeLoad =
+        K6_EARLY_EXIT_CODES.includes(containerResult.exitCode) &&
+        !containerResult.stdoutTruncated &&
+        !timedOut &&
+        !containerResult.cancelled &&
+        !containerResult.interrupted;
+      const billingVirtualUsers =
+        allocation.value() ?? (stoppedBeforeLoad ? 1 : undefined);
       // A run stopped by a trial limit never counts as passed, even if k6 exited cleanly first.
       const exitCode =
         stopReason && containerResult.exitCode === 0
@@ -1357,7 +1373,7 @@ export class K6ExecutionService {
         clusterUnavailable: containerResult.clusterUnavailable,
         started: containerResult.started,
         billableMs: containerResult.billableMs ?? 0,
-        billingVirtualUsers: allocation.value(),
+        billingVirtualUsers,
         error: redactedError || null,
         timedOut,
       };
