@@ -37,9 +37,10 @@ function notPagedText(why: NotPaged): { text: string; fix?: string } {
     case "opened_before_policy": return { text: `It opened before the policy ${why.policy.name} covered it.` };
     case "severity_not_paged": return { text: `${why.severity.toUpperCase()} incidents don't page anyone in this project.`, fix: "Change severities" };
     case "nobody_reachable": return { text: `No step of ${why.policy?.name ?? "the policy"} reached anyone.`, fix: why.policy ? "Edit the policy" : undefined };
-    case "acknowledged": return { text: "The incident was acknowledged first." };
-    case "resolved": return { text: "The incident was resolved first." };
-    case "severity_lowered": return { text: "Someone lowered its severity first." };
+    // Not "because": it may have been acknowledged long after a page was due.
+    case "acknowledged": return { text: "before the incident was acknowledged." };
+    case "resolved": return { text: "before the incident was resolved." };
+    case "severity_lowered": return { text: "before its severity was lowered." };
     case "too_old": return { text: "Paging doesn't start for an incident that has been open for more than 2 days." };
     case "maintenance": return { text: "Paging waits until the maintenance ends." };
     case "checks_off": return { text: "Paging waits while every check behind this incident is paused or deleted." };
@@ -57,7 +58,7 @@ function NotPagedLine({ why, canConfigure }: { why: NotPaged; canConfigure: bool
   const lead = !waiting(why) && why.reason !== "nobody_reachable";
   return (
     <p className="break-words text-sm text-muted-foreground" data-testid="not-paged">
-      {lead && <span className="font-medium text-foreground">Nobody was paged. </span>}
+      {lead && <span className="font-medium text-foreground">Nobody was paged{text.startsWith("before") ? " " : ". "}</span>}
       {text}
       {fix && canConfigure && <> <Link href="/on-call?tab=policies" className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{fix}</Link></>}
     </p>

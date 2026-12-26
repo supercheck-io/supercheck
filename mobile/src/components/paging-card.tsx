@@ -15,7 +15,9 @@ export function PagingCard({ id, userId, canUpdate, needsSomeone }: { id: string
   const colors = useColors();
   const toast = useToast();
   const now = useNow();
-  const { paging, notPaged } = usePaging(id, needsSomeone).data ?? {};
+  const data = usePaging(id, needsSomeone).data;
+  const paging = data?.paging;
+  const notPaged = data?.notPaged;
   const pass = usePassPage(id);
   const [choosing, setChoosing] = useState(false);
   const why = notPaged ? notPagedText(notPaged) : "";

@@ -193,7 +193,7 @@ export const usePaging = (id: string, live: boolean) => {
     queryKey: ["project", projectId, "incident", id, "paging", live],
     // Without on-call in this organization the server does not know the address.
     queryFn: ({ signal }) => api<{ paging: Paging | null; notPaged?: NotPaged | null }>(incidentPath(id, "paging"), { projectId, signal }).catch((error: unknown) => {
-      if (error instanceof ApiError && error.status === 404) return { paging: null };
+      if (error instanceof ApiError && error.status === 404) return { paging: null, notPaged: null };
       throw error;
     }),
     enabled: Boolean(projectId),

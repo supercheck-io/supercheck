@@ -71,9 +71,9 @@ export function notPagedText({ reason, severity, policy }: NotPaged): string {
     case "opened_before_policy": return `Nobody was paged. It opened before the policy ${policy?.name} covered it.`;
     case "severity_not_paged": return `Nobody was paged. ${severity?.toUpperCase()} incidents don't page anyone in this project.`;
     case "nobody_reachable": return `No step of ${policy?.name ?? "the policy"} reached anyone.`;
-    case "acknowledged": return "Nobody was paged. The incident was acknowledged first.";
-    case "resolved": return "Nobody was paged. The incident was resolved first.";
-    case "severity_lowered": return "Nobody was paged. Someone lowered its severity first.";
+    case "acknowledged": return "Nobody was paged before the incident was acknowledged.";
+    case "resolved": return "Nobody was paged before the incident was resolved.";
+    case "severity_lowered": return "Nobody was paged before its severity was lowered.";
     case "too_old": return "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days.";
     case "maintenance": return "Nobody has been paged yet. Paging waits until the maintenance ends.";
     case "checks_off": return "Nobody has been paged yet. Paging waits while every check behind this incident is paused or deleted.";

@@ -520,9 +520,9 @@ describe("incident paging", () => {
     [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident.", "Set up a policy"],
     [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project.", "Change severities"],
     [{ reason: "opened_before_policy", policy: production }, "Nobody was paged. It opened before the policy Production covered it.", null],
-    [{ reason: "acknowledged" }, "Nobody was paged. The incident was acknowledged first.", null],
-    [{ reason: "resolved" }, "Nobody was paged. The incident was resolved first.", null],
-    [{ reason: "severity_lowered" }, "Nobody was paged. Someone lowered its severity first.", null],
+    [{ reason: "acknowledged" }, "Nobody was paged before the incident was acknowledged.", null],
+    [{ reason: "resolved" }, "Nobody was paged before the incident was resolved.", null],
+    [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered.", null],
     [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days.", null],
   ])("says that nobody was paged: %j", async (why, text, fix) => {
     answer(null, why);
@@ -578,7 +578,7 @@ describe("incident paging", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     answer(null, { reason: "acknowledged" });
     rerender(view(false));
-    expect(await screen.findByText("The incident was acknowledged first.", { exact: false })).toBeInTheDocument();
+    expect(await screen.findByText("before the incident was acknowledged.", { exact: false })).toBeInTheDocument();
   });
 
   it("says so when the next step is due, and when every step was tried", () => {

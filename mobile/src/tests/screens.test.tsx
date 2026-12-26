@@ -678,7 +678,7 @@ describe("On-call on the phone", () => {
     [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident."],
     [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project."],
     [{ reason: "opened_before_policy", policy: { name: "Production" } }, "Nobody was paged. It opened before the policy Production covered it."],
-    [{ reason: "severity_lowered" }, "Nobody was paged. Someone lowered its severity first."],
+    [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered."],
     [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days."],
   ])("says why nobody was paged: %j", async (notPaged, text) => {
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging: null, notPaged } });
@@ -690,11 +690,11 @@ describe("On-call on the phone", () => {
   it("says why nobody was paged once the incident is acknowledged or resolved too", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "acknowledged" } } });
     const view = await show(<IncidentScreen />);
-    expect(await screen.findByText("Nobody was paged. The incident was acknowledged first.")).toBeTruthy();
+    expect(await screen.findByText("Nobody was paged before the incident was acknowledged.")).toBeTruthy();
     await view.unmount();
-    serve(ALL, { "/api/mobile/incidents/i1": incident({ status: "resolved", displayStatus: "resolved", resolvedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "resolved" } } });
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "resolved", resolvedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "resolved" } } });
     await show(<IncidentScreen />);
-    expect(await screen.findByText("Nobody was paged. The incident was resolved first.")).toBeTruthy();
+    expect(await screen.findByText("Nobody was paged before the incident was resolved.")).toBeTruthy();
   });
 
   it("says why the first page waits or reached nobody, and nothing for a reason it does not know", async () => {
