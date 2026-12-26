@@ -114,3 +114,16 @@ it("keeps the schedule name of a shift off the lock screen when details are hidd
   expect(JSON.stringify(hidden)).not.toContain("Acme");
   expect(hidden.title).toBe("You are on call now");
 });
+
+it("shows a group as one notification that opens the list and answers for nobody", () => {
+  const page = { ...incident, event: "paged" };
+  const several = buildPushMessage(device, page, noon, { count: 10, tag: "first", quiet: false });
+  expect(several).toMatchObject({ data: { kind: "on_call" }, tag: "incident-first", collapseId: "incident-first", channelId: "page" });
+  expect(several.title).toMatch(/, and 9 more$/);
+  expect(several.categoryId).toBeUndefined();
+  expect(buildPushMessage(device, page, noon, { count: 1, tag: "first", quiet: false })).toMatchObject({ categoryId: "incident", data: { targetId: page.targetId } });
+  const joined = buildPushMessage(device, page, noon, { count: 2, tag: "first", quiet: true });
+  expect(joined).toMatchObject({ channelId: "quiet", interruptionLevel: "passive" });
+  expect(joined.sound).toBeUndefined();
+  expect(buildPushMessage({ ...device, hideDetails: true }, page, noon, { count: 10, tag: "first", quiet: false }).title).toBe("10 incidents need a look");
+});

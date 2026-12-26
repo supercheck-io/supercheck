@@ -167,7 +167,7 @@ export const onCallDeliveries = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }),
     /** When a page on a phone rings again, as long as its step lasts. Null once the phone was told that nobody is needed any more. */
     ringAt: timestamp("ring_at", { withTimezone: true }),
-    /** The page this one was sent with, without a sound of its own. Null when it sounded itself. Not a foreign key: old messages are deleted by age. */
+    /** The page this one went out with. It had no sound of its own, unless it is more severe than that one: then it sounded and continued its group. Not a foreign key: old messages are deleted by age. */
     joinedId: uuid("joined_id"),
     /** How severe the incident was when this page went out, so a rise can sound again. */
     severity: varchar("severity", { length: 10 }).$type<"sev1" | "sev2" | "sev3" | "sev4">(),

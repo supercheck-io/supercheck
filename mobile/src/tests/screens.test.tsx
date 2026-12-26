@@ -525,6 +525,39 @@ describe("On-call on the phone", () => {
     expect(Math.abs(Date.parse(body.startsAt) - Date.now())).toBeLessThan(60_000);
   });
 
+  it("acknowledges all the incidents it shows, each in its own project, and names one that was refused", async () => {
+    const waiting = [
+      { id: "i1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } },
+      { id: "i2", number: 2, title: "Payments failing", severity: "sev2", project: { id: "p2", name: "Billing" } },
+    ];
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    const answer = fetchMock.getMockImplementation()!;
+    const projects: string[] = [];
+    fetchMock.mockImplementation(async (url: string, options: { method: string; headers?: Record<string, string> }) => {
+      if (options.method === "GET") return answer(url, options);
+      projects.push(JSON.stringify(options.headers));
+      await answer(url, options);
+      return url.includes("i2") ? { ok: false, status: 404, text: async () => JSON.stringify({ error: "Incident not found" }) } : { ok: true, status: 200, text: async () => "{}" };
+    });
+
+    await show(<OnCallScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge all" }));
+    expect(await screen.findByText("Not acknowledged: #2. Open it and try again.")).toBeTruthy();
+    expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge", "/api/sre/incidents/i2/acknowledge"]);
+    expect(projects[0]).toContain("p1");
+    expect(projects[1]).toContain("p2");
+  });
+
+  it("offers no Acknowledge all for a single incident", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
+
+    await show(<OnCallScreen />);
+
+    expect(await screen.findByText("Waiting for you: Checkout fails")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge all" })).toBeNull();
+  });
+
   it("marks who can only be paged by email when handing a shift over", async () => {
     serve(ALL, {
       "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] },

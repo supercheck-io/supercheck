@@ -1,10 +1,11 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { PhoneCall } from "@/components/icons";
 import { Screen } from "@/components/screen";
+import { useToast } from "@/components/toast";
 import { Button, Dot, Empty, Heading, List, Row, Txt } from "@/components/ui";
 import { WaitingList } from "@/components/waiting-list";
 import { shiftRange, shiftTime } from "@/lib/format";
@@ -21,6 +22,7 @@ export default function OnCallScreen() {
   const router = useRouter();
   const query = useOnCall();
   const acknowledge = useAcknowledgeAll();
+  const toast = useToast();
   const { me } = useProject();
   const phone = usePhone();
   const now = useNow(30_000);
@@ -42,9 +44,7 @@ export default function OnCallScreen() {
           <WaitingList waiting={data.waiting} />
           {data.waiting.length > 1 ? (
             <Button label="Acknowledge all" busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
-              onSuccess: (failed) => {
-                if (failed.length) Alert.alert("Could not acknowledge", failed.join(", "));
-              },
+              onSuccess: (failed) => failed.length ? toast.warn(`Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`) : toast.done("Acknowledged. Reminders stop."),
             })} />
           ) : null}
         </View>

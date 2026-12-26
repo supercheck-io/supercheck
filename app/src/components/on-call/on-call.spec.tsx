@@ -423,12 +423,13 @@ describe("severities of the organization", () => {
 describe("page log", () => {
   it("lists pages with their result and the numbers", async () => {
     replies["/api/on-call/pages?limit=200"] = {
-      pages: [page({ incident: { id: "i-1", number: 12, title: "Checkout is down" } }), page({ id: "d-2", status: "failed", kind: "fallback", person: me })],
+      pages: [page({ incident: { id: "i-1", number: 12, title: "Checkout is down" } }), page({ id: "d-2", status: "failed", kind: "fallback", person: me }), page({ id: "d-3", joinedIncidentNumber: 12 })],
       stats: { acknowledged: 3, medianAcknowledgeMinutes: 4.4, people: [{ ...sam, pages: 5, nightPages: 2 }] },
     };
     show(<PageLogPanel header={() => null} />);
     expect(await screen.findByRole("link", { name: "#12 Checkout is down" })).toHaveAttribute("href", "/incidents/i-1");
     expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("Sent together with #12")).toBeInTheDocument();
     expect(screen.getByText("4 min")).toBeInTheDocument();
     expect(screen.getByText("Pages per person: Sam 5 (2 at night)")).toBeInTheDocument();
   });
@@ -455,6 +456,16 @@ describe("incident paging", () => {
     expect(within(await screen.findByTestId("incident-paging")).getByText("Sam")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Paging has stopped.");
+  });
+
+  it("lists the incidents paged together with this one while it needs someone", async () => {
+    answer(paging({ others: [{ id: "i-2", number: 13, title: "Payments failing" }] }));
+    const { unmount } = card();
+    expect(await screen.findByRole("link", { name: "#13 Payments failing" })).toHaveAttribute("href", "/incidents/i-2");
+    unmount();
+    card({ needsSomeone: false });
+    await screen.findByTestId("incident-paging");
+    expect(screen.queryByText("You were also paged for")).toBeNull();
   });
 
   it("a reader sees who is paged without the actions", async () => {

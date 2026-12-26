@@ -177,6 +177,7 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
 
 const incidentPath = (id: string, action: string) => `/api/sre/incidents/${encodeURIComponent(id)}/${action}`;
 
+/** Acknowledges the incidents on screen one by one, never "everything open". Resolves to the ones that were refused. */
 export function useAcknowledgeAll() {
   const client = useQueryClient();
   return useMutation({

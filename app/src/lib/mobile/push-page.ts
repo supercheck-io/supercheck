@@ -28,16 +28,15 @@ export async function phonesOf(scope: { organizationId: string; projectId: strin
 }
 
 /** One row under Alerts per page, however often it rings. */
-export async function listPage(userId: string, dedupeKey: string, alert: AlertContent): Promise<string | undefined> {
-  const mine = and(eq(mobileAlerts.userId, userId), eq(mobileAlerts.dedupeKey, dedupeKey));
-  await db.insert(mobileAlerts).values({ ...alert, title: alertLine(alert.title, 200), body: alertLine(alert.body, 500), userId, dedupeKey })
+export async function listPages(userId: string, pages: { key: string; alert: AlertContent }[]): Promise<string[]> {
+  await db.insert(mobileAlerts).values(pages.map(({ key, alert }) => ({ ...alert, title: alertLine(alert.title, 200), body: alertLine(alert.body, 500), userId, dedupeKey: key })))
     .onConflictDoNothing({ target: [mobileAlerts.userId, mobileAlerts.dedupeKey] });
-  const [row] = await db.select({ id: mobileAlerts.id }).from(mobileAlerts).where(mine).limit(1);
-  return row?.id;
+  const rows = await db.select({ id: mobileAlerts.id }).from(mobileAlerts).where(and(eq(mobileAlerts.userId, userId), inArray(mobileAlerts.dedupeKey, pages.map(({ key }) => key))));
+  return rows.map((row) => row.id);
 }
 
 /** True when a phone took it, false when none is left that can. Throws when trying again may help. */
-export async function sendToPhones(phones: Phone[], build: (phone: Phone) => PushMessage, about: { alertId?: string; onCallId?: string } = {}): Promise<boolean> {
+export async function sendToPhones(phones: Phone[], build: (phone: Phone) => PushMessage, about: { alertIds?: string[]; onCallId?: string } = {}): Promise<boolean> {
   if (!phones.length) return false;
   const tickets = await sendPushMessages(phones.map(build));
   const accepted: SentTicket[] = [];
@@ -57,16 +56,16 @@ export async function sendToPhones(phones: Phone[], build: (phone: Phone) => Pus
   }
   const now = new Date();
   await db.update(mobileDevices).set({ lastPushAt: now }).where(inArray(mobileDevices.id, accepted.map((row) => row.deviceId)));
-  const { alertId, onCallId } = about;
+  const { alertIds, onCallId } = about;
   if (onCallId) {
     const { scheduleReceiptCheck } = await import("@/lib/mobile/push-queue");
     await scheduleReceiptCheck(accepted.map((row) => ({ ...row, onCallId })));
   }
-  if (alertId) {
+  if (alertIds?.length) {
     // The newest ticket of each phone: its receipt says whether the phone is still there.
-    await db.insert(mobileDeliveries).values(accepted.map((row) => ({ alertId, ...row, sentAt: now })))
+    await db.insert(mobileDeliveries).values(alertIds.flatMap((alertId) => accepted.map((row) => ({ alertId, ...row, sentAt: now }))))
       .onConflictDoUpdate({ target: [mobileDeliveries.alertId, mobileDeliveries.deviceId], set: { sentAt: now, ticketId: sql`excluded.ticket_id`, tokenHash: sql`excluded.token_hash` } });
-    await db.update(mobileAlerts).set({ pushedAt: now }).where(eq(mobileAlerts.id, alertId));
+    await db.update(mobileAlerts).set({ pushedAt: now }).where(inArray(mobileAlerts.id, alertIds));
   }
   return true;
 }

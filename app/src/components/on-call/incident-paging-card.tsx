@@ -87,11 +87,13 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
       <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
         <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : "Paging has stopped."}</p>
         {needsSomeone && paging.others?.length ? (
-          <div className="space-y-1 text-sm">
-            <p className="text-muted-foreground">Also waiting for you</p>
-            {paging.others.map((other) => (
-              <Link key={other.id} href={`/incidents/${other.id}`} className="block truncate hover:underline">#{other.number} {other.title}</Link>
-            ))}
+          <div className="space-y-1.5 text-sm">
+            <p className="text-muted-foreground">You were also paged for</p>
+            <ul className="space-y-1">
+              {paging.others.map((other) => (
+                <li key={other.id}><Link href={`/incidents/${other.id}`} className="block truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={other.title}>#{other.number} {other.title}</Link></li>
+              ))}
+            </ul>
           </div>
         ) : null}
         {pages.length > 0 && (

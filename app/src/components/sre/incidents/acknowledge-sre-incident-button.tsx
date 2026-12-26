@@ -18,51 +18,45 @@ import {
 export function AcknowledgeSreIncidentButton({ incidentId, number }: { incidentId: string; number: number }) {
   const { projectId } = useProjectContext();
   const queryClient = useQueryClient();
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<"one" | "all" | null>(null);
+  // The ones the Paging card lists, so this never answers for an incident the person did not see.
+  const others = useIncidentPaging(incidentId, { enabled: true, live: true }).data?.paging?.others ?? [];
 
-  const { data } = useIncidentPaging(incidentId, { enabled: true, live: true });
-  const group = [{ id: incidentId, number }, ...(data?.paging?.others ?? [])].slice(0, 50);
-
-  const acknowledgeAll = async () => {
-    setPending(true);
+  const acknowledge = async (which: "one" | "all", incidents: { id: string; number: number }[]) => {
+    setPending(which);
     const failed: string[] = [];
-    for (const item of group) {
-      const result = await acknowledgeSreIncident({ incidentId: item.id }).catch(() => null);
-      if (!result?.success) failed.push(`#${item.number}`);
+    let done = "";
+    for (const incident of incidents) {
+      const result = await acknowledgeSreIncident({ incidentId: incident.id }).catch(() => null);
+      if (result?.success) done = result.message;
+      else failed.push(which === "one" ? (result?.error ?? "Failed to acknowledge incident") : `#${incident.number}`);
     }
-    setPending(false);
-    if (failed.length) toast.error(`Could not acknowledge ${failed.join(", ")}`);
-    else toast.success("All incidents acknowledged");
-    await Promise.all([
-      [...ON_CALL_QUERY_KEY, projectId], getSreIncidentsQueryKey(projectId),
-      ...group.flatMap(({ id }) => [getSreIncidentDetailQueryKey(projectId, id), getSreIncidentTimelineQueryKey(projectId, id)]),
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-  };
-
-  const acknowledge = async () => {
-    setPending(true);
-    const result = await acknowledgeSreIncident({ incidentId }).catch(() => null).finally(() => setPending(false));
-    if (!result?.success) {
-      toast.error(result?.error ?? "Failed to acknowledge incident");
-      return;
-    }
-    toast.success(result.message);
+    setPending(null);
+    if (failed.length) toast.error(which === "one" ? failed[0] : `Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`);
+    else toast.success(which === "one" ? done : `${incidents.length} incidents acknowledged`);
+    if (!done) return;
     await Promise.allSettled(
       [
-        getSreIncidentDetailQueryKey(projectId, incidentId),
-        getSreIncidentTimelineQueryKey(projectId, incidentId),
+        ...incidents.flatMap(({ id }) => [getSreIncidentDetailQueryKey(projectId, id), getSreIncidentTimelineQueryKey(projectId, id)]),
         getSreIncidentsQueryKey(projectId),
+        [...ON_CALL_QUERY_KEY, projectId],
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
   };
 
+  const self = { id: incidentId, number };
   return (
     <>
-    <Button size="sm" onClick={acknowledge} disabled={pending}>
-      {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
-      Acknowledge
-    </Button>
-    {group.length > 1 && <Button size="sm" variant="outline" onClick={acknowledgeAll} disabled={pending}>Acknowledge all ({group.length})</Button>}
+      <Button size="sm" onClick={() => void acknowledge("one", [self])} disabled={pending !== null}>
+        {pending === "one" ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
+        Acknowledge
+      </Button>
+      {others.length > 0 && (
+        <Button size="sm" variant="outline" onClick={() => void acknowledge("all", [self, ...others])} disabled={pending !== null}>
+          {pending === "all" ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
+          Acknowledge all ({others.length + 1})
+        </Button>
+      )}
     </>
   );
 }

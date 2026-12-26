@@ -18508,6 +18508,10 @@ components:
             - integer
             - "null"
           description: 1 is the first step. Null when no step was taken.
+        joinedIncidentNumber:
+          type: integer
+          description: Number of the incident whose page this one was sent together with.
+            Only set when it had no message or sound of its own.
         reason:
           type: string
           description: Why paging stopped. No message was sent for this entry.
@@ -18568,6 +18572,24 @@ components:
             - stopped
         position:
           type: integer
+        others:
+          type: array
+          description: Open incidents you were paged for together with this one. Left out
+            when there are none.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              number:
+                type: integer
+              title:
+                type: string
+            required:
+              - id
+              - number
+              - title
         pagedNow:
           anyOf:
             - $ref: "#/components/schemas/OnCallPage"

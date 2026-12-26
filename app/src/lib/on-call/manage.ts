@@ -629,8 +629,9 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
 }
 
 export type PageView = {
-  joinedIncidentNumber?: number;
   id: string; kind: string; method: string | null; status: string; at: Date; sentAt: Date | null;
+  /** The incident whose page this one was sent together with. */
+  joinedIncidentNumber?: number;
   reason?: string;
   /** 1 is the first step. Null when no step was taken. */
   step: number | null;
@@ -640,10 +641,9 @@ export type PageView = {
 
 async function pages(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> {
   const rows = await db.select({
-    joinedIncidentNumber: sql<number | null>`(SELECT i.incident_number FROM on_call_deliveries d
-      JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
-      WHERE d.id = ${onCallDeliveries.joinedId} AND d.project_id = ${onCallDeliveries.projectId}
-        AND d.user_id = ${onCallDeliveries.userId} AND d.method = ${onCallDeliveries.method})`,
+    // A more severe page sounded itself, also when it continued a group.
+    joinedIncidentNumber: sql<number | null>`(SELECT i.incident_number FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
+      WHERE d.id = ${onCallDeliveries.joinedId} AND ${onCallDeliveries.severity} >= d.severity)`,
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title,
@@ -701,6 +701,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
 }
 
 export type IncidentPaging = {
+  /** Open incidents the reader was paged for together with this one. */
   others?: { id: string; number: number; title: string }[];
   status: string;
   /** Send this back to move on: it stops a second click from skipping a step. */
@@ -740,9 +741,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
-  const mine = list.find((page) => page.kind === "page" && page.person?.id === actor.userId && page.method === "push" && page.status === "sent")
-    ?? list.find((page) => page.kind === "page" && page.person?.id === actor.userId && page.method === "email" && ["pending", "sent"].includes(page.status));
-  const others = mine ? await otherIncidents({ ...scopeOf(actor), userId: actor.userId, method: mine.method === "push" ? "push" : "email" }, run.id) : [];
+  const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
   return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list, ...(others.length ? { others } : {}) } };
 }
 
