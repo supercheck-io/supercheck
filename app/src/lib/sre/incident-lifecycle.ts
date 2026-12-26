@@ -448,9 +448,11 @@ export async function clearUnassignableOwners(
   return cleared;
 }
 
+/** `runId`: the page run the person saw. An incident that opened again since needs an answer of its own. */
 export async function acknowledgeIncident(
   actor: IncidentActor,
   incidentId: string,
+  runId?: string,
 ): Promise<
   LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean }>
 > {
@@ -476,6 +478,7 @@ export async function acknowledgeIncident(
           scope(actor, incidentId),
           isNull(sreIncidents.acknowledgedAt),
           ne(sreIncidents.status, "resolved"),
+          runId ? sql`EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = ${runId}::uuid AND r.incident_id = ${sreIncidents.id} AND r.opened_at = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))` : undefined,
         ),
       )
       .returning({
@@ -526,6 +529,7 @@ export async function acknowledgeIncident(
     if (existing.status === "resolved") {
       return { ok: false, code: "conflict", error: "Incident is already resolved" };
     }
+    if (!existing.acknowledgedAt) return { ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" };
     return { ok: true, incident: existing, changed: false, autoAssigned: false };
   }
 

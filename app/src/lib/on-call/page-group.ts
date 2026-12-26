@@ -4,7 +4,7 @@
  * was quiet, a more severe one sounded and continued the group. A group is the run of its first page: that is one incident
  * in one open period, so a later step stays in it and an incident that was opened again does not.
  */
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries as deliveries, onCallRuns, sreIncidents } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -15,7 +15,7 @@ import { runOpen, runStillNeeded, stepStillRuns } from "./still-needed";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Severity = NonNullable<Delivery["severity"]>;
 export type Person = Pick<Delivery, "organizationId" | "projectId" | "userId" | "method">;
-/** Pages that go out as one message, most severe first. `root`: the group they become part of, `first` its first page. `passed`: someone chose this person for it. `joined`: another page sounded for them. `quiet`: the phone makes no sound now. */
+/** Pages that go out as one message, most severe first. `root`: the group they become part of, `first` its first page. `passed`: someone chose this person for it. `joined`: another page sounded for them. `quiet`: the phone made no sound, decided when it was sent. */
 export type Batch = { pages: Delivery[]; root?: string; first?: string; passed?: boolean; joined?: boolean; quiet?: boolean };
 /** The group of a message, also of one that starts its own. */
 export const groupOf = (batch: Batch) => batch.root ?? batch.pages[0]!.runId!;
@@ -31,6 +31,8 @@ const ALARM_SECONDS = 30;
 const alarmEnds = (nextRing: SQL) => sql`(${nextRing} - make_interval(secs => ${RING_SECONDS - ALARM_SECONDS}))`;
 /** A page rings again while its own step waits for an answer. `d` is the page, `r` its run. */
 const stepWaits = sql`(r.status = 'paging' AND r.position = d.position + 1 AND r.next_step_at > now())`;
+/** An email that waits goes out this long before a step ends: the timer looks every 15 seconds. */
+const BEFORE_STEP_ENDS = sql`interval '20 seconds'`;
 const WINDOW = sql`interval '2 minutes'`;
 /** How long a page waits for one that is still going out. */
 const WAIT_SECONDS = 20;
@@ -41,39 +43,48 @@ async function lockPerson(tx: Tx, page: Person) {
 }
 
 /** The person's pages with the group each is in. The first page keeps its group together whatever became of it: passed on, failed or acknowledged. */
-const grouped = (page: Omit<Person, "method">, method?: Person["method"]) => sql`mine AS (
-  SELECT d.id, d.run_id, d.status, d.severity, d.sent_at, d.ring_at, d.retry_at, d.joined_id, coalesce(o.id, d.id) AS first, coalesce(o.run_id, d.run_id) AS root,
+const grouped = (page: Omit<Person, "method">, method?: Person["method"], only = sql`true`) => sql`mine AS (
+  SELECT d.id, d.run_id, d.method, d.status, d.severity, d.sent_at, d.ring_at, d.retry_at, d.joined_id, coalesce(o.id, d.id) AS first, coalesce(o.run_id, d.run_id) AS root,
     (d.joined_id IS NULL OR d.severity < t.severity) AS sounded
   FROM on_call_deliveries d LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
   WHERE d.organization_id = ${page.organizationId}::uuid AND d.project_id = ${page.projectId}::uuid AND d.user_id = ${page.userId}::uuid
-    AND d.kind = 'page' ${method ? sql`AND d.method = ${method}` : sql``})`;
+    AND d.kind = 'page' AND ${only} ${method ? sql`AND d.method = ${method}` : sql``})`;
+
+/** The only pages another one may be quiet for: it sounded in the last two minutes, and its step still waits for this person. `m` is the page in `mine`, `d` its row, `r` the run, `i` the incident. */
+const sounding = (method: Person["method"]) => sql`(m.status = 'sent' AND m.sounded AND m.severity IS NOT NULL AND m.sent_at > now() - ${WINDOW} AND ${runStillNeeded(sql`m.run_id`)}
+  AND ${stepWaits} AND ${method === "push" ? sql`m.ring_at < 'infinity'` : sql`true`})`;
+/** The less severe of what it sounded for and what it is now. */
+const soundedAs = sql`greatest(m.severity, i.severity)`;
+
+/** This row, as long as nobody else claimed it or paged this person anew: `retry_at` is different for each claim. A Date has no microseconds. */
+export const ownClaim = (page: Delivery, status: "pending" | "cancelled" = "pending") => and(eq(deliveries.id, page.id), eq(deliveries.status, status), sql`date_trunc('milliseconds', ${deliveries.retryAt}) = ${page.retryAt.toISOString()}::timestamptz`);
 
 const uuids = (ids: string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
 /** These rows, without waiting for one that someone else is changing. */
 const free = (ids: SQL, extra: SQL) => sql`(SELECT x.id FROM on_call_deliveries x WHERE x.id IN (${ids}) AND ${extra} FOR UPDATE SKIP LOCKED)`;
 
-/** `nextRing`: when the group's phones ring again; null when no step of it waits any more. `again`: one of these incidents was in it already, so its next step must be heard. */
-type Sound = { id: string; first: string; root: string; severity: Severity; until: string; nextRing: string | null; again: boolean };
+/** `wait`: until when a quiet page would cut off the alarm of its group. `again`: one of these incidents was in it already, so its next step, or its new outage, must be heard. */
+type Sound = { id: string; first: string; root: string; severity: Severity; until: string; wait: string | null; again: boolean };
 type InFlight = { severity: Severity; until: string };
 
 /** What sounded for this person in the last two minutes and still needs them, and what is going out now. One statement: a page that is sent meanwhile is in exactly one of the two. */
-async function soundsOf(tx: Tx, page: Person, runIds: string[]): Promise<{ sounds: Sound[]; inFlight: InFlight[] }> {
+async function soundsOf(tx: Tx, page: Person, incidentIds: string[]): Promise<{ sounds: Sound[]; inFlight: InFlight[] }> {
   const rows = await tx.execute<Sound & { flying: boolean }>(sql`WITH ${grouped(page, page.method)}
-    SELECT false AS flying, s.id, s.first, s.root, s.severity, s.sent_at AS at, s.sent_at + ${WINDOW} AS until,
-      (SELECT min(g.ring_at) FROM mine g JOIN on_call_deliveries d ON d.id = g.id JOIN on_call_runs r ON r.id = g.run_id WHERE g.root = s.root AND g.ring_at < 'infinity' AND ${stepWaits}) AS "nextRing",
-      EXISTS (SELECT 1 FROM mine g WHERE g.root = s.root AND g.status = 'sent' AND g.run_id = ANY(${uuids(runIds)})) AS again
-    FROM (SELECT DISTINCT ON (root) * FROM mine WHERE status = 'sent' AND sounded AND severity IS NOT NULL ORDER BY root, sent_at DESC) s
-    WHERE s.sent_at > now() - ${WINDOW} AND EXISTS (SELECT 1 FROM mine g WHERE g.root = s.root AND g.status = 'sent'
-      AND ${page.method === "push" ? sql`g.ring_at < 'infinity'` : sql`true`} AND ${runStillNeeded(sql`g.run_id`)})
+    SELECT false AS flying, m.id, m.first, m.root, ${soundedAs} AS severity, m.sent_at AS at, least(m.sent_at + ${WINDOW}, r.next_step_at - ${BEFORE_STEP_ENDS}) AS until,
+      CASE WHEN ${alarmEnds(sql`next.ring`)} > now() THEN ${alarmEnds(sql`next.ring`)} END AS wait,
+      EXISTS (SELECT 1 FROM mine g JOIN on_call_runs gr ON gr.id = g.run_id WHERE g.root = m.root AND g.status = 'sent' AND gr.incident_id = ANY(${uuids(incidentIds)})) AS again
+    FROM mine m JOIN on_call_deliveries d ON d.id = m.id JOIN on_call_runs r ON r.id = m.run_id JOIN sre_incidents i ON i.id = r.incident_id
+      CROSS JOIN LATERAL (SELECT min(g.ring_at) AS ring FROM mine g JOIN on_call_deliveries d ON d.id = g.id JOIN on_call_runs r ON r.id = g.run_id WHERE g.root = m.root AND g.ring_at < 'infinity' AND ${stepWaits}) next
+    WHERE ${sounding(page.method)}
     UNION ALL
     SELECT true, f.id, f.first, f.root, f.severity, NULL, f.retry_at - make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}), NULL, false
-    FROM mine f WHERE f.status = 'pending' AND f.joined_id IS NULL AND f.severity IS NOT NULL
+    FROM mine f JOIN on_call_deliveries d ON d.id = f.id JOIN on_call_runs r ON r.id = f.run_id WHERE ${stepWaits} AND f.status = 'pending' AND f.joined_id IS NULL AND f.severity IS NOT NULL
       AND f.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS})
     ORDER BY at DESC NULLS LAST`);
   return { sounds: rows.filter((row) => !row.flying), inFlight: rows.filter((row) => row.flying) };
 }
 
-/** The one rule: a page is quiet only when one at least as severe really sounded and still needs an answer. It waits only for one that may do so in a moment. */
+/** Which group a page may join. Whether it really does is decided when it is sent, see `mayJoin`. It waits only for one that may sound in a moment. */
 export function ringOrJoin(severity: Severity, { sounds, inFlight }: { sounds: Sound[]; inFlight: InFlight[] }): { join: Sound } | { wait: string } | { ring: true; group?: Sound } {
   const join = sounds.find((sound) => severity >= sound.severity && !sound.again);
   if (join) return { join };
@@ -81,16 +92,12 @@ export function ringOrJoin(severity: Severity, { sounds, inFlight }: { sounds: S
   return ahead ? { wait: ahead.until } : { ring: true, group: sounds.find((sound) => severity < sound.severity) };
 }
 
-/** When this group rings next. */
-const ringAt = (tx: Tx, page: Person, root: string, at: SQL) => tx.execute(sql`UPDATE on_call_deliveries SET ring_at = ${at}
-  WHERE id IN ${free(sql`WITH ${grouped(page, page.method)} SELECT m.id FROM mine m WHERE m.root = ${root}::uuid`, sql`x.ring_at < 'infinity'`)}`);
-
 /** Claims this page with everything else that is due for the person, as one message. Undefined when it has to wait, or someone else has it. */
 export async function claimPages(tx: Tx, seed: Delivery): Promise<Batch | undefined> {
   await lockPerson(tx, seed);
   const push = seed.method === "push";
   const rows = await tx.select({
-    id: deliveries.id, runId: onCallRuns.id, joinedId: deliveries.joinedId, attempts: deliveries.attempts, severity: sreIncidents.severity, due: sql<boolean>`${deliveries.retryAt} <= now()`,
+    id: deliveries.id, incidentId: sreIncidents.id, joinedId: deliveries.joinedId, severity: sreIncidents.severity, urgent: sql<boolean>`(${deliveries.attempts} > 0 OR ${onCallRuns.nextStepAt} <= now() + ${BEFORE_STEP_ENDS})`, due: sql<boolean>`${deliveries.retryAt} <= now()`,
     // Written in the same transaction as the page, so with the same time.
     passed: sql<boolean>`EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${sreIncidents.id} AND t.created_at = ${deliveries.createdAt} AND t.event_data->>'state' = 'passed')`,
   }).from(deliveries).innerJoin(onCallRuns, eq(onCallRuns.id, deliveries.runId)).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
@@ -98,21 +105,21 @@ export async function claimPages(tx: Tx, seed: Delivery): Promise<Batch | undefi
       eq(deliveries.organizationId, seed.organizationId), eq(deliveries.projectId, seed.projectId), eq(deliveries.userId, seed.userId!), eq(deliveries.method, seed.method),
       eq(deliveries.kind, "page"), eq(deliveries.status, "pending"),
       // One that only waits for another goes along with whatever is sent now.
-      sql`(${deliveries.retryAt} <= now() OR (${deliveries.attempts} = 0 AND ${deliveries.joinedId} IS NULL))`,
+      sql`(${deliveries.retryAt} <= now() OR ${deliveries.attempts} = 0)`,
       runStillNeeded(sql`${deliveries.runId}`),
       push ? sql`${onCallRuns.status} = 'paging' AND ${deliveries.position} >= ${onCallRuns.position} - 1` : undefined,
     ))
     .orderBy(sreIncidents.severity, sreIncidents.incidentNumber, deliveries.id).for("update", { of: deliveries, skipLocked: true });
   const first = rows.find((row) => row.id === seed.id && row.due);
   if (!first) return;
-  // An email that joined waits for the two minutes to end, then goes with the others that did. A phone decides again each time.
+  // An email that joined waits for the two minutes to end, or almost for the step of either, then goes with the others that did. A phone decides again each time.
   const followUp = !push && !first.passed && first.joinedId !== null;
   // Someone chose this person for it, so it sounds on its own.
   const chosen = first.passed ? [first] : rows.filter((row) => !row.passed && (push || (row.joinedId !== null) === followUp));
   const these = sql`${deliveries.id} = ANY(${uuids(chosen.map((row) => row.id))})`;
-  const others = await soundsOf(tx, seed, chosen.map((row) => row.runId));
-  // One that was tried before does not wait again: newer pages could hold it back until its step is over.
-  if (chosen.some((row) => row.attempts > 0)) others.inFlight = [];
+  const others = await soundsOf(tx, seed, chosen.map((row) => row.incidentId));
+  // One that was tried before does not wait again: newer pages could hold it back until its step is over. Nor does one whose step ends in a moment.
+  if (chosen.some((row) => row.urgent)) others.inFlight = [];
   const decision = first.passed || followUp ? { ring: true as const, group: undefined } : ringOrJoin(chosen[0]!.severity, others);
   if ("wait" in decision) {
     await tx.update(deliveries).set({ retryAt: sql`${decision.wait}::timestamptz` }).where(these);
@@ -120,22 +127,12 @@ export async function claimPages(tx: Tx, seed: Delivery): Promise<Batch | undefi
   }
   const join = "join" in decision ? decision.join : undefined;
   if (join && !push) {
-    await tx.update(deliveries).set({ joinedId: join.id, retryAt: sql`${join.until}::timestamptz` }).where(these);
+    await tx.update(deliveries).set({ joinedId: join.id, retryAt: sql`least(${join.until}::timestamptz, (SELECT r.next_step_at - ${BEFORE_STEP_ENDS} FROM on_call_runs r WHERE r.id = ${deliveries.runId}))` }).where(these);
     return;
   }
-  let quiet = Boolean(join) || followUp;
-  if (join) {
-    const [group] = await tx.execute<{ due: boolean; alarm: boolean }>(sql`SELECT coalesce(${join.nextRing}::timestamptz <= now() + interval '5 seconds', true) AS due,
-      ${alarmEnds(sql`${join.nextRing}::timestamptz`)} > now() AS alarm`);
-    if (group!.alarm) {
-      await tx.update(deliveries).set({ retryAt: alarmEnds(sql`${join.nextRing}::timestamptz`) }).where(these);
-      return;
-    }
-    // The phone is about to ring for the group anyway: this message is that ring.
-    if (group!.due) {
-      quiet = false;
-      await ringAt(tx, seed, join.root, ringAgainAt);
-    }
+  if (join?.wait) {
+    await tx.update(deliveries).set({ retryAt: sql`${join.wait}::timestamptz` }).where(these);
+    return;
   }
   const claimed = await tx.update(deliveries).set({
     attempts: sql`${deliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})`,
@@ -146,9 +143,14 @@ export async function claimPages(tx: Tx, seed: Delivery): Promise<Batch | undefi
   const order = chosen.map((row) => row.id);
   return {
     pages: claimed.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
-    root: group?.root, first: group?.first, passed: first.passed, joined: Boolean(join) || followUp, quiet,
+    root: group?.root, first: group?.first, passed: first.passed, joined: Boolean(join) || followUp,
   };
 }
+
+/** Emails that joined another one go out now when its step, or their own, ended early: acknowledged, or escalated by hand. */
+export const releaseEmails = () => db.execute(sql`UPDATE on_call_deliveries SET retry_at = now() WHERE id IN ${free(sql`SELECT e.id FROM on_call_deliveries e
+  WHERE e.kind = 'page' AND e.method = 'email' AND e.status = 'pending' AND e.attempts = 0 AND e.joined_id IS NOT NULL AND e.retry_at > now()
+    AND EXISTS (SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE d.id IN (e.id, e.joined_id) AND NOT (${stepWaits} AND ${runStillNeeded(sql`d.run_id`)}))`, sql`x.status = 'pending' AND x.attempts = 0`)}`);
 
 /** Which page each one of a message went out with: the first one sounded for the others. */
 export const joinedTo = (batch: Batch, page: Delivery, first: Delivery) =>
@@ -162,10 +164,9 @@ export async function afterSend(batch: Batch, sent: boolean): Promise<void> {
     await tx.execute(sql`UPDATE on_call_deliveries SET retry_at = now() WHERE id IN ${free(sql`SELECT d.id FROM on_call_deliveries d
       WHERE d.organization_id = ${page!.organizationId}::uuid AND d.project_id = ${page!.projectId}::uuid AND d.user_id = ${page!.userId}::uuid AND d.method = ${page!.method} AND d.kind = 'page'`,
       sql`x.status = 'pending' AND x.attempts = 0 AND x.joined_id IS NULL AND x.retry_at > now()`)}`);
-    if (page!.method !== "push") return;
-    // It was to be the group's ring and did not go out: the group rings itself, now.
-    if (!sent) return void (batch.joined && !batch.quiet && (await ringAt(tx, page!, groupOf(batch), sql`now()`)));
-    if (!batch.quiet) return void (await ringAt(tx, page!, groupOf(batch), ringAgainAt));
+    if (page!.method !== "push" || !sent) return;
+    if (!batch.quiet) return void (await tx.execute(sql`UPDATE on_call_deliveries SET ring_at = ${ringAgainAt}
+      WHERE id IN ${free(sql`WITH ${grouped(page!, page!.method)} SELECT m.id FROM mine m WHERE m.root = ${groupOf(batch)}::uuid`, sql`x.ring_at < 'infinity'`)}`));
     // They ring with the others, not a minute after they joined.
     await tx.execute(sql`WITH ${grouped(page!, page!.method)} UPDATE on_call_deliveries x
       SET ring_at = least(x.ring_at, (SELECT min(g.ring_at) FROM mine g WHERE g.root = ${groupOf(batch)}::uuid AND g.ring_at > now()))
@@ -173,10 +174,11 @@ export async function afterSend(batch: Batch, sent: boolean): Promise<void> {
   });
 }
 
-/** Rings the group of this page once, for all its pages whose step still lasts. Undefined when another app just did. */
+/** Rings the group of this page once, for all its pages whose step still lasts. Undefined when another app just did, or while a message of the group is going out: that one may be the ring, or arrive later and cut it off. */
 export async function claimGroupRing(tx: Tx, seed: Delivery): Promise<{ pages: Delivery[]; root: string } | undefined> {
   await lockPerson(tx, seed);
-  const [group] = await tx.execute<{ root: string }>(sql`WITH ${grouped(seed, seed.method)} SELECT root FROM mine WHERE id = ${seed.id}::uuid AND ring_at <= now()`);
+  const [group] = await tx.execute<{ root: string }>(sql`WITH ${grouped(seed, seed.method)} SELECT root FROM mine WHERE id = ${seed.id}::uuid AND ring_at <= now()
+    AND NOT EXISTS (SELECT 1 FROM mine f WHERE f.root = mine.root AND f.status = 'pending' AND f.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}))`);
   if (!group) return;
   const pages = await tx.update(deliveries).set({ ringAt: ringAgainAt }).where(sql`${deliveries.id} IN ${free(
     sql`WITH ${grouped(seed, seed.method)} SELECT m.id FROM mine m JOIN on_call_deliveries d ON d.id = m.id JOIN on_call_runs r ON r.id = m.run_id WHERE m.root = ${group.root}::uuid AND ${stepWaits} AND ${runStillNeeded(sql`m.run_id`)}`,
@@ -188,7 +190,7 @@ export async function claimGroupRing(tx: Tx, seed: Delivery): Promise<{ pages: D
 export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page: Delivery; root: string }[]> {
   await lockPerson(tx, seed);
   const done = await tx.update(deliveries).set({ ringAt: null }).where(sql`${deliveries.id} IN ${free(
-    sql`WITH ${grouped(seed, seed.method)} SELECT d.id FROM on_call_deliveries d WHERE d.organization_id = ${seed.organizationId}::uuid AND d.project_id = ${seed.projectId}::uuid AND d.user_id IS NOT DISTINCT FROM ${seed.userId}::uuid
+    sql`WITH ${grouped(seed, seed.method, sql`d.ring_at IS NOT NULL`)} SELECT d.id FROM on_call_deliveries d WHERE d.organization_id = ${seed.organizationId}::uuid AND d.project_id = ${seed.projectId}::uuid AND d.user_id IS NOT DISTINCT FROM ${seed.userId}::uuid
       AND d.ring_at IS NOT NULL AND NOT ${runOpen(sql`d.run_id`)}
       AND NOT EXISTS (SELECT 1 FROM mine m JOIN mine g ON g.root = m.root WHERE m.id = d.id AND g.ring_at < 'infinity' AND ${alarmEnds(sql`g.ring_at`)} > now() AND ${runStillNeeded(sql`g.run_id`)})`,
     sql`x.ring_at IS NOT NULL`)}`).returning();
@@ -201,24 +203,32 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
   return roots.map(({ id, root }) => ({ page: done.find((page) => page.id === id)!, root }));
 }
 
-export type OpenPage = { id: string; incidentId: string; number: number; title: string; severity: Severity; projectName: string; /** Its step still lasts. */ rings: boolean };
+export type OpenPage = { id: string; incidentId: string; number: number; title: string; severity: Severity; projectName: string; /** Its step still lasts. */ rings: boolean; /** Set when it sounded and still may speak for others: how severe it was. */ soundedAs: Severity | null; /** The alarm sounds for it now or will in a moment: a quiet message would cut it off. */ alarm: boolean | null };
+
+/** The one rule: a page is quiet only while another one of its group, at least as severe, sounded for this person and still does. `open` are the pages that need them at this moment. */
+export const mayJoin = (batch: Batch, open: OpenPage[]) => Boolean(batch.joined) && open.some(({ soundedAs }) => soundedAs !== null
+  && open.every((row) => !batch.pages.some((page) => page.id === row.id) || row.severity >= soundedAs));
 
 /** What a message shows: the claimed pages and those of their group that still need this person, most severe first. */
-export function openPages(page: Person, root: string | undefined, claimed: string[] = []): Promise<OpenPage[]> {
+export function openPages(page: Person, root: string | undefined, claimed: Delivery[] = []): Promise<OpenPage[]> {
   return db.execute<OpenPage>(sql`WITH ${grouped(page, page.method)}
-    SELECT d.id, i.id AS "incidentId", i.incident_number AS number, i.title, i.severity, p.name AS "projectName", ${stepStillRuns} AS rings
+    SELECT d.id, i.id AS "incidentId", i.incident_number AS number, i.title, i.severity, p.name AS "projectName", ${stepStillRuns} AS rings,
+      CASE WHEN ${sounding(page.method)} THEN ${soundedAs} END AS "soundedAs",
+      (${stepWaits} AND d.ring_at < 'infinity' AND (d.ring_at <= now() + interval '5 seconds' OR ${alarmEnds(sql`d.ring_at`)} > now())) AS alarm
     FROM mine m JOIN on_call_deliveries d ON d.id = m.id JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN projects p ON p.id = d.project_id
     WHERE i.project_id = d.project_id AND ${runStillNeeded(sql`d.run_id`)} AND (
-      (d.id = ANY(${uuids(claimed)}) AND d.status <> 'cancelled' AND (d.method <> 'push' OR ((d.ring_at IS NULL OR d.ring_at < 'infinity') AND ${stepStillRuns})))
+      (d.id IN (SELECT ${deliveries.id} FROM ${deliveries} WHERE ${or(...claimed.map((page) => ownClaim(page))) ?? sql`false`}) AND (d.method <> 'push' OR ((d.ring_at IS NULL OR d.ring_at < 'infinity') AND ${stepStillRuns})))
       OR (${root ?? null}::uuid = m.root AND d.method = 'push' AND d.ring_at < 'infinity'))
     ORDER BY i.severity, i.incident_number, d.created_at DESC`);
 }
 
+export type OtherIncident = { id: string; /** Acknowledge this one, not a later outage. */ runId: string; number: number; title: string };
+
 /** Other incidents this person was paged for together with this one and that still need an answer. */
-export async function otherIncidents(person: Omit<Person, "method">, runId: string): Promise<{ id: string; number: number; title: string }[]> {
-  const rows = await db.execute<{ id: string; number: number; title: string }>(sql`WITH ${grouped(person)}
-    SELECT i.id, i.incident_number AS number, i.title FROM on_call_runs run JOIN sre_incidents i ON i.id = run.incident_id
-    WHERE run.id <> ${runId}::uuid AND ${runStillNeeded(sql`run.id`)} AND run.id IN (SELECT o.run_id FROM mine o JOIN mine g ON g.root = o.root
+export async function otherIncidents(person: Omit<Person, "method">, runId: string): Promise<OtherIncident[]> {
+  const rows = await db.execute<OtherIncident>(sql`WITH ${grouped(person)}
+    SELECT i.id, run.id AS "runId", i.incident_number AS number, i.title FROM on_call_runs run JOIN sre_incidents i ON i.id = run.incident_id
+    WHERE run.id <> ${runId}::uuid AND ${runStillNeeded(sql`run.id`)} AND run.id IN (SELECT o.run_id FROM mine o JOIN mine g ON g.root = o.root AND g.method = o.method
       WHERE g.run_id = ${runId}::uuid AND o.status IN ('pending', 'sent') AND (o.ring_at IS NULL OR o.ring_at < 'infinity'))
     ORDER BY i.severity, i.incident_number LIMIT 49`);
   return [...rows];

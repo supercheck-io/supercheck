@@ -15,7 +15,7 @@ import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
-import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ringAgainAt, type Batch } from "./page-group";
+import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
@@ -341,9 +341,6 @@ async function runHeld(runId: string): Promise<boolean> {
   return Boolean(run && (await pagingHeld(run.incidentId, new Date())));
 }
 
-/** This row, as long as nobody else claimed it or paged this person anew: `retry_at` is different for each claim. A Date has no microseconds. */
-const ownClaim = (page: Delivery, status: "pending" | "cancelled" = "pending") => and(eq(onCallDeliveries.id, page.id), eq(onCallDeliveries.status, status), sql`date_trunc('milliseconds', ${onCallDeliveries.retryAt}) = ${page.retryAt.toISOString()}::timestamptz`);
-
 /** Drops a page that is too old, puts off one that maintenance holds now, and says whether this one goes out. */
 async function mayGo(page: Delivery, batch: Batch): Promise<boolean> {
   const mine = ownClaim(page);
@@ -477,6 +474,7 @@ export async function onCallTick(beforeSending?: () => void): Promise<void> {
   }
   for (let n = 0; !stopping && n < MAX_PER_TICK && (await guarded(announceShift)); n += 1);
   await guarded(cancelStale);
+  await guarded(releaseEmails);
   beforeSending?.();
   await Promise.all([sendDue("mail", guarded), sendDue("phone", guarded)]);
   if (errors.length) throw errors[0];
