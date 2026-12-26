@@ -9,6 +9,7 @@ import HomeScreen, { verdict } from "@/app/(tabs)/index";
 import OnCallScreen from "@/app/on-call";
 import ScheduleScreen from "@/app/schedule/[id]";
 import IncidentScreen from "@/app/incident/[id]";
+import * as WebBrowser from "expo-web-browser";
 import SettingsScreen from "@/app/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
 import AlertsScreen from "@/app/alerts";
@@ -41,6 +42,7 @@ jest.mock("expo-notifications", () => ({
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
 jest.mock("@/lib/notification-actions", () => ({ ACKNOWLEDGE: "acknowledge" }));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({})), openAuthSessionAsync: jest.fn() }));
 jest.mock("expo-haptics", () => ({ notificationAsync: async () => undefined, NotificationFeedbackType: { Success: "success" } }));
 
 const ALL: Permissions = { updateIncidents: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
@@ -225,6 +227,16 @@ describe("Incident", () => {
     await fireEvent(await screen.findByRole("switch", { name: "Also tell customers it is resolved" }), "valueChange", true);
     await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
     expect(await screen.findByText("This was already resolved. Check your status page.")).toBeTruthy();
+  });
+
+  it("opens each check's runbook, and only an https one", async () => {
+    const runbooks = [{ name: "Orders API", url: "https://wiki.example.com/orders" }, { name: "Checkout", url: "https://wiki.example.com/checkout" }, { name: "Bad", url: "javascript:alert(1)" }];
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), runbooks } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Open runbook: Checkout" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://wiki.example.com/checkout");
+    expect(screen.getByRole("button", { name: "Open runbook: Orders API" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Bad/ })).toBeNull();
   });
 
   it("does not promise an alert to the person who takes the incident", async () => {

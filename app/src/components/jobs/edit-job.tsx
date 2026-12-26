@@ -73,6 +73,7 @@ interface AlertConfiguration {
   incidentEnabled?: boolean;
   incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
   autoResolveIncident?: boolean;
+  runbookUrl?: string;
 }
 
 const jobFormSchema = z.object({
@@ -239,6 +240,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       alertConfigData.incidentEnabled = ac.incidentEnabled;
       alertConfigData.incidentSeverity = ac.incidentSeverity;
       alertConfigData.autoResolveIncident = ac.autoResolveIncident;
+      alertConfigData.runbookUrl = ac.runbookUrl;
     }
 
     setAlertConfig(alertConfigData);
@@ -475,6 +477,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                 incidentEnabled: config.incidentEnabled,
                 incidentSeverity: config.incidentSeverity,
                 autoResolveIncident: config.autoResolveIncident,
+                runbookUrl: config.runbookUrl,
               })}
               context="job"
             />

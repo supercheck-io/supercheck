@@ -17,6 +17,7 @@ export { default as CircleX } from "lucide-react-native/icons/circle-x";
 export { default as ClipboardList } from "lucide-react-native/icons/clipboard-list";
 export { default as Ellipsis } from "lucide-react-native/icons/ellipsis";
 export { default as EthernetPort } from "lucide-react-native/icons/ethernet-port";
+export { default as ExternalLink } from "lucide-react-native/icons/external-link";
 export { default as Globe } from "lucide-react-native/icons/globe";
 export { default as HeartPulse } from "lucide-react-native/icons/heart-pulse";
 export { default as House } from "lucide-react-native/icons/house";

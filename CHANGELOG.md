@@ -10,6 +10,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
+- **Runbook link.** Add the address of your fix-it steps to a monitor or job, under **Incidents** in its alert settings. **Open runbook** then appears in alerts, on-call pages and on the incident, on the web and on your phone.
 - **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. On-call is available in the app, the `supercheck on-call` commands and MCP.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can opt out of setup reminders and tips.
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.

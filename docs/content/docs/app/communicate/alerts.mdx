@@ -205,6 +205,7 @@ Templates must be valid JSON. Variables use `{{variableName}}` and go inside JSO
 | `{{errorMessage}}` | Why the monitor is down or the job failed. Empty on recovery | `Connection timeout` |
 | `{{monitorType}}` | Monitor type | `http_request`, `website`, `ping_host`, `port_check` |
 | `{{dashboardUrl}}` | Link to dashboard | `https://app.supercheck.io/...` |
+| `{{runbookUrl}}` | The check's [runbook link](#runbook-link). Empty when it has none and on recovery | `https://wiki.example.com/checkout` |
 | `{{alertAction}}` | Lifecycle action for event APIs | `trigger`, `resolve` |
 | `{{eventAction}}` | Same as alertAction | `trigger`, `resolve` |
 | `{{pagerDutyEventAction}}` | PagerDuty Events API action | `trigger`, `resolve` |
@@ -277,6 +278,10 @@ Only `CRITICAL` opens and `RECOVERY` resolves an incident. `{{victorOpsMessageTy
 
 </Accordion>
 </Accordions>
+
+## Runbook link [#runbook-link]
+
+Under **Incidents** in a monitor's or job's alert settings, **Runbook link** takes the `https://` address of your fix-it steps. It can be up to 500 characters, without a username or password. **Open runbook** then appears in failure, warning and SSL expiry alerts on every channel, in on-call pages and incident emails, and on the incident in the app and on your phone. An incident that covers several checks shows each check's link with its name. Anyone who receives the alert sees the address.
 
 ## Alert types
 

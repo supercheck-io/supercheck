@@ -32,6 +32,7 @@ interface AlertParams {
   appUrl?: string;
   /** The monitor or run page: the email's main button. */
   resource?: { url: string; label: string };
+  runbookUrl?: string;
 }
 
 /** 1s, 59s, 1m 05s, 1h 02m. */
@@ -77,6 +78,9 @@ export class EmailTemplateService {
         resourceLabel: params.resource?.label,
         manageUrl: this.appLink(params.appUrl, '/notifications'),
         appUrl: params.appUrl,
+        runbooks: params.runbookUrl
+          ? [{ label: 'Open runbook', url: params.runbookUrl }]
+          : undefined,
       });
       return {
         subject: alertEmailSubject(params.title),

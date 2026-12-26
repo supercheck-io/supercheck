@@ -39,6 +39,7 @@ import { runHasReportSql } from "@/lib/run-report";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { parseRunbookUrl, RUNBOOK_URL_ERROR, safeRunbookUrl } from "@/lib/runbook-url";
 
 /** How many of a job's newest started runs are searched for the one that started last. */
 const LATEST_RUN_LOOKBACK = 20;
@@ -81,6 +82,7 @@ interface JobData {
     incidentEnabled?: boolean;
     incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
     autoResolveIncident?: boolean;
+    runbookUrl?: string | null;
   };
   organizationId?: string;
   projectId?: string;
@@ -407,6 +409,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (parseRunbookUrl(jobData.alertConfig?.runbookUrl) === null) {
+      return NextResponse.json({ success: false, error: RUNBOOK_URL_ERROR }, { status: 400 });
+    }
+
     if (!Array.isArray(jobData.tests) || jobData.tests.length === 0) {
       return NextResponse.json(
         {
@@ -641,6 +647,7 @@ export async function POST(request: NextRequest) {
                 incidentEnabled: typeof jobData.alertConfig.incidentEnabled === "boolean" ? jobData.alertConfig.incidentEnabled : undefined,
                 incidentSeverity: ["sev1", "sev2", "sev3", "sev4"].includes(jobData.alertConfig.incidentSeverity as string) ? jobData.alertConfig.incidentSeverity : undefined,
                 autoResolveIncident: typeof jobData.alertConfig.autoResolveIncident === "boolean" ? jobData.alertConfig.autoResolveIncident : undefined,
+                runbookUrl: safeRunbookUrl(jobData.alertConfig.runbookUrl),
               }
             : null,
           organizationId: organizationId,

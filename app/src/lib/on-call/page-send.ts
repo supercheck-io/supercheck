@@ -21,6 +21,7 @@ import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { runStillNeeded, stepStillRuns } from "./still-needed";
+import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
 
 /** Its own mail connections, so a burst of other mail never makes a page wait. */
 const mail = new EmailService();
@@ -94,8 +95,9 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
     assigneeName: incident.assigneeName ?? undefined,
     occurredAt: incident.reopenedAt ?? incident.createdAt,
   };
+  const runbooks = await listIncidentRunbooks({ organizationId, projectId }, incident.id);
   if (person) {
-    return email(person.email, await renderIncidentUpdateEmail({ event, incidentNumber: incident.number, title, incidentUrl: url, ...shared }));
+    return email(person.email, await renderIncidentUpdateEmail({ event, incidentNumber: incident.number, title, incidentUrl: url, runbooks, ...shared }));
   }
   const [channel] = channelId ? await listPolicyProviders(organizationId, projectId, [channelId]) : [];
   if (!channel) return "failed";
@@ -111,6 +113,7 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
     body: INCIDENT_EVENT_MESSAGE[event],
     fields: incidentUpdateFields({ incidentNumber: incident.number, ...shared }),
     occurredAt: shared.occurredAt,
+    runbooks,
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
   });
   return sent ? "sent" : "failed";

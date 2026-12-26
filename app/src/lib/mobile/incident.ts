@@ -29,6 +29,7 @@ import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query"
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { listOpenLinkedStatusPageIncidents } from "@/lib/status-page-incident-core";
 import { db } from "@/utils/db";
+import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
 
 const TIMELINE_LIMIT = 30;
 
@@ -159,7 +160,9 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
   ]);
   const actorIds = refs.users;
   const rootCause = storedRootCause(incident.rootCause);
+  const runbooks = await listIncidentRunbooks(scope, incidentId, { monitor: canViewMonitors, job: checkPermissionWithContext("job", "view", context) });
   return {
+    runbooks,
     incident: {
       ...incident,
       displayStatus: getDisplayStatus(incident.status, incident.acknowledgedAt).value,

@@ -30,6 +30,7 @@ import {
 } from "@/lib/script-type-validator";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { parseRunbookUrl, RUNBOOK_URL_ERROR, safeRunbookUrl } from "@/lib/runbook-url";
 // Limits shared by POST /api/jobs and updateJob. Name matches jobs.name varchar(255); description is unbounded text in the DB.
 export const jobNameSchema = z.string().trim().min(1, { message: "Title is required." }).max(255, { message: "Title must be at most 255 characters." });
 export const jobDescriptionSchema = z.string().max(2000, { message: "Description must be at most 2000 characters." });
@@ -68,6 +69,8 @@ const updateJobSchema = z.object({
       // null is Auto: it clears a stored severity.
       incidentSeverity: z.enum(["sev1", "sev2", "sev3", "sev4"]).nullish(),
       autoResolveIncident: z.boolean().optional(),
+      // null or "" clears the stored link.
+      runbookUrl: z.string().nullish().refine((value) => parseRunbookUrl(value) !== null, { message: RUNBOOK_URL_ERROR }),
     })
     .optional(),
 });
@@ -169,7 +172,7 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
 
     // Fields the request omits keep the stored value (`supercheck pull` strips fields equal to their defaults,
     // so a stored `alertOnFailure: false` must survive); the defaults below apply only when nothing is stored.
-    const supplied = Object.fromEntries(Object.entries(validatedData.alertConfig ?? {}).filter(([key, v]) => v != null || (key === "incidentSeverity" && v === null)));
+    const supplied = Object.fromEntries(Object.entries(validatedData.alertConfig ?? {}).filter(([key, v]) => v != null || ((key === "incidentSeverity" || key === "runbookUrl") && v === null)));
     const alertConfig = validatedData.alertConfig
       ? {
           enabled: false,
@@ -364,6 +367,7 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
                   failureThreshold: alertConfig.failureThreshold ?? 1,
                   recoveryThreshold: alertConfig.recoveryThreshold ?? 1,
                   incidentSeverity: alertConfig.incidentSeverity ?? undefined,
+                  runbookUrl: safeRunbookUrl(alertConfig.runbookUrl),
                   notificationProviders: validatedNotificationProviderIds,
                 }
               : null,

@@ -89,6 +89,20 @@ export function clipPreview(text: string): string {
   return `${(boundary > PREVIEW_MAX / 2 ? head.slice(0, boundary) : head).replace(/[\s:;,.!?-]+$/u, "")}…`;
 }
 
+/** "Open runbook" links under an email's main button. */
+export const RunbookLinks = ({ links }: { links?: { label: string; url: string }[] }) =>
+  links?.map((link) => (
+    <Text key={link.url} style={runbookText}>
+      <Link href={link.url} style={runbookLink}>
+        {link.label}
+      </Link>
+    </Text>
+  )) ?? null;
+
+const runbookText = { margin: "16px 0 0", fontSize: "15px", lineHeight: "1.6", wordBreak: "break-word" as const };
+
+const runbookLink = { color: "#1d4ed8", fontWeight: "600" as const, textDecoration: "underline" };
+
 export const BaseLayout = ({
   preview,
   title,

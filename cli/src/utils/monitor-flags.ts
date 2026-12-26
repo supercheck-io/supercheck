@@ -19,6 +19,7 @@ export interface MonitorFlagOptions {
   notify?: string[]
   incident?: boolean
   incidentSeverity?: string
+  runbookUrl?: string
 }
 
 const fail = (message: string): never => { throw new CLIError(message, ExitCode.ConfigError) }
@@ -103,7 +104,7 @@ export function buildRequestConfig(options: MonitorFlagOptions, type: string | u
 /** `alertConfig` fields for the alert flags, or undefined when none is given. `--notify` on create also turns alerts on, unless `--no-alerts` says otherwise. */
 export function buildAlertConfig(options: MonitorFlagOptions, mode: 'create' | 'update', type?: string): Record<string, unknown> | undefined {
   const used = options.alerts !== undefined || options.failureThreshold !== undefined || options.recoveryThreshold !== undefined || options.notify !== undefined
-    || options.incident !== undefined || options.incidentSeverity !== undefined || options.sslAlert !== undefined
+    || options.incident !== undefined || options.incidentSeverity !== undefined || options.runbookUrl !== undefined || options.sslAlert !== undefined
   if (!used) return undefined
   if (type === 'heartbeat' && (options.failureThreshold !== undefined || options.recoveryThreshold !== undefined)) fail('--failure-threshold and --recovery-threshold do not apply to heartbeat monitors: one missed ping is one failure.')
   const alert: Record<string, unknown> = {}
@@ -123,6 +124,8 @@ export function buildAlertConfig(options: MonitorFlagOptions, mode: 'create' | '
     if (!['sev1', 'sev2', 'sev3', 'sev4'].includes(severity)) fail(`Invalid value for --incident-severity: "${options.incidentSeverity}". Expected sev1, sev2, sev3 or sev4.`)
     alert.incidentSeverity = severity
   }
+  // The server checks the address; '' removes a stored one.
+  if (options.runbookUrl !== undefined) alert.runbookUrl = options.runbookUrl.trim()
   if (options.sslAlert !== undefined) alert.alertOnSslExpiration = options.sslAlert
   return alert
 }

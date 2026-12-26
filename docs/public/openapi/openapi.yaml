@@ -15568,6 +15568,14 @@ components:
           type: boolean
           default: true
           description: Open an incident when this alerts.
+        runbookUrl:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+          description: https address shown as Open runbook in alerts and on the incident,
+            without a username or password. Omit to keep the stored link; null
+            or an empty string removes it.
         incidentSeverity:
           type:
             - string
@@ -16269,6 +16277,14 @@ components:
           type: boolean
           default: true
           description: Open an incident when this alerts.
+        runbookUrl:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+          description: https address shown as Open runbook in alerts and on the incident,
+            without a username or password. Omit to keep the stored link; null
+            or an empty string removes it.
         incidentSeverity:
           type:
             - string

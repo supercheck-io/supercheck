@@ -255,6 +255,21 @@ it("clears a stored incident severity with null (Auto) and keeps it when omitted
   expect(mockSet.mock.calls[0][0].alertConfig.incidentSeverity).toBe("sev1");
 });
 
+it("keeps the runbook link when omitted, clears it with null and refuses anything but https", async () => {
+  const stored = { enabled: false, notificationProviders: [], alertOnFailure: true, runbookUrl: "https://wiki.example.com/fix" };
+  mockJob(stored);
+  await updateJob({ ...input, alertConfig: { customMessage: "hi" } } as never, context);
+  expect(mockSet.mock.calls[0][0].alertConfig.runbookUrl).toBe(stored.runbookUrl);
+  mockSet.mockClear();
+  mockJob(stored);
+  await updateJob({ ...input, alertConfig: { runbookUrl: null } } as never, context);
+  expect(mockSet.mock.calls[0][0].alertConfig.runbookUrl).toBeUndefined();
+  mockSet.mockClear();
+  mockJob(stored);
+  expect(await updateJob({ ...input, alertConfig: { runbookUrl: "http://wiki.example.com" } } as never, context)).toMatchObject({ success: false });
+  expect(mockSet).not.toHaveBeenCalled();
+});
+
 it("applies create defaults when no alertConfig is stored", async () => {
   mockJob(null);
   await updateJob({ ...input, alertConfig: { alertOnSuccess: true } } as never, context);

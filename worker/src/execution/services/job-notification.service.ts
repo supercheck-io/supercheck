@@ -261,6 +261,7 @@ export class JobNotificationService {
         alertConfig?: {
           enabled: boolean;
           notificationProviders: string[];
+          runbookUrl?: string;
           failureThreshold: number;
           recoveryThreshold: number;
           alertOnFailure: boolean;
@@ -528,6 +529,8 @@ export class JobNotificationService {
           consecutiveSuccesses,
           type: effectiveJobType,
           location: location ?? undefined,
+          runbookUrl:
+            alertType === 'job_success' ? undefined : alertConfig.runbookUrl,
           errorMessage: publicJobFailureReason(errorMessage, hasReport),
         },
       };

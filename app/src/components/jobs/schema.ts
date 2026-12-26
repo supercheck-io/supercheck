@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseRunbookUrl, RUNBOOK_URL_ERROR } from "@/lib/runbook-url";
 
 // Job status types
 export const jobStatusEnum = z.enum([
@@ -38,6 +39,7 @@ export const alertConfigSchema = z.object({
   incidentEnabled: z.boolean().optional(),
   incidentSeverity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(),
   autoResolveIncident: z.boolean().optional(),
+  runbookUrl: z.string().optional().refine((value) => parseRunbookUrl(value) !== null, { message: RUNBOOK_URL_ERROR }),
 });
 
 export type AlertConfig = z.infer<typeof alertConfigSchema>;

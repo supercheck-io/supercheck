@@ -67,6 +67,9 @@ jest.mock("./incident-watchers", () => ({
   listProjectAdmins: (...a: unknown[]) => mockAdmins(...a),
 }));
 
+const mockRunbooks = jest.fn();
+jest.mock("./incident-runbooks", () => ({ listIncidentRunbooks: (...a: unknown[]) => mockRunbooks(...a) }));
+
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { buildIncidentUrl, notifyIncidentEvent, type IncidentFallback } from "./incident-notifier";
 
@@ -94,6 +97,7 @@ beforeEach(() => {
   mockPolicyProviders.mockResolvedValue([]);
   mockWatchers.mockResolvedValue([]);
   mockAdmins.mockResolvedValue([]);
+  mockRunbooks.mockResolvedValue([]);
   // Default: template fails, so the plain fallback email is what most tests check.
   renderIncidentUpdateEmail.mockRejectedValue(new Error("render unavailable"));
   process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com/";
@@ -342,6 +346,47 @@ describe("chat payloads", () => {
       await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
       expect(mockWarn).not.toHaveBeenCalledWith(expect.anything(), "Incident notification delivery failed");
     }
+  });
+
+  const channel = {
+    slack: { type: "slack", config: { envelope: { webhookUrl: "https://hooks.slack.com/services/x" } } },
+    teams: { type: "teams", config: { envelope: { teamsWebhookUrl: "https://example.webhook.office.com/x" } } },
+    discord: { type: "discord", config: { envelope: { discordWebhookUrl: "https://discord.com/api/webhooks/1/x" } } },
+    telegram: { type: "telegram", config: { envelope: { botToken: "1:abc", chatId: "2" } } },
+    webhook: { type: "webhook", config: { envelope: { url: "https://example.com/hook" } } },
+  };
+  const links = [{ name: "Orders <!channel>", url: "https://wiki.example.com/a_(b)?x=1&y=2|z" }, { name: "Checkout", url: "https://wiki.example.com/c" }];
+
+  it("links each check's runbook on every chat channel, escaped for that channel", async () => {
+    mockRunbooks.mockResolvedValue(links);
+    const slack = await send(channel.slack);
+    expect(slack.attachments[0].fields.at(-2)).toEqual({ title: "Runbook", value: "<https://wiki.example.com/a_%28b%29?x=1&amp;y=2%7Cz|Open runbook: Orders &lt;!channel&gt;>", short: false });
+    fetchPublicEndpoint.mockClear();
+    const teams = await send(channel.teams);
+    expect(teams.attachments[0].content.actions.slice(1)).toEqual(links.map((link) => ({ type: "Action.OpenUrl", title: `Open runbook: ${link.name}`, url: link.url })));
+    fetchPublicEndpoint.mockClear();
+    const discord = await send(channel.discord);
+    expect(discord.embeds[0].fields.at(-1)).toEqual({ name: "Runbook", value: "[Open runbook: Checkout](https://wiki.example.com/c)", inline: false });
+    expect(discord.embeds[0].fields.at(-2).value).toContain("(https://wiki.example.com/a_%28b%29?x=1&y=2%7Cz)");
+    fetchPublicEndpoint.mockClear();
+    const telegram = await send(channel.telegram);
+    expect(telegram.text).toContain(`\nOpen runbook: Checkout: ${links[1].url}`);
+    fetchPublicEndpoint.mockClear();
+    const webhook = await send(channel.webhook);
+    expect(webhook.runbooks).toEqual(links);
+  });
+
+  it("keeps a single runbook link whole when Telegram clips a long message", async () => {
+    mockRunbooks.mockResolvedValue([{ name: "Checkout", url: `https://wiki.example.com/${"a".repeat(400)}` }]);
+    const body = await send(channel.telegram, "x".repeat(300));
+    expect(body.text.length).toBeLessThanOrEqual(4096);
+    expect(body.text).toMatch(/\nOpen runbook: https:\/\/wiki\.example\.com\/a{400}$/);
+  });
+
+  it("asks for no runbook once the incident is resolved", async () => {
+    selectQueue.push([incident], people, source, []);
+    await notifyIncidentEvent({ ...base, event: "resolved", assigneeUserId: null });
+    expect(mockRunbooks).not.toHaveBeenCalled();
   });
 
   it("sends Discord an embed that cannot mention everyone", async () => {

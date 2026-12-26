@@ -14,6 +14,7 @@ export function normalizeAlertConfig(alert: Record<string, unknown>, monitorType
 
   // Remove empty/default values
   if (normalized.customMessage === '' || normalized.customMessage === null) delete normalized.customMessage
+  if (normalized.runbookUrl === '' || normalized.runbookUrl === null) delete normalized.runbookUrl
   if (normalized.failureThreshold === monitorAlertDefaults(monitorType).failureThreshold) delete normalized.failureThreshold
   if (normalized.recoveryThreshold === 1) delete normalized.recoveryThreshold
 
@@ -41,7 +42,7 @@ export function normalizeAlertConfig(alert: Record<string, unknown>, monitorType
 }
 
 /** Monitor alert fields kept as stored when a config omits them: the server's effective default is not a single value. */
-const MONITOR_KEEP_STORED = ['notificationProviders', 'incidentEnabled', 'autoResolveIncident', 'incidentSeverity']
+const MONITOR_KEEP_STORED = ['notificationProviders', 'incidentEnabled', 'autoResolveIncident', 'incidentSeverity', 'runbookUrl']
 
 /**
  * Monitor alert fields at their default, the values normalizeAlertConfig strips; deploy sends these for fields a
