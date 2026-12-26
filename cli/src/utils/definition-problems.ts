@@ -29,9 +29,11 @@ function alertProblems(type: 'monitor' | 'job', stored: Definition | undefined, 
   const alert = merged(stored?.alertConfig, definition.alertConfig)
   // Deploy switches a monitor's alerts off when the config does not switch them on.
   if ((type === 'monitor' && isRecord(definition.alertConfig) ? definition.alertConfig : alert).enabled !== true) return []
-  // A monitor can alert through incidents alone, which only its failure alerts open. Deploy sends those as on when the config omits them.
-  const failureAlertsOff = isRecord(definition.alertConfig) && definition.alertConfig.alertOnFailure === false
-  if (isBlank(alert.notificationProviders) && (type === 'job' || alert.incidentEnabled === false || failureAlertsOff)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
+  // Deploy defaults monitor failure alerts to on, but jobs keep omitted fields.
+  const failureAlertsOff = type === 'job'
+    ? alert.alertOnFailure === false && alert.alertOnTimeout !== true
+    : isRecord(definition.alertConfig) && definition.alertConfig.alertOnFailure === false
+  if (isBlank(alert.notificationProviders) && (alert.incidentEnabled === false || failureAlertsOff)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
   // Omitted, alertOnFailure and alertOnRecovery are on. The stored warnings are not known here, so an update is left to the server.
   if (type === 'monitor' && !stored && alert.alertOnFailure === false && alert.alertOnRecovery === false && !alert.alertOnSslExpiration && !Object.values(isRecord(alert.warnings) ? alert.warnings : {}).includes(true)) return ['alertConfig needs alertOnFailure, alertOnRecovery, alertOnSslExpiration or a warning when alerts are on']
   if (type === 'job' && alert.alertOnFailure === false && !alert.alertOnSuccess && !alert.alertOnTimeout) return ['alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout when alerts are on']

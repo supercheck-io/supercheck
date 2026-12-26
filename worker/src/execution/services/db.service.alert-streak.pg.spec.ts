@@ -103,6 +103,104 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
     expect((await service.getJobAlertStreakState(jobId)).sent).toBe(0);
   });
 
+  it('counts a channel-free claim once alongside deliveries until a pass', async () => {
+    const observedAt = new Date('2026-01-01T00:02:00Z');
+    const [failed] = await run('failed', observedAt.toISOString()).returning();
+    const input = {
+      jobId,
+      runId: failed.id,
+      observedAt,
+      redelivery: false,
+      shouldAlert: () => true,
+    };
+    expect(await service.claimJobIncident(input)).toBe(true);
+    expect(await service.claimJobIncident(input)).toBe(false);
+    expect(await service.getJobAlertStreakState(jobId)).toEqual({
+      sent: 1,
+      lastSentAt: observedAt,
+    });
+    await alert('p1', 'sent', '2026-01-01T00:03:00Z');
+    await alert('p2', 'sent', '2026-01-01T00:03:00Z');
+    expect((await service.getJobAlertStreakState(jobId)).sent).toBe(2);
+    await run('passed', '2026-01-01T00:04:00Z');
+    expect((await service.getJobAlertStreakState(jobId)).sent).toBe(0);
+    expect(
+      await service.claimJobIncident({
+        ...input,
+        redelivery: true,
+        shouldAlert: ({ sent }) => sent === 1,
+      }),
+    ).toBe(true);
+  });
+
+  it('releases only the failed enqueue and lets that run claim again', async () => {
+    const observedAt = new Date('2026-01-01T00:02:00Z');
+    const claim = async (at: Date) => {
+      const [row] = await run('failed', at.toISOString()).returning();
+      const input = {
+        jobId,
+        runId: row.id,
+        observedAt: at,
+        shouldAlert: () => true,
+      };
+      expect(await service.claimJobIncident(input)).toBe(true);
+      return input;
+    };
+    await claim(observedAt);
+    const next = await claim(new Date('2026-01-01T00:03:00Z'));
+    await service.releaseJobIncident(jobId, next.runId);
+    expect(await service.getJobAlertStreakState(jobId)).toEqual({
+      sent: 1,
+      lastSentAt: observedAt,
+    });
+    expect(await service.claimJobIncident(next)).toBe(true);
+  });
+
+  it.each(['job_failed', 'job_timeout'] as const)(
+    'counts a claim redelivered as %s only once',
+    async (type) => {
+      const observedAt = new Date('2026-01-01T00:02:00Z');
+      const [row] = await run('failed', observedAt.toISOString()).returning();
+      const input = {
+        jobId,
+        runId: row.id,
+        observedAt,
+        shouldAlert: () => true,
+      };
+      expect(await service.claimJobIncident(input)).toBe(true);
+      const slots = await service.claimJobAlertSlots({
+        ...input,
+        type,
+        redelivery: true,
+        providerIds: ['p1'],
+        jobName: 'J',
+        message: 'failed',
+      });
+      await service.finishJobAlert(slots.get('p1')!, 'sent');
+      expect((await service.getJobAlertStreakState(jobId)).sent).toBe(1);
+    },
+  );
+
+  it('serializes concurrent channel-free claims against the same cap', async () => {
+    const observedAt = new Date('2026-01-01T00:02:00Z');
+    const claims = await Promise.all(
+      [1, 2].map(async () => {
+        const [failed] = await run(
+          'failed',
+          observedAt.toISOString(),
+        ).returning();
+        return service.claimJobIncident({
+          jobId,
+          runId: failed.id,
+          observedAt,
+          redelivery: false,
+          shouldAlert: ({ sent }) => sent === 0,
+        });
+      }),
+    );
+    expect(claims.filter(Boolean)).toHaveLength(1);
+  });
+
   it('reports no alerts for a job with no history', async () => {
     await run('failed', '2026-01-01T00:02:00Z');
     expect(await service.getJobAlertStreakState(jobId)).toEqual({

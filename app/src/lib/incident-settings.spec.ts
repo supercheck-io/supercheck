@@ -13,6 +13,15 @@ describe("incidentsEnabled", () => {
 });
 
 describe("channelsOptional", () => {
+  it("allows jobs with failure or timeout incidents, including default failure alerts", () => {
+    expect(channelsOptional({ enabled: true }, "job")).toBe(true);
+    expect(channelsOptional({ enabled: true, alertOnFailure: false, alertOnTimeout: true }, "job")).toBe(true);
+    expect(channelsOptional({ enabled: true, alertOnFailure: false }, "job")).toBe(false);
+    expect(channelsOptional({ enabled: true, incidentEnabled: false }, "job")).toBe(false);
+    expect(channelsOptional({ enabled: false, incidentEnabled: true }, "job")).toBe(false);
+    expect(channelsOptional(null, "job")).toBe(false);
+  });
+
   it("is true only when a failure still opens an incident", () => {
     expect(channelsOptional({ enabled: false, incidentEnabled: true })).toBe(true);
     expect(channelsOptional({ enabled: true, alertOnFailure: true })).toBe(true);

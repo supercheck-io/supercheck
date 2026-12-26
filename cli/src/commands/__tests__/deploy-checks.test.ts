@@ -24,6 +24,7 @@ jest.unstable_mockModule('../../utils/managed.js', () => ({
   deploymentLock: () => () => undefined,
   managedState: (...args: Parameters<typeof actual.managedState>) => ({ ...actual.managedState(...args), record: () => undefined }),
 }))
+const { offlineProblems } = await import('../../utils/definition-problems.js')
 const { deployCommand } = await import('../deploy.js')
 const { diffCommand } = await import('../diff.js')
 const { setOutputFormat } = await import('../../output/formatter.js')
@@ -66,7 +67,8 @@ describe('a config the API would refuse', () => {
     ['unset item in an email list', provider('email', { emails: ['ops@example.com', undefined] }), 'config.emails must be valid email addresses'],
     ['notification provider name', monitor({ alertConfig: { enabled: true, notificationProviders: ['Slak'] } }), 'monitor/M: Unresolved notificationProvider reference "Slak"'],
     ['job notification provider ID', job({ alertConfig: { enabled: true, notificationProviders: [GONE] } }), `job/J: notificationProvider "${GONE}" does not exist`],
-    ['job alerts without a channel', job({ alertConfig: { enabled: true, notificationProviders: [] } }), 'job/J: alertConfig needs a notification provider'],
+    ['job success only', job({ alertConfig: { enabled: true, alertOnFailure: false, alertOnSuccess: true } }), 'job/J: alertConfig needs a notification provider'],
+    ['job alerts without a channel or incidents', job({ alertConfig: { enabled: true, incidentEnabled: false, notificationProviders: [] } }), 'job/J: alertConfig needs a notification provider'],
     ['job alerts with no alert type', job({ alertConfig: { enabled: true, notificationProviders: ['P'], alertOnFailure: false } }), 'job/J: alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout'],
     ['monitor alerts with neither a channel nor incidents', monitor({ alertConfig: { enabled: true, incidentEnabled: false } }), 'monitor/M: alertConfig needs a notification provider'],
     ['monitor alerts with no alert type', monitor({ alertConfig: { enabled: true, notificationProviders: ['P'], alertOnFailure: false, alertOnRecovery: false } }), 'monitor/M: alertConfig needs alertOnFailure, alertOnRecovery, alertOnSslExpiration or a warning'],
@@ -140,7 +142,16 @@ describe('a config the API accepts', () => {
     expect(JSON.parse(outputs[0])).toMatchObject({ hasChanges: true, summary: { create: 4 } })
   })
 
-  it('sends the default alert type of a new job, which pull leaves out and the API requires', async () => {
+  it.each([true, false])('deploys a job without channels (failure alerts %s)', async (alertOnFailure) => {
+    remote = [{ id: R1, type: 'test', name: 'T', raw: {} }]
+    const alertConfig = { enabled: true, alertOnFailure, alertOnTimeout: !alertOnFailure }
+    expect(offlineProblems({ type: 'job', name: 'J', definition: { tests: [test.name], alertConfig } }, false).problems).toEqual([])
+    local = [job({ tests: [R1], alertConfig })]
+    await deploy('--force')
+    expect(write).toHaveBeenCalledWith('/api/job', expect.objectContaining({ alertConfig }))
+  })
+
+  it('sends the default alert type of a new job, which pull leaves out', async () => {
     remote = [{ id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: {} } }, { id: R1, type: 'test', name: 'T', raw: {} }]
     for (const alertOnFailure of [undefined, false]) {
       write.mockClear()

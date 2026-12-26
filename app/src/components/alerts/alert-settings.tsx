@@ -209,21 +209,16 @@ export function AlertSettings({
   useEffect(() => {
     const errors: { notificationProviders?: string; alertTypes?: string } = {};
 
-    const incidentOnlyOk =
-      context === "monitor" &&
-      channelsOptional({
-        enabled: config.enabled,
-        incidentEnabled: config.incidentEnabled,
-        alertOnFailure: config.alertOnFailure,
-      });
     if (config.enabled) {
       if (
         (!config.notificationProviders ||
           config.notificationProviders.length === 0) &&
-        !incidentOnlyOk
+        !channelsOptional(config, context)
       ) {
         errors.notificationProviders =
-          "At least one notification channel must be selected when alerts are enabled";
+          context === "job"
+            ? "Select a notification channel or enable incidents for failures or timeouts"
+            : "At least one notification channel must be selected when alerts are enabled";
       }
 
       const alertTypesSelected = [
@@ -242,19 +237,7 @@ export function AlertSettings({
     }
 
     setValidationErrors(errors);
-  }, [
-    config.enabled,
-    config.notificationProviders,
-    config.alertOnFailure,
-    config.alertOnRecovery,
-    config.alertOnSuccess,
-    config.alertOnTimeout,
-    config.alertOnSslExpiration,
-    config.incidentEnabled,
-    config.warnings,
-    monitorType,
-    context,
-  ]);
+  }, [config, monitorType, context]);
 
   // Every chosen channel is a paging preset: a vendor outage would leave nothing to fall back on.
   const chosen = providers.filter((provider) => (config.notificationProviders || []).includes(provider.id));

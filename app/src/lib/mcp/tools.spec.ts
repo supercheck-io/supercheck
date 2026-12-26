@@ -288,6 +288,12 @@ describe("MCP tools", () => {
     expect(queue).toHaveLength(1); // no query ran
   });
 
+  it.each([null, { enabled: false }, { enabled: true, incidentEnabled: false }])("get_job reports incidents off for %j", async (alertConfig) => {
+    queue.push([{ id: id(1), name: "J", alertConfig }], []);
+    const res = await handlers.get("get_job")!({ id: id(1) });
+    expect(res.structuredContent.job).toMatchObject({ alerts: { incidentEnabled: false } });
+  });
+
   it("get_job returns schedule, test ids and alert flags only", async () => {
     queue.push([{ id: id(1), name: "n", description: null, jobType: "playwright", status: "passed", cronSchedule: "* * * * *", lastRunAt: null, nextRunAt: new Date(0), alertConfig: { enabled: true, alertOnFailure: true, notificationProviders: ["prov-secret"], customMessage: "hook" } }]);
     queue.push([{ testId: id(7) }]);
