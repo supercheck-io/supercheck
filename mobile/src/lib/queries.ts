@@ -112,16 +112,19 @@ export const useRun = (id: string) =>
 export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: ({ signal }) => api<{ alerts: Alert[] }>("/api/mobile/alerts", { signal }) });
 
 /** Over all projects: a page can be about one that is not on screen. */
-export const useOnCall = () =>
-  useQuery({
+export function useOnCall() {
+  const client = useQueryClient();
+  return useQuery({
     queryKey: ["on-call"],
-    // A server that does not know the address has no on-call: nobody can be waiting.
+    // A server that does not know the address has no on-call. After an answer, a 404 is a fault: someone may be waiting.
     queryFn: ({ signal }) => api<OnCall>("/api/mobile/on-call", { signal }).catch((error: unknown): OnCall => {
-      if (error instanceof ApiError && error.status === 404) return { off: true, waiting: [], schedules: [] };
+      const before = client.getQueryData<OnCall>(["on-call"]);
+      if (error instanceof ApiError && error.status === 404 && (!before || before.off)) return { off: true, waiting: [], schedules: [] };
       throw error;
     }),
     refetchInterval: LIVE,
   });
+}
 
 /** Every schedule of the project's organization, also those this person is not on. */
 export const useSchedules = (projectId: string | undefined, enabled: boolean) =>

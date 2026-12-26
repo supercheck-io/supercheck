@@ -17,7 +17,6 @@ export default function ScheduleScreen() {
   const now = useNow(30_000);
   const schedule = query.data?.schedule;
   const userId = me.data?.user.id;
-  const canCover = me.data?.projects.find((project) => project.id === projectId)?.can.updateIncidents ?? false;
   const later = schedule?.shifts?.filter((shift) => Date.parse(shift.startsAt) > now).slice(0, 8) ?? [];
   return (
     <Screen query={query} refresh={refresh}>
@@ -32,7 +31,7 @@ export default function ScheduleScreen() {
               left={<Dot color={schedule.onCallNow ? "success" : "failure"} />}
             />
           </List>
-          <ScheduleCalendar schedule={schedule} projectId={projectId} canCover={canCover} userId={userId} now={now} />
+          <ScheduleCalendar schedule={schedule} projectId={projectId} canCover={schedule.canCover} userId={userId} now={now} />
           {later.length ? (
             <>
               <Heading>Next shifts</Heading>

@@ -47,7 +47,7 @@ export default function OnCallScreen() {
   const running = (turn: Turn) => turn.schedule.onCallNow;
 
   return (
-    <Screen top title="On-call" query={query} refresh={refresh}>
+    <Screen top title="On-call" query={query} refresh={() => Promise.all([refresh(), me.refetch()])}>
       {data?.waiting.length ? (
         <View style={styles.waiting}>
           <WaitingList waiting={data.waiting} />
@@ -109,7 +109,8 @@ export default function OnCallScreen() {
         </>
       ) : null}
       {data?.off ? <Empty title="On-call is not available" text="This server does not offer on-call." /> : null}
-      {all.isError && !all.data ? <Empty title="Schedules could not be loaded" text="Pull down to try again." /> : null}
+      {all.isError ? <Empty title="Schedules could not be loaded" text={all.data ? "Who is on call may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
+      {me.isError && !me.data ? <Empty title="This could not be loaded" text="Pull down to try again." /> : null}
       {!data?.off && none ? <Empty title="No on-call schedule yet" text="On-call alerts one person at a time until someone acknowledges an incident. An owner or admin sets it up on the web." /> : null}
       {handing && userId && running(handing) ? (
         <CoverSheet

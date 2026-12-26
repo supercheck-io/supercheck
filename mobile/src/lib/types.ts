@@ -152,7 +152,7 @@ export type OnCall = {
   waiting: { id: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
   schedules: OnCallSchedule[];
 };
-export type ScheduleDetail = { id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
+export type ScheduleDetail = { canCover: boolean; id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
 export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {

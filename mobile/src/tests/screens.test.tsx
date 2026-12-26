@@ -433,6 +433,7 @@ function calendarData(person = { id: "me", name: "Maya" }, coverId: string | nul
     id: "s1",
     name: "Payments",
     timezone: "UTC",
+    canCover: true,
     members: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }],
     covers: coverId ? [{ id: coverId, person, startsAt: shiftStart, endsAt: shiftEnd }] : [],
     onCallNow: { person, startsAt: shiftStart, endsAt: shiftEnd, cover: Boolean(coverId) },
@@ -648,7 +649,8 @@ describe("On-call on the phone", () => {
     const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
     mockParams.id = "s1";
     mockParams.projectId = "p1";
-    serve(NONE, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    // The server decides: a role that may update incidents is not enough for a schedule of another project.
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule: { ...schedule, canCover: false } }, "/api/on-call/schedules/s1/calendar*": calendar });
     const view = await show(<ScheduleScreen />);
     await screen.findByText("Sam, cover");
     for (const name of ["Hand over", "Take over", "Remove cover"]) expect(screen.queryByRole("button", { name })).toBeNull();
@@ -698,6 +700,26 @@ describe("On-call on the phone", () => {
     expect(await screen.findByText("Schedules could not be loaded")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Payments.*until/ })).toBeTruthy();
     expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+  });
+
+  it("says when the other schedules, or on-call itself, stopped loading after an answer", async () => {
+    const { onCallNow } = scheduleData();
+    serve(ALL, { "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow }] } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false } } });
+    await render(<QueryClientProvider client={client}><ToastProvider><OnCallScreen /></ToastProvider></QueryClientProvider>);
+    await screen.findByText("Primary");
+    delete answers["/api/on-call/schedules"];
+    delete answers["/api/mobile/on-call"];
+    await act(() => client.invalidateQueries({ queryKey: ["on-call"] }));
+    expect(await screen.findByText(/Who is on call may be out of date/)).toBeTruthy();
+    expect(screen.getByText(/Could not update/)).toBeTruthy();
+    expect(screen.queryByText("On-call is not available")).toBeNull();
+  });
+
+  it("is not blank when the account cannot be loaded", async () => {
+    serve(ALL, { "/api/mobile/me": undefined });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("This could not be loaded")).toBeTruthy();
   });
 
   it("warns nobody about on-call on a server that has none", async () => {
