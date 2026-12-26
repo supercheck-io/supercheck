@@ -5,12 +5,13 @@ import { ChevronLeft, ChevronRight, UserPlus, X } from "lucide-react";
 
 import { addDays, planDays, startOfDay, visibleDays, weekBars, type DayPlan } from "@/components/on-call/calendar-days";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
+import { RemoveCover } from "@/components/on-call/remove-cover";
 import { personName, shiftRange } from "@/components/on-call/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { initials, UserCell } from "@/components/ui/user-cell";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useOnCallSave, useScheduleCalendar, type CalendarShift, type Schedule } from "@/hooks/use-on-call";
+import { useScheduleCalendar, type CalendarShift, type Schedule } from "@/hooks/use-on-call";
 import { cn } from "@/lib/utils";
 
 // Literal class names so Tailwind keeps them. No red: that is for time nobody covers.
@@ -33,9 +34,9 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId }: { schedu
   const [opened] = useState(() => new Date());
   const [picked, setPicked] = useState<Date | null>(null);
   const [covering, setCovering] = useState<CalendarShift | null>(null);
+  const [removing, setRemoving] = useState<CalendarShift | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const focusPicked = useRef(false);
-  const { save, pending } = useOnCallSave();
 
   const [now, setNow] = useState(opened);
   const today = startOfDay(now);
@@ -151,7 +152,7 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId }: { schedu
                     <span className="basis-full tabular-nums text-muted-foreground">{shiftRange(shift)}</span>
                   </span>
                   {canCover && !over(shift) && (shift.coverId
-                    ? <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void save("DELETE", `/api/on-call/schedules/${schedule.id}/covers/${shift.coverId}`, undefined, { success: "Cover removed" })}><X className="h-4 w-4" />Remove cover</Button>
+                    ? <Button type="button" variant="outline" size="sm" onClick={() => setRemoving(shift)}><X className="h-4 w-4" />Remove cover</Button>
                     : <Button type="button" variant="outline" size="sm" onClick={() => setCovering(shift)}><UserPlus className="h-4 w-4" />Add cover</Button>)}
                 </li>
               ))}
@@ -161,6 +162,7 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId }: { schedu
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Times are in your time zone, {zone}.{zone !== schedule.timezone && ` The schedule uses ${schedule.timezone}.`}</p>
+      {removing?.person && removing.coverId && <RemoveCover scheduleId={schedule.id} cover={{ ...removing, id: removing.coverId, person: removing.person }} currentUserId={currentUserId} onClose={() => setRemoving(null)} />}
       {covering && <CoverDialog schedule={schedule} shift={covering} onClose={() => setCovering(null)} />}
     </section>
   );

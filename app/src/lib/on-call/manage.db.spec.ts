@@ -29,10 +29,13 @@ jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue("sen
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 
 import { onCallTick } from "./engine";
+import { loadRotation } from "./load-rotation";
 import {
   addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
   removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
+import { onCallAt } from "./rotation";
+import { leaveSchedules } from "./shift-changes";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncall_${randomUUID().replaceAll("-", "")}`;
@@ -462,4 +465,211 @@ it("does not offer a banned person", async () => {
   } finally {
     await client`UPDATE "user" SET banned = false WHERE id = ${people.sam}`;
   }
+});
+
+describe("shift change notices", () => {
+  const useInBoth = async (scheduleId: string) => {
+    ok(await createPolicyIn(project, { name: "Uses schedule", steps: [{ targetType: "schedule", targetId: scheduleId, waitMinutes: 5 }] }));
+    ok(await createPolicyIn(otherProject, { name: "Uses schedule", steps: [{ targetType: "schedule", targetId: scheduleId, waitMinutes: 5 }] }));
+  };
+  const notices = async (scheduleId: string) => (await client`SELECT kind, user_id, shift_starts_at, shift_ends_at FROM on_call_deliveries WHERE schedule_id = ${scheduleId} ORDER BY kind, user_id`)
+    .map((row) => ({
+      kind: row.kind as string, userId: row.user_id as string,
+      startsAt: row.shift_starts_at ? new Date(row.shift_starts_at) : null,
+      endsAt: row.shift_ends_at ? new Date(row.shift_ends_at) : null,
+    }));
+
+  it("tells the person who loses a running shift when an admin adds cover for now, and nobody else", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Running shift", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    const endsAt = new Date(Date.now() + 3_600_000);
+    const before = Date.now();
+    ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: endsAt.toISOString() }));
+    const after = Date.now();
+    const rows = await notices(schedule.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "removed", userId: people.sam });
+    expect(rows[0]!.startsAt!.getTime()).toBeGreaterThanOrEqual(before - 2000);
+    expect(rows[0]!.startsAt!.getTime()).toBeLessThanOrEqual(after + 1000);
+    expect(Math.abs(rows[0]!.endsAt!.getTime() - endsAt.getTime())).toBeLessThan(1000);
+  });
+
+  it("never tells the admin who gives away their own running shift", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Admin loses shift", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    ok(await addCover(actor("org_admin", project, org, people.sam), schedule.id, {
+      userId: otherOnly, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+    }));
+    expect(await notices(schedule.id)).toEqual([]);
+  });
+
+  it("tells the cover person about a shift three days away and the covered person it was removed", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Planned cover", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    const startsAt = new Date(Date.now() + 3 * 86_400_000);
+    const endsAt = new Date(startsAt.getTime() + 3_600_000);
+    ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }));
+    const rows = await notices(schedule.id);
+    expect(rows).toHaveLength(2);
+    const upcoming = rows.find((row) => row.kind === "upcoming")!;
+    const removed = rows.find((row) => row.kind === "removed")!;
+    expect(upcoming).toMatchObject({ kind: "upcoming", userId: otherOnly });
+    expect(removed).toMatchObject({ kind: "removed", userId: people.sam });
+    expect(Math.abs(upcoming.startsAt!.getTime() - startsAt.getTime())).toBeLessThan(1000);
+    expect(Math.abs(removed.startsAt!.getTime() - startsAt.getTime())).toBeLessThan(1000);
+    expect(Math.abs(removed.endsAt!.getTime() - endsAt.getTime())).toBeLessThan(1000);
+  });
+
+  it("leaves a cover starting in five hours to the timer, but still tells the covered person", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Tomorrow cover", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    const startsAt = new Date(Date.now() + 5 * 3_600_000);
+    const endsAt = new Date(startsAt.getTime() + 2 * 3_600_000);
+    ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }));
+    const rows = await notices(schedule.id);
+    expect(rows.filter((row) => row.kind === "upcoming")).toEqual([]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "removed", userId: people.sam });
+    expect(Math.abs(rows[0]!.startsAt!.getTime() - startsAt.getTime())).toBeLessThan(1000);
+    expect(Math.abs(rows[0]!.endsAt!.getTime() - endsAt.getTime())).toBeLessThan(1000);
+  });
+
+  it("tells the cover person when someone else removes their cover, and not when they remove it themselves", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Cover removed", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    const makeCover = async () => {
+      const id = randomUUID();
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${id}, ${schedule.id}, ${otherOnly}, now() - interval '1 hour', now() + interval '1 hour')`;
+      return id;
+    };
+    const first = await makeCover();
+    ok(await removeCover(actor(), schedule.id, first));
+    let rows = await notices(schedule.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "removed", userId: otherOnly });
+
+    await client`DELETE FROM on_call_deliveries`;
+    const own = await makeCover();
+    ok(await removeCover(actor("org_admin", otherProject, org, otherOnly), schedule.id, own));
+    rows = await notices(schedule.id);
+    expect(rows).toEqual([]);
+  });
+
+  it("tells the person on call when updateSchedule removes them, and nobody on a rename or a change keeping them on call", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Members", memberIds: [people.sam, people.you] }));
+    ok(await createPolicyIn(project, { name: "Uses schedule", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    expect(ok(await getSchedule(actor(), schedule.id)).schedule.onCallNow).toMatchObject({ person: { id: people.sam } });
+
+    ok(await updateSchedule(actor(), schedule.id, { name: "Members renamed" }));
+    expect(await notices(schedule.id)).toEqual([]);
+    ok(await updateSchedule(actor(), schedule.id, { memberIds: [people.sam, people.you] }));
+    expect(await notices(schedule.id)).toEqual([]);
+    ok(await updateSchedule(actor(), schedule.id, { memberIds: [people.sam] }));
+    expect(await notices(schedule.id)).toEqual([]);
+
+    ok(await updateSchedule(actor(), schedule.id, { memberIds: [people.you] }));
+    const rows = await notices(schedule.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "removed", userId: people.sam });
+  });
+
+  it("tells the person on call now when they get back a later part of their own shift", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Evening back", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    const id = randomUUID();
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${id}, ${schedule.id}, ${otherOnly}, now() + interval '5 hours', now() + interval '8 hours')`;
+    ok(await removeCover(actor(), schedule.id, id));
+    const rows = await notices(schedule.id);
+    expect(rows.map((row) => [row.kind, row.userId])).toEqual([["removed", otherOnly], ["upcoming", people.sam]]);
+    expect(Math.abs(rows[1]!.startsAt!.getTime() - Date.now() - 5 * 3_600_000)).toBeLessThan(5000);
+  });
+
+  it("tells someone who covers for longer than their own turn from when the extra time starts", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { name: "Longer", timezone: "UTC", rotation: "daily", handoffTime: "00:00", memberIds: [people.sam, otherOnly] }));
+    await useInBoth(schedule.id);
+    const now = ok(await getSchedule(actor(), schedule.id)).schedule.onCallNow!;
+    const other = now.person.id === people.sam ? otherOnly : people.sam;
+    ok(await addCover(actor(), schedule.id, { userId: now.person.id, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(now.endsAt.getTime() + 3_600_000).toISOString() }));
+    const rows = await notices(schedule.id);
+    expect(rows.map((row) => [row.kind, row.userId, row.startsAt!.getTime()])).toEqual([["removed", other, now.endsAt.getTime()], ["upcoming", now.person.id, now.endsAt.getTime()]]);
+  });
+
+  it("sends no notices for a schedule no policy uses", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Unused schedule", memberIds: [people.sam] }));
+    ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() }));
+    const [cover] = await client`SELECT id FROM on_call_overrides WHERE schedule_id = ${schedule.id}`;
+    ok(await removeCover(actor(), schedule.id, cover!.id));
+    ok(await updateSchedule(actor(), schedule.id, { memberIds: [otherOnly] }));
+    expect(await notices(schedule.id)).toEqual([]);
+  });
+
+  it("sends at most three removed notices to one person and schedule in an hour", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Quiet hours", memberIds: [people.sam] }));
+    await useInBoth(schedule.id);
+    for (let i = 0; i < 4; i += 1) {
+      ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() }));
+      const [cover] = await client`SELECT id FROM on_call_overrides WHERE schedule_id = ${schedule.id} ORDER BY created_at DESC, id DESC LIMIT 1`;
+      ok(await removeCover(actor(), schedule.id, cover!.id));
+    }
+    const rows = await client`SELECT user_id, count(*)::int AS n FROM on_call_deliveries WHERE schedule_id = ${schedule.id} AND kind = 'removed' GROUP BY user_id`;
+    expect(rows.find((row) => row.user_id === people.sam)?.n).toBe(3);
+    expect(rows.every((row) => row.n <= 3)).toBe(true);
+  });
+});
+
+describe("leaveSchedules", () => {
+  const extra = [randomUUID(), randomUUID()];
+  const DAY = 86_400_000;
+
+  beforeAll(async () => {
+    for (const [index, id] of extra.entries()) {
+      await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${id}, ${`extra${index}`}, ${`extra${index}@example.test`}, true, now(), now())`;
+      await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${id}, 'project_editor', now())`;
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${id}, 'project_editor', now())`;
+    }
+  });
+
+  const daily = (members: string[], name: string) => ({ name, timezone: "UTC", rotation: "daily", handoffTime: "00:00", memberIds: members });
+  const leave = (userId: string) => mockDatabase.transaction((tx) => leaveSchedules(tx as unknown as Parameters<typeof leaveSchedules>[0], userId));
+  const rotationOf = async (scheduleId: string) => (await loadRotation({ organizationId: org, projectId: null }, scheduleId, new Date()))!;
+  const expectedAfter = (rotation: { memberIds: string[] }, current: string, leaver: string) => {
+    const start = rotation.memberIds.indexOf(current);
+    return [...rotation.memberIds.slice(start), ...rotation.memberIds.slice(0, start)].filter((id) => id !== leaver);
+  };
+  const handover = (daysAhead: number) => new Date(Math.floor(Date.now() / DAY) * DAY + daysAhead * DAY + 3_600_000);
+
+  it("keeps the current person and continues the order across the next eight days when someone not on call leaves", async () => {
+    const { schedule } = ok(await createSchedule(actor(), daily([people.you, people.sam, ...extra], "Daily four")));
+    const before = await rotationOf(schedule.id);
+    const current = onCallAt(before, new Date())!.userId;
+    const leaver = [people.you, people.sam, ...extra].find((id) => id !== current)!;
+    await leave(leaver);
+    const after = await rotationOf(schedule.id);
+    expect(onCallAt(after, new Date())!.userId).toBe(current);
+    const expected = expectedAfter(before, current, leaver);
+    expect(expected[0]).toBe(current);
+    for (let day = 0; day < 8; day += 1) {
+      expect(onCallAt(after, handover(day))?.userId).toBe(expected[day % expected.length]);
+    }
+  });
+
+  it("hands over to the next person in the old order when the person on call leaves", async () => {
+    const { schedule } = ok(await createSchedule(actor(), daily([people.you, people.sam, ...extra], "Daily four moves on")));
+    const before = await rotationOf(schedule.id);
+    const current = onCallAt(before, new Date())!.userId;
+    await leave(current);
+    const after = await rotationOf(schedule.id);
+    const expected = expectedAfter(before, current, current);
+    expect(onCallAt(after, new Date())!.userId).toBe(expected[0]);
+    for (let day = 0; day < 8; day += 1) {
+      expect(onCallAt(after, handover(day))?.userId).toBe(expected[day % expected.length]);
+    }
+  });
+
+  it("leaves a one-member schedule with no members and no error", async () => {
+    const { schedule } = ok(await createSchedule(actor(), daily([people.you], "Solo")));
+    await expect(leave(people.you)).resolves.toBeUndefined();
+    expect(await client`SELECT 1 FROM on_call_schedule_members WHERE schedule_id = ${schedule.id}`).toHaveLength(0);
+    expect(ok(await getSchedule(actor(), schedule.id)).schedule.members).toEqual([]);
+  });
 });

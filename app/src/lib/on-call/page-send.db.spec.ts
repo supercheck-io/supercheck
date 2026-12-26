@@ -35,7 +35,7 @@ let client: ReturnType<typeof postgres>;
 
 const [org, project, owner, outsider, incident, run, schedule, channel] = Array.from({ length: 8 }, () => randomUUID()) as [string, string, string, string, string, string, string, string];
 const base = { organizationId: org, projectId: project, method: "email" as const };
-const send = async (values: Partial<typeof onCallDeliveries.$inferInsert> & { kind: "page" | "fallback" | "shift" | "upcoming" | "test" }) =>
+const send = async (values: Partial<typeof onCallDeliveries.$inferInsert> & { kind: "page" | "fallback" | "shift" | "upcoming" | "removed" | "test" }) =>
   sendDelivery((await mockDatabase.insert(onCallDeliveries).values({ ...base, ...values }).returning())[0]!);
 
 beforeAll(async () => {
@@ -130,6 +130,7 @@ describe("shift notices", () => {
     await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${userId}, now() + ${from}::interval, now() + ${until}::interval)`;
   };
   const inBerlin = (hours: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long" }).format(new Date(Date.now() + hours * 3_600_000));
+  const atBerlin = (date: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "long", day: "numeric", month: "long" }).format(date);
 
   it("says until when, in the schedule's time zone, and nothing once it is someone else's shift", async () => {
     await cover(owner, "-1 hour", "30 hours");
@@ -171,5 +172,56 @@ describe("shift notices", () => {
   it("marks a test as a test", async () => {
     await send({ kind: "test", userId: owner });
     expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] Test page", text: expect.stringContaining("This is a test") });
+  });
+
+  it("tells someone their shift was removed, naming the schedule and time, and cancels when they are on call or the time is over", async () => {
+    await client`DELETE FROM on_call_overrides`;
+    const from = new Date(Date.now() - 3_600_000);
+    const to = new Date(Date.now() + 3_600_000);
+    expect(await send({ kind: "removed", userId: owner, scheduleId: schedule, shiftStartsAt: from, shiftEndsAt: to })).toBe("sent");
+    const mail = mockSend.mock.calls[0]![0];
+    expect(mail.subject).toBe("[Supercheck] Your on-call shift changed");
+    expect(mail.text).toContain("Primary");
+    expect(mail.text.replace(/,/g, "")).toContain(atBerlin(to).replace(/,/g, ""));
+
+    mockSend.mockClear();
+    await cover(owner, "1 hour", "5 hours");
+    expect(await send({
+      kind: "removed", userId: owner, scheduleId: schedule,
+      shiftStartsAt: new Date(Date.now() + 2 * 3_600_000), shiftEndsAt: new Date(Date.now() + 4 * 3_600_000),
+    })).toBe("cancelled");
+
+    await client`DELETE FROM on_call_overrides`;
+    expect(await send({
+      kind: "removed", userId: owner, scheduleId: schedule,
+      shiftStartsAt: new Date(Date.now() - 3 * 3_600_000), shiftEndsAt: new Date(Date.now() - 3_600_000),
+    })).toBe("cancelled");
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("says a removed shift ends where the person's next own time begins", async () => {
+    await client`DELETE FROM on_call_overrides`;
+    await cover(owner, "50 hours", "60 hours");
+    expect(await send({ kind: "removed", userId: owner, scheduleId: schedule, shiftStartsAt: new Date(Date.now() + 2 * 3_600_000), shiftEndsAt: new Date(Date.now() + 200 * 3_600_000) })).toBe("sent");
+    const text = mockSend.mock.calls[0]![0].text.replace(/,/g, "");
+    expect(text).toContain(inBerlin(50).replace(/,/g, ""));
+    expect(text).not.toContain(inBerlin(200).replace(/,/g, ""));
+  });
+
+  it("titles an upcoming notice for a shift planned days ahead as new, and cancels it when the cover is gone", async () => {
+    await client`DELETE FROM on_call_overrides`;
+    await cover(owner, "5 days", "6 days");
+    const planned = new Date(Date.now() + 5 * 86_400_000 + 60_000);
+    const values = { kind: "upcoming" as const, userId: owner, scheduleId: schedule, shiftStartsAt: planned, shiftEndsAt: new Date(planned.getTime() + 86_400_000) };
+    expect(await send(values)).toBe("sent");
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({
+      subject: "[Supercheck] You have a new on-call shift",
+      text: expect.stringContaining("on call for Primary from"),
+    });
+
+    mockSend.mockClear();
+    await client`DELETE FROM on_call_overrides`;
+    expect(await send(values)).toBe("cancelled");
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });

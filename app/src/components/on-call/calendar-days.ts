@@ -35,9 +35,9 @@ export function visibleDays(selected: Date, today: Date, twoWeeks: boolean): Cal
 const starts = (shift: CalendarShift) => Date.parse(shift.startsAt);
 const ends = (shift: CalendarShift) => Date.parse(shift.endsAt);
 
-/** The schedule's handover time that falls on this day of the viewer, which can be the date before or after in the schedule's zone. */
+/** The schedule's handover time that falls on this day of the viewer, which can be a date before or up to two after the UTC date of its start in the schedule's zone. */
 function handoverOn({ start, end }: CalendarDay, schedule: { handoffTime: string; timezone: string }): number {
-  const found = [-1, 0, 1].map((offset) => zonedTimeToUtc(isoDate(start.getTime() + offset * DAY), schedule.handoffTime, schedule.timezone)).find((at) => at >= start && at < end);
+  const found = [-1, 0, 1, 2].map((offset) => zonedTimeToUtc(isoDate(start.getTime() + offset * DAY), schedule.handoffTime, schedule.timezone)).find((at) => at >= start && at < end);
   return (found ?? new Date((start.getTime() + end.getTime()) / 2)).getTime();
 }
 

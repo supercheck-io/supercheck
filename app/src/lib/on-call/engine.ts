@@ -4,7 +4,7 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, eq, gt, gte, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, gte, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallRuns, onCallSchedules, organization, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -185,7 +185,7 @@ async function announceShift(): Promise<boolean> {
     // Not again soon after the last one: cover added and removed over and over must not flood anyone.
     const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number) => {
       const [recent] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
-        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(1);
+        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), isNull(onCallDeliveries.shiftStartsAt), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(1);
       if (recent) return;
       const [person] = await listResponders(schedule.organizationId, [userId], tx);
       const project = person && usedBy.find((p) => canRespond(person, p.id));
@@ -212,8 +212,9 @@ async function cancelStale() {
 async function claimDelivery(): Promise<Delivery | undefined> {
   const due = db.$with("due").as(
     db.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
+      // Phone messages come from a newer version, and only that one can send them.
       // Checked here too: someone may have acknowledged since the stale ones were dropped.
-      .where(and(eq(onCallDeliveries.status, "pending"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`))
+      .where(and(eq(onCallDeliveries.status, "pending"), ne(onCallDeliveries.method, "push"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`))
       // Organizations take turns, so many incidents in one do not delay another: the one served longest ago goes first.
       .orderBy(sql`array_position(${`{${served.join(",")}}`}::uuid[], ${onCallDeliveries.organizationId}) NULLS FIRST`, onCallDeliveries.retryAt)
       .limit(1).for("update", { skipLocked: true }),

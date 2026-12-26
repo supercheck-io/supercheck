@@ -33,6 +33,7 @@ export function SeveritiesInfo() {
       bullets={[
         "Only incidents with a selected severity page someone.",
         "Organization owners and admins set the default. A project can choose its own.",
+        "An incident raised to a selected severity pages someone too.",
         "When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too.",
       ]}
     />

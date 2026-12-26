@@ -33,7 +33,7 @@ export function PageStatus({ page }: { page: Page }) {
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";
 export const methodText = (page: Page) => METHOD[page.method] ?? page.method;
 
-const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", test: "Test" })[page.kind] ?? page.kind;
+const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" })[page.kind] ?? page.kind;
 
 const columns: ColumnDef<Page>[] = [
   { accessorKey: "at", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTimestamp(row.original.sentAt ?? row.original.at)}</span> },
@@ -70,10 +70,10 @@ export function PageLogPanel({ header }: Pick<PanelProps, "header">) {
                   label="About these numbers"
                   title="Last 30 days"
                   items={[
-                    { title: "Time to acknowledge", description: "Half of the paged incidents were acknowledged faster than this." },
+                    { title: "Time to acknowledge", description: "Half of the acknowledged incidents were acknowledged faster than this." },
                     { title: "Acknowledged", description: "Paged incidents that someone acknowledged." },
                     { title: "Pages sent", description: "Pages to people. Channels are not counted." },
-                    { title: "At night", description: "Pages between 22:00 and 07:00 in the schedule's time zone." },
+                    { title: "At night", description: "Pages between 22:00 and 07:00 in the schedule's time zone, or in UTC when no schedule was used." },
                   ]}
                 />
               </div>

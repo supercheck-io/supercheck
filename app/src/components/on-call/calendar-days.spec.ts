@@ -24,6 +24,25 @@ it("uses the handover that falls on the viewer's day, whatever the date in the s
   expect(names(planDays(days("2026-12-27T00:00:00Z", 2), shifts, { handoffTime: "09:00", timezone: "Pacific/Auckland" }))).toEqual(["maya", "sam"]);
 });
 
+it("finds the handover each day for a Berlin viewer and a Kolkata schedule handing over at midnight", () => {
+  const kolkata = { handoffTime: "00:00", timezone: "Asia/Kolkata" };
+  const dates = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 11, 15 + i)).toISOString().slice(0, 10));
+  const shifts = dates.map((date, i) => {
+    const end = dates[i + 1] ?? "2027-01-15";
+    return shift(`p${i % 2}`, new Date(`${date}T00:00:00+05:30`).toISOString(), new Date(`${end}T00:00:00+05:30`).toISOString());
+  });
+  const berlinDays = Array.from({ length: 7 }, (_, i) => ({
+    start: new Date(`${new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10)}T00:00:00+01:00`),
+    end: new Date(`${new Date(Date.UTC(2026, 11, 29 + i)).toISOString().slice(0, 10)}T00:00:00+01:00`),
+  }));
+  const plan = planDays(berlinDays, shifts, kolkata);
+  for (const day of plan) {
+    const handover = shifts.find((s) => Date.parse(s.startsAt) >= day.start.getTime() && Date.parse(s.startsAt) < day.end.getTime());
+    expect(handover).toBeDefined();
+    expect(day.main).toBe(handover);
+  }
+});
+
 it("keeps one person per day when the clock changes", () => {
   // Berlin goes to summer time on 28 March 2027, so that day has 23 hours.
   const at = ["2027-03-26T23:00:00Z", "2027-03-27T23:00:00Z", "2027-03-28T22:00:00Z", "2027-03-29T22:00:00Z"].map((iso) => new Date(iso));

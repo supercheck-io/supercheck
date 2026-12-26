@@ -25,7 +25,7 @@ export type OnCallRotation = "daily" | "weekly";
 /** One step: page the target, then wait this long for someone to acknowledge before the next step. */
 export type EscalationStep = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
 export type OnCallRunStatus = "paging" | "acknowledged" | "resolved" | "exhausted" | "stopped";
-export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "test";
+export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "removed" | "test";
 /** `push` has no sender yet: it needs the mobile app's device tables. */
 export type OnCallDeliveryMethod = "email" | "push" | "chat";
 export type OnCallDeliveryStatus = "pending" | "sent" | "failed" | "cancelled" | "nobody";
@@ -161,7 +161,8 @@ export const onCallDeliveries = pgTable(
     attempts: integer("attempts").notNull().default(0),
     /** When a pending message may be tried: its lease while one app sends it, then the back-off after a failure. */
     retryAt: timestamp("retry_at", { withTimezone: true }).defaultNow().notNull(),
-    /** End of the shift, for a shift notice. */
+    /** The shift a notice is about, or for `removed` the time that is no longer theirs. The start is null in notices about the current shift. */
+    shiftStartsAt: timestamp("shift_starts_at", { withTimezone: true }),
     shiftEndsAt: timestamp("shift_ends_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: createdAt(),
@@ -170,11 +171,12 @@ export const onCallDeliveries = pgTable(
     dueIdx: index("on_call_deliveries_due_idx").on(table.retryAt).where(sql`status = 'pending'`),
     runIdIdx: index("on_call_deliveries_run_id_idx").on(table.runId),
     projectCreatedAtIdx: index("on_call_deliveries_project_created_at_idx").on(table.projectId, table.createdAt),
+    createdAtIdx: index("on_call_deliveries_created_at_idx").on(table.createdAt),
     organizationIdIdx: index("on_call_deliveries_organization_id_idx").on(table.organizationId),
     scheduleIdIdx: index("on_call_deliveries_schedule_id_idx").on(table.scheduleId),
     userIdIdx: index("on_call_deliveries_user_id_idx").on(table.userId),
     channelIdIdx: index("on_call_deliveries_channel_id_idx").on(table.channelId),
-    kindCheck: check("on_call_deliveries_kind_check", sql`${table.kind} IN ('page', 'fallback', 'shift', 'upcoming', 'test')`),
+    kindCheck: check("on_call_deliveries_kind_check", sql`${table.kind} IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test')`),
     methodCheck: check("on_call_deliveries_method_check", sql`${table.method} IN ('email', 'push', 'chat')`),
     statusCheck: check("on_call_deliveries_status_check", sql`${table.status} IN ('pending', 'sent', 'failed', 'cancelled', 'nobody')`),
   }),

@@ -38,7 +38,8 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
           />
         ) : (
           <>
-            <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-4 py-3" disabled={!canConfigure || pending}>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-4 py-3">
+            <fieldset className="contents" disabled={!canConfigure || pending}>
               <legend className="sr-only">Which severities page someone</legend>
               <span className="text-sm font-medium" aria-hidden>Page for</span>
               <RadioGroup
@@ -52,8 +53,10 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                 <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
               </RadioGroup>
               {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
-              <SeveritiesInfo />
             </fieldset>
+            {/* Outside the fieldset, which would switch it off for people who may only read. */}
+            <SeveritiesInfo />
+            </div>
             <ul className="divide-y rounded-lg border">
               {list.map((policy) => (
                 <li key={policy.id} className="flex items-center gap-3 px-4 py-3">

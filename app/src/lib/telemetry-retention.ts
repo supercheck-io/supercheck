@@ -80,6 +80,13 @@ export const TELEMETRY_RETENTION_RULES: readonly TelemetryRetentionRule[] = [
     protect: `EXISTS (SELECT 1 FROM sre_service_deployments n WHERE n.service_id = {a}.service_id AND (n.deployed_at, n.id) > ({a}.deployed_at, {a}.id))`,
   },
   {
+    // Pages and shift notices. The page log shows the newest 200 and 30 days of numbers.
+    table: "on_call_deliveries",
+    timeColumn: "created_at",
+    defaultDays: 90,
+    protect: `{a}.status <> 'pending'`,
+  },
+  {
     // Copilot chats idle this long; their messages and action cards go with them (cascade). Any new message
     // moves updated_at, so a chat still in use is never removed. A small table: one row per chat.
     table: "sre_chat_conversations",

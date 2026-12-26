@@ -4,7 +4,7 @@ description: Page the right person when an incident needs someone, with schedule
 icon: PhoneCall
 ---
 
-On-call pages people one step at a time, until someone acknowledges the incident.
+On-call pages people one step at a time, until someone acknowledges the incident. For example, with waits of 5 and 10 minutes:
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":160}}}%%
@@ -60,7 +60,9 @@ Open **Respond → On-call → Schedules** and select **New schedule**. Choose *
 <Step>
 ### Create an escalation policy
 
-Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Set how long to wait before the next step.
+Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Paging-service webhooks cannot be a step.
+
+Set how long to wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next one is paged right away. After the last step, all steps repeat once. You can choose 0 to 5 repeats.
 </Step>
 <Step>
 ### Choose what it covers
@@ -70,12 +72,14 @@ In **Used for**, pick **Whole project**, one or more services, or both. A servic
 <Step>
 ### Choose the severities
 
-**Page for** says which severities page someone. Keep the **Organization default** (SEV1 and SEV2 at first), or select **Choose for this project**.
+**Page for** says which severities page someone. Keep the **Organization default** (SEV1 and SEV2 at first), or select **Choose for this project**. Owners and admins change the default under **Organization → On-call**.
+
+When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too.
 </Step>
 <Step>
 ### Send a test page
 
-Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test. Channels are skipped.
+Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test. Channels are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
@@ -83,7 +87,7 @@ Open the policy and select **Send test page**. Everyone it would page right now 
 
 Open a schedule to see who is on call now, a calendar and the next 30 days of shifts. A dashed bar in the calendar means nobody is on call.
 
-**Cover** puts someone else on call for a set time, for example during a holiday. The rotation itself does not change.
+**Cover** puts someone else on call for a set time of up to a year, for example during a holiday. The rotation itself does not change.
 
 | | Tue | Wed | Thu | Fri |
 |---|---|---|---|---|
@@ -99,14 +103,28 @@ To add it, select **Add cover** or a day in the calendar. Where covers overlap, 
 | **Not used** | No policy uses it yet, so it pages nobody. |
 | **Needs a change** | Someone in the rotation cannot work on incidents in a project that uses it. That project's pages go to the next person. Edit the schedule to replace them. |
 
-People get an email up to a day before their shift and when it starts.
+Once a policy uses the schedule, people get an email:
+
+- up to a day before their shift, and when it starts
+- when someone else gives them a shift that is more than a day away
+- when someone else takes over their shift or removes their cover
 
 ## When you are paged
 
-1. Open the incident from the page email.
-2. Select **Acknowledge**. Paging stops.
+<Steps>
+<Step>
+### Open the incident
 
-The **Paging** card on the incident shows who was paged, who is next and when. If you cannot take it:
+Use the link in the page email.
+</Step>
+<Step>
+### Select Acknowledge
+
+Paging stops.
+</Step>
+</Steps>
+
+The **Paging** card on the incident shows who was paged, who is next and when. If you cannot take it, anyone who can update the incident (project editors and above) can move it on:
 
 | Select | What happens |
 |---|---|
@@ -120,10 +138,12 @@ The **Paging** card on the incident shows who was paged, who is next and when. I
 - The incident opened before the policy was set up.
 - The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging waits until that ends.
 - Someone already acknowledged or resolved the incident.
+- Someone lowered its severity. Raising it again does not restart paging.
+- The incident is more than 2 days old, and nobody raised its severity in the last 2 days.
 
 ## Page log
 
-**Page log** lists every page, test and shift notice, with who got it and why. *Sent* means the message left Supercheck, not that someone read it. The top of the page shows the last 30 days: time to acknowledge, pages sent, and pages at night.
+**Page log** lists the newest 200 pages, tests and shift notices, with who got them and why. Entries are kept for 90 days. *Sent* means the message left Supercheck, not that someone read it. The top of the page shows the last 30 days: time to acknowledge, pages sent, and pages at night (22:00 to 07:00 in the schedule's time zone).
 
 ## Who can do what
 

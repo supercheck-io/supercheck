@@ -49,7 +49,7 @@ export function OnCallTabs({ canConfigure, canManage }: Omit<PanelProps, "header
           items={[
             { icon: CalendarClock, title: "Schedules", description: "Who is on call, and when. Shared by every project in the organization." },
             { icon: ListOrdered, title: "Escalation policies", description: "Who is paged first, and who is next when nobody acknowledges. Each project has its own." },
-            { icon: History, title: "Page log", description: "Every page, test and shift notice that was sent." },
+            { icon: History, title: "Page log", description: "The latest pages, tests and shift notices, with who got them and whether they went out." },
           ]}
           learnMoreHref="https://supercheck.io/docs/app/investigate/on-call"
         />

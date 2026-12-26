@@ -56,7 +56,10 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
           as="h2"
           icon={NAV.onCall.icon}
           tone={NAV.onCall.tone}
-          hint={live && canUpdate ? "Acknowledge the incident to stop paging. Escalate now pages the next step without waiting. Pass to pages one person and starts the wait again." : undefined}
+          hint={live && canUpdate ? [
+            "Acknowledge the incident to stop paging.",
+            ...(paging.position > 0 ? ["Escalate now pages the next step without waiting.", "Pass to... pages one person and starts the wait again."] : ["Pass to... pages one person now. The first step is still paged when it is due."]),
+          ] : undefined}
           action={live && canUpdate ? (
             <div className="flex flex-wrap gap-2">
               <DropdownMenu>

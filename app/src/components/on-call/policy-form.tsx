@@ -46,6 +46,9 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const [serviceIds, setServiceIds] = useState<string[]>(policy?.services.map((service) => service.id) ?? []);
   const update = (index: number, change: Partial<StepRow>) => setSteps((list) => list.map((step, i) => (i === index ? { ...step, ...change } : step)));
 
+  // The wait shown on each row that stays is kept: the step before takes over the wait of the removed one.
+  const remove = (index: number) => setSteps((list) => list.map((step, i) => (i === index - 1 ? { ...step, wait: list[index]!.wait } : step)).filter((_, i) => i !== index));
+
   const groups = [
     { type: "schedule", label: "Schedules", items: schedules.data?.schedules ?? [] },
     { type: "user", label: "People", items: (people.data?.people ?? []).filter((person) => person.inProject) },
@@ -109,7 +112,8 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                   bullets={[
                     "Step 1 is paged at once.",
                     "The next step is paged only if nobody acknowledges in the time you set.",
-                    "Acknowledging or resolving the incident stops all paging.",
+                    "If a step reaches nobody, the next one is paged right away.",
+                    "Acknowledging or resolving the incident, or lowering its severity, stops all paging.",
                   ]}
                 />
               </div>
@@ -131,7 +135,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                         ))}
                       </SelectContent>
                     </Select>
-                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove step ${index + 1}`} disabled={steps.length === 1} onClick={() => setSteps((list) => list.filter((_, i) => i !== index))}><X className="h-4 w-4" /></Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove step ${index + 1}`} disabled={steps.length === 1} onClick={() => remove(index)}><X className="h-4 w-4" /></Button>
                     </div>
                   </li>
                 ))}

@@ -139,10 +139,27 @@ async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail
       ...(end ? [{ title: "Ends", value: at(end) }] : []),
     ];
   };
+  if (delivery.kind === "removed") {
+    const { shiftStartsAt: from, shiftEndsAt } = delivery;
+    if (!from || !shiftEndsAt || shiftEndsAt <= now) return null;
+    // Their own turn or other cover may follow within that time: it ends there. Given back meanwhile: nothing to tell.
+    const start = from > now ? from : now;
+    const back = shiftsBetween(rotation, start, shiftEndsAt).find((s) => s.userId === userId);
+    const to = back?.startsAt ?? shiftEndsAt;
+    if (to <= start) return null;
+    return renderOnCallNoticeEmail({
+      title: "Your on-call shift changed", message: `You are no longer on call${forSchedule} ${from > now ? `from ${at(from)} ` : ""}until ${at(to)}. Supercheck does not page you for it in that time.`, url,
+      fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "From", value: at(from) }, { title: "Until", value: at(to) }],
+    });
+  }
   if (delivery.kind === "upcoming") {
-    const shift = shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
-    if (!shift || current?.userId === userId) return null;
-    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, fields: fields(shift) });
+    const planned = delivery.shiftStartsAt;
+    const added = planned && planned > now ? onCallAt(rotation, planned) : null;
+    const shift = planned
+      ? added?.userId === userId && { ...added, startsAt: planned }
+      : shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
+    if (!shift || (!planned && current?.userId === userId)) return null;
+    return renderOnCallNoticeEmail({ title: planned ? "You have a new on-call shift" : "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, fields: fields(shift) });
   }
   if (current?.userId !== userId) return null;
   return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url, fields: fields(current) });
