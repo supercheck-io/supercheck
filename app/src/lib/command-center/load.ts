@@ -223,7 +223,7 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
   const list = (watched?.rows ?? []).map((row) => ({ id: row.id, name: row.name, type: row.type, state: row.state !== "paused" && watched!.staleIds.has(row.id) ? "unchecked" as const : row.state, lastCheckAt: iso(row.lastCheckAt) }));
 
   return {
-    at: now.toISOString(),
+    at: now.toISOString(), userId: context.userId,
     project: input.project,
     line,
     broken: hurts || Boolean(worst) || line.kind === "checks_stopped",

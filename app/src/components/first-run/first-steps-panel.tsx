@@ -9,7 +9,6 @@ import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import type { FirstMonitor, FirstSteps } from "@/lib/first-run/types";
 import { cn } from "@/lib/utils";
 import { ExploreMore } from "./explore-more";
-import { siteHost } from "./first-monitor";
 import { HowItWorks } from "./how-it-works";
 import { NextSteps } from "./next-steps";
 import { stepProgress, useFirstSteps } from "./use-first-steps";
@@ -61,20 +60,6 @@ function WatchedSite({ monitor }: { monitor: FirstMonitor }) {
   );
 }
 
-function NothingWatched({ canStart }: { canStart: boolean }) {
-  return (
-    <section aria-labelledby="nothing-watched" className="space-y-3 rounded-xl border p-5">
-      <h2 id="nothing-watched" className="text-base font-semibold">
-        No website is watched yet
-      </h2>
-      <p className="text-sm text-muted-foreground">Add an address, and see the first result in a few seconds.</p>
-      <Button size="sm" variant="outline" asChild>
-        <Link href={canStart ? "/setup" : "/monitors/create?type=website"}>Add a website</Link>
-      </Button>
-    </section>
-  );
-}
-
 /** Opens the picture from the end of setup again. */
 function PictureLink() {
   return (
@@ -105,15 +90,6 @@ function PictureLink() {
   );
 }
 
-/** One line for the page title: what is watched and what is left. */
-export function firstStepsSummary(steps: FirstSteps): string {
-  const { done, total } = stepProgress(steps);
-  if (done === total) return "Everything is set up.";
-  const left = total - done;
-  const words = ["", "One step makes", "Two steps make", "Three steps make", "Four steps make"];
-  return `${steps.monitor ? `${siteHost(steps.monitor.target)} is being watched. ` : ""}${words[left]} it useful for your whole team.`;
-}
-
 /**
  * The steps to show for a project: undefined while they load, null when it has none or finished them before
  * this visit. Once shown they stay until the page is left, so the last tick is seen.
@@ -135,7 +111,7 @@ export function FirstStepsPanel({ projectId, steps }: { projectId: string; steps
       <div className="grid items-start gap-4 lg:grid-cols-[1.75fr_1fr]">
         <NextSteps key={projectId} projectId={projectId} steps={steps} />
         <div className="space-y-4">
-          {steps.monitor ? <WatchedSite monitor={steps.monitor} /> : <NothingWatched canStart={steps.canStart} />}
+          {steps.monitor && <WatchedSite monitor={steps.monitor} />}
           <PictureLink />
         </div>
       </div>

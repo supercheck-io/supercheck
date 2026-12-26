@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { acknowledgeSreIncident } from "@/actions/sre-incident-lifecycle";
 import { Button } from "@/components/ui/button";
+import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
   getSreIncidentDetailQueryKey,
@@ -14,7 +15,8 @@ import {
   getSreIncidentsQueryKey,
 } from "@/lib/sre/query-keys";
 
-export function AcknowledgeSreIncidentButton({ incidentId }: { incidentId: string }) {
+/** `onAcknowledged` runs once the views are fresh. */
+export function AcknowledgeSreIncidentButton({ incidentId, onAcknowledged }: { incidentId: string; onAcknowledged?: () => void }) {
   const { projectId } = useProjectContext();
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
@@ -32,8 +34,10 @@ export function AcknowledgeSreIncidentButton({ incidentId }: { incidentId: strin
         getSreIncidentDetailQueryKey(projectId, incidentId),
         getSreIncidentTimelineQueryKey(projectId, incidentId),
         getSreIncidentsQueryKey(projectId),
+        DASHBOARD_QUERY_KEY,
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
+    onAcknowledged?.();
   };
 
   return (

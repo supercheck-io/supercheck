@@ -251,6 +251,11 @@ export function notLiveLine(lastAt: string | null): TopLine {
   };
 }
 
+/** Back on a tab that was away for a while: the old answer is not green, and not yet lost either. */
+export function updatingLine(lastAt: string): TopLine {
+  return { key: "updating", kind: "not_live", tone: "neutral", state: ["Updating"], title: ["Getting the latest"], text: ["What you see below is from ", { at: lastAt, as: "clock" }, "."], actions: [] };
+}
+
 const LEFT = ["", "One step makes", "Two steps make", "Three steps make", "Four steps make"];
 
 /** A new project's "all clear" says what is watched and what is left to set up. Bad news stays as it is. */

@@ -17,6 +17,7 @@ export type OnCallNow =
 /** GET /api/command-center. A part is null when this person may not open its page, and "failed" when it could not be read. */
 export interface CommandCenter {
   at: string;
+  userId: string;
   project: { id: string; name: string };
   line: TopLine;
   /** Something is open or down, so setup steps make room. */
