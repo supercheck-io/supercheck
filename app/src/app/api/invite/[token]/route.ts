@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { getCachedAuthSession } from "@/lib/session-cache";
+import { getFreeLimits, hasNoSubscription } from "@/lib/billing/free-plan";
 import { getActiveTrial, hasPaidAccess } from "@/lib/execution/trial-limits";
 import { db } from '@/utils/db';
 import { invitation, member, organization, planLimits, projects, projectMembers, session, user as userTable } from '@/db/schema';
@@ -266,7 +267,7 @@ export async function POST(
           .where(and(eq(member.organizationId, invite.organizationId), eq(member.userId, currentUser.id))).limit(1);
         if (!existingMember) {
           if (!org) throw new Error("INVITE_MEMBER_LIMIT");
-          // A paid plan sets the cap; an organization on a free trial has no plan and uses its trial's cap.
+          // A paid plan sets the cap; without one it is the trial's cap, then the Free plan's.
           let maxMembers: number | undefined;
           if (hasPaidAccess(org, new Date())) {
             const [limits] = await tx.select({ max: planLimits.maxTeamMembers }).from(planLimits)
@@ -276,6 +277,7 @@ export async function POST(
               : undefined;
           } else {
             maxMembers = (await getActiveTrial(invite.organizationId, tx))?.maxTeamMembers;
+            if (maxMembers === undefined && hasNoSubscription(org)) maxMembers = (await getFreeLimits(tx)).maxTeamMembers;
           }
           if (maxMembers === undefined) throw new Error("INVITE_MEMBER_LIMIT");
           const [members] = await tx.select({ count: sql<number>`count(*)::int` }).from(member)

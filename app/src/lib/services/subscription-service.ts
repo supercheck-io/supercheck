@@ -10,6 +10,7 @@ import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { CLOSED_USAGE_PERIOD_ERROR, REJECTED_USAGE_EVENT_ERROR } from "@/lib/billing/reconciliation-status";
 import { getActiveTrial, getTrialUsage, trialPlanLimits } from "@/lib/execution/trial-limits";
+import { FREE_UPGRADE_MESSAGE, isOnFreePlan } from "@/lib/billing/free-plan";
 import { countSeatsInUse, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
 // Constants for configuration
@@ -277,11 +278,14 @@ export class SubscriptionService {
    */
   async requireValidPolarCustomer(
     organizationId: string,
-    options: { allowTrial?: boolean } = {},
+    options: { allowTrial?: boolean; allowFree?: boolean } = {},
   ): Promise<void> {
     if (!isPolarEnabled()) {
       return; // Self-hosted: no validation needed
     }
+
+    // A Free organization is never billed either, and may have no customer or a removed one.
+    if (options.allowFree && (await isOnFreePlan(organizationId))) return;
 
     // A trial organization has no Polar customer and is never billed.
     if (options.allowTrial !== false && (await getActiveTrial(organizationId))) {
@@ -490,7 +494,7 @@ export class SubscriptionService {
 
   /**
    * Get the subscription plan information for an organization
-   * For cloud mode: returns actual plan or throws if no subscription (use getOrganizationPlanSafe for non-throwing version)
+   * For cloud mode: returns the paid plan, the trial or the Free plan, and throws when billing could not be confirmed (use getOrganizationPlanSafe for non-throwing version)
    * For self-hosted: always returns unlimited
    *
    * IMPORTANT: This handles canceled subscriptions with grace period
@@ -538,6 +542,7 @@ export class SubscriptionService {
     if (!org.subscriptionPlan || !hasAccess) {
       const trial = await getActiveTrial(organizationId);
       if (trial) return trialPlanLimits(trial);
+      if (await isOnFreePlan(organizationId)) return this.getPlanLimits("free");
       throw new Error(
         "No active subscription. Please subscribe to a plan to continue.",
       );
@@ -548,8 +553,8 @@ export class SubscriptionService {
 
   /**
    * Get the subscription plan information for an organization (non-throwing version)
-   * Returns blocked (zero) limits for a lapsed cloud organization, one with no
-   * active subscription and no active trial, so the UI shows an ended state
+   * An organization with no subscription and no active trial is on the Free plan. Returns blocked
+   * (zero) limits only when a subscription is on record but could not be confirmed
    * Use this for billing/current endpoint to show usage even without subscription
    * Validates Polar customer existence but doesn't auto-clear
    */
@@ -566,6 +571,9 @@ export class SubscriptionService {
     if (!isPolarEnabled()) {
       return this.getPlanLimits("unlimited");
     }
+
+    // Never billed, so its customer is not checked.
+    if (await isOnFreePlan(organizationId)) return this.getPlanLimits("free");
 
     // If we have a Polar customer ID, validate it exists
     if (org.polarCustomerId) {
@@ -610,7 +618,7 @@ export class SubscriptionService {
     const trial = await getActiveTrial(organizationId);
     if (trial) return trialPlanLimits(trial);
 
-    // Lapsed: no paid access and no trial, so there are no allowances to show.
+    // Billing could not be confirmed, so there are no allowances to show.
     return this.getPlanLimits("blocked");
   }
 
@@ -620,7 +628,7 @@ export class SubscriptionService {
    * Special handling for "blocked" plan when Polar customer doesn't exist
    */
   async getPlanLimits(
-    plan: SubscriptionPlan | "blocked",
+    plan: SubscriptionPlan | "free" | "blocked",
   ): Promise<typeof planLimits.$inferSelect> {
     // Handle special "blocked" plan for deleted Polar customers
     if (plan === "blocked") {
@@ -632,7 +640,7 @@ export class SubscriptionService {
     }
 
     const limits = await db.query.planLimits.findFirst({
-      where: eq(planLimits.plan, plan as SubscriptionPlan),
+      where: eq(planLimits.plan, plan),
     });
 
     if (!limits) {
@@ -847,6 +855,11 @@ export class SubscriptionService {
     }
 
     const plan = await this.getOrganizationPlanSafe(organizationId);
+    // Counters left from a paid period are not usage of the Free plan, which includes none of these.
+    if (plan.plan === "free") {
+      const none = { used: 0, included: 0, overage: 0 };
+      return { playwrightMinutes: none, k6VuMinutes: none, aiCredits: none, sreInvestigations: none };
+    }
 
     // A trial's browser time and investigations are metered by the trial itself,
     // not by the billing counters, so report those for the usage display.
@@ -1101,11 +1114,12 @@ export class SubscriptionService {
 
   /**
    * Block execution if subscription is required but missing
-   * Used in API routes before creating resources
+   * Used in API routes before creating resources. Free is refused unless the caller opts in: only
+   * monitors, status pages and what goes with them are part of it, never a run or an AI action.
    */
   async blockUntilSubscribed(
     organizationId: string,
-    options: { allowTrial?: boolean } = {},
+    options: { allowTrial?: boolean; allowFree?: boolean } = {},
   ): Promise<void> {
     if (!isPolarEnabled()) {
       return; // Self-hosted: no blocking
@@ -1116,6 +1130,10 @@ export class SubscriptionService {
       return;
     }
     if (!hasSubscription) {
+      if (await isOnFreePlan(organizationId)) {
+        if (options.allowFree) return;
+        throw new SubscriptionAccessDeniedError(FREE_UPGRADE_MESSAGE, "subscription_required");
+      }
       throw new SubscriptionAccessDeniedError(
         "Active subscription required. Visit /billing to subscribe to Plus or Pro.",
         "subscription_required",

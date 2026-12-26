@@ -60,6 +60,15 @@ async function seed(fields: { status: "active" | "canceled" | "past_due" | "none
     await mockDatabase.insert(schema.executionEntitlements).values({ organizationId: org.id, expiresAt: fields.trialEndsAt } as never);
   }
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  // Older ones fill the Free plan, so the returned monitor and page are the ones over it.
+  const older = new Date(NOW.getTime() - 90 * DAY);
+  await mockDatabase.insert(schema.monitors).values([1, 2, 3].map((n) => ({
+    organizationId: org.id, projectId: project.id, name: `Kept ${n}`, type: "http_request" as const,
+    target: "https://example.com", frequencyMinutes: 5, status: "up" as const, createdAt: older,
+  })));
+  await mockDatabase.insert(schema.statusPages).values({
+    organizationId: org.id, projectId: project.id, name: "Kept", subdomain: randomUUID().replaceAll("-", ""), status: "published" as const, createdAt: older,
+  });
   const [monitor] = await mockDatabase.insert(schema.monitors).values({
     organizationId: org.id, projectId: project.id, name: "M", type: "http_request" as const,
     target: "https://example.com", frequencyMinutes: 5, status: fields.monitorStatus ?? ("up" as const), scheduledJobId: "sched-1",

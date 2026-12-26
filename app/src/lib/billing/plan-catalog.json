@@ -1,6 +1,31 @@
 {
   "syntheticMinIntervalMinutes": 5,
   "minDailyAggregateRetentionDays": 90,
+  "free": {
+    "name": "Free",
+    "description": "For one person watching a few sites",
+    "monthlyPriceCents": 0,
+    "limits": {
+      "maxMonitors": 3,
+      "minCheckIntervalMinutes": 5,
+      "playwrightMinutesIncluded": 0,
+      "k6VuMinutesIncluded": 0,
+      "aiCreditsIncluded": 0,
+      "sreInvestigationUnitsIncluded": "0.0000",
+      "defaultSpendingLimitCents": null,
+      "runningCapacity": 0,
+      "queuedCapacity": 0,
+      "maxTeamMembers": 1,
+      "maxOrganizations": 1,
+      "maxProjects": 1,
+      "maxStatusPages": 1,
+      "maxStatusPageSubscribers": 50,
+      "customDomains": false,
+      "dataRetentionDays": 7,
+      "aggregatedDataRetentionDays": 30,
+      "jobDataRetentionDays": 30
+    }
+  },
   "plus": {
     "name": "Plus",
     "description": "For startups and small teams",

@@ -22,7 +22,7 @@ import {
 } from "@/lib/monitor-service";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { checkMonitorLimit, countPlanMonitors, resumeRefusalResponse, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
-import { monitorResumeBlockedResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
+import { freeMonitorErrorResponse, monitorResumeBlockedResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
 import { insertWithinPlanLimit, notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import {
   subscriptionService,
@@ -282,8 +282,8 @@ export async function POST(req: NextRequest) {
     }
 
     // SECURITY: Validate subscription before allowing monitor creation
-    await subscriptionService.blockUntilSubscribed(organizationId);
-    await subscriptionService.requireValidPolarCustomer(organizationId);
+    await subscriptionService.blockUntilSubscribed(organizationId, { allowFree: true });
+    await subscriptionService.requireValidPolarCustomer(organizationId, { allowFree: true });
 
     let rawData;
     const read = await readJsonBody(req, MAX_BODY_BYTES);
@@ -336,6 +336,8 @@ export async function POST(req: NextRequest) {
 
     const trialIntervalError = await trialFrequencyError(organizationId, trialIntervalMinutes(rawData.type, rawData.config, undefined, rawData.frequencyMinutes ?? 5));
     if (trialIntervalError) return trialIntervalError;
+    const freeMonitorError = await freeMonitorErrorResponse(organizationId, rawData);
+    if (freeMonitorError) return freeMonitorError;
 
     // Validate target - all monitor types require a target except heartbeat (empty) and synthetic_test (the test id)
     if (rawData.type === "synthetic_test") {
@@ -804,6 +806,8 @@ export async function PUT(req: NextRequest) {
       if (trialIntervalError) return trialIntervalError;
     }
 
+    const freeMonitorError = await freeMonitorErrorResponse(monitorData[0].organizationId, rawData);
+    if (freeMonitorError) return freeMonitorError;
     const resumeBlocked = await monitorResumeBlockedResponse(
       monitorData[0].organizationId,
       monitorData[0].status,

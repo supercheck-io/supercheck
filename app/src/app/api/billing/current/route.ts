@@ -112,9 +112,9 @@ export async function GET() {
     const periodEnd = org.usagePeriodEnd ?? org.subscriptionEndsAt;
 
     const memberLimit = effectiveMemberLimit(plan, org.memberUnits);
-    // A lapsed organization has no allowances, so report 0% rather than "100% used".
+    // Something the plan does not include is not "100% used".
     const toPercent = (used: number, included: number) =>
-      plan.id === "blocked" ? 0 : included > 0 ? Math.floor((used / included) * 100) : 100;
+      included > 0 ? Math.floor((used / included) * 100) : used > 0 && plan.id !== "blocked" && plan.plan !== "free" ? 100 : 0;
 
     return NextResponse.json({
       organizationId,

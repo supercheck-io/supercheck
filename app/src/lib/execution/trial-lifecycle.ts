@@ -1,5 +1,5 @@
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
-import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import {
   executionEntitlements,
   jobs,
@@ -15,6 +15,7 @@ import {
 import type { TrialNotificationKind } from "@/emails";
 import { db } from "@/utils/db";
 import { hasPaidAccess } from "@/lib/execution/trial-limits";
+import { applyFreePlan, exceedsFreePlan, getFreeLimits, noSubscriptionInForce, restoreFreePlanChanges } from "@/lib/billing/free-plan";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { HEARTBEAT_ANCHOR_ON_RESUME } from "@/lib/monitor-response";
 
@@ -108,98 +109,20 @@ async function rescheduleMonitors(
   }
 }
 
-type SuspendTx = Pick<typeof db, "select" | "insert" | "update">;
-
-/**
- * Pauses every running monitor and archives every published status page of one organization and
- * records each change in trial_suspensions, so a later subscription restores it. The caller holds
- * the organization row lock. Idempotent: paused monitors and archived pages are skipped.
- */
-async function suspendOrganizationResources(
-  tx: SuspendTx,
-  organizationId: string,
-  now: Date,
-) {
-  const running = await tx
-    .select({
-      id: monitors.id,
-      status: monitors.status,
-      scheduledJobId: monitors.scheduledJobId,
-    })
-    .from(monitors)
-    .where(
-      and(
-        eq(monitors.organizationId, organizationId),
-        ne(monitors.status, "paused"),
-        liveMonitor(),
-      ),
-    );
-  const published = await tx
-    .select({ id: statusPages.id })
-    .from(statusPages)
-    .where(
-      and(
-        eq(statusPages.organizationId, organizationId),
-        eq(statusPages.status, "published"),
-      ),
-    );
-
-  const suspensions = [
-    ...running.map((monitor) => ({
-      organizationId,
-      resourceType: "monitor" as const,
-      resourceId: monitor.id,
-      previousStatus: monitor.status as string,
-    })),
-    ...published.map((page) => ({
-      organizationId,
-      resourceType: "status_page" as const,
-      resourceId: page.id,
-      previousStatus: "published",
-    })),
-  ];
-  if (suspensions.length)
-    await tx
-      .insert(trialSuspensions)
-      .values(suspensions)
-      .onConflictDoNothing();
-
-  if (running.length) {
-    await tx
-      .update(monitors)
-      .set({ status: "paused", updatedAt: now })
-      .where(
-        inArray(
-          monitors.id,
-          running.map((m) => m.id),
-        ),
-      );
-  }
-  if (published.length) {
-    await tx
-      .update(statusPages)
-      .set({ status: "archived", updatedAt: now })
-      .where(
-        inArray(
-          statusPages.id,
-          published.map((p) => p.id),
-        ),
-      );
-  }
-  return { running, published };
-}
-
 export interface TrialEndResult {
   organizations: number;
   monitorsPaused: number;
   statusPagesArchived: number;
 }
 
+type FreePlanChange = { running: Array<{ id: string; scheduledJobId: string | null }>; slowed: string[] };
+const NO_CHANGE: FreePlanChange = { running: [], slowed: [] };
+
 type Database = Pick<typeof db, "select" | "selectDistinct" | "transaction" | "update">;
 
 /**
- * Ends every expired trial exactly once. Monitors are paused and published
- * status pages are archived so an expired trial stops consuming resources.
+ * Ends every expired trial exactly once by moving the organization to the Free plan: its oldest
+ * monitors and status page keep running, the rest is paused and archived.
  * Nothing is deleted: each change is recorded in trial_suspensions so
  * subscribing restores the organization's setup. Safe to run repeatedly.
  */
@@ -217,7 +140,7 @@ export async function endExpiredTrials(
   const processExpired = async (expired: Array<{ organizationId: string }>) => {
   for (const { organizationId } of expired) {
     try {
-    const paused = await database.transaction(async (tx): Promise<Array<{ id: string; scheduledJobId: string | null }>> => {
+    const paused = await database.transaction(async (tx): Promise<FreePlanChange> => {
       // Serialize with a concurrent subscription or restore for this organization.
       const [org] = await tx
         .select()
@@ -238,19 +161,20 @@ export async function endExpiredTrials(
       // A paying organization keeps everything; only record that the trial is over.
       if (!org || hasPaidAccess(org, now)) {
         await markEnded();
-        return [];
+        return NO_CHANGE;
       }
 
-      const { running, published } = await suspendOrganizationResources(tx, organizationId, now);
+      const { running, published, slowed } = await applyFreePlan(tx, organizationId, now);
       await markEnded();
 
       result.organizations += 1;
       result.monitorsPaused += running.length;
       result.statusPagesArchived += published.length;
-      return running;
+      return { running, slowed };
     });
     // Only after the commit, so a rolled-back pause never loses a schedule.
-    toUnschedule.push(...paused);
+    toUnschedule.push(...paused.running);
+    toReschedule.push(...paused.slowed);
     } catch (error) {
       // One organization's lock timeout or constraint failure must not starve the rest of the batch.
       failed.push(organizationId);
@@ -259,7 +183,8 @@ export async function endExpiredTrials(
   }
   };
 
-  const toUnschedule: Array<{ id: string; scheduledJobId: string | null }> = [];
+  const toUnschedule: FreePlanChange["running"] = [];
+  const toReschedule: string[] = [];
   // Organizations that failed this run are skipped for the rest of it, so one stuck organization cannot starve the others.
   const failed: string[] = [];
   const deadline = Date.now() + DRAIN_BUDGET_MS;
@@ -284,15 +209,17 @@ export async function endExpiredTrials(
 
   // After every transaction has committed, so a rolled-back pause never loses a schedule.
   await unscheduleMonitors(toUnschedule, database);
+  await rescheduleMonitors(toReschedule, database);
 
   return result;
 }
 
 /**
- * Suspends organizations whose subscription ended: revoked (status none after a subscription) or
+ * Moves organizations whose subscription ended to the Free plan: revoked (status none after a subscription) or
  * canceled with the paid period over. Never past_due or a canceled period still running. An
  * organization still inside its trial keeps its trial limits. Reuses trial_suspensions, so
- * subscribing again restores everything. Idempotent: nothing running means nothing to do.
+ * subscribing again restores everything. Only an organization that runs more than Free allows is
+ * picked, so a Free account is left alone on every later run.
  */
 export async function suspendLapsedOrganizations(
   options: { now?: Date; database?: Database } = {},
@@ -300,7 +227,9 @@ export async function suspendLapsedOrganizations(
   const now = options.now ?? new Date();
   const database = options.database ?? db;
   const result: TrialEndResult = { organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 };
-  const toUnschedule: Array<{ id: string; scheduledJobId: string | null }> = [];
+  const toUnschedule: FreePlanChange["running"] = [];
+  const toReschedule: string[] = [];
+  const limits = await getFreeLimits(database);
   // Organizations that failed or turned out paid under the lock are skipped for the rest of this run,
   // so one stuck organization cannot starve the others.
   const skip: string[] = [];
@@ -313,14 +242,7 @@ export async function suspendLapsedOrganizations(
         and(
           skip.length ? notInArray(organization.id, skip) : undefined,
           isNotNull(organization.polarCustomerId),
-          or(
-            eq(organization.subscriptionStatus, "none"),
-            // A canceled subscription with no end date has no access (hasPaidAccess), so it lapses too.
-            and(
-              eq(organization.subscriptionStatus, "canceled"),
-              or(isNull(organization.subscriptionEndsAt), lte(organization.subscriptionEndsAt, now)),
-            ),
-          ),
+          noSubscriptionInForce(now),
           // Trial organizations are handled by endExpiredTrials once their trial is over.
           notExists(
             database
@@ -328,20 +250,7 @@ export async function suspendLapsedOrganizations(
               .from(executionEntitlements)
               .where(and(eq(executionEntitlements.organizationId, organization.id), gt(executionEntitlements.expiresAt, now))),
           ),
-          or(
-            exists(
-              database
-                .select({ one: sql`1` })
-                .from(monitors)
-                .where(and(eq(monitors.organizationId, organization.id), ne(monitors.status, "paused"), liveMonitor())),
-            ),
-            exists(
-              database
-                .select({ one: sql`1` })
-                .from(statusPages)
-                .where(and(eq(statusPages.organizationId, organization.id), eq(statusPages.status, "published"))),
-            ),
-          ),
+          exceedsFreePlan(limits),
         ),
       )
       .orderBy(organization.id)
@@ -349,20 +258,23 @@ export async function suspendLapsedOrganizations(
 
     for (const { id } of candidates) {
       try {
-        const paused = await database.transaction(async (tx) => {
+        const paused = await database.transaction(async (tx): Promise<FreePlanChange> => {
           // Serialize with a concurrent subscription, then re-check under the lock.
           const [org] = await tx.select().from(organization).where(eq(organization.id, id)).for("update");
           if (!org || hasPaidAccess(org, now)) {
             skip.push(id);
-            return [];
+            return NO_CHANGE;
           }
-          const { running, published } = await suspendOrganizationResources(tx, id, now);
-          if (running.length || published.length) result.organizations += 1;
+          const { running, published, slowed } = await applyFreePlan(tx, id, now);
+          result.organizations += 1;
           result.monitorsPaused += running.length;
           result.statusPagesArchived += published.length;
-          return running;
+          return { running, slowed };
         });
-        toUnschedule.push(...paused);
+        // Handled once per run, whatever the outcome: a row the sweep cannot bring within Free must not loop.
+        skip.push(id);
+        toUnschedule.push(...paused.running);
+        toReschedule.push(...paused.slowed);
       } catch (error) {
         skip.push(id);
         console.error(`Failed to suspend lapsed org ${id}:`, error);
@@ -371,6 +283,7 @@ export async function suspendLapsedOrganizations(
     if (candidates.length < BATCH_SIZE || Date.now() >= deadline) break;
   }
   await unscheduleMonitors(toUnschedule, database);
+  await rescheduleMonitors(toReschedule, database);
   return result;
 }
 
@@ -428,13 +341,16 @@ export async function restoreTrialSuspensions(
           )
           .returning({ id: statusPages.id })
       : [];
+    const unslowed = rows.some((row) => row.previousSettings)
+      ? await restoreFreePlanChanges(tx, rows, (await getFreeLimits(tx)).minCheckIntervalMinutes)
+      : [];
     // Only the rows read here: a suspension committed meanwhile must survive for the next restore.
     if (rows.length)
       await tx
         .delete(trialSuspensions)
         .where(inArray(trialSuspensions.id, rows.map((row) => row.id)));
 
-    resumedIds.push(...resumed.map((row) => row.id));
+    resumedIds.push(...new Set([...resumed.map((row) => row.id), ...unslowed]));
     return {
       monitorsResumed: resumed.length,
       statusPagesRestored: restored.length,

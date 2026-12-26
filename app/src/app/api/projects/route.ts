@@ -179,8 +179,8 @@ export async function POST(request: NextRequest) {
     }
 
     // SECURITY: Validate subscription before allowing project creation
-    await subscriptionService.blockUntilSubscribed(targetOrgId);
-    await subscriptionService.requireValidPolarCustomer(targetOrgId);
+    await subscriptionService.blockUntilSubscribed(targetOrgId, { allowFree: true });
+    await subscriptionService.requireValidPolarCustomer(targetOrgId, { allowFree: true });
 
     // Serialize count -> limit check -> insert per organization so concurrent
     // requests cannot both pass the plan limit.

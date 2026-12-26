@@ -18,7 +18,7 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 
 /**
- * Plan limits configuration for Plus, Pro, and Unlimited tiers
+ * Plan limits configuration for Free, Plus, Pro, and Unlimited tiers
  * Defines quotas and features available for each subscription plan
  */
 export const planLimits = pgTable("plan_limits", {
@@ -26,8 +26,8 @@ export const planLimits = pgTable("plan_limits", {
     .primaryKey()
     .$defaultFn(() => sql`uuidv7()`),
 
-  // Plan identifier
-  plan: text("plan").$type<"plus" | "pro" | "unlimited">().notNull().unique(),
+  // Plan identifier. "free" exists only here: an organization is on Free when it has no paid access and no active trial.
+  plan: text("plan").$type<"free" | "plus" | "pro" | "unlimited">().notNull().unique(),
 
   // Monitor limits
   maxMonitors: integer("max_monitors").notNull(),
@@ -82,7 +82,7 @@ export const planLimits = pgTable("plan_limits", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 },
   (table) => ({
-    planLimitsPlanCheck: check("plan_limits_plan_check", sql`${table.plan} IN ('plus', 'pro', 'unlimited')`),
+    planLimitsPlanCheck: check("plan_limits_plan_check", sql`${table.plan} IN ('free', 'plus', 'pro', 'unlimited')`),
   })
 );
 

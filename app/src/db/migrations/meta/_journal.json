@@ -813,6 +813,13 @@
       "when": 1798311091624,
       "tag": "0115_pro_member_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798312641297,
+      "tag": "0116_free_plan",
+      "breakpoints": true
     }
   ]
 }
