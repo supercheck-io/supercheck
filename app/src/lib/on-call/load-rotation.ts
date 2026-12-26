@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, isNotNull, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, lt, ne } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallScheduleMembers, onCallSchedules, type EscalationStep, type onCallRuns } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -65,4 +65,14 @@ export async function scheduleTarget(
     .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.kind, "page"), isNotNull(onCallDeliveries.userId), ne(onCallDeliveries.status, "nobody"),
       gte(onCallDeliveries.position, position - (position % run.steps.length)), lt(onCallDeliveries.position, position)));
   return { found: true, userId: pagingOrder(rotation, at).find((id) => !paged.some((row) => row.userId === id)) ?? null };
+}
+
+/** Whether the round before `position` had a step with no next person. Another round would page the same people again, so the project admins are next. */
+export async function noNextPerson(run: Pick<typeof onCallRuns.$inferSelect, "id" | "steps">, position: number, executor: Pick<typeof db, "select"> = db): Promise<boolean> {
+  const size = run.steps.length;
+  const nextSteps = run.steps.flatMap((step, index) => (step.next ? [position - size + index] : []));
+  if (position === 0 || position % size !== 0 || !nextSteps.length) return false;
+  const [row] = await executor.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
+    .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.kind, "page"), eq(onCallDeliveries.status, "nobody"), inArray(onCallDeliveries.position, nextSteps))).limit(1);
+  return Boolean(row);
 }

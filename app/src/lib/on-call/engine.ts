@@ -14,7 +14,7 @@ import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
-import { loadRotation, scheduleTarget } from "./load-rotation";
+import { loadRotation, noNextPerson, scheduleTarget } from "./load-rotation";
 import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
@@ -144,10 +144,8 @@ async function takeStep(skip: string[]): Promise<boolean> {
       return true;
     }
     const last = due.steps.length * (due.repeatCount + 1);
-    let noBackup = false;
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
-      // With no next person, a repeat would page the same one again at once.
-      if (noBackup && position % due.steps.length === 0) break;
+      if (await noNextPerson(due, position, tx)) break;
       const step = due.steps[position % due.steps.length]!;
       const target = await resolveTarget(tx, due, step, position, now);
       const userId = await existing(tx, "user", target.userId);
@@ -162,10 +160,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
         );
         await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % due.steps.length) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
       }
-      if (!reachable) {
-        noBackup ||= Boolean(step.next);
-        continue;
-      }
+      if (!reachable) continue;
       await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: sql`now() + make_interval(mins => ${step.waitMinutes})` }).where(eq(onCallRuns.id, due.id));
       return true;
     }

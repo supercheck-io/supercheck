@@ -220,7 +220,7 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
   if (delivery.kind === "test") {
     return {
       title: "Test page: on-call works", message: "This is a test. Nothing is broken, and there is nothing to acknowledge. A real page says what broke. Open it and select Acknowledge to say you have it, and the paging stops.",
-      phoneText: "Nothing is broken. A real page keeps ringing until you acknowledge it.", url, sound: "page",
+      phoneText: "Nothing is broken. A real page keeps ringing until you acknowledge it or the next person is paged.", url, sound: "page",
     };
   }
   const now = new Date();

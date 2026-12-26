@@ -511,6 +511,17 @@ it("names the next person in turn as next on the incident, and the admins when t
   };
   expect(await setUp([people.you, people.sam])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "sam" } });
   expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "admins", name: null } });
+
+  // Steps that would repeat: with no next person the admins come instead, also after a later step paged someone.
+  await client`UPDATE escalation_policies SET repeat_count = 1, steps = steps || ${JSON.stringify([toUser(people.sam)])}::text::jsonb`;
+  await client`DELETE FROM on_call_runs`;
+  await client`DELETE FROM sre_incidents`;
+  const id = await incident();
+  for (let i = 0; i < 2; i += 1) {
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() WHERE incident_id = ${id}`;
+  }
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ position: 3, pagedNow: { person: { name: "sam" } }, next: { type: "admins", name: null } });
 });
 
 it("explains an expired hold in both page histories without counting a send", async () => {

@@ -23,7 +23,7 @@ import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-i
 import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
-import { loadRotation, scheduleTarget } from "./load-rotation";
+import { loadRotation, noNextPerson, scheduleTarget } from "./load-rotation";
 import { otherIncidents } from "./page-group";
 import { onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
@@ -774,7 +774,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
   if (run.status === "paging") {
-    let upcoming = run.position < run.steps.length * (run.repeatCount + 1) ? run.steps[run.position % run.steps.length]! : null;
+    let upcoming = run.position < run.steps.length * (run.repeatCount + 1) && !(await noNextPerson(run, run.position)) ? run.steps[run.position % run.steps.length]! : null;
     let target: string | null = null;
     if (upcoming?.targetType === "schedule") {
       const { userId } = await scheduleTarget(run, upcoming, run.position, run.nextStepAt);

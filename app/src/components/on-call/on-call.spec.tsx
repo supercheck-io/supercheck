@@ -703,9 +703,9 @@ describe("setting up on-call", () => {
     expect(screen.getByRole("link", { name: "Advanced settings" })).toHaveAttribute("href", "/on-call?tab=schedules");
     fireEvent.click(screen.getByRole("button", { name: "Set up on-call" }));
     const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
-    expect(preview).toHaveTextContent("You are paged at once. If nobody answers in 5 min, every project admin gets an email. Add a second person to have a backup.");
+    expect(preview).toHaveTextContent("You are paged at once. If nobody answers in 5 min, every project admin is paged. Add a second person to have a backup.");
     await pick("1. People who take turns", "Sam");
-    expect(preview).toHaveTextContent("If nobody answers in 5 min, Sam is paged too. After 5 min more, every project admin gets an email.");
+    expect(preview).toHaveTextContent("If nobody answers in 5 min, Sam is paged too. After 5 min more, every project admin is paged.");
     expect(screen.getByText(/^First turn, until/)).toBeInTheDocument();
     expect(screen.getByText(/^Next turn, from/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("3. If nobody answers in"), { target: { value: "0" } });
@@ -751,6 +751,14 @@ describe("setting up on-call", () => {
     expect(screen.queryByText(intro)).toBeNull();
   });
 
+  it.each([["repeats", { repeatCount: 1 }], ["waits longer the second time", { steps: [onCall, { ...onCall, next: true as const, waitMinutes: 30 }] }]])("shows the normal page for a policy that %s", async (_, over) => {
+    mockSearch = "setup=1";
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [{ ...made, ...over }] };
+    tabs();
+    expect(await screen.findByRole("link", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.queryByText("Schedule made")).toBeNull();
+  });
+
   it("sends the test page, then says who is on call and who is paged after them", async () => {
     mockSearch = "setup=1";
     replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [made] };
@@ -764,7 +772,7 @@ describe("setting up on-call", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send test page" }));
     expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();
     expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin, by email"]));
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin"]));
     expect(screen.getByRole("link", { name: "Back to next steps" })).toHaveAttribute("href", "/");
   });
 });

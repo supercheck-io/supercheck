@@ -352,12 +352,15 @@ describe("escalation", () => {
       expect(await run(id)).toMatchObject({ status: "exhausted" });
     });
 
-    it("still takes the steps after it when there is no next person", async () => {
-      await rotation([people.sam], { extra: [user(people.priya)] });
+    it.each([[0], [2]])("takes the steps after it when there is no next person, then the admins (%i repeats)", async (repeats) => {
+      await rotation([people.sam], { repeats, extra: [user(people.priya)] });
       const id = await incident();
       await onCallTick();
       await steps(1);
-      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "page:2:priya:sent"]);
+      const before = ["page:0:sam:sent", "page:1:null:nobody", "page:2:priya:sent"];
+      expect(await log(id)).toEqual(before);
+      await steps(1);
+      expect(await log(id)).toEqual([...before, `fallback:${3 * (repeats + 1)}:you:sent`]);
     });
 
     it("passes over a next person who lost access, and goes to the admins when nobody else is left", async () => {

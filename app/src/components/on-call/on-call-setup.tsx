@@ -139,8 +139,8 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
                 <AlertTitle className="leading-snug">If {projectName} breaks now</AlertTitle>
                 <AlertDescription>
                   {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once. If nobody answers in {waitText}, {members[1]
-                    ? `${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin gets an email.`
-                    : "every project admin gets an email. Add a second person to have a backup."}
+                    ? `${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin is paged.`
+                    : "every project admin is paged. Add a second person to have a backup."}
                 </AlertDescription>
               </Alert>
             )}
@@ -162,7 +162,7 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
 export function setupPolicy(policies: Policy[], schedules: Schedule[]): { policy: Policy; schedule: Schedule } | null {
   const policy = policies.find((candidate) => candidate.wholeProject);
   const [first, second, ...more] = policy?.steps ?? [];
-  const schedule = first?.targetType === "schedule" && second?.next && second.targetId === first.targetId && !more.length ? schedules.find(({ id }) => id === first.targetId) : undefined;
+  const schedule = first?.targetType === "schedule" && second?.next && second.targetId === first.targetId && second.waitMinutes === first.waitMinutes && policy?.repeatCount === 0 && !more.length ? schedules.find(({ id }) => id === first.targetId) : undefined;
   return policy && schedule ? { policy, schedule } : null;
 }
 
@@ -189,7 +189,7 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
         <div>
           <h3 className="mb-2 text-sm font-semibold">Who is paged, in order</h3>
           <ol className="divide-y rounded-lg border text-sm">
-            {[["At once", "Whoever is on call"], ...(schedule.members.length > 1 ? [[`After ${wait}`, "The next person in turn"], [`After ${wait} more`, "Every project admin, by email"]] : [[`After ${wait}`, "Every project admin, by email"]])].map(([when, who]) => <li key={when} className="flex flex-wrap gap-x-4 px-4 py-3"><span className="w-36 text-muted-foreground">{when}</span><span className="font-medium">{who}</span></li>)}
+            {[["At once", "Whoever is on call"], ...(schedule.members.length > 1 ? [[`After ${wait}`, "The next person in turn"], [`After ${wait} more`, "Every project admin"]] : [[`After ${wait}`, "Every project admin"]])].map(([when, who]) => <li key={when} className="flex flex-wrap gap-x-4 px-4 py-3"><span className="w-36 text-muted-foreground">{when}</span><span className="font-medium">{who}</span></li>)}
           </ol>
         </div>
         <ScheduleCalendar schedule={schedule} canCover={schedule.canCover} currentUserId={currentUserId} />
