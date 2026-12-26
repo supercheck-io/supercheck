@@ -76,6 +76,7 @@ import { trialIntervalMinutes } from "@/lib/heartbeat/schedule";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { isProjectEmpty } from "@/lib/setup/setup-state";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const logger = createLogger({ module: "monitors-api" }) as {
@@ -562,6 +563,7 @@ export async function POST(req: NextRequest) {
     // Before the insert transaction opens: the gate reads workers and the test, and must not hold a lock or plan slot.
     if (monitorData.enabled) await assertAgentMonitorRunnable(monitorData);
 
+    const onlyInEmptyProject = rawData.onlyInEmptyProject === true;
     // Serialize count -> limit check -> insert per organization so concurrent
     // requests cannot both pass the plan limit.
     const inserted = await insertWithinPlanLimit({
@@ -577,8 +579,12 @@ export async function POST(req: NextRequest) {
             .select({ id: projects.id })
             .from(projects)
             .where(and(eq(projects.id, targetProjectId), ne(projects.status, "deleted")))
-            .for("share");
+            // The first setup form waits for every other create here (they share the row), so two people cannot both make a first monitor.
+            .for(onlyInEmptyProject ? "no key update" : "share");
           if (!liveProject) return null;
+          if (onlyInEmptyProject && !(await isProjectEmpty(organizationId, targetProjectId, tx))) {
+            throw { statusCode: 409, message: "This project already has something in it. Open the dashboard to see it." };
+          }
           const record = await insertMonitorRecord(monitorData, tx);
           // Same transaction as the monitor row: a failure here must not leave a monitor holding a plan slot without its channels.
           if (alertConfig && alertConfig.notificationProviders.length > 0) {

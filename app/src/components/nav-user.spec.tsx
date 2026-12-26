@@ -41,11 +41,6 @@ describe("NavUser", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("links Change focus to the setup welcome page", () => {
-    render(<NavUser />);
-    expect(screen.getByTestId("persona-menu-item")).toHaveAttribute("href", "/setup/welcome?change=1");
-  });
-
   it("links Connected apps only when MCP is on", () => {
     const { unmount } = render(<NavUser />);
     expect(screen.queryByTestId("connected-apps-link")).not.toBeInTheDocument();

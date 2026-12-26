@@ -28,6 +28,8 @@ export const FUNNEL_EVENTS = [
   "signup_finished",
   "heard_about_answered",
   "check_created",
+  // The first check of a new project ended. Its result stays out: the privacy page says we do not send results.
+  "first_result_seen",
   "checkout_started",
 ] as const;
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];

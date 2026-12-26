@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useSession } from "@/utils/auth-client";
 import type { ImpersonationStatus } from "@/lib/impersonation-status";
-import type { SetupSummary, UserPreferencesDto } from "@/lib/setup/types";
+import type { UserPreferencesDto } from "@/lib/setup/types";
 
 /**
  * Values the app shell needs on every page that the server layout already read for this request.
@@ -18,8 +18,6 @@ export interface ShellBootstrap {
   adminStatus?: { isAdmin: boolean; isOrgAdmin: boolean };
   impersonation?: ImpersonationStatus;
   preferences?: UserPreferencesDto;
-  /** Only for the project the layout rendered; a hook for another project ignores it. */
-  setupSummary?: { projectId: string; summary: SetupSummary };
 }
 
 const ShellBootstrapContext = createContext<ShellBootstrap | undefined>(undefined);

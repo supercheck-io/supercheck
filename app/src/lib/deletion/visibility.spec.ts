@@ -155,6 +155,7 @@ const PENDING_COLUMN_OK: Record<string, string> = {
   "lib/rbac/middleware.ts": "one join on the project's organization feeds orgPendingDeletion",
   "lib/session.ts": "exposes the flag to the client for the banner",
   "app/(main)/layout.tsx": "reads the flag to render the banner",
+  "app/(first-run)/layout.tsx": "reads the flag to render the banner",
   "app/api/admin/organizations/route.ts": "super-admin list shows the state",
   "app/api/mobile/me/route.ts": "feeds orgPendingDeletion of the permissions sent to the phone, from the session's own organization list",
   "app/api/organizations/[id]/route.ts": "the settings update refuses a pending organization in its own UPDATE predicate",

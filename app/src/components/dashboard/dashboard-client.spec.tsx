@@ -1,8 +1,16 @@
-import type { ReactNode } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { startTransition, type ReactNode } from "react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useDashboard } from "@/hooks/use-dashboard";
+import type { FirstSteps } from "@/lib/first-run/types";
 import { DashboardClient } from "./dashboard-client";
+
+let mockFirstSteps: FirstSteps | null | undefined;
+jest.mock("@/components/first-run/first-steps-panel", () => ({
+  useVisibleFirstSteps: () => mockFirstSteps,
+  firstStepsSummary: () => "Four steps make it useful.",
+  FirstStepsPanel: ({ projectId }: { projectId: string }) => <div data-testid="first-steps-panel">{projectId}</div>,
+}));
 
 jest.mock("@/hooks/use-dashboard", () => ({
   useDashboard: jest.fn(),
@@ -20,10 +28,20 @@ jest.mock("@/components/page-breadcrumbs", () => ({ PageBreadcrumbs: () => <nav 
 
 const seed = { userId: "u1", projectId: "p1", updatedAt: 1, data: {} as never };
 
+const dashboardData = {
+  system: { healthy: true, issues: [] },
+  stats: { tests: 1, monitors: 0, runs: 1 },
+  monitors: { total: 0, up: 0, down: 0, maintenance: 0, availabilityTrend: [] },
+  jobs: { total: 0, scheduled: 0, passedRuns30d: 0, failedRuns30d: 0, failedRuns7d: { manual: 0, scheduled: 0, remote: 0 }, triggerTrend: [], executionTime: {} },
+  tests: { byType: [], playgroundExecutions30d: 0, playgroundExecutionsTrend: [] },
+  k6: { totalRuns: 0, totalVuMinutes: 0 },
+};
+
 describe("DashboardClient", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     client = new QueryClient();
+    mockFirstSteps = null;
     mockRequirements = { data: undefined, isLoading: false, isError: false };
     jest.mocked(useDashboard).mockReturnValue({
       data: undefined, isLoading: true, isRestoring: false, isRefetching: false, error: null,
@@ -54,22 +72,62 @@ describe("DashboardClient", () => {
     expect(useDashboard).toHaveBeenCalledWith(null, { refreshOnMount: true });
   });
 
+  it("keeps the page mounted when a server action sends a new read", async () => {
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(<DashboardClient seed={Promise.resolve(seed)} />, { wrapper: Wrapper }); });
+    const node = screen.getByTestId("breadcrumbs");
+    client.setQueryData(["dashboard", "p1", "v3"], { stats: {} });
+    await act(async () => { startTransition(() => view.rerender(<DashboardClient seed={Promise.resolve(seed)} />)); });
+    expect(screen.getByTestId("breadcrumbs")).toBe(node);
+  });
+
   it("waits for the server's read when the cached data is stale", () => {
     client.setQueryData(["dashboard", "p1", "v3"], { stats: {} }, { updatedAt: Date.now() - 2 * 60_000 });
     render(<DashboardClient seed={new Promise(() => {})} />, { wrapper: Wrapper });
     expect(useDashboard).not.toHaveBeenCalled();
   });
 
-  describe("requirements coverage card", () => {
-    const dashboardData = {
-      system: { healthy: true, issues: [] },
-      stats: { tests: 1, monitors: 0, runs: 1 },
-      monitors: { total: 0, up: 0, down: 0, maintenance: 0, availabilityTrend: [] },
-      jobs: { total: 0, scheduled: 0, passedRuns30d: 0, failedRuns30d: 0, failedRuns7d: { manual: 0, scheduled: 0, remote: 0 }, triggerTrend: [], executionTime: {} },
-      tests: { byType: [], playgroundExecutions30d: 0, playgroundExecutionsTrend: [] },
-      k6: { totalRuns: 0, totalVuMinutes: 0 },
+  describe("next steps of a new project", () => {
+    const show = (stats: object) => {
+      const data = { ...dashboardData, stats: { tests: 0, jobs: 0, monitors: 1, runs: 0, ...stats } };
+      jest.mocked(useDashboard).mockReturnValue({ data, isLoading: false, isRestoring: false, isRefetching: false, error: null, refetch: jest.fn(), invalidate: jest.fn() } as unknown as ReturnType<typeof useDashboard>);
+      client.setQueryData(["dashboard", "p1", "v3"], data);
+      render(<DashboardClient seed={new Promise(() => {})} />, { wrapper: Wrapper });
     };
-    const none = { total: 0, covered: 0, failing: 0, missing: 0, coveragePercent: 0, atRiskCount: 0 };
+    const steps: FirstSteps = { visible: true, canStart: false, monitor: null };
+
+    it("replaces the empty charts on the first day", () => {
+      mockFirstSteps = steps;
+      show({});
+      expect(screen.getByTestId("first-steps-panel")).toHaveTextContent("p1");
+      expect(screen.getByText("Four steps make it useful.")).toBeInTheDocument();
+      expect(screen.queryByTestId("metric-requirements")).toBeNull();
+    });
+
+    it("sits above the charts once there is something to chart", () => {
+      mockFirstSteps = steps;
+      show({ runs: 3, tests: 1 });
+      expect(screen.getByTestId("first-steps-panel")).toBeInTheDocument();
+      expect(screen.getByTestId("metric-requirements")).toBeInTheDocument();
+    });
+
+    it("waits for the steps instead of showing empty charts first, but never holds back real ones", () => {
+      mockFirstSteps = undefined;
+      show({});
+      expect(screen.queryByText("Project Dashboard")).toBeNull();
+      cleanup();
+      show({ runs: 3 });
+      expect(screen.getByText("Project Dashboard")).toBeInTheDocument();
+    });
+
+    it("leaves the dashboard as it was for every other project", () => {
+      show({});
+      expect(screen.getByText("Project Dashboard")).toBeInTheDocument();
+      expect(screen.queryByTestId("first-steps-panel")).toBeNull();
+    });
+  });
+
+  describe("requirements coverage card", () => {    const none = { total: 0, covered: 0, failing: 0, missing: 0, coveragePercent: 0, atRiskCount: 0 };
     const card = (requirements: typeof mockRequirements) => {
       mockRequirements = requirements;
       jest.mocked(useDashboard).mockReturnValue({ data: dashboardData, isLoading: false, isRestoring: false, isRefetching: false, error: null, refetch: jest.fn(), invalidate: jest.fn() } as unknown as ReturnType<typeof useDashboard>);

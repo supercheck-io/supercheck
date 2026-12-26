@@ -80,8 +80,6 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
   {
     heading: "Settings",
     items: [
-      // Every member can open setup (view access shows the checklist), so it is not gated.
-      { id: "projectSetup", url: "/setup" },
       { id: "connectedApps", url: "/connected-apps", gate: "mcp" },
       { id: "organization", url: "/org-admin", gate: "orgAdmin" },
       { id: "superAdmin", url: "/super-admin", gate: "superAdmin" },

@@ -55,14 +55,7 @@ export const aiEndpointUrlSchema = urlSchema({ keepParams: AI_ENDPOINT_QUERY_ALL
 export const mcpUrlSchema = urlSchema({ httpsOnly: true });
 const safeUrl = setupUrlSchema;
 
-/** First error message of `schema` for `value`, or null when it passes. The UI uses this with the schemas the server uses. */
-export function schemaError(schema: z.ZodTypeAny, value: unknown): string | null {
-  const parsed = schema.safeParse(value);
-  return parsed.success ? null : (parsed.error.issues[0]?.message ?? "Invalid value");
-}
-
 /** Secret NAMES only, same rule as project variables; a pasted key cannot match it. "" = not set. */
-export const secretNameSchema = keySchema;
 const secretName = keySchema.or(z.literal(""));
 const uuid = z.string().guid();
 export const setupNameSchema = z.string().trim().min(1, "Required").max(SETUP_LIMITS.maxNameChars);

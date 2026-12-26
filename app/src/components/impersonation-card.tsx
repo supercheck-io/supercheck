@@ -10,17 +10,15 @@ import {
   SidebarMenu,
   SidebarMenuItem,
   SidebarMenuButton,
-  useSidebar,
 } from '@/components/ui/sidebar';
 import { useImpersonationStatus } from '@/hooks/use-impersonation-status';
 import { clearQueryCache } from '@/lib/query-provider';
 import { clearProjectsCache } from '@/hooks/use-project-context';
 import { clearAuthSession } from '@/components/auth-guard';
 
-export function ImpersonationCard() {
+export function ImpersonationCard({ collapsed = false }: { collapsed?: boolean }) {
   const { isImpersonating, impersonatedUser } = useImpersonationStatus();
   const [stopping, setStopping] = useState(false);
-  const { state } = useSidebar();
 
   const stopImpersonation = async () => {
     setStopping(true);
@@ -58,7 +56,7 @@ export function ImpersonationCard() {
   const tooltipText = `Impersonating ${impersonatedUser?.name || impersonatedUser?.email || 'a user'}`;
 
   // Show compact button when sidebar is collapsed
-  if (state === 'collapsed') {
+  if (collapsed) {
     return (
       <SidebarMenu>
         <SidebarMenuItem>

@@ -30,7 +30,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { retireOrphanedSubscribers } from "@/lib/incident-notifications/retire-orphaned-subscribers";
 import { checkStatusPageLimit, checkFeatureAvailability, checkResumeWithinPlan, withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
 import { publishedPage } from "@/lib/billing/plan-caps";
-import { insertWithinPlanLimit, notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
+import { acquireXactLock, insertWithinPlanLimit, notInDeletedProject, PlanLimitBusyError } from "@/lib/middleware/plan-limit-lock";
 import { statusAggregationService } from "@/lib/status-aggregation.service";
 import {
   getEffectiveStatusPageCnameTarget,
@@ -50,6 +50,8 @@ import { generateProxyUrl } from "@/lib/asset-proxy";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
 import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { getSystemMessages } from "@/lib/status-page-system-messages";
+import { FIRST_STATUS_PAGE_KEY } from "@/lib/first-run/types";
+import { rememberCreated } from "@/lib/setup/setup-state";
 import { isSupportedStatusPageLanguage } from "@/lib/status-page-translations";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 
@@ -386,9 +388,13 @@ async function verifyComponentReferences(
 const DRAFT_PAGE_CAP_MULTIPLIER = 3;
 class TooManyDraftsError extends Error {}
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export async function createStatusPage(
   ctx: StatusPageServiceContext,
-  input: unknown
+  input: unknown,
+  /** Runs the insert inside one transaction with more work of the caller; throwing undoes the page. */
+  within?: (tx: Tx, insertPage: () => Promise<StatusPageRow>) => Promise<StatusPageRow>
 ): Promise<ServiceResult<{ statusPage: StatusPageRow }>> {
   const parsed = createStatusPageSchema.safeParse(input);
   if (!parsed.success) return fail("validation", "Invalid data provided");
@@ -418,30 +424,36 @@ export async function createStatusPage(
           .where(publishedPage(organizationId));
         return Number(row?.count || 0);
       },
-      insert: async (executor) => {
-        if (planCap !== undefined) {
-          const [total] = await executor
-            .select({ count: sql<number>`count(*)` })
-            .from(statusPages)
-            .where(and(eq(statusPages.organizationId, organizationId), ne(statusPages.status, "archived"), notInDeletedProject(statusPages.projectId)));
-          if (Number(total?.count || 0) >= planCap * DRAFT_PAGE_CAP_MULTIPLIER) throw new TooManyDraftsError();
-        }
-        const [created] = await executor
-          .insert(statusPages)
-          .values({
-            organizationId,
-            projectId,
-            name: validatedData.name,
-            subdomain,
-            headline: validatedData.headline || null,
-            pageDescription: validatedData.pageDescription || null,
-            status: "draft",
-            createdByUserId: userId,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .returning();
-        return created;
+      insert: async (outer) => {
+        const insertPage = async (executor: typeof outer) => {
+          if (planCap !== undefined) {
+            const [total] = await executor
+              .select({ count: sql<number>`count(*)` })
+              .from(statusPages)
+              .where(and(eq(statusPages.organizationId, organizationId), ne(statusPages.status, "archived"), notInDeletedProject(statusPages.projectId)));
+            if (Number(total?.count || 0) >= planCap * DRAFT_PAGE_CAP_MULTIPLIER) throw new TooManyDraftsError();
+          }
+          const now = new Date();
+          const [created] = await executor
+            .insert(statusPages)
+            .values({
+              organizationId,
+              projectId,
+              name: validatedData.name,
+              subdomain,
+              headline: validatedData.headline || null,
+              pageDescription: validatedData.pageDescription || null,
+              status: "draft",
+              createdByUserId: userId,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .returning();
+          return created;
+        };
+        if (!within) return insertPage(outer);
+        const run = (tx: Tx) => within(tx, () => insertPage(tx));
+        return outer === db ? db.transaction(run) : run(outer as Tx);
       },
     });
 
@@ -471,11 +483,81 @@ export async function createStatusPage(
 
     return { ok: true, data: { statusPage } };
   } catch (dbError) {
+    if (dbError instanceof FirstPageExistsError) return fail("conflict", "This project already has a status page.");
+    if (dbError instanceof PlanLimitBusyError) return fail("busy", "Too many concurrent requests. Please retry shortly.");
+    if (dbError instanceof MonitorUnavailableError || isDeletingError(dbError)) return fail("validation", MONITORS_UNAVAILABLE);
     if (dbError instanceof TooManyDraftsError) {
       return fail("forbidden", "You have too many draft status pages. Delete unused drafts to create a new one.");
     }
     // Details stay in the server log; the client never sees raw database text.
     console.error("Error creating status page:", dbError);
+    return fail("internal", "Failed to create status page. Please try again.");
+  }
+}
+
+class FirstPageExistsError extends Error {}
+
+export interface FirstStatusPage {
+  id: string;
+  /** Made by someone else, or changed since it was made here: a person must look at it before it goes public. */
+  review: boolean;
+}
+
+/** The page the setup step made here, else any other draft of the project. */
+async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, executor: Pick<Tx, "execute">): Promise<FirstStatusPage | null> {
+  const [page] = await executor.execute<{ id: string; own: boolean; as_made: boolean }>(sql`
+    SELECT s.id, s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY} AS own,
+      -- Every save of the page moves updated_at. A component's also moves with its status, so its text is compared.
+      s.created_by_user_id = ${ctx.userId} AND s.updated_at = s.created_at AND
+      (SELECT coalesce(bool_and(c.description IS NULL AND c.name = (SELECT m.name FROM monitors m WHERE m.id = ${monitorId}) AND (SELECT array_agg(l.monitor_id) FROM status_page_component_monitors l WHERE l.component_id = c.id) IS NOT DISTINCT FROM ARRAY[${monitorId}::uuid]), false)
+       FROM status_page_components c WHERE c.status_page_id = s.id) AS as_made
+    FROM status_pages s LEFT JOIN project_setup_state p ON p.project_id = s.project_id AND p.organization_id = s.organization_id
+    WHERE s.organization_id = ${ctx.organizationId} AND s.project_id = ${ctx.projectId}
+      AND (s.status = 'draft' OR (s.status = 'published' AND s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY}))
+    ORDER BY own DESC NULLS LAST, s.created_at
+    LIMIT 1`);
+  return page ? { id: page.id, review: !(page.own && page.as_made) } : null;
+}
+
+/**
+ * The status page of the setup step: the one it made before, or a new draft that shows the first site. Page, component
+ * and the note of which page it is are saved together under a lock per project, so two tabs get the same page.
+ */
+export async function getOrCreateFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string): Promise<ServiceResult<FirstStatusPage>> {
+  try {
+    const [monitor] = await db
+      .select({ name: monitors.name, target: monitors.target })
+      .from(monitors)
+      .where(and(eq(monitors.id, monitorId), eq(monitors.organizationId, ctx.organizationId), eq(monitors.projectId, ctx.projectId), liveMonitor()));
+    if (!monitor) return fail("validation", MONITORS_UNAVAILABLE);
+    let page = await findFirstStatusPage(ctx, monitorId, db);
+    if (page) return { ok: true, data: page };
+
+    let component: ComponentRow | undefined;
+    const name = `${new URL(monitor.target).host.replace(/^www\./i, "")} status`;
+    const made = await createStatusPage(ctx, { name }, async (tx, insertPage) => {
+      await acquireXactLock(tx, `first-status-page:${ctx.projectId}`);
+      page = await findFirstStatusPage(ctx, monitorId, tx);
+      if (page) throw new FirstPageExistsError();
+      const created = await insertPage();
+      component = await insertComponent(tx, ctx, created.id, createComponentFieldsSchema.parse({ name: monitor.name, monitorIds: [monitorId] }));
+      await rememberCreated(tx, ctx.organizationId, ctx.projectId, FIRST_STATUS_PAGE_KEY, created.id);
+      return created;
+    });
+    if (page) return { ok: true, data: page };
+    if (!made.ok) return made;
+    const id = made.data.statusPage.id;
+    await logAuditEvent({
+      userId: ctx.userId,
+      action: "component_created",
+      resource: "status_page_component",
+      resourceId: component!.id,
+      metadata: { organizationId: ctx.organizationId, componentName: monitor.name, statusPageId: id, projectId: ctx.projectId, projectName: ctx.projectName, monitorIds: [monitorId] },
+      success: true,
+    });
+    return { ok: true, data: { id, review: false } };
+  } catch (error) {
+    console.error("Error preparing the first status page:", error);
     return fail("internal", "Failed to create status page. Please try again.");
   }
 }
@@ -878,6 +960,43 @@ export async function listComponents(
   }
 }
 
+/** The row and its monitor links, in the caller's transaction. */
+async function insertComponent(tx: Tx, ctx: StatusPageServiceContext, statusPageId: string, validatedData: z.output<typeof createComponentFieldsSchema>): Promise<ComponentRow> {
+  const monitorIds = validatedData.monitorIds ?? [];
+  await lockLiveMonitors(tx, ctx, monitorIds);
+  const [created] = await tx
+    .insert(statusPageComponents)
+    .values({
+      statusPageId,
+      name: validatedData.name,
+      description: validatedData.description || null,
+      status: validatedData.status,
+      showcase: validatedData.showcase,
+      onlyShowIfDegraded: validatedData.onlyShowIfDegraded,
+      position: validatedData.position,
+      aggregationMethod: validatedData.aggregationMethod,
+      failureThreshold: validatedData.failureThreshold,
+      autoCreateIncidents: validatedData.autoCreateIncidents ?? false,
+      autoIncidentImpact: validatedData.autoIncidentImpact ?? "major",
+      autoIncidentNotify: validatedData.autoIncidentNotify ?? true,
+      serviceId: validatedData.serviceId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .returning();
+  if (monitorIds.length > 0) {
+    await tx.insert(statusPageComponentMonitors).values(
+      monitorIds.map((monitorId) => ({
+        componentId: created.id,
+        monitorId,
+        weight: validatedData.monitorWeights?.[monitorId] ?? 1,
+        createdAt: new Date(),
+      }))
+    );
+  }
+  return created;
+}
+
 export async function createComponent(
   ctx: StatusPageServiceContext,
   statusPageId: string,
@@ -906,40 +1025,7 @@ export async function createComponent(
 
     const monitorIds = validatedData.monitorIds ?? [];
     // The row and its monitor links commit together, so a failed link never leaves a component behind.
-    let component = await db.transaction(async (tx) => {
-      await lockLiveMonitors(tx, ctx, monitorIds);
-      const [created] = await tx
-        .insert(statusPageComponents)
-        .values({
-          statusPageId,
-          name: validatedData.name,
-          description: validatedData.description || null,
-          status: validatedData.status,
-          showcase: validatedData.showcase,
-          onlyShowIfDegraded: validatedData.onlyShowIfDegraded,
-          position: validatedData.position,
-          aggregationMethod: validatedData.aggregationMethod,
-          failureThreshold: validatedData.failureThreshold,
-          autoCreateIncidents: validatedData.autoCreateIncidents ?? false,
-          autoIncidentImpact: validatedData.autoIncidentImpact ?? "major",
-          autoIncidentNotify: validatedData.autoIncidentNotify ?? true,
-          serviceId: validatedData.serviceId,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .returning();
-      if (monitorIds.length > 0) {
-        await tx.insert(statusPageComponentMonitors).values(
-          monitorIds.map((monitorId) => ({
-            componentId: created.id,
-            monitorId,
-            weight: validatedData.monitorWeights?.[monitorId] ?? 1,
-            createdAt: new Date(),
-          }))
-        );
-      }
-      return created;
-    });
+    let component = await db.transaction((tx) => insertComponent(tx, ctx, statusPageId, validatedData));
 
     if (monitorIds.length > 0) {
       // If caller didn't explicitly set status, derive from linked monitor statuses

@@ -8,8 +8,6 @@ import {
 import { isAppleSignInEnabled } from "@/lib/auth/apple-sign-in";
 import { isMcpServerEnabled } from "@/lib/mcp/config";
 import { isEmailConfigured } from "@/lib/email-service";
-import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
-import { resolveSetupFeatures } from "@/lib/setup/features";
 import {
   getStatusPageRuntimeConfig,
 } from "@/lib/status-page-domain";
@@ -61,9 +59,6 @@ export async function GET(request: NextRequest) {
 
     // Remote MCP server (off by default): lets the UI offer "Connected apps" only where it exists
     mcp: { enabled: isMcpServerEnabled() },
-
-    // Project setup (onboarding) flags: code registry, AI steps need a configured provider
-    setup: resolveSetupFeatures({ aiConfigured: isAIProviderConfigured() }),
 
     // Monitor target rule the form mirrors: http MCP targets are accepted only when internal targets are allowed
     monitors: { allowInternalTargets: process.env.ALLOW_INTERNAL_TARGETS === "true" },
