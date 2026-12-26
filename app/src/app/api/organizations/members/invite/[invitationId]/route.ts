@@ -167,6 +167,7 @@ export async function DELETE(
       metadata: {
         cancelledEmail: invite.email,
         cancelledRole: invite.role,
+        previousStatus: invite.status,
       },
       success: true,
     });
