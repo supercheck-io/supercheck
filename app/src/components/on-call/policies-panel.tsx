@@ -9,10 +9,9 @@ import { stepsText, testPageText, usedForText } from "@/components/on-call/forma
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { PolicyForm } from "@/components/on-call/policy-form";
-import { SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
+import { SeveritiesInfo, SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
 import { RowActionsMenu } from "@/components/status-pages/row-actions-menu";
 import { Button } from "@/components/ui/button";
-import { InfoPopover } from "@/components/ui/info-popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
@@ -53,7 +52,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                 <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
               </RadioGroup>
               {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
-              <InfoPopover label="About paged severities" title="Paged severities" description="Owners and admins set the default under Organization, On-call. When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too." />
+              <SeveritiesInfo />
             </fieldset>
             <ul className="divide-y rounded-lg border">
               {list.map((policy) => (

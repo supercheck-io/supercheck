@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { PanelState } from "@/components/on-call/panel-state";
-import { SeverityCheckboxes } from "@/components/on-call/severity-checkboxes";
+import { SeveritiesInfo, SeverityCheckboxes } from "@/components/on-call/severity-checkboxes";
 import { Button } from "@/components/ui/button";
 import { useOnCallSave, useOnCallSettings } from "@/hooks/use-on-call";
 
@@ -20,8 +20,9 @@ export function OnCallTab() {
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               <span className="text-sm font-medium" aria-hidden>Page people for</span>
               <SeverityCheckboxes value={defaultSeverities} disabled={pending} onChange={(severities) => void save("PUT", "/api/on-call/settings/default", { severities }, { success: "Saved" })} />
+              <SeveritiesInfo />
             </div>
-            <p className="text-sm text-muted-foreground">Projects use this unless they choose their own. When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too.</p>
+            <p className="text-sm text-muted-foreground">Projects use this unless they choose their own.</p>
           </fieldset>
           <div className="flex flex-wrap items-center gap-3 p-4">
             <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">Schedules are shared by all projects. Each project has its own escalation policies.</p>

@@ -9,6 +9,7 @@ import { PoliciesPanel } from "@/components/on-call/policies-panel";
 import { SchedulesPanel } from "@/components/on-call/schedules-panel";
 import { PageHeader } from "@/components/shared/page-header";
 import { SectionTabs } from "@/components/shared/section-tabs";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { NAV } from "@/lib/nav-areas";
 
@@ -41,6 +42,18 @@ export function OnCallTabs({ canConfigure, canManage }: Omit<PanelProps, "header
       icon={NAV.onCall.icon}
       tone={NAV.onCall.tone}
       description="Who Supercheck pages when an incident needs someone"
+      titleAdornment={
+        <InfoPopover
+          label="About on-call"
+          title="How on-call works"
+          items={[
+            { icon: CalendarClock, title: "Schedules", description: "Who is on call, and when. Shared by every project in the organization." },
+            { icon: ListOrdered, title: "Escalation policies", description: "Who is paged first, and who is next when nobody acknowledges. Each project has its own." },
+            { icon: History, title: "Page log", description: "Every page, test and shift notice that was sent." },
+          ]}
+          learnMoreHref="https://supercheck.io/docs/app/investigate/on-call"
+        />
+      }
       actions={<><SectionTabs tabs={TABS} value={tab} onValueChange={select} />{action}</>}
     />
   );

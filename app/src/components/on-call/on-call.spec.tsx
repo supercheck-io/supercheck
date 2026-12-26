@@ -72,6 +72,8 @@ beforeEach(() => {
     "/api/on-call/policies": { policies: [policy], severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: false },
   };
 });
+/** The number under a label in the page log summary. */
+const metric = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
 const show = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 const pick = async (label: string, option: string) => {
   fireEvent.keyDown(screen.getByRole("combobox", { name: label }), { key: "Enter" });
@@ -387,6 +389,7 @@ describe("incident paging", () => {
     answer(paging());
     card();
     expect(await screen.findByText(/^Paging Sam\. Priya in \d min\.$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About paging" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Escalate now" }));
     await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/sre/incidents/i-1/paging", body: { action: "escalate", position: 1 } }]));
   });
@@ -625,7 +628,7 @@ describe("page log details", () => {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
     expect(screen.getAllByText("Ops chat")).toHaveLength(2);
-    expect(screen.getByTitle("Half of the paged incidents were acknowledged faster than this")).toHaveTextContent("-");
+    expect(metric("Time to acknowledge")).toHaveTextContent("-");
   });
 
   it("formats quick acknowledgements and pages per person, and omits the breakdown without people", async () => {
@@ -640,9 +643,9 @@ describe("page log details", () => {
     const { unmount } = show(<PageLogPanel header={() => null} />);
     expect(await screen.findByText("<1 min")).toBeInTheDocument();
     expect(screen.getByText("Pages per person: You 3, Sam 5 (2 at night)")).toBeInTheDocument();
-    expect(screen.getByTitle("Paged incidents that someone acknowledged")).toHaveTextContent("4");
-    expect(screen.getByTitle("To people, not channels")).toHaveTextContent("8");
-    expect(screen.getByTitle("22:00 to 07:00 in the schedule's time zone")).toHaveTextContent("2");
+    expect(metric("Acknowledged")).toHaveTextContent("4");
+    expect(metric("Pages sent")).toHaveTextContent("8");
+    expect(metric("At night")).toHaveTextContent("2");
     unmount();
 
     replies["/api/on-call/pages?limit=200"] = { pages: [page()], stats: stats({ medianAcknowledgeMinutes: 2.6 }) };
@@ -659,5 +662,24 @@ describe("page log details", () => {
     replies["/api/on-call/pages?limit=200"] = { error: "Nope" };
     show(<PageLogPanel header={() => null} />);
     expect(await screen.findByText("The page log could not be loaded")).toBeInTheDocument();
+  });
+});
+
+describe("info icons", () => {
+  const open = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name }));
+    return screen.findByRole("dialog", { name });
+  };
+
+  it("explains how the parts of on-call fit together, with a link to the docs", async () => {
+    show(<OnCallTabs canConfigure canManage />);
+    const help = await open("About on-call");
+    expect(help).toHaveTextContent("Shared by every project in the organization.");
+    expect(within(help).getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "https://supercheck.io/docs/app/investigate/on-call");
+  });
+
+  it("explains when the next step of a policy is paged", async () => {
+    show(<PolicyForm policies={[]} onClose={jest.fn()} />);
+    expect(await open("About steps")).toHaveTextContent("Step 1 is paged at once.");
   });
 });

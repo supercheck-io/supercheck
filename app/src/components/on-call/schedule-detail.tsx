@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { ChevronLeft, Pencil, RefreshCw, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
@@ -15,6 +15,7 @@ import { ShiftPerson } from "@/components/on-call/schedules-panel";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { useOnCallSave, useSchedule } from "@/hooks/use-on-call";
 import { ACTION_ICON } from "@/lib/action-icons";
 import { NAV } from "@/lib/nav-areas";
@@ -38,6 +39,17 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
             icon={NAV.onCall.icon}
             tone={NAV.onCall.tone}
             description={rotationText(schedule)}
+            titleAdornment={
+              <InfoPopover
+                label="About schedules"
+                title="Rotation and cover"
+                items={[
+                  { icon: RefreshCw, title: "Rotation", description: "People take turns in order. The next person takes over at each handoff." },
+                  { icon: UserPlus, title: "Cover", description: "Someone else is on call for a set time. The rotation does not change. If covers overlap, the newest one counts." },
+                ]}
+                learnMoreHref="https://supercheck.io/docs/app/investigate/on-call#schedules-and-cover"
+              />
+            }
             actions={
               <>
                 <Button asChild variant="outline" size="icon" className="h-9 w-9"><Link href="/on-call" aria-label="Back to schedules"><ChevronLeft className="h-4 w-4" /></Link></Button>

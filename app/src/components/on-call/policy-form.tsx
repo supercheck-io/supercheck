@@ -10,6 +10,7 @@ import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -100,7 +101,18 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
             </div>
 
             <div className="space-y-2">
-              <h3 className="text-sm font-medium">Steps</h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-medium">Steps</h3>
+                <InfoPopover
+                  label="About steps"
+                  title="Steps"
+                  bullets={[
+                    "Step 1 is paged at once.",
+                    "The next step is paged only if nobody acknowledges in the time you set.",
+                    "Acknowledging or resolving the incident stops all paging.",
+                  ]}
+                />
+              </div>
               <ol className="divide-y rounded-md border">
                 {steps.map((step, index) => (
                   <li key={step.key} className="flex flex-wrap items-center gap-2 p-3 text-sm">
