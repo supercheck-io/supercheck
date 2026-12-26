@@ -17,11 +17,11 @@ jest.mock("@/utils/auth", () => ({ auth: { api: { getSession: jest.fn() } } }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
 jest.mock("@/lib/auth-context", () => ({ ...jest.requireActual("@/lib/auth-context"), requireUserAuthContext: jest.fn(async () => ({ userId: mockInvitee.id })) }));
 jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn(async () => ({ id: mockInvitee.id, email: mockInvitee.email })) }));
-jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(async () => ({ session: { token: mockInvitee.token }, user: { id: mockInvitee.id } })) }));
+jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(async () => ({ session: { token: mockInvitee.token }, user: { id: mockInvitee.id, email: mockInvitee.email } })) }));
 jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isCloudHosted: () => false, isPolarEnabled: () => false }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 import { logAuditEvent } from "@/lib/audit-logger";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const name = `invite_accept_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -73,6 +73,23 @@ const accept = (id: string) => POST(new NextRequest(`http://localhost/api/invite
 const assigned = async () => (await mockDatabase.select().from(schema.projectMembers).where(eq(schema.projectMembers.userId, mockInvitee.id))).map((row) => row.projectId).sort();
 const memberships = async () => mockDatabase.select().from(schema.member).where(eq(schema.member.userId, mockInvitee.id));
 const statusOf = async (id: string) => (await mockDatabase.select().from(schema.invitation).where(eq(schema.invitation.id, id)))[0].status;
+
+describe("reading an invitation", () => {
+  const read = async (id: string) => (await (await GET(new NextRequest(`http://localhost/api/invite/${id}`), { params: Promise.resolve({ token: id }) })).json()).data;
+
+  it("names the invited projects that still exist, never one of another organization", async () => {
+    const other = await seed(() => []);
+    const { ids, inviteId } = await seed(([a, b]) => [b, a, other.ids[2], "not-an-id"]);
+    expect((await read(inviteId)).projectNames).toEqual(["A", "B"]);
+    await softDelete(client, ids[0]);
+    expect((await read(inviteId)).projectNames).toEqual(["B"]);
+  });
+
+  it("names none for a role that covers every project", async () => {
+    const { inviteId } = await seed(([a]) => [a], "project_viewer");
+    expect((await read(inviteId)).projectNames).toEqual([]);
+  });
+});
 
 describe("accepting an invitation to several projects", () => {
   it("joins the projects that still exist when others were deleted or purged", async () => {

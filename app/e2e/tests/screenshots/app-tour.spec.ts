@@ -89,7 +89,7 @@ const SKIPPED: Record<string, string> = {
   '/billing': 'cloud billing only; the self-hosted tour app has no billing',
   '/billing/success': 'cloud billing only; the self-hosted tour app has no billing',
   '/copilot/investigations': 'redirects to /incidents, which is toured',
-  '/setup/welcome': 'only counts a new member, then goes to the dashboard',
+  '/setup/welcome': 'shown once, only to someone who has just joined',
   '/status-pages/[id]/public/incidents/[incidentId]': 'needs a status page incident, which the seed does not create',
 };
 

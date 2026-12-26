@@ -22,6 +22,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Changed
 
 - **Your first website in one form.** After sign-up you enter a website address and an alert email, and see the first result with its response time. If the check fails, the page says what it means and what you can do. This replaces the longer project setup, its **Setup guide** and the focus question. Setup you did not finish opens the new form with your address filled in, and finished projects stay as they are.
+- **Joining a team.** An invitation page now names who invited you, what your role can do and which projects you get. After you accept, one short screen says what you can do, whether you can be on call and where to start.
 - **Trial emails match your account.** The emails near the end of a trial now name the monitors and status pages affected, and no longer say anything is paused when you have not set any up.
 - **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.
 - **When AI does not start.** An incident now says on its **Summary** card why AI did not start automatically, for example because too many runs were in progress. Incidents you declare yourself record the reason too.

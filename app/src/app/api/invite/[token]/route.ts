@@ -17,6 +17,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { invitedProjectIds } from "@/lib/invitation-project-info";
 import { isUuid } from "@/lib/uuid";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 
 export async function GET(
   request: NextRequest,
@@ -80,6 +81,14 @@ export async function GET(
     const canViewEmail = isMatchingUser;
     const canViewPersonalDetails = isMatchingUser && (isCloudHosted() ? viewer?.user?.emailVerified === true : true);
 
+    const invitedIds = invitedProjectIds(invite.selectedProjects).filter(isUuid);
+    const namesProjects = canViewPersonalDetails && invitedIds.length > 0 && ['project_admin', 'project_editor'].includes(invite.role?.toLowerCase() ?? '');
+    const invitedProjects = namesProjects
+      ? await db.select({ name: projects.name }).from(projects)
+          .where(and(inArray(projects.id, invitedIds), eq(projects.organizationId, invite.organizationId), eq(projects.status, 'active')))
+          .orderBy(desc(projects.isDefault), asc(projects.createdAt), asc(projects.id))
+      : [];
+
     return NextResponse.json({
       success: true,
       data: {
@@ -89,9 +98,11 @@ export async function GET(
         ...(canViewEmail ? { email: invite.email } : {}),
         role: invite.role,
         expiresAt: invite.expiresAt.toISOString(),
+        onCall: isSreEnabled(),
         ...(canViewPersonalDetails ? {
           inviterName: invite.inviterName,
           inviterEmail: invite.inviterEmail,
+          projectNames: invitedProjects.map((project) => project.name),
         } : {}),
       }
     }, { headers: { 'Cache-Control': 'private, no-store' } });

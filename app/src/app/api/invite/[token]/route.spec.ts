@@ -45,6 +45,7 @@ const invite = {
   role: "project_editor", status: "pending", expiresAt: new Date("2100-01-01"),
   orgName: "Example Org", inviterName: "Admin", inviterEmail: "admin@example.com",
 };
+const PROJECT = "22222222-2222-4222-8222-222222222222";
 const context = { params: Promise.resolve({ token: "11111111-1111-4111-8111-111111111111" }) };
 
 describe("invitation privacy and acceptance", () => {
@@ -93,6 +94,18 @@ describe("invitation privacy and acceptance", () => {
     expect(body.data).not.toHaveProperty("email");
     expect(body.data).not.toHaveProperty("inviterName");
     expect(body.data).not.toHaveProperty("inviterEmail");
+    expect(body.data).not.toHaveProperty("projectNames");
+  });
+
+  it.each([
+    ["another account", { email: "other@example.com", emailVerified: true }],
+    ["an unverified account with the invited address", { email: invite.email, emailVerified: false }],
+  ])("names no project to %s", async (_who, user) => {
+    auth.api.getSession.mockResolvedValue({ user });
+    db.select.mockReset().mockReturnValue(selectRows([{ ...invite, selectedProjects: [PROJECT] }]));
+    const response = await GET(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111"), context);
+    expect((await response.json()).data).not.toHaveProperty("projectNames");
+    expect(db.select).toHaveBeenCalledTimes(1);
   });
 
   it("never reveals whether the invited email has an account", async () => {

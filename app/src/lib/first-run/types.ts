@@ -28,3 +28,19 @@ export interface FirstSteps {
   onCall?: { done: boolean };
   statusPage?: { done: boolean };
 }
+
+export type FirstScreenRole = "org_admin" | "project_admin" | "project_editor" | "project_viewer";
+
+/** What someone who just joined sees once. Holds only projects they can open. */
+export interface MemberFirstScreen {
+  organizationName: string;
+  userName: string;
+  role: FirstScreenRole;
+  /** The projects the role holds in. Empty for roles that cover the whole organization. */
+  projects: string[];
+  /** The project that is open now. */
+  projectName: string;
+  /** Who invited them, for "ask … for another role". */
+  invitedBy: string | null;
+  canBeOnCall: boolean;
+}
