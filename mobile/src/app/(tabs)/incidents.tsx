@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { ReportIncident } from "@/components/report-incident";
 import { IncidentRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Empty, List, Segments, Txt } from "@/components/ui";
@@ -17,6 +18,7 @@ export default function IncidentsScreen() {
       query={incidents}
       controls={
         <View style={styles.filters}>
+          <ReportIncident />
           {incidents.data?.truncated ? <Txt kind="small" color="mutedText">Showing only the 500 most recently updated incidents matching these filters.</Txt> : null}
           <Segments label="Status" options={[["open", "Open"], ["resolved", "Resolved"]]} value={status} onChange={setStatus} />
           <Segments label="Handled by" options={[["all", "Everyone's"], ["mine", "Mine"]]} value={whose} onChange={setWhose} />

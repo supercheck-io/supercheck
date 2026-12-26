@@ -1,6 +1,6 @@
 # Supercheck for iPhone and Android
 
-A native app for the person who gets the alert: see what is wrong, take the incident, check again, tell customers, resolve. Setting up monitors, tests and jobs stays on the web. Built with [Expo](https://docs.expo.dev/) SDK 58 and React Native.
+A native app for the person who gets the alert: see what is wrong, report or take the incident, check again, tell customers, resolve. Setting up monitors, tests and jobs stays on the web. Built with [Expo](https://docs.expo.dev/) SDK 58 and React Native.
 
 The app is for Supercheck Cloud. A self-hosted server (`SELF_HOSTED=true`) turns off its sign-in and alerts. It is not in the App Store or Google Play yet.
 

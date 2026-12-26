@@ -4,7 +4,7 @@ import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
   Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, OnCall, OnCallSchedule, Page, PageStatus, Paging,
-  Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity,
+  Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
 } from "@/lib/types";
 
 const LIVE = 30_000;
@@ -221,6 +221,33 @@ export function useAcknowledgeAll() {
       return failed;
     },
     onSettled: () => client.invalidateQueries(),
+  });
+}
+
+/** For the report form, which can be about another project than the one on screen. Without a connection it fails instead of waiting. */
+export const useServices = (projectId: string | undefined) =>
+  useQuery({
+    queryKey: ["project", projectId, "services"],
+    queryFn: ({ signal }) => api<{ services: { id: string; name: string }[] }>("/api/sre/services", { projectId, signal }),
+    select: ({ services }) => services,
+    enabled: Boolean(projectId),
+    networkMode: "always",
+  });
+export const useWhoIsPaged = (projectId: string | undefined, severity: Severity, serviceId: string | undefined) =>
+  useQuery({
+    queryKey: ["on-call", "who-is-paged", projectId, severity, serviceId],
+    queryFn: ({ signal }) => api<{ who: WhoIsPaged }>(`/api/on-call/who-is-paged?severity=${severity}${serviceId ? `&serviceId=${serviceId}` : ""}`, { projectId, signal }),
+    enabled: Boolean(projectId),
+    networkMode: "always",
+    refetchInterval: LIVE,
+  });
+export type Report = { projectId: string; requestId: string; title: string; severity: Severity; primaryServiceId: string | null; summary: string | null };
+export function useReportIncident() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, ...body }: Report) => api<{ incident: { id: string; incidentNumber: number }; existing?: boolean }>("/api/sre/incidents", { method: "POST", projectId, body }),
+    // Not awaited: on a weak signal the incident must open before the lists are read again.
+    onSettled: () => void client.invalidateQueries(),
   });
 }
 

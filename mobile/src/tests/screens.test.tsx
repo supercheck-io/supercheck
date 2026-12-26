@@ -17,10 +17,11 @@ import MonitorScreen from "@/app/monitor/[id]";
 import RunScreen from "@/app/run/[id]";
 import { ErrorScreen } from "@/components/error-screen";
 import { stepTime } from "@/components/quiet-hours-sheet";
+import { pagingText } from "@/components/report-incident";
 import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { alertHealth } from "@/lib/phone";
-import { setPreferences, startSession } from "@/lib/session";
+import { getPreferences, setPreferences, startSession } from "@/lib/session";
 import { shiftTime } from "@/lib/format";
 import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
 
@@ -41,10 +42,12 @@ jest.mock("expo-notifications", () => ({
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
 jest.mock("@/lib/notification-actions", () => ({ ACKNOWLEDGE: "acknowledge" }));
+let mockUuids = 0;
+jest.mock("expo-crypto", () => ({ randomUUID: () => `uuid-${++mockUuids}` }));
 jest.mock("expo-haptics", () => ({ notificationAsync: async () => undefined, NotificationFeedbackType: { Success: "success" } }));
 
-const ALL: Permissions = { updateIncidents: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
-const NONE: Permissions = { updateIncidents: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
+const ALL: Permissions = { createIncidents: true, updateIncidents: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
+const NONE: Permissions = { createIncidents: false, updateIncidents: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
 const now = new Date().toISOString();
 const row = { id: "i1", number: 142, title: "Checkout fails", severity: "sev1", displayStatus: "triggered", acknowledgedAt: null, assigneeUserId: null, assigneeName: null, createdAt: now, resolvedAt: null } as const;
 const home = (change: Partial<Home> = {}): Home => ({
@@ -124,6 +127,154 @@ it("explains the incident limit only when truncated", async () => {
   serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true } });
   await show(<IncidentsScreen />);
   expect(await screen.findByText(/500 most recently updated/)).toBeTruthy();
+});
+
+describe("Report incident", () => {
+  const projects = (first: Permissions, second: Permissions) => ({ user: { id: "me", name: "Maya", email: "" }, device: {}, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can: first }, { id: "p2", name: "Billing", organizationName: "Shop", isDefault: false, can: second }] });
+  const list = { "/api/sre/incidents?status=open": { incidents: [] } };
+  const whoIs = "/api/on-call/who-is-paged?severity=";
+  const nobody = { who: { paged: false, reason: "no_policy" } };
+  const openForm = async () => fireEvent.press(await screen.findByRole("button", { name: "Report incident" }));
+  /** The one in the sheet; the other opens the sheet. */
+  const sendForm = async () => fireEvent.press(screen.getAllByRole("button", { name: "Report incident" }).at(-1)!);
+  const answerPosts = (answer: () => Promise<unknown>) => {
+    const others = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string; headers: Record<string, string>; body?: string }) => {
+      if (options.method === "GET") return others(url, options);
+      sent.push({ method: options.method, path: options.headers["x-project-id"]!, body: JSON.parse(options.body!) });
+      return answer();
+    });
+  };
+  const opened = (id: string, existing?: true) => async () => ({ ok: true, status: 201, text: async () => JSON.stringify({ success: true, incident: { id, incidentNumber: 7 }, existing }) });
+
+  beforeEach(() => setPreferences({ projectId: "p1" }));
+
+  it("is not offered to someone who may only look, nor by a server that does not know it", async () => {
+    for (const can of [NONE, { ...ALL, createIncidents: undefined }]) {
+      serve(can, list);
+      const view = await show(<IncidentsScreen />);
+      expect(await screen.findByText("No open incidents")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Report incident" })).toBeNull();
+      await view.unmount();
+    }
+  });
+
+  it("offers only the projects where the person may, also when the one on screen is not among them", async () => {
+    serve(ALL, { ...list, "/api/mobile/me": projects(NONE, ALL), [`${whoIs}*`]: nobody });
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Billing")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Project/ })).toBeNull();
+  });
+
+  it("says who is paged for the choices, sends them, and opens the incident in its project", async () => {
+    serve(ALL, {
+      ...list, "/api/mobile/me": projects(ALL, ALL), "/api/sre/services": { services: [{ id: "s1", name: "Checkout" }] },
+      [`${whoIs}sev3`]: { who: { paged: false, reason: "severity_not_paged", policy: { name: "Default" } } },
+      [`${whoIs}sev1`]: { who: { paged: true, target: "Payments", person: "Sam" } },
+      [`${whoIs}sev1&serviceId=s1`]: { who: { paged: true, target: "ops" } },
+    });
+    answerPosts(opened("i7"));
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Nobody is paged for severity 3 incidents in this project.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
+    expect(await screen.findByText("Pages first: Sam, on call for Payments.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Checkout" }));
+    expect(await screen.findByText("Pages first: ops.")).toBeTruthy();
+    // A service belongs to one project, so another project starts without one.
+    await fireEvent.press(screen.getByRole("button", { name: /^Project/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Billing, Shop" }));
+    expect(screen.getByRole("button", { name: "Service (optional), None" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Checkout" }));
+    await fireEvent.changeText(screen.getByLabelText("Title"), " Cards refused ");
+    await fireEvent.changeText(screen.getByLabelText("Note (optional)"), "Since noon");
+    await sendForm();
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/incident/[id]", params: { id: "i7" } }));
+    expect(sent).toEqual([{ method: "POST", path: "p2", body: { requestId: expect.stringMatching(/^uuid-/), title: "Cards refused", severity: "sev1", primaryServiceId: "s1", summary: "Since noon" } }]);
+    expect(getPreferences().projectId).toBe("p2");
+    expect(await screen.findByText("Incident #7 opened")).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("keeps the text after a lost connection, also when closed, and tries again with the same id", async () => {
+    serve(ALL, { ...list, [`${whoIs}*`]: nobody });
+    let answer: () => Promise<unknown> = async () => { throw new TypeError("Network request failed"); };
+    answerPosts(() => answer());
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Nobody is paged. No escalation policy covers this.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await fireEvent.changeText(screen.getByLabelText("Note (optional)"), "Since noon");
+    await sendForm();
+    expect(await screen.findByText(/^No connection.*What you wrote is kept.*does not open a second incident\.$/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    await openForm();
+    expect(screen.getByLabelText("Title").props.value).toBe("Cards refused");
+    expect(screen.getByLabelText("Note (optional)").props.value).toBe("Since noon");
+    answer = opened("i7", true);
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Already reported as #7")).toBeTruthy();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+
+    // The next report is a new one.
+    await openForm();
+    expect(screen.getByLabelText("Title").props.value).toBe("");
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Search is slow");
+    await sendForm();
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect((sent[2]!.body as { requestId: string }).requestId).not.toBe((sent[0]!.body as { requestId: string }).requestId);
+  });
+
+  it("stays open while it sends, and shows why the server refused", async () => {
+    serve(ALL, { ...list, [`${whoIs}*`]: nobody });
+    let respond!: (answer: unknown) => void;
+    answerPosts(() => new Promise((resolve) => { respond = resolve; }));
+    await show(<IncidentsScreen />);
+    await openForm();
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await sendForm();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
+    expect(screen.getByLabelText("Title").props.value).toBe("Cards refused");
+    await act(async () => respond({ ok: false, status: 429, text: async () => JSON.stringify({ error: "Too many incidents declared. Try again shortly." }) }));
+    expect(await screen.findByText("Too many incidents declared. Try again shortly.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await openForm();
+    expect(screen.getByLabelText("Title").props.value).toBe("");
+    expect(screen.queryByText(/Too many/)).toBeNull();
+  });
+
+  it("can be sent when neither the paged person nor the services can be loaded", async () => {
+    serve(ALL, list);
+    answerPosts(opened("i7"));
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Could not check who is paged. You can still send the report.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    expect(await screen.findByText("The services could not be loaded. You can report without one.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await sendForm();
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ severity: "sev3", primaryServiceId: null, summary: null }));
+  });
+
+  it("says when no step reaches anyone, and lets long lists be searched", async () => {
+    expect(pagingText({ paged: false, reason: "nobody_reachable", policy: { name: "Nights" } }, "sev1")).toBe("Nobody is paged: no step of Nights reaches anyone. Only project admins are told.");
+    serve(ALL, { ...list, [`${whoIs}*`]: nobody, "/api/sre/services": { services: Array.from({ length: 12 }, (_, n) => ({ id: `s${n}`, name: `Service ${n}` })) } });
+    await show(<IncidentsScreen />);
+    await openForm();
+    await fireEvent.press(await screen.findByRole("button", { name: /^Service \(/ }));
+    await fireEvent.changeText(await screen.findByLabelText("Search"), "11");
+    expect(screen.getByRole("button", { name: "Service 11" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Service 1" })).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText("Search"), "zzz");
+    expect(screen.getByText("Nothing found.")).toBeTruthy();
+  });
 });
 
 describe("Home", () => {
