@@ -9,6 +9,7 @@ let mockSearchParams = new URLSearchParams("tab=projects");
 const mockPush = jest.fn();
 const mockRouter = { replace: mockReplace, push: mockPush };
 const mockSetBreadcrumbs = jest.fn();
+const mockRefreshProjects = jest.fn();
 
 jest.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
@@ -22,7 +23,8 @@ jest.mock("@/hooks/use-app-config", () => ({
   useAppConfig: () => ({ isCloudHosted: true }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({
-  useProjectContext: () => ({ projectId: "project-1" }),
+  useProjectContext: () => ({ projectId: "project-1", refreshProjects: mockRefreshProjects }),
+  clearProjectsCache: jest.fn(),
 }));
 jest.mock("@/hooks/use-organization", () => ({
   useOrgDetails: () => ({
@@ -105,6 +107,7 @@ async function fillDialog() {
 
 beforeEach(() => {
   mockPush.mockReset();
+  mockRefreshProjects.mockReset();
   mockFetch.mockReset().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { id: "new-id" } }) });
   global.fetch = mockFetch;
 });
@@ -117,11 +120,12 @@ it("Create and set up creates the project then opens its setup", async () => {
   expect(mockFetch).toHaveBeenCalledWith("/api/projects", expect.objectContaining({ method: "POST" }));
 });
 
-it("plain Create stays on the page", async () => {
+it("plain Create stays on the page and adds the project to the switcher", async () => {
   renderPage();
   await fillDialog();
   fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
-  await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/api/projects", expect.anything()));
+  await waitFor(() => expect(mockRefreshProjects).toHaveBeenCalledTimes(1));
+  expect(mockFetch).toHaveBeenCalledWith("/api/projects", expect.anything());
   expect(mockPush).not.toHaveBeenCalled();
 });
 

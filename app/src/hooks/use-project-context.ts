@@ -150,9 +150,8 @@ export function useProjectContextState(
       }
     } catch (err) {
       console.error('Error fetching projects:', err);
+      // Keep the list already shown: a failed refresh must not empty the project switcher.
       setError(err instanceof Error ? err.message : 'Unknown error');
-      setProjects([]);
-      setCurrentProject(null);
     } finally {
       setLoading(false);
     }
