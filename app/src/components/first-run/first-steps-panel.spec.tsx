@@ -178,10 +178,20 @@ describe("the steps", () => {
 
   it("previews without publishing, and uses the same draft and component again", async () => {
     steps.statusPage = { done: false, draftId: "sp9" };
-    getComponents.mockResolvedValue({ success: true, components: [{ id: "x" }] });
+    getComponents.mockResolvedValue({ success: true, components: [{ id: "x", monitorIds: ["m1"] }] });
     renderPanel();
     fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Preview" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/status-pages/sp9/public"));
+    for (const action of [createStatusPage, createComponent, publishStatusPage]) expect(action).not.toHaveBeenCalled();
+  });
+
+  it.each([[["m1"], ["m2"]], [["m1"], []], [["m1", "m2"]]])("never publishes a draft that shows more than the site (%j)", async (...linked) => {
+    steps.statusPage = { done: false, draftId: "sp9" };
+    getComponents.mockResolvedValue({ success: true, components: linked.map((monitorIds, i) => ({ id: `c${i}`, monitorIds })) });
+    renderPanel();
+    fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your draft page shows more than this site.");
+    expect(screen.getByRole("link", { name: "Review the page" })).toHaveAttribute("href", "/status-pages/sp9");
     for (const action of [createStatusPage, createComponent, publishStatusPage]) expect(action).not.toHaveBeenCalled();
   });
 

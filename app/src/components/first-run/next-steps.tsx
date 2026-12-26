@@ -121,6 +121,7 @@ function OnCallStep({ step }: StepProps<"onCall">) {
 function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"statusPage"> & { monitor: FirstSteps["monitor"] }) {
   const router = useRouter();
   const { busy, run, error } = useAction();
+  const [review, setReview] = useState<string | null>(null);
   if (step.done) {
     return (
       <>
@@ -146,7 +147,7 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
     );
   }
   /** The draft page with the first site on it; a second click or a retry uses the same page. */
-  const draftPage = async (): Promise<{ id: string } | { problem: string }> => {
+  const draftPage = async (): Promise<{ id: string; onlySite: boolean } | { problem: string }> => {
     let id = step.draftId;
     if (!id) {
       const made = await createStatusPage({ name: `${siteHost(monitor.target)} status` }, projectId);
@@ -170,12 +171,17 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
       });
       if (!added.success) return { problem: added.message ?? "Could not add your site to the status page. Try again." };
     }
-    return { id };
+    return { id, onlySite: existing.components.every((c) => c.monitorIds.length === 1 && c.monitorIds[0] === monitor.id) };
   };
   const publish = () =>
     run("publish", async () => {
       const page = await draftPage();
       if ("problem" in page) return page.problem;
+      // Someone's own draft must not become public from here.
+      if (!page.onlySite) {
+        setReview(page.id);
+        return "Your draft page shows more than this site. Review it, then publish it there.";
+      }
       const published = await publishStatusPage(page.id);
       if (!published.success) return published.message ?? "Could not publish the page. Try again.";
       refresh();
@@ -193,9 +199,15 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
       {error}
       <Actions>
-        <Button size="sm" disabled={busy !== null} onClick={publish}>
-          {busy === "publish" ? <Spinner /> : null} Publish
-        </Button>
+        {review ? (
+          <Button size="sm" asChild>
+            <Link href={`/status-pages/${review}`}>Review the page</Link>
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy !== null} onClick={publish}>
+            {busy === "publish" ? <Spinner /> : null} Publish
+          </Button>
+        )}
         <Button size="sm" variant="outline" disabled={busy !== null} onClick={preview}>
           {busy === "preview" ? <Spinner /> : null} Preview
         </Button>

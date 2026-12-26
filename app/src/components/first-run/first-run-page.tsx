@@ -222,9 +222,8 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
     // Leaving must always work: a lost write only means the form opens again.
     await saveChoice(setupEmails).catch(() => undefined);
     // Stays open, so links in setup emails still lead to the form.
-    if (setup.state.status === "not_started") {
-      await updateProjectSetup(projectId, { expectedUpdatedAt: setup.state.updatedAt, lockToken, status: "in_progress" }).catch(() => undefined);
-    }
+    // The skipped website keeps the next steps once the project has something in it.
+    await updateProjectSetup(projectId, { expectedUpdatedAt: setup.state.updatedAt, lockToken, status: "in_progress", skipped: ["app"] }).catch(() => undefined);
     goToDashboard();
   };
 

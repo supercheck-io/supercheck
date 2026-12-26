@@ -219,7 +219,7 @@ describe("the form", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "I don't have a website to check yet" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
-    expect(calls("PUT", "/setup")).toEqual([expect.objectContaining({ status: "in_progress" })]);
+    expect(calls("PUT", "/setup")).toEqual([expect.objectContaining({ status: "in_progress", skipped: ["app"] })]);
     expect(calls("PUT", "/api/me/preferences")).toEqual([{ persona: null, setupEmails: true }]);
     expect(calls("POST", "/api/monitors")).toEqual([]);
   });

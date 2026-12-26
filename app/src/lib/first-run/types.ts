@@ -24,5 +24,5 @@ export interface FirstSteps {
   alert?: { done: boolean; channelId: string | null; address: string | null };
   team?: { done: boolean; used: number; /** null = no limit */ limit: number | null };
   onCall?: { done: boolean };
-  statusPage?: { done: boolean; /** An unpublished page with nothing on it but the watched site, reused instead of adding another. */ draftId: string | null };
+  statusPage?: { done: boolean; /** A page that is not published yet, reused instead of adding another. */ draftId: string | null };
 }

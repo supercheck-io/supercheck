@@ -78,8 +78,9 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
     isProjectEmpty(o, p),
   ]);
   const firstId = state.draft.created?.[FIRST_MONITOR_KEY] ?? null;
-  // A saved step means the older, longer setup: a project already in use keeps its dashboard as it was.
-  const unfinished = empty ? state.status === "not_started" || state.status === "in_progress" : state.status === "in_progress" && !state.currentStep;
+  // The first form's "no website" answer. A project already in use that left the older setup half done has no such mark.
+  const skippedForm = state.skipped.includes("app") && !state.draft.completed;
+  const unfinished = empty ? state.status === "not_started" || state.status === "in_progress" : state.status === "in_progress" && skippedForm;
   const base = { canStart: unfinished && empty && can("monitor", "create") };
   if (!firstId && !unfinished) return { ...base, visible: false, monitor: null };
 
@@ -88,9 +89,8 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
   const canPage = can("sre_incident", "configure");
   const canPublish = can("status_page", "create") && can("status_page", "update");
 
-  const watched = await loadMonitor(o, p, firstId);
-  const watchedId = watched?.monitor.id ?? null;
-  const [[ticks], seats] = await Promise.all([
+  const [watched, [ticks], seats] = await Promise.all([
+    loadMonitor(o, p, firstId),
     db.execute<{ alert: boolean; on_call: boolean; published: boolean; draft_id: string | null; joined: boolean }>(sql`
       SELECT
         (EXISTS (SELECT 1 FROM audit_logs a WHERE a.action = 'notification_provider_test_sent' AND a.organization_id = ${o}
@@ -100,12 +100,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
           WHERE a.action = 'on_call_test_page_sent' AND a.organization_id = ${o} AND e.organization_id = ${o} AND e.project_id = ${p}) AS on_call,
         EXISTS (SELECT 1 FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'published') AS published,
         (SELECT count(*) > 1 FROM member WHERE organization_id = ${o}) AS joined,
-        -- Publish skips the review, so it never takes a draft that shows anything but the watched site.
-        (SELECT s.id FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'draft'
-           AND NOT EXISTS (SELECT 1 FROM status_page_components c WHERE c.status_page_id = s.id
-             AND (NOT EXISTS (SELECT 1 FROM status_page_component_monitors l WHERE l.component_id = c.id)
-               OR EXISTS (SELECT 1 FROM status_page_component_monitors l WHERE l.component_id = c.id AND l.monitor_id IS DISTINCT FROM ${watchedId}::uuid)))
-           ORDER BY s.created_at LIMIT 1) AS draft_id`),
+        (SELECT s.id FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'draft' ORDER BY s.created_at LIMIT 1) AS draft_id`),
     canInvite
       ? countSeatsInUse(db, o).then(async (used) => {
           const check = await checkTeamMemberLimit(o, used);

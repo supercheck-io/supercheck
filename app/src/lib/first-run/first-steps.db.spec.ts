@@ -35,8 +35,9 @@ const addMonitor = async (name: string, project = projA, org = orgA, extra: { de
     VALUES (${id}, ${org}, ${project}, ${name}, ${extra.type ?? "website"}, 'https://a.example/', 'up', 5, ${JSON.stringify((extra.alert ?? {}))}::jsonb, ${extra.deleted ? new Date().toISOString() : null})`;
   return id;
 };
+/** "in_progress" is saved the way the form's "no website" answer saves it. */
 const setState = (status: string, firstId?: string) =>
-  client`INSERT INTO project_setup_state (id, organization_id, project_id, status, draft) VALUES (${uuidv7()}, ${orgA}, ${projA}, ${status}, ${JSON.stringify(firstId ? { created: { "first-run": firstId } } : {})}::jsonb)
+  client`INSERT INTO project_setup_state (id, organization_id, project_id, status, skipped, draft) VALUES (${uuidv7()}, ${orgA}, ${projA}, ${status}, ${status === "in_progress" ? "{app}" : "{}"}::text[], ${JSON.stringify(firstId ? { created: { "first-run": firstId } } : {})}::jsonb)
     ON CONFLICT (project_id) DO UPDATE SET status = excluded.status, draft = excluded.draft`;
 const audit = (action: string, details: object, org = orgA) =>
   client`INSERT INTO audit_logs (id, user_id, organization_id, action, details) VALUES (${uuidv7()}, ${u1}, ${org}, ${action}, ${JSON.stringify(details)}::jsonb)`;
@@ -75,7 +76,7 @@ beforeEach(async () => {
 });
 
 describe("which projects get next steps", () => {
-  it("shows them for an empty new project, an unfinished one, and one that used the first form", async () => {
+  it("shows them for an empty new project, one that started without a website, and one that used the first form", async () => {
     expect(await getFirstSteps(context())).toMatchObject({ visible: true, canStart: true, monitor: null });
     const id = await addMonitor("site");
     await setState("in_progress");
@@ -92,9 +93,11 @@ describe("which projects get next steps", () => {
 
   it("never adds them to a project in use whose older setup was left half done", async () => {
     await setState("in_progress");
-    await client`UPDATE project_setup_state SET current_step = 'monitors'`;
+    await client`UPDATE project_setup_state SET skipped = '{}'`;
     expect((await getFirstSteps(context())).visible).toBe(true);
     await addMonitor("old");
+    expect((await getFirstSteps(context())).visible).toBe(false);
+    await client`UPDATE project_setup_state SET skipped = '{app}', draft = '{"completed":["alerts"]}'`;
     expect((await getFirstSteps(context())).visible).toBe(false);
   });
 
@@ -173,29 +176,6 @@ describe("ticks", () => {
     expect(steps.team).toEqual({ done: true, used: 2, limit: 5 });
     await client`UPDATE status_pages SET status = 'published'`;
     expect(await ticks()).toEqual([true, true, true, true]);
-  });
-
-  it("offers only a draft page that shows nothing but the watched site", async () => {
-    const id = await addMonitor("site");
-    const other = await addMonitor("internal");
-    await setState("completed", id);
-    const page = uuidv7();
-    await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (${page}, ${orgA}, ${projA}, 's', 'team-page', 'draft')`;
-    const draftId = async () => (await getFirstSteps(context())).statusPage?.draftId;
-    const component = async (monitorId?: string) => {
-      const c = uuidv7();
-      await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (${c}, ${page}, 'c')`;
-      if (monitorId) await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${c}, ${monitorId})`;
-      return c;
-    };
-    expect(await draftId()).toBe(page);
-    await component(id);
-    expect(await draftId()).toBe(page);
-    const internal = await component(other);
-    expect(await draftId()).toBeNull();
-    await client`DELETE FROM status_page_components WHERE id = ${internal}`;
-    await component();
-    expect(await draftId()).toBeNull();
   });
 
   it("do not count an invitation that nobody accepted yet", async () => {
