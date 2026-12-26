@@ -11,7 +11,7 @@ import {
 } from "react";
 import { ListErrorState } from "@/components/shared/list-states";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchQueryAfterCancel } from "@/lib/fetch-query-after-cancel";
 import { TableBadge } from "@/components/ui/table-badge";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -178,6 +178,36 @@ type SrePrivateAgentsResponse =
   | { success: true; agents: PrivateAgentListItem[] }
   | { success: false; error: string; agents: [] };
 
+const INVITE_SEATS_QUERY_KEY = ["invite-seats"] as const;
+
+/** Undefined shows no seat line (no limit, or still reading); null means the count cannot be trusted. */
+function toInviteSeats(
+  isCloudHosted: boolean,
+  query: {
+    data?: {
+      subscription?: { plan: string | null };
+      limits?: { teamMembers: { current: number; limit: number; extraMemberPriceCents: number } };
+    };
+    isError: boolean;
+    isFetching: boolean;
+  },
+) {
+  if (!isCloudHosted || query.isFetching) return undefined;
+  if (query.isError) return null;
+  if (!query.data) return undefined;
+  const plan = query.data.subscription?.plan ?? null;
+  if (plan === "unlimited") return undefined;
+  const members = query.data.limits?.teamMembers;
+  // A lapsed organization reports a limit of 0.
+  if (!members?.limit) return null;
+  return {
+    plan,
+    current: members.current,
+    limit: members.limit,
+    extraMemberPriceCents: members.extraMemberPriceCents,
+  };
+}
+
 const ADMIN_SETUP_FETCH_TIMEOUT_MS = 15000;
 const SRE_SETUP_TABS = new Set(["integrations", "private-agents"]);
 
@@ -237,7 +267,7 @@ function OrgAdminDashboardContent() {
     () => false,
   );
 
-  const { isCloudHosted } = useAppConfig();
+  const { isCloudHosted, config: appConfig } = useAppConfig();
 
   const allowedTabs = useMemo(
     () =>
@@ -404,11 +434,25 @@ function OrgAdminDashboardContent() {
   const [transferKey, setTransferKey] = useState(0);
   // A new key per opening remounts the delete dialog, so it never shows a stale deletion check.
   const [deleteOrgKey, setDeleteOrgKey] = useState(0);
-  const [inviting, setInviting] = useState(false);
   const [showCreateProjectDialog, setShowCreateProjectDialog] = useState(false);
   // Stable, because the tables rebuild their toolbar when these change: a new function per render replaced the button
   // while its dialog opened, so focus had nowhere to return to.
   const openInviteDialog = useCallback(() => setShowInviteDialog(true), []);
+
+  // Read on every open: an old count must not look current.
+  const seatsQuery = useQuery({
+    queryKey: INVITE_SEATS_QUERY_KEY,
+    queryFn: async () => {
+      const response = await fetch("/api/billing/current");
+      if (!response.ok) throw new Error("Failed to read seats");
+      return response.json();
+    },
+    enabled: showInviteDialog && isCloudHosted,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const inviteSeats = toInviteSeats(isCloudHosted, seatsQuery);
   const openCreateProjectDialog = useCallback(() => setShowCreateProjectDialog(true), []);
   const [showEditProjectDialog, setShowEditProjectDialog] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
@@ -1248,46 +1292,36 @@ function OrgAdminDashboardContent() {
             mode="invite"
             projects={projects}
             actorRole={normalizeRole(currentUserRole)}
+            seats={inviteSeats}
+            maxPerBatch={appConfig?.limits.maxInvitationsPerHour}
             onSubmit={async (memberData) => {
-              setInviting(true);
-              try {
-                const response = await fetch(
-                  "/api/organizations/members/invite",
-                  {
-                    method: "POST",
-                    headers: {
-                      "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                      email: memberData.email,
-                      role: memberData.role,
-                      selectedProjects: memberData.selectedProjects,
-                    }),
-                  },
-                );
+              const response = await fetch("/api/organizations/members/invite", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  email: memberData.email,
+                  role: memberData.role,
+                  selectedProjects: memberData.selectedProjects,
+                }),
+              });
 
-                const data = await response.json();
+              const data = await response.json();
 
-                if (data.success) {
-                  invalidateMembers();
-                  invalidateStats();
-                  const link = data.data?.inviteLink as string | undefined;
-                  if (data.data?.emailSent === false && link) {
-                    // The email failed, so the link is the only way to reach the invitee.
-                    toast.warning("The invitation email could not be sent. Copy the invite link and share it yourself.", {
-                      duration: Infinity,
-                      action: { label: "Copy link", onClick: () => { void navigator.clipboard.writeText(link).then(() => toast.success("Invite link copied")); } },
-                    });
-                    return { successMessage: "Invitation created" };
-                  }
-                } else {
-                  throw new Error(data.error || "Failed to send invitation");
-                }
-              } finally {
-                setInviting(false);
+              if (!data.success) {
+                return {
+                  error: data.error || "Failed to send invitation",
+                  status: response.status,
+                  retryAfter: Number(response.headers?.get("Retry-After")) || undefined,
+                };
               }
+              invalidateMembers();
+              invalidateStats();
+              void queryClient.invalidateQueries({ queryKey: INVITE_SEATS_QUERY_KEY });
+              // The email failed, so the link is the only way to reach the invitee.
+              return data.data?.emailSent === false ? { inviteLink: data.data.inviteLink as string } : undefined;
             }}
-            isLoading={inviting}
             isCloudMode={isCloudHosted}
           />
         </TabsContent>

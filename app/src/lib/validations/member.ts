@@ -47,6 +47,16 @@ export const updateMemberSchema = z.object({
   path: ["selectedProjects"]
 })
 
+/** Splits a pasted list on commas, semicolons, spaces and new lines; lower-cased, without repeats. */
+export function parseInviteEmails(text: string) {
+  const emails: string[] = []
+  const invalid: string[] = []
+  for (const entry of new Set(text.toLowerCase().split(/[\s,;<>]+/).filter(Boolean))) {
+    (inviteMemberSchema.shape.email.safeParse(entry).success ? emails : invalid).push(entry)
+  }
+  return { emails, invalid }
+}
+
 export type InviteMemberFormData = z.infer<typeof inviteMemberSchema>
 export type UpdateMemberFormData = z.infer<typeof updateMemberSchema>
 

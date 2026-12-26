@@ -23,17 +23,10 @@ import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { emailAppUrl } from "@/emails/base-layout";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { getInviteRateLimitMax } from "@/lib/invite-rate-limit";
 // Redis-based rate limiting for distributed/serverless environments
 const INVITE_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:ratelimit";
-const configuredInviteRateLimitMax = Number.parseInt(
-  process.env.INVITE_RATE_LIMIT_MAX ?? "10",
-  10,
-);
-const INVITE_RATE_LIMIT_MAX =
-  Number.isSafeInteger(configuredInviteRateLimitMax) &&
-  configuredInviteRateLimitMax > 0
-    ? configuredInviteRateLimitMax
-    : 10;
+const INVITE_RATE_LIMIT_MAX = getInviteRateLimitMax();
 const INVITE_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 const INVITE_RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS = 30;
