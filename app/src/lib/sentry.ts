@@ -17,6 +17,7 @@
 import * as Sentry from "@sentry/node";
 import { getSentryDsn } from "@/lib/sentry-gate";
 import {
+  isBackgroundRedis,
   isUnsampledPath,
   parseRate,
   scrubEvent,
@@ -75,7 +76,7 @@ export function getSentryOptions(
     tracesSampler:
       tracesRate > 0
         ? (ctx) =>
-            isUnsampledPath(ctx.name) || isUnsampledPath(ctx.normalizedRequest?.url)
+            isBackgroundRedis(ctx.parentSampled, ctx.attributes) || isUnsampledPath(ctx.name) || isUnsampledPath(ctx.normalizedRequest?.url)
               ? 0
               : ctx.inheritOrSampleWith(tracesRate)
         : undefined,
