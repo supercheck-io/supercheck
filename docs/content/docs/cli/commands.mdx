@@ -22,7 +22,7 @@ Usage: `supercheck <group> <command>`. Add `--help` for options.
 | [Notification providers](#notification-providers) | `notification list/get/create/update/delete/test` |
 | [Alerts and audit](#alerts-and-audit) | `alert history`, `audit` |
 | [AI SRE](#ai-sre) | `incident …`, `sre …`, `service …`, `deployments record/list` |
-| [On-call](#on-call-beta) (beta) | `on-call …`, `incident paging/escalate/pass` |
+| [On-call](#on-call) | `on-call …`, `incident paging/escalate/pass` |
 | [Maintenance windows](#maintenance-windows) | `maintenance list/get/create/update/end/extend/cancel/delete` |
 | [Status page incidents](#status-page-incidents) | `status-incident create/update/resolve` |
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
@@ -35,7 +35,7 @@ Minimum versions (`supercheck --version`):
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 - **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
-- **Newer than 0.9.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`. On-call also needs the beta switched on for your organization.
+- **Newer than 0.9.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`.
 
 ## Common tasks
 
@@ -606,9 +606,9 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 | `incident assign <ref>` | Assign the incident, or its commander, to a project editor or admin | `--user <user-id\|me>` (required), `--commander` |
 | `incident unassign <ref>` | Clear the assignee (or commander) | `--commander` |
 | `incident ack <ref>` | Acknowledge | — |
-| `incident paging <ref>` | Show who is being paged now, who is next and when, and every page so far (on-call beta) | None |
-| `incident escalate <ref>` | Page the next step of the escalation policy now instead of waiting. Sends a real page (on-call beta) | None |
-| `incident pass <ref>` | Page someone else now and start the current wait again. Sends a real page (on-call beta) | `--to <person>` (required) |
+| `incident paging <ref>` | Show who is being paged now, who is next and when, and every page so far | None |
+| `incident escalate <ref>` | Page the next step of the escalation policy now instead of waiting. Sends a real page | None |
+| `incident pass <ref>` | Page someone else now and start the current wait again. Sends a real page | `--to <person>` (required) |
 | `incident note <ref> "<text>"` | Add a timeline note (up to 2000 characters; never posts to a status page) | — |
 | `incident status <ref> <status>` | Set `triggered`, `investigating`, `identified`, `recommendations_ready`, `user_applying_fix` or `verifying`. To resolve, use `incident resolve`. On a resolved incident it reopens it and clears the resolution summary, root cause and confidence | — |
 | `incident resolve <ref>` | Resolve with a required summary | `--summary` (`--comment` is an alias), `--publish` (also publish the resolution to linked status pages, off by default), `--force` |
@@ -728,20 +728,20 @@ Copilot is read-only. A question can have up to 4000 characters. `--live-connect
 
 `record` needs `sre_service:update`; `list` needs `sre_service:view`. `--service` must name an active service in the project's [service catalog](/docs/app/admin/ai-sre-setup#services); services are created in the dashboard. Both need CLI 0.8.0 or later and Supercheck 1.8.0 or later; an older server reports that it is too old. See [Deploy tracking](/docs/app/investigate/deployments).
 
-## On-call (beta)
+## On-call
 
-On-call is a beta that Supercheck switches on for your organization. Contact support to turn it on. Until then, these commands fail with 404. See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation policies.
+See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation policies. Schedules are shared by the organization; organization owners and admins create, change and delete them.
 
 | Command | What it does | Key flags |
 |---|---|---|
 | `on-call now` | Who is on call now, until when, and who is next | None |
-| `on-call people` | People who can be on call in this project | None |
+| `on-call people` | Organization responders and whether they can work on this project's incidents | None |
 | `on-call log` | Recent pages, tests and shift notices | `--limit <1-200>` (default 50) |
-| `on-call schedule list` | List schedules | None |
+| `on-call schedule list` | List the organization's schedules | None |
 | `on-call schedule get <schedule>` | Show a schedule with its cover and the next 30 days of shifts | None |
 | `on-call schedule create` | Create a schedule | `--name`, `--person` (repeatable, in order), `--rotation daily\|weekly` (default `weekly`), `--day <weekday>` (weekly, default monday), `--time <HH:MM>` (default `09:00`), `--timezone <zone>` |
 | `on-call schedule update <schedule>` | Change a schedule; only the flags you pass change | `--name`, `--person` (replaces everyone), `--rotation`, `--day`, `--time`, `--timezone` |
-| `on-call schedule delete <schedule>` | Delete a schedule that no escalation policy uses | `--force` |
+| `on-call schedule delete <schedule>` | Delete a schedule that no escalation policy in any project uses | `--force` |
 | `on-call cover add <schedule>` | Put someone on call instead of the rotation | `--person` (required), `--until <time>` (required), `--from <time>` (default now) |
 | `on-call cover remove <schedule> <coverId>` | Remove cover; the rotation applies again | None |
 | `on-call policy list` | List escalation policies | None |
@@ -750,9 +750,9 @@ On-call is a beta that Supercheck switches on for your organization. Contact sup
 | `on-call policy update <policy>` | Change a policy; only the flags you pass change | `--name`, `--step` (replaces all steps), `--repeat <0-5>`, `--project`/`--no-project`, `--service <name or UUID>` (replaces services), `--no-services` |
 | `on-call policy delete <policy>` | Delete an escalation policy; pages already in progress finish | `--force` |
 | `on-call policy test <policy>` | Send a test page to everyone the policy would page right now | None |
-| `on-call severities [sev1,sev2]` | Show which severities page people, or set them | None |
+| `on-call severities [sev1,sev2]` | Show which severities page people and whether the project uses the organization default, or set them | `--default` (back to the organization default) |
 
-`<schedule>`, `<policy>` and `--person` take a name or UUID in the project. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. `--repeat` is how many more times all steps run before project admins are emailed. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one.
+`<schedule>` takes a name or UUID in the organization; `<policy>` takes a name or UUID in the project; `--person` takes a person from `on-call people`. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. `--repeat` is how many more times all steps run before project admins are emailed. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one. With no list it shows the effective severities; with a list it sets the project's own.
 
 `--from` and `--until` take ISO 8601 date-times, such as `2026-11-20T09:00`. Local time is used when they have no offset. `on-call policy test` needs the policy saved and emails the people the policy would page now.
 
@@ -764,6 +764,8 @@ supercheck on-call policy create --name Production --step "schedule:Primary:5m" 
   --step "person:Sam:10m" --repeat 1 --project
 supercheck on-call policy test Production
 supercheck on-call severities sev1,sev2
+supercheck on-call severities sev1,sev2
+supercheck on-call severities --default
 supercheck incident paging 42
 supercheck incident escalate 42
 supercheck incident pass 42 --to Sam
@@ -778,7 +780,7 @@ supercheck incident pass 42 --to Sam
 | `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
 | `diff` | Preview local vs server | `--delete` |
 | `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and on-call schedules and escalation policies (beta) | `--dry-run`, `--force` |
+| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and escalation policies. Never deletes schedules | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run
@@ -797,13 +799,13 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 <Accordions>
 <Accordion title="Pruning rules (--delete)" id="supercheck-prune">
 
-- Pruning includes resources created outside this config and components absent from a declared list.
+- Pruning includes resources created outside this config and components absent from a declared list. It never deletes an on-call schedule, because schedules are shared by the organization.
 - It never deletes a resource whose type, alert severity, status or priority this CLI version does not know, or a test with no script. `pull` skips such a resource. `--delete` keeps it with a warning, together with what it uses: a kept job's tests and tags.
 
 </Accordion>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">
 
-- **Config pulls** include monitors (with tags), jobs, requirements, notification providers, variables, tags, status pages (settings, branding, notifications, components), and on-call schedules and escalation policies (beta).
+- **Config pulls** include monitors (with tags), jobs, requirements, notification providers, variables, tags, status pages (settings, branding, notifications, components), the on-call schedules this project's escalation policies use, and its escalation policies.
 - **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
 - Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
 - **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
@@ -812,7 +814,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
 
-Includes requirements, status pages and on-call schedules and escalation policies (beta). Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
+Includes requirements, status pages, escalation policies and the schedules they use. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
 
 </Accordion>
 <Accordion title="supercheck deploy: checks before the first change" id="supercheck-deploy-checks">
@@ -837,7 +839,7 @@ Deploy also pushes notification provider config and webhook body templates. Rena
 
 - **Requirements:** compared and pruned only when the config has a `requirements` key. Omitted `tags` or `tests` leave the remote value alone; `[]` clears it. Tag names compare case-insensitively.
 - **Status pages:** `subdomain` is read-only (pulled, never sent). Notification flags you omit stay unchanged. When the page declares `components`, remote-only components are removed only with `--delete`. Omitting `components` leaves them all alone.
-- **On-call (beta):** `onCallSchedules` and `escalationPolicies` are compared and pruned only when the config has the key. Schedule and channel steps take the name of a resource in the config or a UUID; people and services are UUIDs. Cover and paged severities are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
+- **On-call:** `onCallSchedules` and `escalationPolicies` are compared only when the config has the key. Schedules belong to the organization: `pull` writes the schedules this project's escalation policies use, and `deploy --delete` never deletes a schedule. Schedule and channel steps take the name of a resource in the config or a UUID; people and services are UUIDs. Cover and paged severities are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
 - **Tests:** `@priority` and `@tags` annotations are applied on deploy.
 - **Tags:** test and monitor `tags` must already exist in the project or be declared under `tags` in the config. Deploy checks this before any write. The server creates requirement tags.
 

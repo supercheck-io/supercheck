@@ -12885,10 +12885,9 @@ paths:
     get:
       operationId: getSreIncidentPaging
       summary: Show who is being paged for an incident
-      description: "Shows who is being paged now, who is next and when, and every page
-        so far. `paging` is null when nobody was paged for the incident. On-call
-        beta: returns 404 while on-call is not switched on for the organization.
-        Needs permission to view incidents."
+      description: Shows who is being paged now, who is next and when, and every page
+        so far. `paging` is null when nobody was paged for the incident. Needs
+        permission to view incidents.
       tags:
         - AI SRE
       parameters:
@@ -12922,15 +12921,14 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: On-call is not switched on for this organization
+          description: Incident not found
     post:
       operationId: escalateOrPassSreIncident
       summary: Escalate an incident page or pass it to someone else
-      description: "Moves the page on now. `escalate` pages the next escalation step
+      description: Moves the page on now. `escalate` pages the next escalation step
         instead of waiting; pass the `position` you read from get, above 0.
         `pass` pages `userId` now and starts the current wait again. Both send a
-        real page. On-call beta: returns 404 while on-call is not switched on
-        for the organization. Needs permission to update incidents."
+        real page. Needs permission to update incidents.
       tags:
         - AI SRE
       parameters:
@@ -12993,8 +12991,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
         "409":
           description: Nobody is being paged for this incident, or paging already moved on
         "413":
@@ -13005,10 +13001,11 @@ paths:
     get:
       operationId: listOnCallPeople
       summary: List people who can be on call
-      description: "People who can be on call in the active project: members who can
-        work on the project's incidents. On-call beta: returns 404 while on-call
-        is not switched on for the organization. Needs permission to view
-        incidents."
+      description: "People who can be on call: members who can work on incidents in at
+        least one project, limited to those who can work on the active project's
+        incidents unless the caller is an organization owner or admin.
+        `inProject` tells whether each person can work on the active project's
+        incidents. Needs permission to view incidents."
       tags:
         - AI SRE
       responses:
@@ -13024,7 +13021,7 @@ paths:
                   people:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OnCallPerson"
+                      $ref: "#/components/schemas/OnCallPeoplePerson"
                 required:
                   - success
                   - people
@@ -13032,18 +13029,15 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
   /api/on-call/pages:
     get:
       operationId: getOnCallPageLog
       summary: List recent pages and on-call statistics
-      description: "Pages, tests and shift notices of the active project, newest
-        first, with who received them and their status. `sent` means the message
-        left Supercheck, not that someone saw it. `stats` covers the last 30
-        days; night is 22:00 to 07:00 in the schedule's time zone. On-call beta:
-        returns 404 while on-call is not switched on for the organization. Needs
-        permission to view incidents."
+      description: Pages, tests and shift notices of the active project, newest first,
+        with who received them and their status. `sent` means the message left
+        Supercheck, not that someone saw it. `stats` covers the last 30 days;
+        night is 22:00 to 07:00 in the schedule's time zone. Needs permission to
+        view incidents.
       tags:
         - AI SRE
       parameters:
@@ -13081,17 +13075,161 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
   /api/on-call/settings:
     put:
       operationId: updateOnCallSettings
       summary: Choose which severities page people
-      description: "Sets which incident severities page people for the whole project.
-        At least one severity is required and each may appear once. This also
-        applies to unacknowledged incidents of an added severity opened in the
-        last 2 days. On-call beta: returns 404 while on-call is not switched on
-        for the organization. Needs permission to configure incidents."
+      description: Sets which incident severities page people for the whole project,
+        or `null` to use the organization's default. At least one severity is
+        required and each may appear once. This also applies to unacknowledged
+        incidents of an added severity opened in the last 2 days. Needs
+        permission to configure incidents.
+      tags:
+        - AI SRE
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                severities:
+                  type:
+                    - array
+                    - "null"
+                  minItems: 1
+                  maxItems: 4
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum:
+                      - sev1
+                      - sev2
+                      - sev3
+                      - sev4
+                  description: Null uses the organization's default severities.
+              required:
+                - severities
+      responses:
+        "200":
+          description: Saved severities
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  severities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - sev1
+                        - sev2
+                        - sev3
+                        - sev4
+                  defaultSeverities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - sev1
+                        - sev2
+                        - sev3
+                        - sev4
+                  usesDefault:
+                    type: boolean
+                required:
+                  - success
+                  - severities
+                  - defaultSeverities
+                  - usesDefault
+        "400":
+          description: Invalid body or field value
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          description: 'Needs an active subscription or trial (Supercheck Cloud only).
+            Body: `{ error, code: "subscription_required" }`.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+                    enum:
+                      - subscription_required
+                required:
+                  - error
+                  - code
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many on-call changes. Retry after the Retry-After delay.
+    get:
+      operationId: getOnCallSettings
+      summary: Show which severities page people
+      description: "Which incident severities page people in the active project: the
+        project's own or the organization's default, the organization's default
+        severities, and whether the project uses the default. Needs permission
+        to view incidents."
+      tags:
+        - AI SRE
+      responses:
+        "200":
+          description: Paged severities
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  severities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - sev1
+                        - sev2
+                        - sev3
+                        - sev4
+                  defaultSeverities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - sev1
+                        - sev2
+                        - sev3
+                        - sev4
+                  usesDefault:
+                    type: boolean
+                required:
+                  - success
+                  - severities
+                  - defaultSeverities
+                  - usesDefault
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/on-call/settings/default:
+    put:
+      operationId: updateOnCallDefaultSettings
+      summary: Choose which severities page people by default
+      description: Sets which incident severities page people in every project that
+        does not choose its own. At least one severity is required and each may
+        appear once. This also applies to unacknowledged incidents of an added
+        severity opened in the last 2 days. Needs an organization owner or admin
+        signed in to the browser; CLI tokens are refused.
       tags:
         - AI SRE
       requestBody:
@@ -13118,7 +13256,7 @@ paths:
                 - severities
       responses:
         "200":
-          description: Saved severities
+          description: Saved default severities
           content:
             application/json:
               schema:
@@ -13135,9 +13273,22 @@ paths:
                         - sev2
                         - sev3
                         - sev4
+                  defaultSeverities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - sev1
+                        - sev2
+                        - sev3
+                        - sev4
+                  usesDefault:
+                    type: boolean
                 required:
                   - success
                   - severities
+                  - defaultSeverities
+                  - usesDefault
         "400":
           description: Invalid body or field value
         "401":
@@ -13160,9 +13311,7 @@ paths:
                   - error
                   - code
         "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
+          description: Not an organization owner or admin, or insufficient permissions
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -13171,11 +13320,11 @@ paths:
     get:
       operationId: listEscalationPolicies
       summary: List escalation policies
-      description: "Escalation policies of the active project with their steps, which
+      description: Escalation policies of the active project with their steps, which
         services they are used for, whether one is used for the whole project,
-        and the project's paged severities. On-call beta: returns 404 while
-        on-call is not switched on for the organization. Needs permission to
-        view incidents."
+        the project's paged severities, the organization's default severities
+        and whether the project uses the default. Needs permission to view
+        incidents.
       tags:
         - AI SRE
       responses:
@@ -13201,26 +13350,36 @@ paths:
                         - sev2
                         - sev3
                         - sev4
+                  defaultSeverities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - sev1
+                        - sev2
+                        - sev3
+                        - sev4
+                  usesDefault:
+                    type: boolean
                 required:
                   - success
                   - policies
                   - severities
+                  - defaultSeverities
+                  - usesDefault
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
     post:
       operationId: createEscalationPolicy
       summary: Create an escalation policy
-      description: "Creates an escalation policy. Steps run in order until someone
+      description: Creates an escalation policy. Steps run in order until someone
         acknowledges the incident. Each step waits its `waitMinutes` after it
         before the next step runs. `repeatCount` is how many more times all
         steps run before project admins are emailed. `wholeProject` and
         `serviceIds` set what the policy is used for; only incidents that open
-        after linking are paged. On-call beta: returns 404 while on-call is not
-        switched on. Needs permission to configure incidents."
+        after linking are paged. Needs permission to configure incidents.
       tags:
         - AI SRE
       requestBody:
@@ -13319,8 +13478,6 @@ paths:
                   - code
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
         "409":
           description: An escalation policy with that name already exists, or the project
             has reached 50 policies
@@ -13332,8 +13489,8 @@ paths:
     get:
       operationId: getEscalationPolicy
       summary: Get an escalation policy
-      description: Shows one escalation policy of the active project. On-call beta.
-        Needs permission to view incidents.
+      description: Shows one escalation policy of the active project. Needs permission
+        to view incidents.
       tags:
         - AI SRE
       parameters:
@@ -13365,14 +13522,12 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Escalation policy not found, or on-call is not switched on for the
-            organization
+          description: Escalation policy not found
     patch:
       operationId: updateEscalationPolicy
       summary: Change an escalation policy
       description: Changes only the fields sent. A page already in progress keeps the
-        steps it started with. On-call beta. Needs permission to configure
-        incidents.
+        steps it started with. Needs permission to configure incidents.
       tags:
         - AI SRE
       parameters:
@@ -13476,8 +13631,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Escalation policy not found, or on-call is not switched on for the
-            organization
+          description: Escalation policy not found
         "409":
           description: An escalation policy with that name already exists
         "413":
@@ -13488,7 +13642,7 @@ paths:
       operationId: deleteEscalationPolicy
       summary: Delete an escalation policy
       description: Deletes an escalation policy. Pages already in progress finish.
-        On-call beta. Needs permission to configure incidents.
+        Needs permission to configure incidents.
       tags:
         - AI SRE
       parameters:
@@ -13517,8 +13671,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Escalation policy not found, or on-call is not switched on for the
-            organization
+          description: Escalation policy not found
         "429":
           description: Too many on-call changes. Retry after the Retry-After delay.
   /api/on-call/policies/{id}/test:
@@ -13527,8 +13680,8 @@ paths:
       summary: Send a test page from an escalation policy
       description: Emails everyone the policy would page right now, marked as a test.
         Notification channels are skipped. Refused when nobody would be paged or
-        after 5 test pages in 10 minutes for the project. On-call beta. Needs
-        permission to configure incidents.
+        after 5 test pages in 10 minutes for the project. Needs permission to
+        configure incidents.
       tags:
         - AI SRE
       parameters:
@@ -13579,8 +13732,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Escalation policy not found, or on-call is not switched on for the
-            organization
+          description: Escalation policy not found
         "409":
           description: Nobody would be paged right now
         "429":
@@ -13590,10 +13742,10 @@ paths:
     get:
       operationId: listOnCallSchedules
       summary: List on-call schedules
-      description: "Schedules of the active project with who is on call now, until
-        when, who is next and upcoming cover. On-call beta: returns 404 while
-        on-call is not switched on for the organization. Needs permission to
-        view incidents."
+      description: Schedules of the organization with who is on call now, until when,
+        who is next, upcoming cover, the projects whose escalation policies page
+        each schedule (`usedBy`) and whether the caller can add cover
+        (`canCover`). Needs permission to view incidents.
       tags:
         - AI SRE
       responses:
@@ -13617,16 +13769,15 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
     post:
       operationId: createOnCallSchedule
       summary: Create an on-call schedule
-      description: "Creates a schedule. People take turns in the order of `memberIds`.
-        Weekly rotations need `handoffWeekday` (0 is Sunday); daily rotations
-        ignore it. The next person is emailed when their shift starts. On-call
-        beta: returns 404 while on-call is not switched on. Needs permission to
-        configure incidents."
+      description: Creates a schedule shared by every project in the organization.
+        People take turns in the order of `memberIds`; each must be able to work
+        on incidents in at least one project. Weekly rotations need
+        `handoffWeekday` (0 is Sunday); daily rotations ignore it. Once an
+        escalation policy uses the schedule, the next person is emailed when
+        their shift starts. Needs an organization owner or admin.
       tags:
         - AI SRE
       requestBody:
@@ -13670,8 +13821,8 @@ paths:
                   items:
                     type: string
                     format: uuid
-                  description: People in rotation order. Each must be able to work on the
-                    project's incidents.
+                  description: People in rotation order. Each must be able to work on incidents in
+                    at least one project.
               required:
                 - name
                 - timezone
@@ -13715,11 +13866,9 @@ paths:
                   - error
                   - code
         "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: On-call is not switched on for this organization
+          description: Not an organization owner or admin, or insufficient permissions
         "409":
-          description: A schedule with that name already exists, or the project has
+          description: A schedule with that name already exists, or the organization has
             reached 50 schedules
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
@@ -13729,8 +13878,8 @@ paths:
     get:
       operationId: getOnCallSchedule
       summary: Get an on-call schedule
-      description: Shows a schedule with its cover and the next 30 days of shifts.
-        On-call beta. Needs permission to view incidents.
+      description: Shows a schedule with its cover, who is on call now, who is next
+        and the next 30 days of shifts. Needs permission to view incidents.
       tags:
         - AI SRE
       parameters:
@@ -13762,13 +13911,12 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Schedule not found, or on-call is not switched on for the
-            organization
+          description: Schedule not found
     patch:
       operationId: updateOnCallSchedule
       summary: Change an on-call schedule
       description: Changes only the fields sent. The person on call now stays on call.
-        On-call beta. Needs permission to configure incidents.
+        Needs an organization owner or admin.
       tags:
         - AI SRE
       parameters:
@@ -13819,8 +13967,8 @@ paths:
                   items:
                     type: string
                     format: uuid
-                  description: People in rotation order. Each must be able to work on the
-                    project's incidents.
+                  description: People in rotation order. Each must be able to work on incidents in
+                    at least one project.
       responses:
         "200":
           description: Schedule saved
@@ -13858,10 +14006,9 @@ paths:
                   - error
                   - code
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Not an organization owner or admin, or insufficient permissions
         "404":
-          description: Schedule not found, or on-call is not switched on for the
-            organization
+          description: Schedule not found
         "409":
           description: A schedule with that name already exists
         "413":
@@ -13871,8 +14018,8 @@ paths:
     delete:
       operationId: deleteOnCallSchedule
       summary: Delete an on-call schedule
-      description: Deletes a schedule that no escalation policy uses. On-call beta.
-        Needs permission to configure incidents.
+      description: Deletes a schedule that no escalation policy in any project uses.
+        Needs an organization owner or admin.
       tags:
         - AI SRE
       parameters:
@@ -13899,10 +14046,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Not an organization owner or admin, or insufficient permissions
         "404":
-          description: Schedule not found, or on-call is not switched on for the
-            organization
+          description: Schedule not found
         "409":
           description: An escalation policy uses this schedule. Remove it there first.
         "429":
@@ -13913,8 +14059,7 @@ paths:
       summary: Get an on-call calendar
       description: Shows who is on call through a range of days, with cover and the
         time nobody is on call. Past days follow the current rotation, so they
-        can differ from who was paged. On-call beta. Needs permission to view
-        incidents.
+        can differ from who was paged. Needs permission to view incidents.
       tags:
         - AI SRE
       parameters:
@@ -14009,8 +14154,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          description: Schedule not found, or on-call is not switched on for the
-            organization
+          description: Schedule not found
   /api/on-call/schedules/{id}/covers:
     post:
       operationId: addOnCallCover
@@ -14018,7 +14162,8 @@ paths:
       description: Puts someone on call instead of the rotation for a time. Cover must
         end in the future, end after it starts, and last at most a year. The
         newest cover wins where two overlap. A schedule can have at most 100
-        upcoming covers. On-call beta. Needs permission to update incidents.
+        upcoming covers. Needs permission to update incidents and either an
+        organization owner or admin, or a schedule used by the active project.
       tags:
         - AI SRE
       parameters:
@@ -14039,7 +14184,9 @@ paths:
                 userId:
                   type: string
                   format: uuid
-                  description: Who covers. Must be able to work on the project's incidents.
+                  description: Who covers. Must be able to work on incidents in at least one
+                    project; other than organization owners and admins, also on
+                    the active project's incidents.
                 startsAt:
                   type: string
                   format: date-time
@@ -14087,10 +14234,10 @@ paths:
                   - error
                   - code
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Needs permission to update incidents and either an organization
+            owner or admin, or a schedule used by the active project
         "404":
-          description: Schedule not found, or on-call is not switched on for the
-            organization
+          description: Schedule not found
         "409":
           description: The schedule already has 100 upcoming covers
         "413":
@@ -14101,8 +14248,9 @@ paths:
     delete:
       operationId: removeOnCallCover
       summary: Remove cover from an on-call schedule
-      description: Removes cover, so the rotation applies again. On-call beta. Needs
-        permission to update incidents.
+      description: Removes cover, so the rotation applies again. Needs permission to
+        update incidents and either an organization owner or admin, or a
+        schedule used by the active project.
       tags:
         - AI SRE
       parameters:
@@ -14138,9 +14286,10 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Needs permission to update incidents and either an organization
+            owner or admin, or a schedule used by the active project
         "404":
-          description: Cover not found, or on-call is not switched on for the organization
+          description: Cover not found
         "429":
           description: Too many on-call changes. Retry after the Retry-After delay.
 components:
@@ -18022,6 +18171,21 @@ components:
       required:
         - id
         - name
+    OnCallPeoplePerson:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        inProject:
+          type: boolean
+          description: Whether this person can work on the active project's incidents.
+      required:
+        - id
+        - name
+        - inProject
     OnCallShift:
       type: object
       properties:
@@ -18075,7 +18239,7 @@ components:
           items:
             $ref: "#/components/schemas/OnCallPerson"
           description: People still in the schedule or on cover who can no longer work on
-            this project's incidents. The next person takes their turn.
+            incidents in any project. The next person takes their turn.
         covers:
           type: array
           items:
@@ -18110,6 +18274,33 @@ components:
           items:
             $ref: "#/components/schemas/OnCallShift"
           description: Next 30 days of shifts. On a single schedule only.
+        usedBy:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              skipped:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OnCallPerson"
+            required:
+              - id
+              - name
+              - skipped
+          description: Projects whose escalation policies page this schedule, of those the
+            caller can see. `skipped` cannot work on a project's incidents, so
+            its pages go to the next person in the turn.
+        usedByOthers:
+          type: boolean
+          description: Whether projects the caller cannot see also use this schedule.
+        canCover:
+          type: boolean
+          description: Whether the caller can add or remove cover on this schedule.
       required:
         - id
         - name
@@ -18122,6 +18313,9 @@ components:
         - covers
         - onCallNow
         - next
+        - usedBy
+        - usedByOthers
+        - canCover
     OnCallPolicy:
       type: object
       properties:

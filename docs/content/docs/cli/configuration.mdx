@@ -359,18 +359,18 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 | `tests` | `string[]` | Linked tests, referenced like a job's `tests` (file path or UUID, not a bare file name; max 100). Omit to leave remote links unchanged; `[]` unlinks all |
 
 </Accordion>
-<Accordion title="onCallSchedules[] and escalationPolicies[] (beta)" id="oncall">
+<Accordion title="onCallSchedules[] and escalationPolicies[]" id="oncall">
 
-On-call is a beta that Supercheck switches on for your organization. Contact support to turn it on.
+Schedules belong to the organization and every project can use them. Escalation policies belong to the project. `pull` writes the schedules this project's escalation policies use; `deploy --delete` and `destroy` never delete a schedule.
 
-Remote schedules and policies are compared, and pruned by `deploy --delete`, only when the config has an `onCallSchedules` or `escalationPolicies` key. A schedule or channel step in a policy takes the name of a resource in this config or its UUID. A person is a UUID from `supercheck on-call people`, and `serviceIds` are service UUIDs. Cover and the severities that page people are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
+Remote schedules and policies are compared only when the config has an `onCallSchedules` or `escalationPolicies` key. A schedule or channel step in a policy takes the name of a resource in this config or its UUID. A person is a UUID from `supercheck on-call people`, and `serviceIds` are service UUIDs. Cover and the severities that page people are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
 
 **`onCallSchedules[]`**
 
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Database UUID (present for existing resources, omit for new) |
-| `name` | `string` | Schedule name (1-100 characters, unique in the project) |
+| `name` | `string` | Schedule name (1-100 characters, unique in the organization) |
 | `timezone` | `string` | IANA time zone, such as `Europe/Berlin` (max 64 characters) |
 | `rotation` | `string` | `daily` or `weekly` |
 | `handoffTime` | `string` | Local time of the handoff, `HH:MM` (24-hour) |
