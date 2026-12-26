@@ -61,7 +61,7 @@ describe("MemberAccessDialog on-call warning", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
     return fetchMock;
   };
-  const primary = { id: "s1", name: "Primary", projects: ["Checkout", "Payments"], nobodyLeft: ["Payments"] };
+  const primary = { id: "s1", name: "Primary", projects: ["Checkout", "Payments", "Search"], nobodyLeft: [{ project: "Payments", coveredUntil: null }, { project: "Search", coveredUntil: new Date(Date.now() + 3_600_000).toISOString() }] };
   const nights = { id: "s2", name: "Nights", projects: ["Checkout"], nobodyLeft: [] };
   const member = { id: "u1", name: "Priya", email: "priya@example.com", role: "project_editor", selectedProjects: ["p1"] };
   const renderEdit = async (onSubmit = jest.fn()) => {
@@ -76,12 +76,13 @@ describe("MemberAccessDialog on-call warning", () => {
     const fetchMock = answer((query) => (query.get("role") === "project_viewer" ? [primary, nights] : []));
     const onSubmit = await renderEdit(jest.fn(async () => ({ warning: "Nobody is left to page" })));
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/organizations/members/u1/on-call?role=project_editor&project=p1", undefined);
+    expect(fetchMock).toHaveBeenCalledWith("/api/organizations/members/u1/on-call?role=project_editor&project=p1", expect.anything());
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByText("Viewer"));
     const text = (await screen.findByRole("alert")).textContent;
     expect(text).toContain("Priya will no longer be on call for");
-    expect(text).toContain("Primary in Checkout, PaymentsNobody else can be paged in Payments");
+    expect(text).toContain("Primary in Checkout, Payments, SearchNobody else is on call in PaymentsCovered in Search until ");
+    expect(text).toContain(", then nobody is on call");
     expect(text).toContain("Nights in Checkout");
     expect(text).toContain("first add another person to the schedule");
     fireEvent.click(save());
@@ -97,7 +98,7 @@ describe("MemberAccessDialog on-call warning", () => {
     fireEvent.click(screen.getByText("Viewer"));
     expect(save().disabled).toBe(true);
     await act(async () => release());
-    expect((await screen.findByRole("alert")).textContent).toContain("The next person on the schedule is paged instead");
+    expect((await screen.findByRole("alert")).textContent).toContain("Others on the schedule are paged instead");
     expect(save().disabled).toBe(false);
     fireEvent.click(screen.getByText("Editor"));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());

@@ -115,9 +115,9 @@ describe("member actions cell", () => {
 
   it("names the schedules before removing someone, and says afterwards which have nobody left", async () => {
     // A second admin took the last other person off meanwhile, so the result is worse than the warning.
-    const lost = (nobodyLeft: string[]) => [{ id: "s1", name: "Primary", projects: ["Checkout"], nobodyLeft }];
+    const lost = (nobodyLeft: object[]) => [{ id: "s1", name: "Primary", projects: ["Checkout"], nobodyLeft }];
     global.fetch = jest.fn(async (_url: string, init?: RequestInit) => ({
-      ok: true, json: async () => (init?.method === "DELETE" ? { success: true, data: { offCall: lost(["Checkout"]) } } : { offCall: lost([]) }),
+      ok: true, json: async () => (init?.method === "DELETE" ? { success: true, data: { offCall: lost([{ project: "Checkout", coveredUntil: null }]) } } : { offCall: lost([]) }),
     })) as unknown as typeof fetch;
     renderActions(member("u2", "project_editor"), "u1", "org_admin");
     expect(global.fetch).not.toHaveBeenCalled();
@@ -126,8 +126,8 @@ describe("member actions cell", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: /Remove member/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("Primary in Checkout");
-    expect(global.fetch).toHaveBeenCalledWith("/api/organizations/members/u2/on-call?", undefined);
+    expect(global.fetch).toHaveBeenCalledWith("/api/organizations/members/u2/on-call?", expect.anything());
     fireEvent.click(screen.getByRole("button", { name: "Remove Member" }));
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Nobody is left to page from Primary (Checkout). Add someone to the schedule."));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Primary: Nobody else is on call. Add someone to the schedule."));
   });
 });

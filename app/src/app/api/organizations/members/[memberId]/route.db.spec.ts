@@ -207,7 +207,8 @@ describe("a member on call", () => {
     return row.id;
   };
   const notices = async () => (await mockDatabase.select().from(schema.onCallDeliveries)).map(({ kind, userId, method, scheduleId, shiftEndsAt }) => ({ kind, userId, method, scheduleId, shiftEndsAt }));
-  const removedNotice = (scheduleId: string, userId = memberId) => ({ kind: "removed", userId, method: "email", scheduleId, shiftEndsAt: shiftEnds });
+  /** Without an end: their access ended, not a shift. */
+  const removedNotice = (scheduleId: string, userId = memberId) => ({ kind: "removed", userId, method: "email", scheduleId, shiftEndsAt: null });
   const ask = async (query = "", id = memberId) => {
     const response = await preview(new NextRequest(`http://localhost/api/organizations/members/${id}/on-call?${query}`), { params: Promise.resolve({ memberId: id }) });
     return { status: response.status, offCall: (await response.json()).offCall };
@@ -251,7 +252,7 @@ describe("a member on call", () => {
   it("says nobody is left when the others on the schedule cannot be paged for the project", async () => {
     const id = await schedule("Primary", [memberId, other], [first, second]);
     await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: second, role: "project_admin" });
-    const lost = [{ id, name: "Primary", projects: ["First", "Second"], nobodyLeft: ["Second"] }];
+    const lost = [{ id, name: "Primary", projects: ["First", "Second"], nobodyLeft: [{ project: "Second", coveredUntil: null }] }];
     expect((await ask("role=project_viewer")).offCall).toEqual(lost);
     expect(await save("project_viewer")).toEqual(lost);
   });
@@ -259,7 +260,7 @@ describe("a member on call", () => {
   it("warns about the one project they stop covering, without a notice while they stay on call for another", async () => {
     const id = await schedule("Primary", [memberId], [first, second]);
     await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: second, role: "project_admin" });
-    expect(await save("project_admin", [second])).toEqual([{ id, name: "Primary", projects: ["First"], nobodyLeft: ["First"] }]);
+    expect(await save("project_admin", [second])).toEqual([{ id, name: "Primary", projects: ["First"], nobodyLeft: [{ project: "First", coveredUntil: null }] }]);
     expect(await notices()).toEqual([]);
   });
 
@@ -295,11 +296,62 @@ describe("a member on call", () => {
     expect(await notices()).toEqual([]);
   });
 
+  it("sends nothing to someone who takes themselves out of a project", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    await mockDatabase.update(schema.member).set({ role: "project_admin" }).where(eq(schema.member.userId, memberId));
+    await mockDatabase.update(schema.projectMembers).set({ role: "project_admin" }).where(eq(schema.projectMembers.userId, memberId));
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: memberId, organizationId, projectId: null, isCliAuth: false });
+    const response = await leaveProject(new NextRequest(`http://localhost/api/projects/${first}/members?userId=${memberId}`, { method: "DELETE" }), { params: Promise.resolve({ id: first }) });
+    expect(response.status).toBe(200);
+    expect(await notices()).toEqual([]);
+    expect(await dueNow(id)).toBe(true);
+  });
+
   it("finds that nobody is left when two people lose access at the same time", async () => {
     const id = await schedule("Primary", [memberId, other], [first]);
     const results = await Promise.all([save("project_viewer"), save("project_viewer", [], other)]);
     expect(results.map((lost) => lost[0].nobodyLeft.length).sort()).toEqual([0, 1]);
     expect((await notices()).filter((notice) => notice.userId === memberId)).toEqual([removedNotice(id)]);
+  });
+
+  it("tells who takes over a project once when the person stays on call for another", async () => {
+    const [third] = await mockDatabase.insert(schema.projects).values({ organizationId, name: "Third" }).returning();
+    const id = await schedule("Primary", [memberId, other], [first, second, third.id]);
+    await mockDatabase.insert(schema.projectMembers).values([
+      { userId: memberId, projectId: second, role: "project_admin" }, { userId: memberId, projectId: third.id, role: "project_admin" },
+      { userId: other, projectId: third.id, role: "project_editor" },
+    ]);
+    expect(await save("project_admin", [second])).toMatchObject([{ projects: ["First", "Third"], nobodyLeft: [] }]);
+    expect(await notices()).toEqual([{ kind: "shift", userId: other, method: "email", scheduleId: id, shiftEndsAt: shiftEnds }]);
+    // With that gone too, the timer finds a new person for the whole schedule and tells them.
+    await save("project_viewer");
+    expect((await notices()).filter((notice) => notice.userId === other)).toHaveLength(1);
+  });
+
+  it("drops what was still to be said about their shifts, and nobody else's", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    const row = { organizationId, projectId: first, scheduleId: id, method: "email" as const };
+    await mockDatabase.insert(schema.onCallDeliveries).values([{ ...row, userId: memberId, kind: "upcoming" }, { ...row, userId: memberId, kind: "removed", shiftStartsAt: new Date(), shiftEndsAt: shiftEnds }, { ...row, userId: other, kind: "upcoming" }]);
+    await save("project_viewer");
+    const rows = await mockDatabase.select().from(schema.onCallDeliveries);
+    expect(rows.filter((one) => one.status === "pending").map((one) => [one.kind, one.userId, one.shiftEndsAt])).toEqual(expect.arrayContaining([["upcoming", other, null], ["removed", memberId, null]]));
+    expect(rows.filter((one) => one.status === "cancelled").map((one) => one.userId)).toEqual([memberId, memberId]);
+  });
+
+  it("says until when someone else's cover lasts when nobody is left after it", async () => {
+    const id = await schedule("Primary", [memberId], [first]);
+    const endsAt = new Date(Date.now() + 7_200_000);
+    await mockDatabase.insert(schema.onCallOverrides).values([
+      { scheduleId: id, userId: other, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 3_600_000) },
+      { scheduleId: id, userId: other, startsAt: new Date(Date.now() + 3_600_000 - 1000), endsAt },
+      // After a gap: nobody is on call before it.
+      { scheduleId: id, userId: other, startsAt: new Date(Date.now() + 86_400_000), endsAt: new Date(Date.now() + 90_000_000) },
+    ]);
+    const lost = [{ id, name: "Primary", projects: ["First"], nobodyLeft: [{ project: "First", coveredUntil: endsAt.toISOString() }] }];
+    expect((await ask("role=project_viewer")).offCall).toEqual(lost);
+    expect(await save("project_viewer")).toEqual(lost);
+    // The cover has the shift, so nothing changes for anyone now.
+    expect(await notices()).toEqual([]);
   });
 
   it("leaves out the schedules of another organization", async () => {

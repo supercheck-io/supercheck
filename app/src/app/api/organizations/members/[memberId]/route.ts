@@ -187,6 +187,7 @@ export async function PUT(
     // SECURITY: Wrap all role update operations in a transaction
     // to prevent partial state (e.g., role updated but project assignments not changed)
     const offCall = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: resolvedParams.memberId }, userId);
       // Serialize membership changes with leave so a departed user cannot regain assignments.
       const [lockedMember] = await tx.select({ role: member.role }).from(member)
         .where(and(eq(member.userId, resolvedParams.memberId), eq(member.organizationId, organizationId)))
@@ -196,7 +197,6 @@ export async function PUT(
       if (lockedMember.role === 'org_admin' && orgRole !== Role.ORG_OWNER) {
         throw new Error('MEMBER_ADMIN_PROTECTED');
       }
-      const tellOnCall = await watchAccess(tx, { organizationId, userId: resolvedParams.memberId }, userId);
       // Update member role only after locking and revalidating its current role.
       const updatedMembers = await tx
         .update(member)
@@ -468,6 +468,7 @@ export async function DELETE(
 
     // Remove member and their project assignments in a transaction
     const outcome = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId: delOrgId, userId: resolvedParams.memberId }, currentUserId);
       // Lock the membership first so a concurrent role/assignment update cannot
       // re-insert project assignments after this delete (the PUT handler locks too).
       const [locked] = await tx
@@ -482,8 +483,6 @@ export async function DELETE(
       // Role may have changed while waiting for the lock; repeat the protections.
       if (locked.role === 'org_owner') return 'forbidden' as const;
       if (locked.role === 'org_admin' && delOrgRole !== Role.ORG_OWNER) return 'forbidden' as const;
-
-      const tellOnCall = await watchAccess(tx, { organizationId: delOrgId, userId: resolvedParams.memberId }, currentUserId);
 
       // Clean up project member assignments for this org's projects
       const orgProjectIds = await tx

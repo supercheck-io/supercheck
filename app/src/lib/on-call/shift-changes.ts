@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
-import { onCallDeliveries, onCallScheduleMembers, onCallSchedules } from "@/db/schema";
+import { member, onCallDeliveries, onCallScheduleMembers, onCallSchedules, organization, sreIncidents } from "@/db/schema";
 import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
@@ -12,6 +12,21 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const DAY_MS = 86_400_000;
 /** Notices of one kind to one person in an hour: cover added and removed over and over must not flood anyone. */
 const MAX_NOTICES = 3;
+
+export async function toldOften(tx: Tx, scheduleId: string, userId: string, kind: "removed" | "upcoming" | "shift") {
+  const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
+    .where(and(eq(onCallDeliveries.scheduleId, scheduleId), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
+  return recent.length >= MAX_NOTICES;
+}
+
+/**
+ * First in every transaction that may write a notice: the notice needs the organization, which account deletion locks before
+ * the schedules. With people who go on a schedule, a change to their access waits for this one, or this one for it.
+ */
+export async function lockOrganization(tx: Tx, organizationId: string, userIds: string[] = []) {
+  await tx.select({ id: organization.id }).from(organization).where(eq(organization.id, organizationId)).for("key share");
+  if (userIds.length) await tx.select({ id: member.id }).from(member).where(and(eq(member.organizationId, organizationId), inArray(member.userId, userIds))).orderBy(asc(member.id)).for("share");
+}
 
 /**
  * Tells people about shifts someone else gave them or took from them. Call it before the change; the function it returns
@@ -45,16 +60,10 @@ export async function watchShifts(tx: Tx, schedule: { id: string; organizationId
     };
     const tell = async (kind: "removed" | "upcoming", userId: string, shiftStartsAt: Date, shiftEndsAt: Date) => {
       const [person] = await listResponders(schedule.organizationId, [userId], tx);
-      const reached = person && usedBy.find((p) => canRespond(person, p.id));
-      // Losing access is one way to lose a shift, so they hear it all the same.
-      const project = reached ?? (kind === "removed" ? usedBy[0] : undefined);
+      const project = person && usedBy.find((p) => canRespond(person, p.id));
       if (!project) return;
-      const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
-        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
-      if (recent.length >= MAX_NOTICES) return;
-      const message = { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftStartsAt, shiftEndsAt };
-      // A phone gets alerts only for projects its owner can open, so without access it is email alone.
-      await tx.insert(onCallDeliveries).values(reached ? await messagesTo([userId], message, tx) : [{ ...message, userId, method: "email" }]);
+      if (await toldOften(tx, schedule.id, userId, kind)) return;
+      await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftStartsAt, shiftEndsAt }, tx));
     };
     for (const [userId, lost] of only(before, after)) await tell("removed", userId, lost.startsAt, to);
     for (const [userId, shift] of only(after, before)) if (shift.startsAt.getTime() > now.getTime() + DAY_MS || (shift.startsAt > now && onCallAt(before, now)?.userId === userId)) await tell("upcoming", userId, shift.startsAt, shift.endsAt);
@@ -64,6 +73,10 @@ export async function watchShifts(tx: Tx, schedule: { id: string; organizationId
 /** Takes someone out of every rotation before their account is deleted. The turns of the others stay as they are. */
 export async function leaveSchedules(tx: Tx, userId: string) {
   const now = new Date();
+  // Deleting the account clears them from these. Before the schedules, the order in which the engine pages.
+  await tx.select({ id: sreIncidents.id }).from(sreIncidents)
+    .where(or(...[sreIncidents.createdByUserId, sreIncidents.assigneeUserId, sreIncidents.acknowledgedByUserId, sreIncidents.commanderUserId].map((column) => eq(column, userId))))
+    .orderBy(asc(sreIncidents.id)).for("no key update");
   const schedules = await tx.select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId }).from(onCallSchedules)
     // Those that name them as on call through cover too: deleting the account changes these rows as well, so lock them in order.
     .where(sql`${onCallSchedules.announcedUserId} = ${userId}::uuid OR ${onCallSchedules.id} IN (SELECT ${onCallScheduleMembers.scheduleId} FROM ${onCallScheduleMembers} WHERE ${onCallScheduleMembers.userId} = ${userId}::uuid)`)

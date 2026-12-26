@@ -13313,10 +13313,23 @@
                               },
                               "nobodyLeft": {
                                 "type": "array",
+                                "description": "Those of `projects` for which nobody else in the rotation can be paged",
                                 "items": {
-                                  "type": "string"
-                                },
-                                "description": "Those of `projects` for which nobody else in the rotation can be paged"
+                                  "type": "object",
+                                  "properties": {
+                                    "project": {
+                                      "type": "string"
+                                    },
+                                    "coveredUntil": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ],
+                                      "format": "date-time",
+                                      "description": "When the cover that still pages someone ends. Null when nobody is on call now"
+                                    }
+                                  }
+                                }
                               }
                             }
                           }
@@ -13404,10 +13417,23 @@
                               },
                               "nobodyLeft": {
                                 "type": "array",
+                                "description": "Those of `projects` for which nobody else in the rotation can be paged",
                                 "items": {
-                                  "type": "string"
-                                },
-                                "description": "Those of `projects` for which nobody else in the rotation can be paged"
+                                  "type": "object",
+                                  "properties": {
+                                    "project": {
+                                      "type": "string"
+                                    },
+                                    "coveredUntil": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ],
+                                      "format": "date-time",
+                                      "description": "When the cover that still pages someone ends. Null when nobody is on call now"
+                                    }
+                                  }
+                                }
                               }
                             }
                           }

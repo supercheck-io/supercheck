@@ -295,12 +295,12 @@ export async function PUT(
     
     // Lock the org membership like POST, so a concurrent org-role change cannot slip in between check and write.
     const outcome = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
       const [targetOrganizationMember] = await tx.select({ role: member.role }).from(member)
         .where(and(eq(member.userId, targetUserId), eq(member.organizationId, organizationId)))
         .for("update");
       if (!targetOrganizationMember) return { error: 'User is not a member of this organization' } as const;
       if (projectRoleExceedsOrgRole(targetOrganizationMember.role, role)) return { error: ROLE_ABOVE_ORG_ROLE_MESSAGE } as const;
-      const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
       const [updated] = await tx
         .update(projectMembers)
         .set({ role })

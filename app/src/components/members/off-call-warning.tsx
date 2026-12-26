@@ -1,10 +1,20 @@
 import { TriangleAlert } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import type { LostSchedule } from "@/lib/on-call/off-call";
+import { shiftTime } from "@/components/on-call/format";
+import type { OffCall } from "@/hooks/use-on-call";
+
+/** What a schedule is left with, in a line for the projects without anyone and one for each that is still covered. */
+export function nobodyLeftTexts({ projects, nobodyLeft }: OffCall): string[] {
+  const empty = nobodyLeft.filter((left) => !left.coveredUntil).map((left) => left.project);
+  return [
+    ...(empty.length ? [`Nobody else is on call${empty.length < projects.length ? ` in ${empty.join(", ")}` : ""}`] : []),
+    ...nobodyLeft.flatMap((left) => (left.coveredUntil ? [`Covered in ${left.project} until ${shiftTime(left.coveredUntil)}, then nobody is on call`] : [])),
+  ];
+}
 
 /** Before a change to someone's access: the schedules that would stop paging them. Nothing when there are none. */
-export function OffCallWarning({ name, schedules, failed }: { name: string; schedules?: LostSchedule[]; failed?: boolean }) {
+export function OffCallWarning({ name, schedules, failed }: { name: string; schedules?: OffCall[]; failed?: boolean }) {
   if (failed) {
     return (
       <Alert variant="warning">
@@ -25,15 +35,11 @@ export function OffCallWarning({ name, schedules, failed }: { name: string; sche
             <li key={schedule.id} className="break-words">
               <span className="font-medium">{schedule.name}</span>
               <span className="text-muted-foreground"> in {schedule.projects.join(", ")}</span>
-              {schedule.nobodyLeft.length > 0 && (
-                <span className="block font-medium text-warning">
-                  Nobody else can be paged{schedule.nobodyLeft.length < schedule.projects.length ? ` in ${schedule.nobodyLeft.join(", ")}` : ""}
-                </span>
-              )}
+              {nobodyLeftTexts(schedule).map((text) => <span key={text} className="block font-medium text-warning">{text}</span>)}
             </li>
           ))}
         </ul>
-        <p>{nobodyLeft ? "To keep someone on call, first add another person to the schedule." : "The next person on the schedule is paged instead."}</p>
+        <p>{nobodyLeft ? "To keep someone on call, first add another person to the schedule." : "Others on the schedule are paged instead."}</p>
       </AlertDescription>
     </Alert>
   );

@@ -44,12 +44,15 @@ function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchIn
   });
 }
 
+export type OffCall = Json<LostSchedule>;
+
 /** Schedules that would stop paging a member with this access, or once they are removed when it is null. */
 export function useOffCallPreview(memberId: string | undefined, access: { role: string; selectedProjects: string[] } | null, enabled: boolean) {
   const query = new URLSearchParams(access ? [["role", access.role], ...[...access.selectedProjects].sort().map((id) => ["project", id])] : []).toString();
   return useQuery({
     queryKey: [...ON_CALL_QUERY_KEY, "off-call", memberId, query],
-    queryFn: async () => (await request<{ offCall: LostSchedule[] }>(`/api/organizations/members/${memberId}/on-call?${query}`)).offCall,
+    // Save and Remove wait for this, so a stalled request has to end as an error.
+    queryFn: async () => (await request<{ offCall: OffCall[] }>(`/api/organizations/members/${memberId}/on-call?${query}`, { signal: AbortSignal.timeout(10_000) })).offCall,
     enabled: enabled && Boolean(memberId),
     staleTime: 0,
     refetchOnMount: "always",

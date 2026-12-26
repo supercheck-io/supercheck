@@ -17,7 +17,7 @@ import { db } from "@/utils/db";
 import type { Delivery } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
-import { pageablePerson } from "./people";
+import { canSeeSchedules, pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { runStillNeeded, stepStillRuns } from "./still-needed";
@@ -48,8 +48,7 @@ export async function sendDelivery(delivery: Delivery): Promise<SendOutcome> {
 
 async function send(delivery: Delivery): Promise<SendOutcome> {
   const { organizationId, projectId, userId, channelId, runId } = delivery;
-  // Someone who lost a shift with their access must still hear it.
-  const person = userId ? (await pageablePerson(organizationId, projectId, userId)) ?? (delivery.kind === "removed" ? await notBanned(userId) : null) : null;
+  const person = userId ? await (lostAccess(delivery) ? notBanned(userId) : pageablePerson(organizationId, projectId, userId)) : null;
   if (userId && !person) return "failed";
   // Claimed a moment ago, but someone may have passed it on, or the step ended, meanwhile.
   if (delivery.method === "push" && delivery.kind === "page") {
@@ -116,6 +115,9 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
   });
   return sent ? "sent" : "failed";
 }
+
+/** Lost with their access, so without an end: the one notice for someone who cannot be paged any more. */
+const lostAccess = (delivery: Delivery) => delivery.kind === "removed" && !delivery.shiftEndsAt;
 
 async function notBanned(userId: string) {
   const [person] = await db.select({ id: user.id, email: user.email }).from(user).where(and(eq(user.id, userId), sql`(${user.banned} IS NOT TRUE OR ${user.banExpires} <= now())`)).limit(1);
@@ -206,6 +208,12 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
       ...(end ? [{ title: "Ends", value: at(end) }] : []),
     ];
   };
+  if (lostAccess(delivery)) {
+    // They have access again, so the timer tells them what is theirs.
+    if (!rotation.unavailable?.has(userId)) return null;
+    const known = await canSeeSchedules(delivery.organizationId, userId);
+    return { title: "You are no longer on call", message: `Your access changed, so you are no longer on call for ${(known && name) || "one of your schedules"}. Supercheck does not page you for it any more.`, url, fields: known && name ? [{ title: "Schedule", value: name }] : [], sound: "normal" };
+  }
   if (delivery.kind === "removed") {
     const { shiftStartsAt: from, shiftEndsAt } = delivery;
     if (!from || !shiftEndsAt || shiftEndsAt <= now) return null;
@@ -214,9 +222,6 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     const back = shiftsBetween(rotation, start, shiftEndsAt).find((s) => s.userId === userId);
     const to = back?.startsAt ?? shiftEndsAt;
     if (to <= start) return null;
-    if (rotation.unavailable?.has(userId)) {
-      return { title: "You are no longer on call", message: `Your access changed, so you are no longer on call${forSchedule}. Supercheck does not page you for it any more.`, url, fields: name ? [{ title: "Schedule", value: name }] : [], sound: "normal" };
-    }
     return {
       title: "Your on-call shift changed", message: `You are no longer on call${forSchedule} ${from > now ? `from ${at(from)} ` : ""}until ${at(to)}. Supercheck does not page you for it in that time.`, url,
       fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "From", value: at(from) }, { title: "Until", value: at(to) }],
@@ -231,6 +236,22 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
       : shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
     if (!shift || (!planned && current?.userId === userId)) return null;
     return { title: planned ? "You have a new on-call shift" : "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, fields: fields(shift), sound: "normal" };
+  }
+  // A shift for some of the projects only, after someone else lost access to them.
+  if (delivery.kind === "shift" && delivery.shiftStartsAt) {
+    const mine: Array<{ name: string; shift: Shift; rotation: Rotation }> = [];
+    for (const project of usedBy) {
+      const paged = await loadRotation({ organizationId: delivery.organizationId, projectId: project.id }, delivery.scheduleId!, now);
+      const shift = paged && onCallAt(paged, now);
+      if (paged && shift?.userId === userId) mine.push({ name: safeText(project.name, 100) ?? "", shift, rotation: paged });
+    }
+    if (!mine.length) return null;
+    const projectNames = mine.map((project) => project.name).join(", ");
+    const end = offAt(mine[0]!.rotation, mine[0]!.shift);
+    return {
+      title: "You are on call now", message: `You are on call${forSchedule} in ${projectNames}${end ? ` until ${at(end)}` : ""}, because someone else can no longer be paged there. Supercheck pages you when an incident needs someone.`, url,
+      fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "Projects", value: projectNames }, ...(end ? [{ title: "Ends", value: at(end) }] : [])], sound: "normal",
+    };
   }
   if (current?.userId !== userId) return null;
   const [handedOver] = current.coverId

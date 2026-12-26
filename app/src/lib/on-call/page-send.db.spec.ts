@@ -200,22 +200,57 @@ describe("shift notices", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("tells someone who lost their shift with their access, but not once they have it back or are banned", async () => {
+  it("tells someone whose access ended, without the schedule's name once they cannot open it", async () => {
     await client`DELETE FROM on_call_overrides`;
     await cover(outsider, "-1 hour", "5 hours");
-    const lost = { kind: "removed" as const, userId: outsider, scheduleId: schedule, shiftStartsAt: new Date(Date.now() - 1000), shiftEndsAt: new Date(Date.now() + 4 * 3_600_000) };
+    const lost = { kind: "removed" as const, userId: outsider, scheduleId: schedule, shiftStartsAt: new Date(Date.now() - 1000) };
+    const mail = () => mockSend.mock.calls.at(-1)![0];
     expect(await send(lost)).toBe("sent");
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ to: "outsider@example.test", subject: "[Supercheck] You are no longer on call", text: expect.stringContaining("Your access changed, so you are no longer on call for Primary") });
-    expect(await send({ ...lost, kind: "shift" })).toBe("failed");
+    expect(mail()).toMatchObject({ to: "outsider@example.test", subject: "[Supercheck] You are no longer on call", text: expect.stringContaining("no longer on call for one of your schedules") });
+    expect(mail().text + mail().html).not.toContain("Primary");
+
+    const membership = randomUUID();
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${membership}, ${org}, ${outsider}, 'project_editor', now())`;
+    expect(await send(lost)).toBe("sent");
+    expect(mail().text).not.toContain("Primary");
+    await client`UPDATE member SET role = 'project_viewer' WHERE id = ${membership}`;
+    expect(await send(lost)).toBe("sent");
+    expect(mail().text).toContain("no longer on call for Primary");
+    // They have their access back.
+    await client`UPDATE member SET role = 'org_admin' WHERE id = ${membership}`;
+    expect(await send(lost)).toBe("cancelled");
+    await client`DELETE FROM member WHERE id = ${membership}`;
+
+    expect(mockSend).toHaveBeenCalledTimes(3);
     await client`UPDATE "user" SET banned = true WHERE id = ${outsider}`;
     expect(await send(lost)).toBe("failed");
     await client`UPDATE "user" SET banned = false WHERE id = ${outsider}`;
-    const membership = randomUUID();
-    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${membership}, ${org}, ${outsider}, 'org_admin', now())`;
-    expect(await send(lost)).toBe("cancelled");
-    await client`DELETE FROM member WHERE id = ${membership}`;
-    expect(mockSend).toHaveBeenCalledTimes(1);
+    // Written before their access ended: not for them any more.
+    expect(await send({ ...lost, shiftEndsAt: new Date(Date.now() + 4 * 3_600_000) })).toBe("failed");
+    expect(await send({ ...lost, kind: "shift" })).toBe("failed");
+    expect(mockSend).toHaveBeenCalledTimes(3);
+  });
+
+  it("names the projects to someone who takes over only some of a schedule, and cancels when they do not", async () => {
+    const [second, helper, policy] = [randomUUID(), randomUUID(), randomUUID()];
+    await client`DELETE FROM on_call_overrides`;
+    await client`INSERT INTO projects (id, organization_id, name) VALUES (${second}, ${org}, 'Payments')`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${helper}, 'helper', 'helper@example.test', true, now(), now())`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${helper}, 'project_editor', now())`;
+    await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${second}, ${helper}, 'project_editor', now())`;
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policy}, ${org}, ${second}, 'Payments', ${JSON.stringify([{ targetType: "schedule", targetId: schedule, waitMinutes: 5 }])}::text::jsonb)`;
+    const taken = { kind: "shift" as const, projectId: second, userId: helper, scheduleId: schedule, shiftStartsAt: new Date(), shiftEndsAt: new Date(Date.now() + 3_600_000) };
+    try {
+      expect(await send(taken)).toBe("cancelled");
+      expect(mockSend).not.toHaveBeenCalled();
+      await cover(helper, "-1 hour", "5 hours");
+      expect(await send(taken)).toBe("sent");
+      expect(mockSend.mock.calls[0]![0]).toMatchObject({ to: "helper@example.test", subject: "[Supercheck] You are on call now", text: expect.stringContaining("You are on call for Primary in Payments until") });
+    } finally {
+      await client`DELETE FROM on_call_overrides`;
+      await client`DELETE FROM projects WHERE id = ${second}`;
+      await client`DELETE FROM "user" WHERE id = ${helper}`;
+    }
   });
 
   it("says a removed shift ends where the person's next own time begins", async () => {

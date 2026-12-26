@@ -6,7 +6,7 @@
  */
 import { and, desc, eq, gt, gte, isNull, ne, sql, type SQL } from "drizzle-orm";
 
-import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -70,6 +70,8 @@ async function endRuns() {
 
 /** Waits for an acknowledge in flight, and makes a later one wait for this transaction: one of them comes first. */
 async function lockIfNeeded(tx: Tx, runId: string): Promise<boolean> {
+  // Every message needs the organization, which account deletion locks before incidents and schedules.
+  await tx.execute(sql`SELECT 1 FROM organization WHERE id = (SELECT organization_id FROM on_call_runs WHERE id = ${runId}::uuid) FOR KEY SHARE`);
   const rows = await tx.execute(sql`
     SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
     WHERE r.id = ${runId}::uuid AND ${stillNeeded} FOR SHARE OF i`);
@@ -169,15 +171,13 @@ async function takeStep(skip: string[]): Promise<boolean> {
 /** Tells people when their shift starts, and the next one up to a day before. */
 async function announceShift(): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [schedule] = await tx
-      .select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId, announced: onCallSchedules.announcedUserId })
-      .from(onCallSchedules)
-      .innerJoin(organization, eq(organization.id, onCallSchedules.organizationId))
-      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, notInPendingOrganization(organization.id)))
-      .orderBy(onCallSchedules.nextCheckAt)
-      .limit(1)
-      .for("update", { of: onCallSchedules, skipLocked: true });
-    if (!schedule) return false;
+    // An organization that is locked, for example by an account deletion, is left for the next look: waiting for it with the schedule held would block both.
+    const [due] = await tx.execute<{ id: string; organization_id: string; announced_user_id: string | null }>(sql`
+      SELECT s.id, s.organization_id, s.announced_user_id FROM on_call_schedules s JOIN organization o ON o.id = s.organization_id
+      WHERE s.next_check_at <= now() AND ${notInPendingOrganization(sql`o.id`)}
+      ORDER BY s.next_check_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED FOR KEY SHARE OF o SKIP LOCKED`);
+    if (!due) return false;
+    const schedule = { id: due.id, organizationId: due.organization_id, announced: due.announced_user_id };
     const now = new Date();
     const usedBy = await projectsUsing(schedule.organizationId, [schedule.id], tx);
     // Being on call means nothing until a policy pages the schedule. Whoever it is then is told.

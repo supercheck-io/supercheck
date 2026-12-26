@@ -4,9 +4,8 @@ import { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MemberAccessDialog } from "@/components/members/MemberAccessDialog";
-import { OffCallWarning } from "@/components/members/off-call-warning";
-import { useOffCallPreview } from "@/hooks/use-on-call";
-import type { LostSchedule } from "@/lib/on-call/off-call";
+import { nobodyLeftTexts, OffCallWarning } from "@/components/members/off-call-warning";
+import { useOffCallPreview, type OffCall } from "@/hooks/use-on-call";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -193,9 +192,9 @@ const StatusBadge = ({ status }: { status: "active" | "pending" | "expired" }) =
 };
 
 /** Someone else's change can take the last other person away after the warning was shown, so the result of the save counts. */
-const nobodyLeftWarning = (offCall: LostSchedule[] = []) => {
-  const empty = offCall.filter((schedule) => schedule.nobodyLeft.length > 0).map((schedule) => `${schedule.name} (${schedule.nobodyLeft.join(", ")})`);
-  return empty.length ? `Nobody is left to page from ${empty.join(", ")}. Add someone to the schedule.` : undefined;
+const nobodyLeftWarning = (offCall: OffCall[] = []) => {
+  const empty = offCall.filter((schedule) => schedule.nobodyLeft.length > 0).map((schedule) => `${schedule.name}: ${nobodyLeftTexts(schedule).join(". ")}.`);
+  return empty.length ? `${empty.join(" ")} Add someone to the schedule.` : undefined;
 };
 
 const handleRemoveMember = async (
@@ -241,7 +240,7 @@ const RemoveMemberConfirmDialog = ({
   const offCall = useOffCallPreview(memberId, null, isOpen);
   return (
     <AlertDialog open={isOpen} onOpenChange={onClose}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>Remove member?</AlertDialogTitle>
           <AlertDialogDescription>
