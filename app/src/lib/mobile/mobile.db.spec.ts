@@ -35,6 +35,7 @@ import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./
 import { getMobileHome } from "./home";
 import { getMobileIncident } from "./incident";
 import type { PushMessage } from "./push-client";
+import { pushTokenHash } from "./push-client";
 import { checkReceipts, deliverIncidentPush, sendTestPush } from "./push-deliver";
 import { sweepMobileAlerts } from "./push-sweep";
 import { getMobileRun } from "./run";
@@ -566,6 +567,102 @@ describe("incident alerts", () => {
     mockSend.mockResolvedValueOnce([{ ok: false, code: "DeviceNotRegistered", gone: true }]);
     expect(await sendTestPush({ ...device, pushToken: "ExponentPushToken[replacement1]" })).toBe("gone");
     expect(await token()).toBeNull();
+  });
+});
+
+describe("on-call receipts", () => {
+  const deliveryStatus = async (id: string) =>
+    (await mockDatabase.select().from(schema.onCallDeliveries).where(eq(schema.onCallDeliveries.id, id)))[0]?.status;
+  async function addOnCallDelivery(values: Partial<typeof schema.onCallDeliveries.$inferInsert> = {}) {
+    const [row] = await mockDatabase.insert(schema.onCallDeliveries).values({
+      organizationId: org.id, projectId: org.projectId, kind: "page", method: "push", status: "sent", userId: owner, sentAt: new Date(), ...values,
+    }).returning();
+    return row;
+  }
+  async function addPageDeliveryRows(deliveryId: string, phones: Array<{ id: string; pushToken: string | null }>, ticketIds: string[]) {
+    const [alert] = await mockDatabase.insert(schema.mobileAlerts).values({
+      userId: owner, projectId: org.projectId, kind: "incident", event: "paged", targetId: randomUUID(),
+      title: "Checkout is down", body: "Needs you now", severity: "sev1", dedupeKey: `on-call:${deliveryId}`,
+    }).returning();
+    await mockDatabase.insert(schema.mobileDeliveries).values(phones.map((device, i) => ({
+      alertId: alert.id, deviceId: device.id, sentAt: new Date(), ticketId: ticketIds[i]!, tokenHash: pushTokenHash(device.pushToken!),
+    })));
+  }
+  const ticketFor = (device: { id: string; pushToken: string | null }, ticketId: string, extra = {}) =>
+    ({ ticketId, deviceId: device.id, tokenHash: pushTokenHash(device.pushToken!), ...extra });
+  const refused = (gone = false) => ({ ok: false, code: gone ? "DeviceNotRegistered" : "InvalidCredentials", gone });
+
+  it("marks the page failed when its only phone refused the receipt", async () => {
+    const phone = await addPhone(owner);
+    const delivery = await addOnCallDelivery();
+    const ticketId = `ticket-${randomUUID()}`;
+    await addPageDeliveryRows(delivery.id, [phone.device], [ticketId]);
+    mockReceipts.mockResolvedValue(new Map([[ticketId, refused()]]));
+    await checkReceipts([ticketFor(phone.device, ticketId)]);
+    expect(await deliveryStatus(delivery.id)).toBe("failed");
+  });
+
+  it("keeps the page sent when one of two phones refused and the other took it", async () => {
+    const first = await addPhone(owner);
+    const second = await addPhone(owner);
+    const delivery = await addOnCallDelivery();
+    const tickets = [`ticket-${randomUUID()}`, `ticket-${randomUUID()}`];
+    await addPageDeliveryRows(delivery.id, [first.device, second.device], tickets);
+    mockReceipts.mockResolvedValue(new Map<string, { ok: true } | { ok: false; code: string; gone: boolean }>([[tickets[0]!, refused()], [tickets[1]!, { ok: true }]]));
+    await checkReceipts([ticketFor(first.device, tickets[0]!), ticketFor(second.device, tickets[1]!)]);
+    expect(await deliveryStatus(delivery.id)).toBe("sent");
+  });
+
+  it("marks a test page failed when its onCallId ticket fails", async () => {
+    const phone = await addPhone(owner);
+    const delivery = await addOnCallDelivery({ kind: "test" });
+    const ticketId = `ticket-${randomUUID()}`;
+    mockReceipts.mockResolvedValue(new Map([[ticketId, refused()]]));
+    await checkReceipts([ticketFor(phone.device, ticketId, { onCallId: delivery.id })]);
+    expect(await deliveryStatus(delivery.id)).toBe("failed");
+  });
+
+  it("marks the page failed and drops the token when the only phone is no longer registered", async () => {
+    const phone = await addPhone(owner);
+    const delivery = await addOnCallDelivery();
+    const ticketId = `ticket-${randomUUID()}`;
+    await addPageDeliveryRows(delivery.id, [phone.device], [ticketId]);
+    mockReceipts.mockResolvedValue(new Map([[ticketId, refused(true)]]));
+    await checkReceipts([ticketFor(phone.device, ticketId)]);
+    expect(await deliveryStatus(delivery.id)).toBe("failed");
+    const [device] = await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, phone.device.id));
+    expect(device?.pushToken).toBeNull();
+  });
+
+  it("changes no on-call delivery when an ordinary alert fails", async () => {
+    const phone = await addPhone(owner);
+    const delivery = await addOnCallDelivery();
+    const ticketId = `ticket-${randomUUID()}`;
+    const [alert] = await mockDatabase.insert(schema.mobileAlerts).values({
+      userId: owner, projectId: org.projectId, kind: "incident", event: "created", targetId: randomUUID(),
+      title: "Checkout is down", body: "New incident", severity: "sev1", dedupeKey: `incident:${randomUUID()}:created`,
+    }).returning();
+    await mockDatabase.insert(schema.mobileDeliveries).values({
+      alertId: alert.id, deviceId: phone.device.id, sentAt: new Date(), ticketId, tokenHash: pushTokenHash(phone.device.pushToken!),
+    });
+    mockReceipts.mockResolvedValue(new Map([[ticketId, refused()]]));
+    await checkReceipts([ticketFor(phone.device, ticketId)]);
+    expect(await deliveryStatus(delivery.id)).toBe("sent");
+  });
+
+  it("never changes an email delivery of the same page", async () => {
+    const phone = await addPhone(owner);
+    const runId = await addOnCallRun(await addIncident(), owner);
+    const [push] = await mockDatabase.select().from(schema.onCallDeliveries).where(eq(schema.onCallDeliveries.runId, runId));
+    const [email] = await mockDatabase.insert(schema.onCallDeliveries).values({
+      organizationId: org.id, projectId: org.projectId, kind: "page", runId, position: 0, userId: owner, method: "email", status: "sent", sentAt: new Date(),
+    }).returning();
+    const ticketId = `ticket-${randomUUID()}`;
+    await addPageDeliveryRows(push!.id, [phone.device], [ticketId]);
+    mockReceipts.mockResolvedValue(new Map([[ticketId, refused()]]));
+    await checkReceipts([ticketFor(phone.device, ticketId)]);
+    expect(await deliveryStatus(push!.id)).toBe("failed");
+    expect(await deliveryStatus(email!.id)).toBe("sent");
   });
 });
 

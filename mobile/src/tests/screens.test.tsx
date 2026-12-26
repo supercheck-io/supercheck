@@ -329,6 +329,21 @@ describe("Settings", () => {
     await show(<SettingsScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: /Send a test alert/ }));
     await waitFor(() => expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["PATCH /api/mobile/device", "POST /api/mobile/device/test"]));
+    expect(sent.find(({ path }) => path === "/api/mobile/device/test")?.body).toBeUndefined();
+  });
+
+  it("offers the on-call alarm test only while on a schedule, and sends it with alarm true", async () => {
+    serve(ALL, {});
+    const plain = await show(<SettingsScreen />);
+    await screen.findByRole("button", { name: /Send a test alert/ });
+    expect(screen.queryByRole("button", { name: /Test the on-call alarm/ })).toBeNull();
+    await plain.unmount();
+
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /Test the on-call alarm/ }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/api/mobile/device/test", body: { alarm: true } }));
+    expect(await screen.findByText("Test alarm sent")).toBeTruthy();
   });
 
   it("explains what holds alerts back", async () => {
@@ -468,6 +483,19 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText("All clear")).toBeNull();
   });
 
+  it("says the newest open incident is waiting for you, and does not list it a second time", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ incidents: { open: [row], resolved: [] } }),
+      "/api/mobile/on-call": {
+        waiting: [{ id: row.id, number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }],
+        schedules: [],
+      },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("It is waiting for you. Nobody has acknowledged it yet.")).toBeTruthy();
+    expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
+  });
+
   it("says nothing about on-call without a shift", async () => {
     serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
     await show(<HomeScreen />);
@@ -495,6 +523,23 @@ describe("On-call on the phone", () => {
     });
     const body = sent[0]!.body as { startsAt: string };
     expect(Math.abs(Date.parse(body.startsAt) - Date.now())).toBeLessThan(60_000);
+  });
+
+  it("marks who can only be paged by email when handing a shift over", async () => {
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] },
+      "/api/on-call/people": {
+        people: [
+          { id: "me", name: "Maya", inProject: true },
+          { id: "sam", name: "Sam", inProject: true, emailOnly: true },
+          { id: "priya", name: "Priya", inProject: true },
+        ],
+      },
+    });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over" }));
+    expect(await screen.findByRole("button", { name: "Sam, Email only, no phone to wake them" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Priya" })).toBeTruthy();
   });
 
   it("offers to cover only one day of a longer shift in the calendar", async () => {
@@ -552,6 +597,18 @@ describe("On-call on the phone", () => {
     expect(sent).toEqual([]);
     await fireEvent.press(screen.getAllByRole("button", { name: "Remove cover" }).at(-1)!);
     await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/api/on-call/schedules/s1/covers/c1", body: undefined }]));
+  });
+
+  it("keeps cover when Keep it is chosen", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Remove cover" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByText(/The rotation, or other cover, applies again/)).toBeNull());
+    expect(sent).toEqual([]);
   });
 
   it("shows no cover buttons without permission", async () => {
@@ -625,6 +682,58 @@ describe("On-call on the phone", () => {
     await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
     expect(await screen.findByText("Sign out while on call?")).toBeTruthy();
     expect(screen.getByText(`You are on call for Payments until ${shiftTime(endsAt)}. This phone will not ring until you sign in again.`)).toBeTruthy();
+  });
+
+  it("asks you to stay signed in first while on call, and closes the sheet without a request", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await screen.findByText("Sign out while on call?");
+    const buttons = screen.getAllByRole("button", { name: /^(Stay signed in|Sign out)$/ });
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(["Stay signed in", "Sign out"]);
+    await fireEvent.press(buttons[0]!);
+    await waitFor(() => expect(screen.queryByText("Sign out while on call?")).toBeNull());
+    expect(sent).toEqual([]);
+  });
+
+  it("still signs out from the sheet while on call", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await screen.findByText("Sign out while on call?");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/api/mobile/device", body: undefined }]));
+  });
+
+  it("puts Sign out first when not on call", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await screen.findByText("Sign out?");
+    const buttons = screen.getAllByRole("button", { name: /^(Stay signed in|Sign out)$/ });
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(["Sign out", "Stay signed in"]);
+  });
+
+  it("marks who can only be paged by email when passing to someone else", async () => {
+    const nextAt = iso(new Date(Date.now() + 180_000));
+    const paging: { paging: Paging } = {
+      paging: { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: nextAt, type: "schedule", name: "Priya" } },
+    };
+    serve(ALL, {
+      "/api/mobile/incidents/i1": incident(),
+      "/api/sre/incidents/i1/paging": paging,
+      "/api/on-call/people": {
+        people: [
+          { id: "me", name: "Maya", inProject: true },
+          { id: "sam", name: "Sam", inProject: true, emailOnly: true },
+          { id: "priya", name: "Priya", inProject: true },
+        ],
+      },
+    });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(await screen.findByRole("button", { name: "Sam, Email only, no phone to wake them" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Priya" })).toBeTruthy();
   });
 });
 

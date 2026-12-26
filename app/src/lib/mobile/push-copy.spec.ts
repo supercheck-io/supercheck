@@ -44,6 +44,16 @@ it("rings the alarm only on the phone an urgent incident was escalated to", () =
   for (const event of ["created", "reopened", "unacknowledged", "assigned"]) expect(buildPushMessage(device, { ...incident, event }, noon)).toMatchObject({ channelId: "urgent", sound: "default" });
 });
 
+it("marks the sound critical only on an iPhone with critical alerts allowed, and keeps normal alerts plain", () => {
+  const page = { ...incident, event: "escalated" };
+  const critical = { ...device, criticalAllowed: true, platform: "ios" as const };
+  expect(buildPushMessage(critical, page, noon).sound).toEqual({ critical: true, name: "page_alarm.wav", volume: 1 });
+  expect(buildPushMessage({ ...critical, criticalAllowed: false }, page, noon).sound).toBe("page_alarm.wav");
+  expect(buildPushMessage({ ...critical, platform: "android" }, page, noon).sound).toBe("page_alarm.wav");
+  expect(buildPushMessage({ ...critical, breakThrough: false }, incident, noon)).toMatchObject({ interruptionLevel: "active", sound: "default" });
+  expect(buildPushMessage(critical, minor, noon).sound).toBe("default");
+});
+
 it("keeps to the person's own settings when an incident is escalated to them", () => {
   expect(buildPushMessage({ ...device, breakThrough: false }, { ...incident, event: "escalated" }, noon)).toMatchObject({ channelId: "alerts", sound: "default" });
   expect(buildPushMessage(device, { ...minor, event: "escalated" }, noon)).toMatchObject({ channelId: "alerts", sound: "default" });
