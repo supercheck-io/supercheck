@@ -11,12 +11,14 @@ import { trialCheckIntervalViolation } from "./trial-limits";
 export async function trialIntervalErrorResponse(
   organizationId: string | null | undefined,
   frequencyMinutes: unknown,
+  type?: string,
 ): Promise<NextResponse | null> {
   const violation = await trialCheckIntervalViolation(
     organizationId,
     frequencyMinutes,
   );
-  if (!violation) return null;
+  // Free never slows a heartbeat (see free-plan.ts), so saving one again must work too.
+  if (!violation || (violation.plan === "free" && type === "heartbeat")) return null;
   if (violation.plan === "free") {
     return NextResponse.json(
       {

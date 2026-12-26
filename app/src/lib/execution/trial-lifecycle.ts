@@ -1,5 +1,5 @@
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import {
   executionEntitlements,
   jobs,
@@ -16,7 +16,7 @@ import type { TrialNotificationKind } from "@/emails";
 import { db } from "@/utils/db";
 import { hasPaidAccess } from "@/lib/execution/trial-limits";
 import catalog from "@/lib/billing/plan-catalog.json";
-import { applyFreePlan, exceedsFreePlan, getFreeLimits, noSubscriptionInForce, restoreFreePlanChanges } from "@/lib/billing/free-plan";
+import { applyFreePlan, exceedsFreePlan, getFreeLimits, hasNoSubscription, noSubscriptionInForce, restoreFreePlanChanges } from "@/lib/billing/free-plan";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { HEARTBEAT_ANCHOR_ON_RESUME } from "@/lib/monitor-response";
 
@@ -165,6 +165,12 @@ export async function endExpiredTrials(
         return NO_CHANGE;
       }
 
+      // Active or past due without paid access is a billing problem, not a Free account: look again on the next run.
+      if (!hasNoSubscription(org, now)) {
+        failed.push(organizationId);
+        return NO_CHANGE;
+      }
+
       const { running, published, slowed } = await applyFreePlan(tx, organizationId, now);
       await markEnded();
 
@@ -186,7 +192,7 @@ export async function endExpiredTrials(
 
   const toUnschedule: FreePlanChange["running"] = [];
   const toReschedule: string[] = [];
-  // Organizations that failed this run are skipped for the rest of it, so one stuck organization cannot starve the others.
+  // Organizations that failed or have a billing problem are skipped for the rest of it, so one stuck organization cannot starve the others.
   const failed: string[] = [];
   const deadline = Date.now() + DRAIN_BUDGET_MS;
   // A cohort of trials that began together also ends together: keep draining batches (within a time
@@ -242,7 +248,16 @@ export async function suspendLapsedOrganizations(
       .where(
         and(
           skip.length ? notInArray(organization.id, skip) : undefined,
-          isNotNull(organization.polarCustomerId),
+          // The trial end runs once, so an organization that never paid is checked here too once it has passed.
+          or(
+            isNotNull(organization.polarCustomerId),
+            exists(
+              database
+                .select({ one: sql`1` })
+                .from(executionEntitlements)
+                .where(and(eq(executionEntitlements.organizationId, organization.id), isNotNull(executionEntitlements.lifecycleEndedAt))),
+            ),
+          ),
           noSubscriptionInForce(now),
           // Trial organizations are handled by endExpiredTrials once their trial is over.
           notExists(
@@ -262,10 +277,7 @@ export async function suspendLapsedOrganizations(
         const paused = await database.transaction(async (tx): Promise<FreePlanChange> => {
           // Serialize with a concurrent subscription, then re-check under the lock.
           const [org] = await tx.select().from(organization).where(eq(organization.id, id)).for("update");
-          if (!org || hasPaidAccess(org, now)) {
-            skip.push(id);
-            return NO_CHANGE;
-          }
+          if (!org || !hasNoSubscription(org, now)) return NO_CHANGE;
           const { running, published, slowed } = await applyFreePlan(tx, id, now);
           result.organizations += 1;
           result.monitorsPaused += running.length;

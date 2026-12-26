@@ -276,7 +276,7 @@ export async function PUT(
 
     const trialMinutes = trialIntervalMinutes(currentMonitor.type, rawData.config, currentMonitor.config, rawData.frequencyMinutes);
     if (trialMinutes !== undefined) {
-      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes);
+      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes, currentMonitor.type);
       if (trialIntervalError) return trialIntervalError;
     }
 
@@ -712,11 +712,13 @@ export async function PATCH(
 
     const trialMinutes = trialIntervalMinutes(currentMonitor.type, rawData.config, currentMonitor.config, rawData.frequencyMinutes);
     if (trialMinutes !== undefined) {
-      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes);
+      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes, currentMonitor.type);
       if (trialIntervalError) return trialIntervalError;
     }
 
-    const freeMonitorError = await freeMonitorErrorResponse(currentMonitor.organizationId, rawData);
+    // PATCH merges into the stored config, so the result decides, not the part that was sent.
+    const freeMonitorError = await freeMonitorErrorResponse(currentMonitor.organizationId, isObject(rawData.config) && "locationConfig" in rawData.config
+      ? { ...rawData, config: mergePatch(currentMonitor.config ?? {}, rawData.config) } : rawData);
     if (freeMonitorError) return freeMonitorError;
     const resumeBlocked = await monitorResumeBlockedResponse(currentMonitor.organizationId, currentMonitor.status, rawData);
     if (resumeBlocked) return resumeBlocked;

@@ -182,7 +182,7 @@ export async function restoreFreePlanChanges(
   return [...new Set(rescheduled)];
 }
 
-/** SQL twin of `hasNoSubscription` for an organization that has a billing customer. */
+/** SQL twin of `hasNoSubscription`. */
 export const noSubscriptionInForce = (now: Date) => or(
   eq(organization.subscriptionStatus, "none"),
   // A canceled subscription with no end date has no access (hasPaidAccess), so it lapses too.

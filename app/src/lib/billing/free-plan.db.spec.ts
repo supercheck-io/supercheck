@@ -17,11 +17,12 @@ jest.mock("@/utils/db", () => ({
 }));
 const deleteScheduledMonitor = jest.fn(async () => true);
 const scheduleMonitor = jest.fn(async () => "sched-new");
-jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor, scheduleMonitor }));
+jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: (...args: []) => deleteScheduledMonitor(...args), scheduleMonitor: (...args: []) => scheduleMonitor(...args) }));
 import { endExpiredTrials, restoreTrialSuspensions, suspendLapsedOrganizations } from "@/lib/execution/trial-lifecycle";
 import { freeMonitorErrorResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
 import { withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
 import { subscriptionService } from "@/lib/services/subscription-service";
+import { restoreProjectRows } from "@/lib/deletion/project";
 import { usageTracker } from "@/lib/services/usage-tracker";
 import { FREE_UPGRADE_MESSAGE, isOnFreePlan } from "./free-plan";
 
@@ -168,9 +169,45 @@ it("refuses runs, AI, fast checks and more locations on Free, and allows the res
   expect(await usageTracker.consumeAICredit(id, "ai_fix")).toMatchObject({ allowed: false, reason: FREE_UPGRADE_MESSAGE });
   expect((await trialIntervalErrorResponse(id, 1))?.status).toBe(400);
   expect(await trialIntervalErrorResponse(id, 5)).toBeNull();
+  expect(await trialIntervalErrorResponse(id, 1, "heartbeat")).toBeNull();
   expect((await freeMonitorErrorResponse(id, { type: "synthetic_test" }))?.status).toBe(403);
   expect((await freeMonitorErrorResponse(id, { config: regions(["eu", "us"]) }))?.status).toBe(403);
   expect(await freeMonitorErrorResponse(id, { type: "http_request", config: regions(["eu"]) })).toBeNull();
+});
+
+it("leaves an active or past due organization with a billing problem alone when its trial ends, and looks again later", async () => {
+  const id = await seed({ subscriptionStatus: "active", subscriptionPlan: null, trialEndsAt: new Date(Date.now() - DAY) }, [{}, {}, {}, {}], [{}, {}]);
+  expect(await endExpiredTrials()).toMatchObject({ organizations: 0, monitorsPaused: 0 });
+  expect((await monitorsOf(id)).map((monitor) => monitor.status)).toEqual(["up", "up", "up", "up"]);
+  await mockDatabase.update(schema.organization).set({ subscriptionStatus: "none" }).where(eq(schema.organization.id, id));
+  expect(await endExpiredTrials()).toMatchObject({ organizations: 1, monitorsPaused: 1, statusPagesArchived: 1 });
+});
+
+it("brings an organization that never paid back within Free after its trial end was handled", async () => {
+  const id = await seed({ polarCustomerId: null, trialEndsAt: new Date(Date.now() - DAY) }, [{}, {}, {}]);
+  await endExpiredTrials();
+  const [first] = await monitorsOf(id);
+  await mockDatabase.update(schema.monitors).set({ frequencyMinutes: 1, config: regions(["eu", "us"]) as never }).where(eq(schema.monitors.id, first.id));
+  expect(await suspendLapsedOrganizations()).toMatchObject({ organizations: 1 });
+  expect((await monitorsOf(id))[0]).toMatchObject({ frequencyMinutes: 5, config: regions(["eu"]) });
+});
+
+it("restores a deleted project within the Free plan", async () => {
+  const fast = { status: "paused" as const, updatedAt: new Date(), frequencyMinutes: 1, config: regions(["eu", "us"]) as never };
+  const domain = `status-${randomUUID()}.example.com`;
+  const id = await seed(proEnded, [{ ...fast, type: "synthetic_test" }, fast, fast, fast, fast], [{ status: "archived", customDomain: domain, customDomainVerified: true }]);
+  const deletedAt = new Date(Date.now() - DAY);
+  const [project] = await mockDatabase.update(schema.projects).set({ status: "deleted", deletedAt, purgeAfter: new Date(Date.now() + DAY) }).where(eq(schema.projects.organizationId, id)).returning();
+  const [page] = await pagesOf(id);
+  await mockDatabase.insert(schema.deletionJobs).values({ scope: "project", targetId: project.id, organizationId: id, cursor: { archivedPages: [{ id: page.id, status: "published" }] } } as never);
+  const outcome = await restoreProjectRows({ projectId: project.id, actorUserId: randomUUID() });
+  expect(outcome.skipped).toEqual({ monitors: 2, statusPages: 0 });
+  const rows = await monitorsOf(id);
+  expect(rows[0].status).toBe("paused");
+  const running = rows.filter((monitor) => monitor.status !== "paused");
+  expect(running).toHaveLength(3);
+  for (const monitor of running) expect(monitor).toMatchObject({ frequencyMinutes: 5, config: regions(["eu"]) });
+  expect((await pagesOf(id))[0]).toMatchObject({ status: "published", customDomainVerified: false });
 });
 
 it("is Free only with no subscription in force and no active trial", async () => {

@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, gte, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { deletionJobs, jobs, monitors, organization, projects, runs, statusPages } from "@/db/schema";
+import { detachCustomDomains, slowMonitorsToFree } from "@/lib/billing/free-plan";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { countPlanMonitors } from "@/lib/middleware/plan-enforcement";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
@@ -144,6 +145,11 @@ async function capRestoredChildren(tx: RestoreTx, organizationId: string, monito
   const overflow = { monitors: new Set<string>(), pages: new Set<string>() };
   if (!isPolarEnabled() || (monitorIds.length === 0 && publishedPageIds.length === 0)) return overflow;
   const plan = await subscriptionService.getOrganizationPlan(organizationId);
+  if (plan.plan === "free" && monitorIds.length) {
+    const browser = await tx.update(monitors).set({ status: "paused" }).where(and(inArray(monitors.id, monitorIds), eq(monitors.type, "synthetic_test"))).returning({ id: monitors.id });
+    browser.forEach(({ id }) => overflow.monitors.add(id));
+    monitorIds = monitorIds.filter((id) => !overflow.monitors.has(id));
+  }
   const monitorExcess = (await countPlanMonitors(tx, organizationId)) - plan.maxMonitors;
   if (monitorExcess > 0) {
     const ids = monitorIds.slice(-monitorExcess);
@@ -157,6 +163,10 @@ async function capRestoredChildren(tx: RestoreTx, organizationId: string, monito
     const ids = publishedPageIds.slice(-pageExcess);
     await tx.update(statusPages).set({ status: "archived" }).where(inArray(statusPages.id, ids));
     ids.forEach((id) => overflow.pages.add(id));
+  }
+  if (plan.plan === "free") {
+    await slowMonitorsToFree(tx, organizationId, monitorIds.filter((id) => !overflow.monitors.has(id)), plan.minCheckIntervalMinutes);
+    await detachCustomDomains(tx, organizationId, publishedPageIds.filter((id) => !overflow.pages.has(id)));
   }
   return overflow;
 }

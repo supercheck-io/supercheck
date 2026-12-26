@@ -334,7 +334,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid frequency", details: syntheticCreateError }, { status: 400 });
     }
 
-    const trialIntervalError = await trialFrequencyError(organizationId, trialIntervalMinutes(rawData.type, rawData.config, undefined, rawData.frequencyMinutes ?? 5));
+    const trialIntervalError = await trialFrequencyError(organizationId, trialIntervalMinutes(rawData.type, rawData.config, undefined, rawData.frequencyMinutes ?? 5), rawData.type);
     if (trialIntervalError) return trialIntervalError;
     const freeMonitorError = await freeMonitorErrorResponse(organizationId, rawData);
     if (freeMonitorError) return freeMonitorError;
@@ -802,7 +802,7 @@ export async function PUT(req: NextRequest) {
 
     const trialMinutes = trialIntervalMinutes(monitorData[0].type, rawData.config, monitorData[0].config, rawData.frequencyMinutes);
     if (trialMinutes !== undefined) {
-      const trialIntervalError = await trialFrequencyError(monitorData[0].organizationId, trialMinutes);
+      const trialIntervalError = await trialFrequencyError(monitorData[0].organizationId, trialMinutes, monitorData[0].type);
       if (trialIntervalError) return trialIntervalError;
     }
 

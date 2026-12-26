@@ -397,7 +397,7 @@ describe("trial check interval on monitor updates", () => {
     trialIntervalErrorResponse.mockResolvedValueOnce(tooFast());
     const response = await call(handler, method, { frequencyMinutes: 1 });
     expect(response.status).toBe(400);
-    expect(trialIntervalErrorResponse).toHaveBeenCalledWith("org-1", 1);
+    expect(trialIntervalErrorResponse).toHaveBeenCalledWith("org-1", 1, expect.any(String));
     expect(update).not.toHaveBeenCalled();
   });
 
