@@ -217,7 +217,7 @@ const LISTED_ONLY = new Set(["acknowledged", "resolved", "recovered", "ai_findin
 
 /**
  * On-call pages someone for this incident, or will within seconds: everyone else gets a normal alert. `people` have
- * a phone that rings now or is about to; another alert for the same incident would cut that alarm off.
+ * a phone that rings now or is about to, or were told without an alarm; another alert for the same incident would cut that alarm off.
  */
 async function onCallPaging(incidentId: string): Promise<{ active: boolean; people: Set<string> }> {
   const [row] = await db.execute<{ active: boolean; people: string[] | null }>(sql`
@@ -225,7 +225,7 @@ async function onCallPaging(incidentId: string): Promise<{ active: boolean; peop
         OR EXISTS (SELECT 1 ${incidentsToPage} AND i.id = i0.id) AS active,
       (SELECT array_agg(DISTINCT d.user_id::text) FROM on_call_runs r JOIN on_call_deliveries d ON d.run_id = r.id
         WHERE r.incident_id = i0.id AND r.opened_at = coalesce(i0.reopened_at, i0.created_at) AND d.method = 'push'
-          AND ((d.status = 'pending' AND d.kind = 'fallback') OR (${stepStillRuns} AND (d.status = 'pending' OR d.ring_at < 'infinity')))) AS people
+          AND ((d.status = 'pending' AND d.kind = 'fallback') OR (d.kind = 'page' AND d.position IS NULL AND d.status IN ('pending', 'sent')) OR (${stepStillRuns} AND (d.status = 'pending' OR d.ring_at < 'infinity')))) AS people
     FROM sre_incidents i0 WHERE i0.id = ${incidentId}::uuid`);
   return { active: Boolean(row?.active), people: new Set(row?.people ?? []) };
 }

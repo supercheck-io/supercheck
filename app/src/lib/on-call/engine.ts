@@ -138,7 +138,7 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
   if (!target.reachable || !(target.userId ?? channelId)) return false;
   const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page" as const, position, scheduleId: target.scheduleId };
   await tx.insert(onCallDeliveries).values(target.userId ? await messagesTo([target.userId], message, tx) : [{ ...message, channelId, method: "chat" }]);
-  await note(tx, run.incidentId, { state: "paged", again: true, step: (position % run.steps.length) + 1, ...(target.userId ? { assigneeUserId: target.userId } : { channels: [{ providerId: channelId }] }) });
+  await note(tx, run.incidentId, { state: "paged", again: true, ...(last.passedTo ? { passed: true } : {}), step: (position % run.steps.length) + 1, ...(target.userId ? { assigneeUserId: target.userId } : { channels: [{ providerId: channelId }] }) });
   await tx.update(onCallRuns).set({ position: last.position, nextStepAt: sql`${last.nextStepAt}::timestamptz` }).where(eq(onCallRuns.id, run.id));
   return true;
 }
@@ -564,6 +564,10 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
     await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz` }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), ne(onCallDeliveries.userId, userId), sql`${onCallDeliveries.ringAt} IS NOT NULL`));
     await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.method, "push"), eq(onCallDeliveries.status, "pending")));
     const wait = run.steps[position % run.steps.length]!.waitMinutes;
+    // Told without an alarm, and passed on: this page takes the place of the first step, so it rings again and the next step follows.
+    const quiet = run.position === 0 && (await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END` })
+      .where(and(eq(onCallDeliveries.runId, run.id), isNull(onCallDeliveries.position), isNotNull(onCallDeliveries.userId))).returning({ id: onCallDeliveries.id })).length > 0;
+    if (quiet) await tx.update(onCallRuns).set({ position: 1, nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
     // Before the first step (held for maintenance) that step stays due, so the policy's own person is still paged.
     // So does the next one when someone just chose "Escalate now".
     const [escalated] = await tx.select({ id: sreIncidentTimelineEvents.id }).from(sreIncidentTimelineEvents)

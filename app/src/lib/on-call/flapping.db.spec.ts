@@ -47,6 +47,7 @@ jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 import type { PushMessage } from "@/lib/mobile/push-client";
 import { incidentPaging, pageLog, type OnCallActor } from "@/lib/on-call/manage";
 import { acknowledgeIncident, applySourceRecovery, findOpenIncidentForSource, noteFailureReturned, reopenRecentlyAutoResolved, resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { deliverIncidentPush } from "@/lib/mobile/push-deliver";
 
 import { onCallTick, passRun } from "./engine";
 
@@ -283,6 +284,22 @@ describe("a check that keeps failing and passing", () => {
     expect(await run(id)).toMatchObject({ position: 1, status: "paging" });
   });
 
+  it("rings the first person again when every step was over long before it failed again", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 5)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(1);
+    await web.recover();
+    await after(19);
+    mockPush.mockClear();
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect(rings()).toHaveLength(1);
+    expect(await run(id)).toMatchObject({ status: "paging", position: 1 });
+  });
+
   it("starts at the first step when the policy changed, or the last run is long over", async () => {
     const id = await policy([user(people.you, 1), user(people.sam, 30)]);
     const web = await check();
@@ -337,6 +354,11 @@ describe("a check that keeps failing and passing", () => {
     await web.fail();
     await onCallTick();
     expect(await log(id)).toEqual(["page:0:you:email:sent", "page:0:priya:email:sent", "page:0:priya:email:sent"]);
+    await web.recover();
+    await onCallTick();
+    await web.fail();
+    await onCallTick();
+    expect((await log(id)).slice(3)).toEqual(["page:0:priya:email:sent"]);
   });
 
   it("moves on when the person who was paged can no longer be", async () => {
@@ -542,14 +564,32 @@ describe("failing again soon after someone acknowledged and resolved it", () => 
     expect(await run(id)).toMatchObject({ position: 1 });
   });
 
-  it("lets another person who was given it be paged at once", async () => {
-    await policy([user(people.you)]);
+  it("pages the person it is passed to like any other: again each minute, then the next step", async () => {
+    await addPhone(people.you);
+    const sam = await addPhone(people.sam);
+    await policy([user(people.you, 5), user(people.priya)]);
     const web = await check();
     await handled(web);
     const id = await failAgain(web);
     expect(await passRun({ ...scope, userId: people.you }, id, people.sam)).toBe(true);
     await onCallTick();
-    expect(await log(id)).toEqual(["page:null:you:email:sent", "page:0:sam:email:sent"]);
+    await after(1);
+    expect(rings().map((message) => message.to === sam)).toEqual([false, true, true]);
+    await after(4.1);
+    expect(await log(id)).toEqual(["page:null:you:email:sent", "page:null:you:push:sent", "page:0:sam:email:sent", "page:0:sam:push:sent", "page:1:priya:email:sent"]);
+  });
+
+  it("does not sound the team's normal alert on the phone that was told quietly", async () => {
+    const you = await addPhone(people.you);
+    const sam = await addPhone(people.sam);
+    await policy([user(people.you)]);
+    const web = await check();
+    await handled(web);
+    const id = await failAgain(web);
+    mockPush.mockClear();
+    await deliverIncidentPush({ ...scope, incidentId: id, event: "created", eventId: randomUUID() } as never);
+    expect(pushed().map((message) => message.to)).toEqual([sam]);
+    expect(you).not.toBe(sam);
   });
 
   it("rings for another check, and for the same one ten minutes later", async () => {

@@ -32,7 +32,7 @@ const sameCheck = (incidentId: SQL) => sql`(SELECT ${incidentId} UNION SELECT ot
 
 export type LastRun = {
   acknowledgedBy: string | null;
-  /** Set when nobody acknowledged and the new run goes on from here. `waiting`: the last step went out and still waits for an answer. */
+  /** Nobody acknowledged, and a step or the wait of the last one was left: the new run goes on from here. `waiting`: the last step went out and still waits for an answer. */
   goOn: boolean; position: number; nextStepAt: string; waiting: boolean; passedTo: string | null;
 };
 
@@ -41,10 +41,11 @@ export async function lastRun(tx: Executor, runId: string): Promise<LastRun | un
   const [last] = await tx.execute<LastRun & { stepSent: boolean }>(sql`
     SELECT p.acknowledged_by_user_id AS "acknowledgedBy", p.position, p.next_step_at::text AS "nextStepAt", p.next_step_at > now() AS waiting,
       (p.incident_id = r.incident_id AND p.status IN ('paging', 'resolved') AND p.acknowledged_by_user_id IS NULL AND p.steps = r.steps AND p.repeat_count = r.repeat_count
+        AND (p.position < jsonb_array_length(p.steps) * (p.repeat_count + 1) OR p.next_step_at > now())
         AND coalesce(p.ended_at, now()) > r.opened_at - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000})
         AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = r.id)) AS "goOn",
       EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = p.id AND d.position = p.position - 1 AND d.kind = 'page' AND d.status = 'sent') AS "stepSent",
-      (SELECT CASE WHEN t.event_data->>'state' = 'passed' THEN t.event_data->>'assigneeUserId' END FROM sre_incident_timeline_events t
+      (SELECT CASE WHEN t.event_data->>'state' = 'passed' OR t.event_data->>'passed' = 'true' THEN t.event_data->>'assigneeUserId' END FROM sre_incident_timeline_events t
         WHERE t.incident_id = p.incident_id AND t.created_at >= p.created_at AND t.event_data->>'kind' = 'on_call' AND t.event_data->>'state' IN ('paged', 'passed') ORDER BY t.created_at DESC LIMIT 1) AS "passedTo"
     FROM on_call_runs r JOIN on_call_runs p ON p.organization_id = r.organization_id AND p.project_id = r.project_id AND p.opened_at < r.opened_at AND p.incident_id IN ${sameCheck(sql`r.incident_id`)}
     WHERE r.id = ${runId}::uuid AND (p.position > 0 OR p.acknowledged_by_user_id IS NOT NULL)
