@@ -71,7 +71,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
         batch.joined = false;
         if (!open.some((row) => row.rings && !batch.pages.some((page) => page.id === row.id))) Object.assign(batch, { root: undefined, first: undefined });
       }
-      batch.quiet = joins && !batch.due;
+      batch.quiet = joins && !open.some((row) => row.alarm);
       return (await pagePhones(delivery, phones, open, { tag: groupOf(batch), quiet: batch.quiet })) ? "sent" : "failed";
     }
     if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(waitingEmail(open, batch.joined)));
@@ -139,7 +139,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   return sent ? "sent" : "failed";
 }
 
-type Shown = Omit<OpenPage, "rings" | "soundedAs">;
+type Shown = Omit<OpenPage, "rings" | "soundedAs" | "alarm">;
 
 /** One notification for these pages, about the most severe one. False when no phone can get it. */
 async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, quiet = false, admins = false }: { tag: string; quiet?: boolean; admins?: boolean }): Promise<boolean> {
