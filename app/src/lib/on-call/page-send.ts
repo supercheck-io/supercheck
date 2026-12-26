@@ -186,7 +186,7 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     : [];
   const usedBy = delivery.scheduleId ? await projectsUsing(delivery.organizationId, [delivery.scheduleId]) : [];
   const rotation = delivery.scheduleId && (await loadRotation({ organizationId: delivery.organizationId, projectId: usedBy.map((project) => project.id) }, delivery.scheduleId, now));
-  if (!schedule || !rotation) return null;
+  if (!schedule || !rotation || !usedBy.length) return null;
   const at = (date: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: rotation.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(date);
   const name = safeText(schedule.name, 100);
   const forSchedule = name ? ` for ${name}` : "";

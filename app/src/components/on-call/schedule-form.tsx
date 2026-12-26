@@ -41,7 +41,8 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
     event.preventDefault();
     if (blocker || pending) return;
     // An edit sends only what changed: resending the same rotation could move the current shift.
-    const before: Record<string, unknown> = schedule ? { ...schedule, memberIds: schedule.members.map((member) => member.id) } : {};
+    // Compared with what this form opened with: the page refreshes behind it, and someone else's change must not be undone.
+    const before: Record<string, unknown> = schedule ? JSON.parse(initial) : {};
     const changed = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
     if (schedule && Object.keys(changed).length === 0) return onClose();
     const result = await save<{ schedule: Schedule }>(schedule ? "PATCH" : "POST", schedule ? `/api/on-call/schedules/${schedule.id}` : "/api/on-call/schedules", changed, { success: schedule ? "Schedule saved" : "Schedule created" });

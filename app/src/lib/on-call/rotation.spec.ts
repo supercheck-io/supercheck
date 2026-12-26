@@ -182,6 +182,11 @@ describe("people who can no longer be paged", () => {
     expect(onCallAt(r, cover.endsAt)).toMatchObject({ userId: "you", override: false, startsAt: cover.endsAt, endsAt: at("2026-12-28T08:00:00Z") });
   });
 
+  it("passes a lost cover to the next available person when the scheduled one is away too", () => {
+    const overrides = [{ userId: "dan", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") }];
+    expect(onCallAt({ ...without("you", "dan"), overrides }, at("2026-12-26T00:00:00Z"))).toMatchObject({ userId: "sam" });
+  });
+
   it("names nobody when everyone is gone", () => {
     const cover = [{ userId: "priya", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") }];
     expect(onCallAt(without("you", "sam", "priya"), at("2026-12-26T00:00:00Z"))).toBeNull();
