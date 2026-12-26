@@ -189,7 +189,7 @@ On Supercheck Cloud, monitors cannot connect to ports 2379, 2380, 6443, 9100, 93
 
 ## Synthetic monitor
 
-Runs a Playwright browser test on a schedule to validate journeys such as login, signup and checkout.
+Runs a Playwright browser test on a schedule to validate journeys such as login, signup and checkout. Synthetic monitors need a paid plan or an active trial.
 
 <Steps>
 <Step>
@@ -263,7 +263,7 @@ Each failure opens an incident after the failure threshold (default 2), at `sev2
 
 ## Locations
 
-On Supercheck Cloud, uptime monitors (HTTP, website/SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore). Turn on **Multi-Location Monitoring**, pick two or more **Locations**, and choose an **Aggregation Strategy**. Browser synthetic monitors run in Europe.
+On Supercheck Cloud, uptime monitors (HTTP, website/SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore). On the Free plan, monitors run from one location. Turn on **Multi-Location Monitoring**, pick two or more **Locations**, and choose an **Aggregation Strategy**. Browser synthetic monitors run in Europe.
 
 | Strategy | Monitor is Up when |
 |---|---|
@@ -420,7 +420,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 
 - Scheduling needs monitor update permission; deleting needs monitor delete permission. Changing a window on a status page needs status page update permission.
 - A project can have 100 upcoming or active windows.
-- Scheduling, changing and extending need a paid plan or an active trial. Without one you can still view, end and cancel windows; the API answers `402` with `subscription_required`.
+- Scheduling, changing and extending need a paid plan or an active trial. On the Free plan you can still view, end and cancel windows; the API answers `402` with `subscription_required`.
 - A recurring window leaves at least 2 hours between one occurrence's end and the next start.
 
 **Status page options**
@@ -467,7 +467,7 @@ Skipped checks record no result, downtime or alert.
 
 ## Check intervals
 
-The form offers 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours (Playwright monitors start at 5 minutes). Through the API or CLI you can set any whole number of minutes from 1 to 1440 (from 5 for Playwright monitors). During the free trial the shortest interval is 5 minutes. Heartbeat monitors take their expected ping interval from the schedule instead. Shorter intervals detect failures sooner and use more resources.
+The form offers 1, 5, 10, 15 and 30 minutes, and 1, 3, 12 and 24 hours (Playwright monitors start at 5 minutes). Through the API or CLI you can set any whole number of minutes from 1 to 1440 (from 5 for Playwright monitors). The shortest interval is 5 minutes on the Free plan and during the free trial. Heartbeat monitors take their expected ping interval from the schedule instead. Shorter intervals detect failures sooner and use more resources.
 
 MCP and AI endpoint monitors have timeout fields in the form. For other types, set the timeout through the API or CLI; the form keeps the stored value. The timeout must not exceed the interval, for example 60 s at 1 minute, and the form rejects an interval shorter than the stored timeout.
 

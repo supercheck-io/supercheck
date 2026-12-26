@@ -33,6 +33,8 @@ export interface SubscriptionStatus {
   subscriptionEndsAt?: string | Date | null;
   /** Whether a paid subscription ever existed. The plan is cleared when one is revoked, so it cannot tell. */
   hasSubscribed?: boolean;
+  /** On the Free plan: no subscription in force and no active trial. */
+  free?: boolean;
   /** Present when the organization has (or had) a free trial. Not a paid subscription. */
   trial?: TrialStatus | null;
 }
@@ -43,39 +45,30 @@ export function hasProductAccess(status: SubscriptionStatus | null | undefined):
 }
 
 /**
- * Whether the pages may be opened. An organization whose free trial ended can still sign in and look at
- * its data (reads), as the trial documentation promises; creating, running and publishing are refused by the
- * server routes. Everyone else needs paid access or an active trial.
+ * Whether the pages may be opened: with product access, on the Free plan, or with a trial on record (its data stays
+ * readable). What each plan may create and run is checked by the server routes.
  */
 export function canBrowseProduct(status: SubscriptionStatus | null | undefined): boolean {
-  return hasProductAccess(status) || !!status?.trial;
+  return hasProductAccess(status) || !!status?.free || !!status?.trial;
 }
 
 /**
- * Why an organization with a trial on record can look around but not create or run anything:
- * - "trial": its free trial ended and it never subscribed
- * - "subscription": a plan it subscribed to later ended
- * - "billing": a subscription is on record, but access to it could not be confirmed
- * Null while it has access. Without a trial on record the guard sends it to /subscribe instead.
+ * What is off for an organization without product access:
+ * - "free": the Free plan runs a few monitors and a status page, but no tests, jobs or AI
+ * - "billing": a subscription is on record, but access to it could not be confirmed, so nothing can be created or run
  */
-export type AccessPaused = "trial" | "subscription" | "billing" | null;
+export type AccessPaused = "free" | "billing" | null;
 
 export function accessPaused(status: SubscriptionStatus | null | undefined): AccessPaused {
-  if (!status?.trial || hasProductAccess(status)) return null;
-  const stillRunning =
-    status.status === "active" ||
-    status.status === "past_due" ||
-    (status.status === "canceled" &&
-      !!status.subscriptionEndsAt &&
-      new Date(status.subscriptionEndsAt).getTime() > Date.now());
-  if (stillRunning) return "billing";
-  return status.hasSubscribed ? "subscription" : "trial";
+  if (!status || hasProductAccess(status)) return null;
+  if (status.free) return "free";
+  return status.trial ? "billing" : null;
 }
 
 const AccessPausedContext = createContext<AccessPaused>(null);
 export const AccessPausedProvider = AccessPausedContext.Provider;
 
-/** Why creating and running are off for this organization, or null when they are available. */
+/** What is off for this organization, or null when everything is available. */
 export function useAccessPaused(): AccessPaused {
   return useContext(AccessPausedContext);
 }
@@ -121,7 +114,7 @@ export async function fetchSubscriptionStatus(): Promise<SubscriptionStatus> {
  * The useEffect handles redirects for missing subscriptions in cloud mode.
  * 
  * In cloud mode:
- * - Redirects users without an active subscription or trial to billing page
+ * - Redirects organizations whose billing could not be confirmed to the billing page; Free ones may browse
  * - Allows access to billing and settings pages without subscription
  * 
  * In self-hosted mode:

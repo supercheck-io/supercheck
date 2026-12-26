@@ -58,7 +58,7 @@ function logError(message) {
 const PLAN_LIMITS_SEED = [
   // Only the plus and pro entries are purchasable plan rows; trial and shared settings are not.
   ...Object.entries(catalog)
-    .filter(([plan]) => plan === "plus" || plan === "pro")
+    .filter(([plan]) => plan === "free" || plan === "plus" || plan === "pro")
     .map(([plan, details]) => ({ plan, ...details.limits })),
   {
     plan: "unlimited",
@@ -321,8 +321,8 @@ async function verifySeeding(client) {
   const plans =
     await client`SELECT plan, data_retention_days, aggregated_data_retention_days, job_data_retention_days FROM plan_limits ORDER BY plan`;
 
-  if (plans.length !== 3) {
-    logError(`Expected 3 plans, found ${plans.length}`);
+  if (plans.length !== 4) {
+    logError(`Expected 4 plans, found ${plans.length}`);
     return false;
   }
 

@@ -11,6 +11,7 @@ const extraMember = usd(catalog.pro.extraMemberPriceCents);
 const days = (n: number) => `${n.toLocaleString("en-US")} days`;
 const plusLimits = catalog.plus.limits;
 const proLimits = catalog.pro.limits;
+const freeLimits = catalog.free.limits;
 
 /** Usage and billing answers shown on both the in-app plan picker and the marketing pricing page. */
 export const SHARED_PRICING_FAQS = [
@@ -71,7 +72,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "What happens if I cancel?",
     answer:
-      `Your plan stays active until the end of the period you paid for. Once that period ends, your monitors are paused and your status pages are archived, so nothing keeps running without a plan. Your tests, jobs, monitors, and status pages are kept. Check details older than ${days(catalog.trial.retention.dataRetentionDays)} are deleted, as on an account without a plan, and other history follows normal data retention. When you subscribe again, paused monitors resume and archived status pages are republished automatically.`,
+      `Your plan stays active until the end of the period you paid for. Once that period ends, you move to the ${catalog.free.name} plan: your ${catalog.free.limits.maxMonitors} oldest uptime monitors keep running, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes from one location, and your oldest status page stays online on its Supercheck address. The rest is paused or archived, not deleted. Check details older than ${days(catalog.free.limits.dataRetentionDays)} are deleted, and other history follows normal data retention. When you subscribe again, everything is restored automatically.`,
   },
   {
     question: "How long is check history kept?",
@@ -176,6 +177,25 @@ export function planFeatureList(id: "plus" | "pro", limits: PlanFeatureLimits, o
     { kind: "support", text: id === "pro" ? "Priority email support" : "Email support" },
   ];
 }
+
+const count = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
+
+export const FREE_PLAN_FEATURES: PlanFeature[] = [
+  {
+    kind: "monitors",
+    text: `${count(freeLimits.maxMonitors, "uptime monitor", "uptime monitors")}, checked every ${fmt(freeLimits.minCheckIntervalMinutes)} minutes from one location`,
+    hint: "HTTP, website and SSL, ping, port, heartbeat and MCP",
+  },
+  {
+    kind: "statusPages",
+    text: `${count(freeLimits.maxStatusPages, "status page", "status pages")} on its Supercheck address, up to ${fmt(freeLimits.maxStatusPageSubscribers)} subscribers`,
+  },
+  { kind: "team", text: `${count(freeLimits.maxTeamMembers, "member", "members")}, ${count(freeLimits.maxProjects, "project", "projects")}` },
+  {
+    kind: "retention",
+    text: `${fmt(freeLimits.dataRetentionDays)} days of check details, ${fmt(freeLimits.aggregatedDataRetentionDays)} days of hourly charts`,
+  },
+];
 
 export const ENTERPRISE_PLAN = {
   name: "Enterprise",

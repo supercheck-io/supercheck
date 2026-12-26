@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -142,6 +143,13 @@ export const executionTargetDomains = pgTable(
   ],
 );
 
+/** Values from before the move to the Free plan. */
+export type FreePlanPreviousSettings = {
+  frequencyMinutes?: number;
+  locations?: string[];
+  customDomain?: string;
+};
+
 export const trialSuspensions = pgTable(
   "trial_suspensions",
   {
@@ -152,10 +160,12 @@ export const trialSuspensions = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     resourceType: text("resource_type")
-      .$type<"monitor" | "status_page">()
+      .$type<"monitor" | "status_page" | "monitor_settings" | "status_page_domain">()
       .notNull(),
     resourceId: uuid("resource_id").notNull(),
     previousStatus: text("previous_status").notNull(),
+    /** What the Free plan changed on a resource it kept running (the `_settings` and `_domain` types), so an upgrade puts it back. */
+    previousSettings: jsonb("previous_settings").$type<FreePlanPreviousSettings>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -168,7 +178,7 @@ export const trialSuspensions = pgTable(
     index("trial_suspensions_org_idx").on(table.organizationId),
     check(
       "trial_suspensions_type_check",
-      sql`${table.resourceType} IN ('monitor', 'status_page')`,
+      sql`${table.resourceType} IN ('monitor', 'status_page', 'monitor_settings', 'status_page_domain')`,
     ),
   ],
 );

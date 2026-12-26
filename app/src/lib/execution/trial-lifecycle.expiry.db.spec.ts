@@ -65,6 +65,15 @@ async function seedTrial(expiresAt: Date) {
   const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
   await mockDatabase.insert(schema.executionEntitlements).values({ organizationId: org.id, expiresAt } as never);
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  // Older ones fill the Free plan, so the returned monitor and page are the ones over it.
+  const older = new Date(Date.now() - 90 * DAY);
+  await mockDatabase.insert(schema.monitors).values([1, 2, 3].map((n) => ({
+    organizationId: org.id, projectId: project.id, name: `Kept ${n}`, type: "http_request" as const,
+    target: "https://example.com", frequencyMinutes: 5, status: "up" as const, createdAt: older,
+  })));
+  await mockDatabase.insert(schema.statusPages).values({
+    organizationId: org.id, projectId: project.id, name: "Kept", subdomain: randomUUID().replaceAll("-", ""), status: "published" as const, createdAt: older,
+  });
   const [monitor] = await mockDatabase.insert(schema.monitors).values({
     organizationId: org.id, projectId: project.id, name: "M", type: "http_request" as const,
     target: "https://example.com", frequencyMinutes: 5, status: "up" as const, scheduledJobId: "sched-1",
@@ -112,6 +121,7 @@ it("pauses an expired trial once, and restoreTrialSuspensions brings it back", a
   // Idempotent: a second run (the sweep fires every 15 minutes) changes nothing.
   expect(await endExpiredTrials()).toEqual({ organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 });
 
+  await mockDatabase.update(schema.organization).set({ polarCustomerId: `cus-${randomUUID()}`, subscriptionStatus: "active", subscriptionPlan: "plus" }).where(eq(schema.organization.id, expired.org.id));
   expect(await restoreTrialSuspensions(expired.org.id)).toEqual({ monitorsResumed: 1, statusPagesRestored: 1 });
   expect(await pageStatus(expired.page.id)).toBe("published");
   expect(await monitorStatus(expired.monitor.id)).toBe("pending");

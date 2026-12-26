@@ -104,11 +104,15 @@ export default function PrivacyPage() {
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">
                             <li><strong>Playground artifacts:</strong> 24 hours</li>
-                            <li><strong>Monitor raw data:</strong> 7 days on Plus; 30 days on Pro</li>
-                            <li><strong>Hourly aggregated metrics:</strong> 30 days on Plus; 90 days on Pro</li>
+                            <li><strong>Monitor raw data:</strong> 7 days on Free and Plus; 30 days on Pro</li>
+                            <li><strong>Hourly aggregated metrics:</strong> 30 days on Free and Plus; 90 days on Pro</li>
                             <li><strong>Daily uptime history:</strong> 90 days on every plan</li>
-                            <li><strong>Job run history:</strong> 30 days on Plus; 90 days on Pro</li>
+                            <li><strong>Job run history:</strong> 30 days on Free and Plus; 90 days on Pro</li>
                         </ul>
+                        <p className="mb-4">
+                            When a paid plan ends, we may keep existing history for longer than the Free period, so it is
+                            there if you subscribe again. You can ask us to delete it sooner.
+                        </p>
                         <p className="mb-4">
                             Enterprise and self-hosted retention settings may differ. You may request deletion
                             of your account and associated data at any time.

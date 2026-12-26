@@ -12,7 +12,18 @@ const sources = {
   'pricing-estimate.ts': read('../src/lib/pricing-estimate.ts'),
   'pricing-data.ts': read('../src/lib/pricing-data.ts'),
 };
+const pricingCopy = read('../../app/src/lib/billing/pricing-copy.ts');
 const paidPlans = ['plus', 'pro'];
+const freeLimitKeys = [
+  'maxMonitors',
+  'minCheckIntervalMinutes',
+  'maxStatusPages',
+  'maxStatusPageSubscribers',
+  'maxTeamMembers',
+  'maxProjects',
+  'dataRetentionDays',
+  'aggregatedDataRetentionDays',
+];
 
 test('paid plan prices are not hardcoded', () => {
   for (const id of paidPlans) {
@@ -66,6 +77,26 @@ test('small plan limits are not written as literal numbers next to their unit', 
 test('plan cards are built from the catalog', () => {
   const page = sources['pricing/page.tsx'];
   for (const id of paidPlans) assert.match(page, new RegExp(`planFeatureList\\('${id}', catalog\\.${id}\\.limits\\)`));
+});
+
+test('the pricing page shows the Free limits from the catalog', () => {
+  const page = sources['pricing/page.tsx'];
+  assert.match(page, /FREE_PLAN_FEATURES/);
+  assert.match(page, /catalog\.free\.monthlyPriceCents/);
+  assert.match(page, /catalog\.free\.name/);
+  assert.match(page, /cta: 'Start free'/);
+  assert.match(pricingCopy, /export const FREE_PLAN_FEATURES: PlanFeature\[\]/);
+  assert.match(pricingCopy, /const freeLimits = catalog\.free\.limits/);
+  for (const key of freeLimitKeys) {
+    assert.ok(pricingCopy.includes(`freeLimits.${key}`), `FREE_PLAN_FEATURES should read catalog.free.limits.${key}`);
+    assert.ok(page.includes(`catalog.free.limits.${key}`), `the pricing page Free column should read catalog.free.limits.${key}`);
+  }
+  const table = page.split('const comparisonFeatures')[1].split('function ComparisonCell')[0];
+  const rows = table.match(/\{ name: '/g) ?? [];
+  assert.ok(rows.length > 0);
+  assert.equal((table.match(/\bfree:/g) ?? []).length, rows.length, 'every comparison row needs a Free value');
+  assert.ok(page.includes("['Free', item.free], ['Plus', item.plus], ['Pro', item.pro], ['Enterprise', item.enterprise]"));
+  assert.ok(page.indexOf("['Free'") < page.indexOf("['Plus'"), 'Free is the first compare column');
 });
 
 test('plan figures in the billing guide match the catalog', () => {

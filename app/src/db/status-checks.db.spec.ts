@@ -186,7 +186,8 @@ describe("existing data that violates a constraint", () => {
     const target = files.find((f) => f.startsWith("0052_"));
     expect(target).toBeDefined();
     // Hold back 0052 and every later migration that re-adds tests_type_check, so the legacy row can be written first.
-    const heldBack = files.filter((f) => f === target || (f > (target as string) && readFileSync(path.join(MIGRATIONS_DIR, f), "utf8").includes("tests_type_check")));
+    // Later changes of plan_limits_plan_check wait too: 0052 must not run after them.
+    const heldBack = files.filter((f) => f === target || (f > (target as string) && /tests_type_check|plan_limits_plan_check/.test(readFileSync(path.join(MIGRATIONS_DIR, f), "utf8"))));
     for (const f of heldBack) rmSync(path.join(before, "src/db/migrations", f));
     await migrate(dirtyName, before);
 

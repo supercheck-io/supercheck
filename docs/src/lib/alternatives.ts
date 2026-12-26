@@ -41,7 +41,7 @@ const supercheck = (bestFor: string): AlternativeOption => ({
   summary:
     "Hosted testing, monitoring and AI SRE on Supercheck Cloud, with no server to run. Playwright tests run as monitors, scheduled jobs and from CI, and k6 load tests run as jobs and from CI, with incidents and status pages in the same app. Open source.",
   license: "AGPL-3.0 for the server; Apache-2.0 for the CLI and recorder",
-  hosted: `Supercheck Cloud: ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} and ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month, after a ${catalog.trial.durationDays}-day free trial with no card required`,
+  hosted: `Supercheck Cloud has a Free plan, and ${catalog.plus.name} $${catalog.plus.monthlyPriceCents / 100} or ${catalog.pro.name} $${catalog.pro.monthlyPriceCents / 100} a month after a ${catalog.trial.durationDays}-day free trial with no card required`,
   checks: "HTTP, website and SSL, ping, port, heartbeat, MCP, AI endpoint and Playwright browser monitors, plus Playwright and k6 tests",
   bestFor,
   limits: `Browser monitors run no more often than every ${MIN_SYNTHETIC_INTERVAL_MINUTES} minutes. On Supercheck Cloud, uptime monitors (HTTP, SSL, ping, port, MCP) run from Europe, US East and Asia Pacific (Singapore); browser synthetic monitors run in Europe`,
@@ -647,7 +647,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Is there a free Pingdom alternative?",
         answer:
-          `Yes. UptimeRobot, StatusCake and Better Stack have free plans for uptime checks. Supercheck Cloud starts with a ${catalog.trial.durationDays}-day free trial with no card required, and Uptime Kuma is free to self-host. Pingdom itself offers a 30-day trial.`,
+          `Yes. UptimeRobot, StatusCake and Better Stack have free plans for uptime checks. Supercheck Cloud has a Free plan with up to ${catalog.free.limits.maxMonitors} uptime monitors and starts with a ${catalog.trial.durationDays}-day free trial with no card required. Uptime Kuma is free to self-host, and Pingdom itself offers a 30-day trial.`,
       },
       {
         question: "Which Pingdom alternative handles transaction checks like login and checkout?",

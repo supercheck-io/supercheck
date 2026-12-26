@@ -176,11 +176,11 @@ describe("?job= deep link", () => {
   });
 });
 
-describe("after the trial ended", () => {
+describe("on the Free plan or without confirmed billing", () => {
   beforeEach(() => { mockProject = { userRole: "project_editor" }; });
   afterEach(() => { mockProject = null; });
 
-  it.each([[null, true], ["trial" as const, false], ["billing" as const, false]])("offers Create job when access paused is %s: %s", (paused, enabled) => {
+  it.each([[null, true], ["free" as const, false], ["billing" as const, false]])("offers Create job when access paused is %s: %s", (paused, enabled) => {
     useJobsMock.mockReturnValue(base);
     render(<AccessPausedProvider value={paused}><Jobs /></AccessPausedProvider>);
     const button = screen.getByRole("button", { name: "Create job" }) as HTMLButtonElement;

@@ -48,6 +48,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: jest.fn().mockResolvedValue(null),
   monitorResumeBlockedResponse: jest.fn().mockResolvedValue(null),
+  freeMonitorErrorResponse: jest.fn().mockResolvedValue(null),
 }));
 
 jest.mock("@/lib/sre/connectors/endpoint-policy", () => ({

@@ -16,7 +16,7 @@ export default function TermsPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Terms of Service</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-27">December 27, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -43,7 +43,10 @@ export default function TermsPage() {
                         </ul>
                         <p className="mb-4">
                             Supercheck Cloud is available at app.supercheck.io with a 30-day free trial and no card
-                            required. Supercheck is also available to self-host on your own infrastructure.
+                            required, and a Free plan after it. When a trial or paid plan ends, the account moves to
+                            the Free plan: the oldest uptime monitors and the oldest status page keep running, and the
+                            rest are paused or archived, not deleted. Supercheck is also available to self-host on your
+                            own infrastructure.
                         </p>
                     </section>
 
@@ -90,6 +93,7 @@ export default function TermsPage() {
                         <h2 className="text-2xl font-semibold mb-4">6. Cloud Subscription Plans</h2>
                         <p className="mb-4">
                             Paid plans include the usage limits and features shown on the <Link href="/pricing" className="text-fd-primary hover:underline">pricing page</Link>.
+                            The Free plan is free of charge and runs within the limits shown there.
                             Subscription terms include:
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">

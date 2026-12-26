@@ -193,14 +193,32 @@ describe("invitation privacy and acceptance", () => {
     return { tx, sessionSet, claimWhere };
   }
 
-  it.each([null, "unlimited"])("denies cloud acceptance without a paid plan (%s)", async plan => {
+  it("denies cloud acceptance without a paid plan once the Free team cap is reached", async () => {
     const { tx } = acceptance();
     (isCloudHosted as jest.Mock).mockReturnValue(true);
     db.select.mockReset().mockReturnValueOnce(selectRows([{ ...invite, role: "project_viewer" }]))
       .mockReturnValueOnce(selectRows([{ emailVerified: true }])).mockReturnValueOnce(selectRows([]));
     tx.select.mockReset()
       .mockReturnValueOnce(selectRows([{ id: "user-1" }]))
-      .mockReturnValueOnce(selectRows([{ subscriptionPlan: plan }]))
+      .mockReturnValueOnce(selectRows([{ subscriptionPlan: null }]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([{ maxTeamMembers: 1 }]))
+      .mockReturnValueOnce(selectRows([{ count: 1 }]));
+    const response = await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context);
+    expect(response.status).toBe(402);
+    expect(tx.select).toHaveBeenCalledTimes(5);
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(tx.insert).not.toHaveBeenCalled();
+  });
+
+  it("denies cloud acceptance on an unlimited plan in cloud mode", async () => {
+    const { tx } = acceptance();
+    (isCloudHosted as jest.Mock).mockReturnValue(true);
+    db.select.mockReset().mockReturnValueOnce(selectRows([{ ...invite, role: "project_viewer" }]))
+      .mockReturnValueOnce(selectRows([{ emailVerified: true }])).mockReturnValueOnce(selectRows([]));
+    tx.select.mockReset()
+      .mockReturnValueOnce(selectRows([{ id: "user-1" }]))
+      .mockReturnValueOnce(selectRows([{ subscriptionPlan: "unlimited" }]))
       .mockReturnValueOnce(selectRows([]));
     const response = await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context);
     expect(response.status).toBe(402);
@@ -258,7 +276,7 @@ describe("invitation privacy and acceptance", () => {
       .mockReturnValueOnce(selectRows([{ id: "user-1" }]))
       .mockReturnValueOnce(selectRows([{ subscriptionPlan: "plus", polarCustomerId: "cus", subscriptionStatus: status, subscriptionEndsAt: endsAt }]))
       .mockReturnValueOnce(selectRows([]))
-      .mockReturnValueOnce(selectRows([{ max: 10 }]))
+      .mockReturnValueOnce(selectRows([{ maxTeamMembers: 1 }]))
       .mockReturnValueOnce(selectRows([{ count: 1 }]))
       .mockReturnValue(selectRows([{ id: "22222222-2222-4222-8222-222222222222" }]));
     const response = await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context);

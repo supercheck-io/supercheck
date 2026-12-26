@@ -4,7 +4,7 @@ import { OG_IMAGE } from "../../lib/assets";
 
 const TITLE = 'Supercheck Cloud pricing: testing, monitoring and AI SRE';
 const price = (plan: 'plus' | 'pro') => `$${catalog[plan].monthlyPriceCents / 100}`;
-const DESCRIPTION = `Supercheck Cloud costs ${price('plus')} a month on Plus and ${price('pro')} on Pro. Compare limits and overage rates. ${catalog.trial.durationDays}-day free trial, no card required.`;
+const DESCRIPTION = `Supercheck Cloud has a Free plan, then ${price('plus')} a month on Plus and ${price('pro')} on Pro. Compare limits and overage rates. ${catalog.trial.durationDays}-day free trial, no card required.`;
 
 export const metadata: Metadata = {
     title: { absolute: TITLE },

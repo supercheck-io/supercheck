@@ -6,6 +6,7 @@ import {
   type planLimits,
 } from "@/db/schema";
 import catalog from "@/lib/billing/plan-catalog.json";
+import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { db } from "@/utils/db";
 
 export type PaidAccessFields = Pick<
@@ -129,19 +130,24 @@ export function trialPlanLimits(entitlement: Entitlement): PlanLimits {
 }
 
 /**
- * A trial organization checks no more often than its entitlement allows, which
- * bounds the compute a trial can consume. Returns the minimum interval when the
+ * A trial or Free organization checks no more often than its plan allows, which
+ * bounds the compute it can consume. Returns the minimum interval when the
  * requested one is too short, and null when allowed (including every paid plan).
  */
 export async function trialCheckIntervalViolation(
   organizationId: string | null | undefined,
   frequencyMinutes: unknown,
   database: Pick<typeof db, "query" | "select"> = db,
-): Promise<{ minimumMinutes: number } | null> {
+): Promise<{ minimumMinutes: number; plan: "trial" | "free" } | null> {
   if (!organizationId) return null;
   const trial = await getActiveTrial(organizationId, database);
-  if (!trial || Number(frequencyMinutes) >= trial.minCheckIntervalMinutes)
-    return null;
+  if (!trial) {
+    const minimumMinutes = catalog.free.limits.minCheckIntervalMinutes;
+    return Number(frequencyMinutes) < minimumMinutes && (await isOnFreePlan(organizationId, database))
+      ? { minimumMinutes, plan: "free" }
+      : null;
+  }
+  if (Number(frequencyMinutes) >= trial.minCheckIntervalMinutes) return null;
   // The trial row outlives an upgrade; paid access always wins, so a subscriber keeps 1-minute checks.
   const [org] = await database
     .select({
@@ -154,7 +160,7 @@ export async function trialCheckIntervalViolation(
     .where(eq(organization.id, organizationId))
     .limit(1);
   if (org && hasPaidAccess(org, new Date())) return null;
-  return { minimumMinutes: trial.minCheckIntervalMinutes };
+  return { minimumMinutes: trial.minCheckIntervalMinutes, plan: "trial" };
 }
 
 export interface TrialSummary {

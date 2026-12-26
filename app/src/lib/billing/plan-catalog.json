@@ -1,6 +1,31 @@
 {
   "syntheticMinIntervalMinutes": 5,
   "minDailyAggregateRetentionDays": 90,
+  "free": {
+    "name": "Free",
+    "description": "For one person watching a few sites",
+    "monthlyPriceCents": 0,
+    "limits": {
+      "maxMonitors": 3,
+      "minCheckIntervalMinutes": 5,
+      "playwrightMinutesIncluded": 0,
+      "k6VuMinutesIncluded": 0,
+      "aiCreditsIncluded": 0,
+      "sreInvestigationUnitsIncluded": "0.0000",
+      "defaultSpendingLimitCents": null,
+      "runningCapacity": 0,
+      "queuedCapacity": 0,
+      "maxTeamMembers": 1,
+      "maxOrganizations": 1,
+      "maxProjects": 1,
+      "maxStatusPages": 1,
+      "maxStatusPageSubscribers": 50,
+      "customDomains": false,
+      "dataRetentionDays": 7,
+      "aggregatedDataRetentionDays": 30,
+      "jobDataRetentionDays": 30
+    }
+  },
   "plus": {
     "name": "Plus",
     "description": "For startups and small teams",
@@ -100,7 +125,7 @@
       },
       {
         "question": "What happens when the free trial ends?",
-        "answer": "Your monitors are paused and your status pages are archived, so nothing keeps running without a plan. Your tests, jobs, monitors, and status pages are kept. Check details (the result of each individual check) stay limited to the last {dataRetentionDays} days, as during the trial, so older ones are deleted; uptime history, job runs, and artifacts follow normal data retention. You can still sign in and look at your data, but you cannot create, run, or publish anything until you subscribe. When you subscribe to Plus or Pro, paused monitors resume and archived status pages are republished automatically."
+        "answer": "You move to the Free plan. Your {freeMonitors} oldest uptime monitors keep running, checked every {freeInterval} minutes from one location, and your oldest status page stays online on its Supercheck address. The rest is paused or archived, not deleted, and you can choose which monitors run. Tests, jobs, load tests, browser monitors and AI need a paid plan. Check details stay limited to the last {dataRetentionDays} days, as during the trial; uptime history, job runs, and artifacts follow normal data retention. When you subscribe to Plus or Pro, everything the trial end changed is restored automatically."
       }
     ]
   }

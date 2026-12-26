@@ -36,6 +36,7 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: jest.fn().mockResolvedValue(null),
   monitorResumeBlockedResponse: jest.fn().mockResolvedValue(null),
+  freeMonitorErrorResponse: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
 // The SQL merge of worker keys is covered in monitor-write.spec.ts and monitor-service.db.spec.ts; here the written config is inspected as an object.
@@ -265,6 +266,15 @@ it("PUT resends a stored mixed legacy location list unchanged without a 400", as
   expect((await call(PUT, "PUT", { config: legacy })).status).toBe(200);
 });
 
+it("PATCH checks the Free plan against the merged locations, not only the part that was sent", async () => {
+  const { freeMonitorErrorResponse } = jest.requireMock("@/lib/execution/trial-interval-response");
+  findFirst.mockResolvedValue({ ...stored, config: { ...stored.config, locationConfig: { enabled: true, locations: ["eu-central"] } } });
+  await call(PATCH, "PATCH", { config: { locationConfig: { locations: ["eu-central", "us-east"] } } });
+  expect(freeMonitorErrorResponse).toHaveBeenLastCalledWith("org-1", expect.objectContaining({
+    config: expect.objectContaining({ locationConfig: { enabled: true, locations: ["eu-central", "us-east"] } }),
+  }));
+});
+
 it("PATCH with part of the config keeps working for a synthetic monitor with a legacy location string", async () => {
   findFirst.mockResolvedValue({ ...stored, type: "synthetic_test", target: "00000000-0000-4000-8000-0000000000aa", config: { ...stored.config, testId: "00000000-0000-4000-8000-0000000000aa", locationConfig: { enabled: true, locations: "eu-central" } } });
   testsFindFirst.mockResolvedValue({ id: "00000000-0000-4000-8000-0000000000aa", projectId: stored.projectId, type: "browser" });
@@ -374,13 +384,13 @@ describe("cron heartbeats and the trial minimum interval", () => {
     trial().mockResolvedValueOnce(Response.json({ error: "interval" }, { status: 400 }));
     const res = await call(handler, method, { config: { heartbeat: { cron: "* * * * *" } } });
     expect(res.status).toBe(400);
-    expect(trial()).toHaveBeenCalledWith("org-1", 1);
+    expect(trial()).toHaveBeenCalledWith("org-1", 1, "heartbeat");
     expect(set).not.toHaveBeenCalled();
   });
   it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s lets an allowed schedule through", async (method, handler) => {
     const res = await call(handler, method, { config: { heartbeat: { cron: "*/30 * * * *" } } });
     expect(res.status).toBe(200);
-    expect(trial()).toHaveBeenCalledWith("org-1", 30);
+    expect(trial()).toHaveBeenCalledWith("org-1", 30, "heartbeat");
   });
   it("PUT stores the interval derived from the cron, not the placeholder the edit form sends", async () => {
     await call(PUT, "PUT", { config: { heartbeat: { cron: "0 2 * * *" } }, frequencyMinutes: 5 });

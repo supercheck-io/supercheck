@@ -18,6 +18,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
 jest.mock("@/lib/execution/trial-interval-response", () => ({
+  freeMonitorErrorResponse: async () => null,
   trialIntervalErrorResponse: jest.fn(async () => null),
   monitorResumeBlockedResponse: jest.fn(async () => null),
 }));

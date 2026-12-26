@@ -27,6 +27,7 @@ import {
 import {
   BILLING_NOT_CONFIGURED,
   BILLING_VERIFICATION_FAILED,
+  FREE_PLAN_NOT_INCLUDED,
   SPENDING_LIMIT_REACHED,
 } from './billing-check-reasons';
 export {
@@ -911,6 +912,47 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * No paid plan and no active trial: the Free plan, which runs only its oldest uptime monitors. An
+   * `active` or `past_due` organization that fails the paid check is a billing problem and stays held.
+   */
+  private async checkFreePlan(
+    org: typeof schema.organization.$inferSelect | undefined,
+    options: { checkSpendingLimit?: boolean; monitorId?: string },
+  ): Promise<{ blocked: boolean; reason?: string }> {
+    if (
+      !org ||
+      org.subscriptionPlan === 'unlimited' ||
+      org.subscriptionStatus === 'active' ||
+      org.subscriptionStatus === 'past_due'
+    )
+      return { blocked: true, reason: 'An active subscription is required' };
+    const blocked = { blocked: true, reason: FREE_PLAN_NOT_INCLUDED };
+    // Callers pass checkSpendingLimit: false only for checks that use no metered minutes.
+    if (!options.monitorId || options.checkSpendingLimit !== false)
+      return blocked;
+    const limits = await this.db.query.planLimits.findFirst({
+      where: eq(schema.planLimits.plan, 'free'),
+    });
+    if (!limits) return blocked;
+    const eligible = await this.db
+      .select({ id: schema.monitors.id })
+      .from(schema.monitors)
+      .where(
+        and(
+          eq(schema.monitors.organizationId, org.id),
+          sql`${schema.monitors.status} <> 'paused'`,
+          sql`${schema.monitors.type} <> 'synthetic_test'`,
+          liveMonitor(),
+        ),
+      )
+      .orderBy(asc(schema.monitors.createdAt), asc(schema.monitors.id))
+      .limit(limits.maxMonitors);
+    return eligible.some((monitor) => monitor.id === options.monitorId)
+      ? { blocked: false }
+      : blocked;
+  }
+
+  /**
    * Check if execution should be blocked before starting
    * Call this before starting a new execution
    */
@@ -973,7 +1015,7 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
               ? entitlement.playwrightBudgetMs - entitlement.playwrightUsedMs
               : undefined,
           );
-        return { blocked: true, reason: 'An active subscription is required' };
+        return this.checkFreePlan(org, options);
       }
       if (options.monitorId) {
         const limits = await this.db.query.planLimits.findFirst({

@@ -712,10 +712,10 @@ export async function checkPublishPreconditions(
       return fail("validation", "Invalid status page ID");
     }
 
-    // An expired trial or lapsed subscription must not bring an archived page back online.
+    // A page must not come back online while billing could not be confirmed; Free may publish its one page.
     try {
-      await subscriptionService.blockUntilSubscribed(organizationId);
-      await subscriptionService.requireValidPolarCustomer(organizationId);
+      await subscriptionService.blockUntilSubscribed(organizationId, { allowFree: true });
+      await subscriptionService.requireValidPolarCustomer(organizationId, { allowFree: true });
     } catch (error) {
       // SubscriptionAccessDeniedError messages are written for end users; anything else is internal.
       if (error instanceof SubscriptionAccessDeniedError) {

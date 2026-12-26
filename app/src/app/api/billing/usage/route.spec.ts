@@ -54,6 +54,13 @@ describe("GET /api/billing/usage for a trial", () => {
     expect(body.usage.playwrightMinutes).toMatchObject({ used: 0, included: 60 });
   });
 
+  it("shows no spending on Free for what was used in a paid period", async () => {
+    mockPlan.mockResolvedValue({ id: "free", plan: "free" });
+    metrics = { ...metrics, totalOverageCostCents: 5000 };
+    await GET();
+    expect(polarUsageService.getSpendingStatus).toHaveBeenLastCalledWith("org_1", undefined, expect.objectContaining({ totalOverageCostCents: 0 }));
+  });
+
   it("computes a trial's spending from its own usage, not stale paid counters", async () => {
     mockPlan.mockResolvedValue({ id: "trial" });
     metrics = { ...metrics, totalOverageCostCents: 5000 };

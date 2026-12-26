@@ -134,7 +134,7 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
             Try it in Supercheck
           </h2>
           <p className="mt-2 text-fd-muted-foreground">
-            Start a 30-day free trial on Supercheck Cloud, no card required.
+            Start with a 30-day free trial on Supercheck Cloud, no card required. After it, stay on Free or pick a plan.
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <a href={SIGN_UP_URL} className={primaryButton}>

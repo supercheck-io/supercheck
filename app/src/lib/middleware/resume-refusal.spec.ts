@@ -17,6 +17,7 @@ jest.mock("@/lib/middleware/plan-limit-lock", () => {
       const tx = {
         select: () => ({ from: () => ({ where: async () => { if (first) { first = false; return mockStatus(); } return mockCount(); } }) }),
         update: () => ({ set: (values: unknown) => ({ where: () => ({ returning: async () => { mockAnchor(values); return mockReturning; } }) }) }),
+        delete: () => ({ where: async () => undefined }),
       };
       return fn(tx);
     },

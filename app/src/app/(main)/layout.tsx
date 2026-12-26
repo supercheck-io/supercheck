@@ -39,6 +39,7 @@ import { resolveSetupFeatures } from "@/lib/setup/features";
 import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
 import { withDeadline } from "@/lib/with-deadline";
 import { getTrialSummary } from "@/lib/execution/trial-limits";
+import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { TrialBanner } from "@/components/trial-banner";
 import { AccessPausedNotice } from "@/components/access-paused-notice";
 import { SpendingCapBanner } from "@/components/spending-cap-banner";
@@ -140,6 +141,9 @@ export default async function MainLayout({
     const trialPromise = !initialIsSelfHosted && !initialSubscriptionStatus.isActive
       ? getTrialSummary(org.id).catch(() => undefined)
       : Promise.resolve(undefined);
+    const freePromise = !initialIsSelfHosted && !initialSubscriptionStatus.isActive
+      ? isOnFreePlan(org.id).catch(() => undefined)
+      : Promise.resolve(undefined);
     // getCurrentProjectContext can update the session's active project, so it only runs once a
     // signed-in user with an organization is known.
     const projectsPromise = getSelectableProjects(user.id);
@@ -164,9 +168,10 @@ export default async function MainLayout({
     // Settled inside the try below; this only avoids an unhandled rejection while role/trial resolve.
     // (getCurrentProjectContext swallows its own errors, so it needs no such guard.)
     projectsPromise.catch(() => undefined);
-    const [role, trial, impersonation, preferences, setupSummary] = await Promise.all([
+    const [role, trial, free, impersonation, preferences, setupSummary] = await Promise.all([
       rolePromise,
       trialPromise,
+      freePromise,
       impersonationPromise,
       preferencesPromise,
       setupSummaryPromise,
@@ -192,7 +197,7 @@ export default async function MainLayout({
       canEditSpendingCap = role === Role.ORG_OWNER;
     }
     if (!initialIsSelfHosted && !initialSubscriptionStatus.isActive) {
-      initialSubscriptionStatus = { ...initialSubscriptionStatus, trial: trial ?? null };
+      initialSubscriptionStatus = { ...initialSubscriptionStatus, trial: trial ?? null, free };
     }
     try {
       const [projectsResult, currentProjectResult] = await Promise.all([

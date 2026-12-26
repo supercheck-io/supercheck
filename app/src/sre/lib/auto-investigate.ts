@@ -11,6 +11,7 @@ import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { completeSreIncidentInvestigation, startSreIncidentInvestigation } from "@/sre/lib/investigation-runner";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
+import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { MAX_AUTO_RUNNING_PER_ORG } from "@/sre/lib/run-insert";
 import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
 import { db } from "@/utils/db";
@@ -44,8 +45,8 @@ export async function maybeAutoInvestigateOnOpen(input: AutoInvestigateInput): P
     const policy = await getNotificationPolicy(input.projectId);
     if (!policy.autoInvestigateOnOpen) return { handled: false, reason: "disabled" };
 
-    // A lapsed organization (no plan, no active trial) does not start AI work on its own.
-    if (await lapsedWriteBlock(input.organizationId)) return { handled: false, reason: "subscription_required" };
+    // Free includes no AI work, so nothing starts on its own there.
+    if ((await lapsedWriteBlock(input.organizationId)) || (await isOnFreePlan(input.organizationId))) return { handled: false, reason: "subscription_required" };
 
     // A run left "running" by a restart would otherwise block this incident forever.
     await failStaleSreInvestigationRunsForIncident(input);

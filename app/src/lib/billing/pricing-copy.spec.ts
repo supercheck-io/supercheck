@@ -49,11 +49,14 @@ describe("PRICING_FAQS", () => {
     expect(questions.some((question) => /self-host/i.test(question))).toBe(false);
   });
 
-  it("says a plan that ends pauses resources, keeps them, and deletes check details past the no-plan window", () => {
+  it("says a plan that ends moves to Free, keeps the oldest resources, and deletes check details past the no-plan window", () => {
     const answer = PRICING_FAQS.find((faq) => faq.question === "What happens if I cancel?")?.answer;
     expect(answer).toContain("end of the period you paid for");
-    expect(answer).toContain("tests, jobs, monitors, and status pages are kept");
-    expect(answer).toContain(`Check details older than ${catalog.trial.retention.dataRetentionDays} days are deleted`);
+    expect(answer).toContain("move to the Free plan");
+    expect(answer).toContain(`${catalog.free.limits.maxMonitors} oldest uptime monitors keep running, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes from one location`);
+    expect(answer).toContain("oldest status page stays online on its Supercheck address");
+    expect(answer).toContain("paused or archived, not deleted");
+    expect(answer).toContain(`Check details older than ${catalog.free.limits.dataRetentionDays} days are deleted`);
     expect(answer).not.toContain("Nothing is deleted");
   });
 

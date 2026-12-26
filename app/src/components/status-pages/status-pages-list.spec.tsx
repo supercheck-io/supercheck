@@ -44,13 +44,19 @@ it("opens from ?create=true, drops the param on close, and reopens on the next d
   await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
 });
 
-it("turns creating off after the trial ended, also from ?create=true", async () => {
+it.each([["free" as const, true], ["billing" as const, false]])("handles creating a status page from ?create=true on %s: %s", async (paused, allowed) => {
   useStatusPagesMock.mockReturnValue(base);
   mockSearch = "create=true";
-  render(<AccessPausedProvider value="trial"><StatusPagesList /></AccessPausedProvider>);
+  render(<AccessPausedProvider value={paused}><StatusPagesList /></AccessPausedProvider>);
   // The deep link opens the dialog from a queued microtask; let it run before looking for the dialog.
   await act(async () => {});
-  expect(screen.getByRole("button", { name: "Create status page" })).toBeDisabled();
-  expect(screen.queryByRole("dialog")).toBeNull();
+  const button = screen.getByTestId("create-status-page-button") as HTMLButtonElement;
+  if (allowed) {
+    expect(button.disabled).toBe(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  } else {
+    expect(button.disabled).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
   mockSearch = "";
 });

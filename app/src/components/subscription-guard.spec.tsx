@@ -280,6 +280,7 @@ describe("canBrowseProduct", () => {
     [{ isActive: true, plan: "plus" }, true],
     [{ isActive: false, plan: null, trial: trial(true) }, true],
     [{ isActive: false, plan: null, trial: trial(false) }, true],
+    [{ isActive: false, plan: null, free: true, trial: null }, true],
     [{ isActive: false, plan: null, trial: null }, false],
     [null, false],
   ])("allows browsing for %j: %s", (status, expected) => {
@@ -296,14 +297,15 @@ describe("useAccessPaused inside the guard", () => {
   };
 
   it.each([
-    [false, "trial"],
-    [true, "null"],
-  ])("reports an ended trial with self-hosted %s as %s", (selfHosted, expected) => {
+    [false, "free", { ...ended, free: true }],
+    [false, "billing", ended],
+    [true, "null", { ...ended, free: true }],
+  ])("reports an ended trial with self-hosted %s as %s", (selfHosted, expected, status) => {
     mockUseAppConfig.mockReturnValue(makeAppConfig({ isSelfHosted: selfHosted }));
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ended }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => status }) as unknown as typeof fetch;
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <SubscriptionGuard initialSubscriptionStatus={ended} initialIsSelfHosted={selfHosted}>
+        <SubscriptionGuard initialSubscriptionStatus={status} initialIsSelfHosted={selfHosted}>
           <Probe />
         </SubscriptionGuard>
       </QueryClientProvider>,
@@ -313,20 +315,21 @@ describe("useAccessPaused inside the guard", () => {
 
   it.each([
     ["turns creating back on after someone chose a plan", { isActive: true, plan: "plus", status: "active", trial: null }, "null"],
-    ["names the subscription once one that followed the trial has ended", { ...ended, status: "none", hasSubscribed: true }, "subscription"],
+    ["reports billing once a subscription could not be confirmed", { ...ended, status: "active", hasSubscribed: true }, "billing"],
   ])("on focus, %s", async (_name, next, expected) => {
     mockUseAppConfig.mockReturnValue(makeAppConfig());
-    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ended });
+    const freeEnded = { ...ended, free: true };
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => freeEnded });
     global.fetch = fetchMock as unknown as typeof fetch;
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <SubscriptionGuard initialSubscriptionStatus={ended} initialIsSelfHosted={false}>
+        <SubscriptionGuard initialSubscriptionStatus={freeEnded} initialIsSelfHosted={false}>
           <Probe />
         </SubscriptionGuard>
       </QueryClientProvider>,
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(screen.getByText("paused: trial")).toBeInTheDocument();
+    expect(screen.getByText("paused: free")).toBeInTheDocument();
 
     fetchMock.mockResolvedValue({ ok: true, json: async () => next });
     window.dispatchEvent(new Event("visibilitychange"));

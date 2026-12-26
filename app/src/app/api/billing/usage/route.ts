@@ -67,10 +67,13 @@ export async function GET() {
   }
 }
 
-/** A trial is metered by its own entitlement, not the billing counters: report the same figures as /api/billing/current. */
+/**
+ * A trial is metered by its own entitlement, and Free includes none of this, so counters left from a paid period do not
+ * count: report the same figures as /api/billing/current.
+ */
 async function withTrialUsage(organizationId: string, metrics: UsageMetrics): Promise<UsageMetrics> {
   const plan = await subscriptionService.getOrganizationPlanSafe(organizationId);
-  if (plan.id !== "trial") return metrics;
+  if (plan.id !== "trial" && plan.plan !== "free") return metrics;
   const trial = await subscriptionService.getUsageSafe(organizationId);
   const pct = (used: number, included: number) => (included > 0 ? Math.min(100, Math.floor((used / included) * 100)) : 0);
   const row = (t: { used: number; included: number }) => ({ used: t.used, included: t.included, overage: 0, overageCostCents: 0, percentage: pct(t.used, t.included) });
