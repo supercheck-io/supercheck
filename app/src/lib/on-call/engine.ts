@@ -15,7 +15,7 @@ import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
-import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ownClaim, ringAgainAt, type Batch } from "./page-group";
+import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
@@ -467,6 +467,7 @@ export async function onCallTick(beforeSending?: () => void): Promise<void> {
   }
   for (let n = 0; !stopping && n < MAX_PER_TICK && (await guarded(announceShift)); n += 1);
   await guarded(cancelStale);
+  await guarded(releaseEmails);
   beforeSending?.();
   await Promise.all([sendDue("mail", guarded), sendDue("phone", guarded)]);
   if (errors.length) throw errors[0];

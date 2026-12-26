@@ -773,6 +773,68 @@ describe("one outage pages a person once", () => {
     expect(await acknowledgeIncident(actor, two, other!.runId)).toMatchObject({ ok: true, changed: false });
   });
 
+  it("does not cut off an alarm that began after the claim", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    await incident({ title: "Second" });
+    // Another app rings the group while this one is slow.
+    mockAfterClaim = () => client`UPDATE on_call_deliveries SET ring_at = now() + interval '50 seconds' WHERE method = 'push' AND status = 'sent'`;
+    await tickAfter(35);
+    expect(titles(rings())).toEqual(["First", "First, and 1 more"]);
+    expect(quiet()).toEqual([]);
+  });
+
+  it("emails at once when the step of the earlier email is over", async () => {
+    await policy([user(people.you, 1), user(people.sam, 30)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    await incident({ title: "Second" });
+    await tickAfter(65);
+    expect(mails().filter(({ html }) => html.includes("Second"))).toHaveLength(1);
+  });
+
+  it("sends an email that joined before a one-minute step ends", async () => {
+    await policy([user(people.you, 1), user(people.sam, 30)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    for (const title of ["Second", "Third"]) await incident({ title });
+    await tickAfter(10);
+    expect(mails()).toHaveLength(1);
+    await tickAfter(32);
+    expect(mails()).toHaveLength(2);
+    expect(mails()[1]!.html).toMatch(/Second[\s\S]*Third/);
+  });
+
+  it("sends an email that joined before its own shorter step ends", async () => {
+    const [own, service] = [randomUUID(), randomUUID()];
+    await policy([user(people.you, 30)]);
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${own}, ${org}, ${project}, 'own', ${JSON.stringify([user(people.you, 1), user(people.sam, 30)])}::text::jsonb)`;
+    await client`INSERT INTO sre_services (id, organization_id, project_id, name, escalation_policy_id, escalation_policy_since) VALUES (${service}, ${org}, ${project}, 's', ${own}, now() - interval '1 hour')`;
+    await incident({ title: "First" });
+    await onCallTick();
+    await incident({ title: "Second", service });
+    await tickAfter(5);
+    expect(mails()).toHaveLength(1);
+    await tickAfter(42);
+    expect(mails().map(({ html }) => html.includes("Second"))).toEqual([false, true]);
+  });
+
+  it.each(["the earlier one is acknowledged", "someone escalates it"])("sends an email that joined as soon as %s", async (why) => {
+    await policy([user(people.you, 30), user(people.sam, 30)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(5);
+    expect(mails()).toHaveLength(1);
+    const address = (await client`SELECT email FROM "user" WHERE id = ${people.you}`)[0]!.email;
+    if (why.includes("acknowledged")) await acknowledge(first);
+    else expect(await escalateRun({ organizationId: org, projectId: project, userId: people.you }, second, 1)).toBe(true);
+    await onCallTick();
+    expect(mails().filter(({ to, html }) => to === address && html.includes("Second"))).toHaveLength(1);
+  });
+
   it("sends the first email at once and the later ones as one list, without the acknowledged ones", async () => {
     await policy([user(people.you, 30)]);
     await incident({ title: "First", severity: "sev2" });
