@@ -56,6 +56,7 @@ function PassSheet({ id, userId, onClose }: { id: string; userId: string | undef
               key={person.id}
               first={index === 0}
               title={person.name}
+              detail={person.emailOnly ? "Email only, no phone to wake them" : undefined}
               disabled={pass.isPending}
               onPress={() =>
                 pass.mutate({ action: "pass", userId: person.id }, {

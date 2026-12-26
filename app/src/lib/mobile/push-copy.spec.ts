@@ -39,7 +39,8 @@ it("rings the alarm only on the phone an urgent incident was escalated to", () =
   const page = { ...incident, event: "escalated" };
   const quiet = { ...device, quietHours: true };
   expect(buildPushMessage(quiet, page, night)).toMatchObject({ channelId: "page", sound: "page_alarm.wav", interruptionLevel: "time-sensitive", priority: "high" });
-  expect(buildPushMessage({ ...device, criticalAllowed: true }, page, noon)).toMatchObject({ sound: "page_alarm.wav", interruptionLevel: "critical" });
+  expect(buildPushMessage({ ...device, criticalAllowed: true, platform: "ios" }, page, noon)).toMatchObject({ sound: { critical: true, name: "page_alarm.wav", volume: 1 }, interruptionLevel: "critical" });
+  expect(buildPushMessage({ ...device, criticalAllowed: true, platform: "android" }, page, noon)).toMatchObject({ sound: "page_alarm.wav" });
   for (const event of ["created", "reopened", "unacknowledged", "assigned"]) expect(buildPushMessage(device, { ...incident, event }, noon)).toMatchObject({ channelId: "urgent", sound: "default" });
 });
 

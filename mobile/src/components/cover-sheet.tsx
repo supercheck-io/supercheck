@@ -51,7 +51,7 @@ export function CoverSheet({ schedule, shift, day, userId, onClose }: Props) {
   return (
     <Sheet
       title={mine ? "Hand over" : shift.person ? `Take over from ${shift.person.name}` : "Take this time"}
-      text={`${schedule.name}, ${shiftRange({ startsAt: span.startsAt.toISOString(), endsAt: span.endsAt.toISOString() })}.${mine ? ` They are told ${now ? "now" : "when it starts"}.` : ""}`}
+      text={`${schedule.name}, ${shiftRange({ startsAt: span.startsAt.toISOString(), endsAt: span.endsAt.toISOString() })}.${mine ? " They get a message about it." : ""}`}
       onClose={onClose}
     >
       {spans.length > 1 ? (
@@ -75,7 +75,7 @@ export function CoverSheet({ schedule, shift, day, userId, onClose }: Props) {
           {others.length ? (
             <List>
               {others.map((other, index) => (
-                <Row key={other.id} first={index === 0} title={other.name} selected={other.id === person?.id} right={other.id === person?.id ? <Check size={20} color={colors.text} /> : null} onPress={() => setPerson(other)} />
+                <Row key={other.id} first={index === 0} title={other.name} detail={other.emailOnly ? "Email only, no phone to wake them" : undefined} selected={other.id === person?.id} right={other.id === person?.id ? <Check size={20} color={colors.text} /> : null} onPress={() => setPerson(other)} />
               ))}
             </List>
           ) : null}

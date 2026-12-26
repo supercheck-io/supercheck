@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, IconButton, Txt } from "@/components/ui";
 import { errorText } from "@/lib/api";
@@ -30,6 +31,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
   const [page, setPage] = useState(0);
   const [picked, setPicked] = useState<Date | null>(null);
   const [covering, setCovering] = useState<CalendarShift | null>(null);
+  const [removing, setRemoving] = useState<CalendarShift | null>(null);
   const cover = useCover(projectId, schedule.id);
   const days = twoWeeks(today, page);
   const query = useCalendar(projectId, schedule.id, days[0]!.start, days[13]!.end);
@@ -134,8 +136,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
               {!canCover || over(shift) || current.end.getTime() <= now ? null : shift.coverId ? (
                 <Button
                   label="Remove cover"
-                  busy={cover.isPending}
-                  onPress={() => cover.mutate({ remove: shift.coverId! }, { onSuccess: () => toast.done("Cover removed"), onError: toast.failed })}
+                  onPress={() => setRemoving(shift)}
                   style={styles.action}
                 />
               ) : (
@@ -147,6 +148,21 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
         {current.end.getTime() <= now ? <Txt kind="small" color="mutedText">Past days follow the current rotation, so they can differ from who was alerted.</Txt> : null}
       </View>
       <Txt kind="small" color="mutedText">{`Times are in your time zone, ${zone}.${zone === schedule.timezone ? "" : ` The schedule uses ${schedule.timezone}.`}`}</Txt>
+      {removing ? (
+        <Sheet
+          title={removing.person?.id === userId ? "Remove your cover?" : `Remove cover by ${removing.person?.name ?? "this person"}?`}
+          text={`${shiftRange(removing)}. The rotation, or other cover, applies again for this time.`}
+          onClose={() => setRemoving(null)}
+        >
+          <Button
+            danger
+            label="Remove cover"
+            busy={cover.isPending}
+            onPress={() => cover.mutate({ remove: removing.coverId! }, { onSuccess: () => { toast.done("Cover removed"); setRemoving(null); }, onError: toast.failed })}
+          />
+          <Button label="Keep it" onPress={() => setRemoving(null)} />
+        </Sheet>
+      ) : null}
       {covering && userId ? (
         <CoverSheet
           schedule={{ id: schedule.id, name: schedule.name, projectId }}

@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
-import { member, mobileAlerts, mobileDeliveries, mobileDevices, projects, session, sreIncidents, user } from "@/db/schema";
+import { member, mobileAlerts, mobileDeliveries, mobileDevices, onCallDeliveries, projects, session, sreIncidents, user } from "@/db/schema";
 import { isIncidentPagingSuppressed } from "@/lib/maintenance/predicate";
 import { incidentsToPage, stepStillRuns } from "@/lib/on-call/still-needed";
-import { alertLine, buildPushMessage, deviceWants, isUrgent, type AlertContent, type AlertDevice } from "@/lib/mobile/push-copy";
+import { alertLine, buildOnCallNotice, buildPushMessage, deviceWants, isUrgent, type AlertContent, type AlertDevice } from "@/lib/mobile/push-copy";
 import { getPushReceipts, MESSAGES_PER_REQUEST, pushTokenHash, sendPushMessages, UNREACHABLE } from "@/lib/mobile/push-client";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
+import { reportProblem } from "@/lib/sentry-lazy";
 import { db } from "@/utils/db";
 
 /** An incident event as it waits in the queue: ids only, no text and no push tokens. */
@@ -25,7 +26,7 @@ export type IncidentPush = {
 };
 
 /** Which phone a ticket went to, for the receipt check later. */
-export type SentTicket = { ticketId: string; deviceId: string; tokenHash: string };
+export type SentTicket = { ticketId: string; deviceId: string; tokenHash: string; /** Set for an on-call test or shift notice, which has no row in the Alerts list. */ onCallId?: string };
 
 /** A notice about the phone itself: nothing to acknowledge or open. */
 const NO_TARGET = { categoryId: undefined };
@@ -174,8 +175,28 @@ export async function checkReceipts(tickets: SentTicket[]) {
     return receipt.gone;
   });
   await forgetTokens(gone);
-  if (failures.size) console.warn("Some mobile alerts were not delivered:", [...failures].join(", "));
+  if (failures.size) {
+    console.warn("Some mobile alerts were not delivered:", [...failures].join(", "));
+    // A wrong push certificate looks like this: every page looks sent and no phone rings.
+    reportProblem("Mobile alerts were not delivered", ["mobile-push-undelivered", ...[...failures].sort()], { codes: [...failures].sort().join(", ") });
+  }
+  await markUndelivered(tickets, new Set([...receipts].flatMap(([id, receipt]) => (receipt.ok ? [] : [id]))));
   return [...receipts.keys()];
+}
+
+/** The page log must not say "sent" for a page or notice that reached none of the person's phones. */
+async function markUndelivered(tickets: SentTicket[], failed: Set<string>) {
+  if (!failed.size) return;
+  const notices = Map.groupBy(tickets.filter((ticket) => ticket.onCallId), (ticket) => ticket.onCallId!);
+  const lost = [...notices].flatMap(([id, sent]) => (sent.every((ticket) => failed.has(ticket.ticketId)) ? [id] : []));
+  // shortcut: phones checked in different rounds are not added up, then the page stays "sent"; keep each receipt's result when that matters.
+  const pages = await db.select({ key: mobileAlerts.dedupeKey }).from(mobileDeliveries)
+    .innerJoin(mobileAlerts, eq(mobileAlerts.id, mobileDeliveries.alertId))
+    .where(sql`${mobileAlerts.dedupeKey} LIKE 'on-call:%' AND ${mobileDeliveries.alertId} IN (SELECT f.alert_id FROM mobile_deliveries f WHERE ${inArray(sql`f.ticket_id`, [...failed])})`)
+    .groupBy(mobileAlerts.id, mobileAlerts.dedupeKey)
+    .having(sql`bool_and(coalesce(${inArray(mobileDeliveries.ticketId, [...failed])}, false))`);
+  lost.push(...pages.map((row) => row.key.slice("on-call:".length)));
+  if (lost.length) await db.update(onCallDeliveries).set({ status: "failed" }).where(and(inArray(onCallDeliveries.id, lost), eq(onCallDeliveries.method, "push"), eq(onCallDeliveries.status, "sent")));
 }
 
 const EVENT_BODY: Record<string, string> = {
@@ -328,14 +349,16 @@ export async function sendSignOutWarnings(phones: { device: AlertDevice & { push
   return sent;
 }
 
-/** A test alert to one phone, sent as an urgent one so the person hears what an outage sounds like. */
-export async function sendTestPush(device: AlertDevice & { pushToken: string }, now = new Date()): Promise<SentTicket | "gone" | "failed"> {
+/** A test alert to one phone, sent as an urgent one so the person hears what an outage sounds like. `alarm`: as an on-call page, with its long sound. */
+export async function sendTestPush(device: AlertDevice & { pushToken: string }, now = new Date(), alarm = false): Promise<SentTicket | "gone" | "failed"> {
   const message = buildPushMessage(
     { ...device, hideDetails: false },
     { kind: "incident", event: "test", projectId: "", targetId: "", title: "Test alert", body: "This is how Supercheck reaches you when something breaks.", severity: "sev1" },
     now,
   );
-  const [ticket] = await sendPushMessages([{ ...message, ...NO_TARGET, data: { kind: "test" }, collapseId: "test", tag: "test", threadId: "test" }]);
+  const [ticket] = await sendPushMessages([alarm
+    ? buildOnCallNotice(device, { id: "test", projectId: "", title: "Test of the on-call alarm", body: "This is how a page sounds while you are on call. There is nothing to do.", sound: "page" }, now)
+    : { ...message, ...NO_TARGET, data: { kind: "test" }, collapseId: "test", tag: "test", threadId: "test" }]);
   const phone = { deviceId: device.id, tokenHash: pushTokenHash(device.pushToken) };
   if (ticket.ok) {
     await db.update(mobileDevices).set({ lastPushAt: now }).where(eq(mobileDevices.id, device.id));

@@ -6,7 +6,7 @@ import { scheduleReceiptCheck } from "@/lib/mobile/push-queue";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { checkAdminRateLimit } from "@/lib/session-security";
 
-/** Sends a test alert to the phone that asks for it, with its own sound and quiet settings. */
+/** Sends a test alert to the phone that asks for it, with its own sound and quiet settings. `alarm`: sounds like an on-call page. */
 export async function POST(request: Request) {
   try {
     const originError = requireSessionSameOrigin(request);
@@ -18,7 +18,8 @@ export async function POST(request: Request) {
     const limit = await checkAdminRateLimit(current.user.id, "mobile_test_alert", 5, 5 * 60 * 1000);
     if (!limit.allowed) return NextResponse.json({ error: "Too many test alerts. Wait a few minutes." }, { status: 429 });
 
-    const result = await sendTestPush({ ...current.device, pushToken });
+    const body = (await request.json().catch(() => null)) as { alarm?: unknown } | null;
+    const result = await sendTestPush({ ...current.device, pushToken }, new Date(), body?.alarm === true);
     if (result === "gone") return NextResponse.json({ error: "This phone's notifications were reset. Open the app again, then retry.", code: "NO_PUSH_TOKEN" }, { status: 409 });
     if (result === "failed") return NextResponse.json({ error: "The test alert could not be delivered. Try again later." }, { status: 502 });
     await scheduleReceiptCheck([result]);

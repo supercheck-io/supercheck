@@ -37,7 +37,7 @@ export async function listPage(userId: string, dedupeKey: string, alert: AlertCo
 }
 
 /** True when a phone took it, false when none is left that can. Throws when trying again may help. */
-export async function sendToPhones(phones: Phone[], build: (phone: Phone) => PushMessage, alertId?: string): Promise<boolean> {
+export async function sendToPhones(phones: Phone[], build: (phone: Phone) => PushMessage, about: { alertId?: string; onCallId?: string } = {}): Promise<boolean> {
   if (!phones.length) return false;
   const tickets = await sendPushMessages(phones.map(build));
   const accepted: SentTicket[] = [];
@@ -57,6 +57,11 @@ export async function sendToPhones(phones: Phone[], build: (phone: Phone) => Pus
   }
   const now = new Date();
   await db.update(mobileDevices).set({ lastPushAt: now }).where(inArray(mobileDevices.id, accepted.map((row) => row.deviceId)));
+  const { alertId, onCallId } = about;
+  if (onCallId) {
+    const { scheduleReceiptCheck } = await import("@/lib/mobile/push-queue");
+    await scheduleReceiptCheck(accepted.map((row) => ({ ...row, onCallId })));
+  }
   if (alertId) {
     // The newest ticket of each phone: its receipt says whether the phone is still there.
     await db.insert(mobileDeliveries).values(accepted.map((row) => ({ alertId, ...row, sentAt: now })))

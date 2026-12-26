@@ -125,7 +125,7 @@ export const useCalendar = (projectId: string, id: string, from: Date, to: Date)
 export const useOnCallPeople = (projectId: string | undefined) =>
   useQuery({
     queryKey: ["on-call", "people", projectId],
-    queryFn: ({ signal }) => api<{ people: (Person & { inProject: boolean })[] }>("/api/on-call/people", { projectId, signal }),
+    queryFn: ({ signal }) => api<{ people: (Person & { inProject: boolean; emailOnly?: boolean })[] }>("/api/on-call/people", { projectId, signal }),
     select: ({ people }) => ({ people: people.filter((person) => person.inProject) }),
     enabled: Boolean(projectId),
   });

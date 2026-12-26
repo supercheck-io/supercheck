@@ -42,12 +42,12 @@ export default function SettingsScreen() {
   const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
 
   const test = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (alarm: boolean) => {
       // The server may have dropped this phone since the app last asked.
       await registerDevice();
-      return api("/api/mobile/device/test", { method: "POST" });
+      return api("/api/mobile/device/test", { method: "POST", ...(alarm ? { body: { alarm } } : {}) });
     },
-    onSuccess: () => toast.done("Test alert sent"),
+    onSuccess: (_, alarm) => toast.done(alarm ? "Test alarm sent" : "Test alert sent"),
     onError: toast.failed,
   });
   const signOut = useMutation({
@@ -82,7 +82,8 @@ export default function SettingsScreen() {
           <List>
             {health ? <Row first title={health.title} detail={health.text} lines={4} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
             {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} onPress={() => void fix()} /> : null}
-            <Row first={!health} title="Send a test alert" detail={test.isPending ? "Sending…" : "Arrives in a few seconds"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate()} />
+            <Row first={!health} title="Send a test alert" detail={test.isPending && !test.variables ? "Sending…" : "Arrives in a few seconds"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(false)} />
+            {onCall?.schedules.length ? <Row title="Test the on-call alarm" detail={test.isPending && test.variables ? "Sending…" : "Plays the long alarm of a real page"} left={<PhoneCall size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(true)} /> : null}
             <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
           </List>
 
@@ -135,8 +136,9 @@ export default function SettingsScreen() {
       {sheet === "quiet" && device ? <QuietHoursSheet start={device.quietStart} end={device.quietEnd} onSave={save} onClose={() => setSheet(null)} /> : null}
       {sheet === "sign-out" ? (
         <Sheet title={shift ? "Sign out while on call?" : "Sign out?"} text={shift ? `You are on call for ${shift.schedule.name}${shift.endsAt ? ` until ${shiftTime(shift.endsAt)}` : ""}. This phone will not ring until you sign in again.` : "This phone stops getting alerts until you sign in again."} onClose={() => setSheet(null)}>
-          <Button primary label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />
-          <Button label="Stay signed in" onPress={() => setSheet(null)} />
+          {shift ? <Button primary label="Stay signed in" onPress={() => setSheet(null)} /> : null}
+          <Button primary={!shift} danger={Boolean(shift)} label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />
+          {shift ? null : <Button label="Stay signed in" onPress={() => setSheet(null)} />}
         </Sheet>
       ) : null}
       {sheet === "delete" ? (

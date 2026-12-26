@@ -548,6 +548,9 @@ describe("On-call on the phone", () => {
     serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
     await show(<ScheduleScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Remove cover" }));
+    expect(await screen.findByText(/The rotation, or other cover, applies again/)).toBeTruthy();
+    expect(sent).toEqual([]);
+    await fireEvent.press(screen.getAllByRole("button", { name: "Remove cover" }).at(-1)!);
     await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/api/on-call/schedules/s1/covers/c1", body: undefined }]));
   });
 

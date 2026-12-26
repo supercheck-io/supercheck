@@ -6,6 +6,8 @@ export const MESSAGES_PER_REQUEST = 100;
 const RECEIPTS_PER_REQUEST = 1000;
 const TIMEOUT_MS = 15_000;
 
+type AlertSound = "default" | "page_alarm.wav";
+
 /** The fields of an Expo push message this server uses. */
 export type PushMessage = {
   to: string;
@@ -16,7 +18,7 @@ export type PushMessage = {
   ttl: number;
   priority: "high" | "normal";
   /** The alarm is a file in the app. Android takes the sound from the channel instead. */
-  sound?: "default" | "page_alarm.wav";
+  sound?: AlertSound | { critical: true; name: AlertSound; volume: number };
   interruptionLevel: "critical" | "time-sensitive" | "active" | "passive";
   /** Android; the app creates these channels. An unknown channel would hide the notification. */
   channelId: "page" | "urgent" | "alerts" | "quiet";

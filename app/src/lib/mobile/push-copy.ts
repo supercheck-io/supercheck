@@ -70,6 +70,8 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
   // The long alarm is for the one person asked to take it. Everyone else hears an urgent alert.
   const page = onCall || (breaksThrough && alert.event === "escalated");
   const id = `${alert.kind}-${alert.targetId}`;
+  const critical = breaksThrough && device.criticalAllowed;
+  const name = page ? "page_alarm.wav" : "default";
   return {
     to: device.pushToken,
     title: device.hideDetails ? HIDDEN[alert.kind] : alertLine(alert.title, TITLE_MAX),
@@ -77,8 +79,9 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     data: { kind: alert.kind, targetId: alert.targetId, projectId: alert.projectId },
     ttl: urgent ? 3600 : 4 * 3600,
     priority: quiet ? "normal" : "high",
-    ...(quiet ? {} : { sound: page ? ("page_alarm.wav" as const) : ("default" as const) }),
-    interruptionLevel: quiet ? "passive" : breaksThrough ? (device.criticalAllowed ? "critical" : "time-sensitive") : "active",
+    // An iPhone mutes a critical alert like any other unless its sound is marked critical too.
+    ...(quiet ? {} : { sound: critical && device.platform === "ios" ? { critical, name, volume: 1 } : name }),
+    interruptionLevel: quiet ? "passive" : breaksThrough ? (critical ? "critical" : "time-sensitive") : "active",
     channelId: quiet ? "quiet" : page ? "page" : breaksThrough ? "urgent" : "alerts",
     ...(alert.kind === "incident" ? { categoryId: "incident" as const } : {}),
     collapseId: id,
