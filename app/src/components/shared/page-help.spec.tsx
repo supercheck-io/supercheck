@@ -28,8 +28,9 @@ describe("PageHelp", () => {
     const trigger = screen.getByRole("button", { name: "About monitors" });
     trigger.focus();
     expect(trigger).toHaveFocus();
-    // A native button activates on Enter/Space; jsdom does not run that default, so fire the click it produces.
-    fireEvent.keyDown(trigger, { key: "Enter" });
+    // jsdom does not turn Enter into a click: check that it is a real button and nothing cancels the key, then click.
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true);
     fireEvent.click(trigger);
     expect(screen.getByRole("dialog", { name: "About monitors" })).toBeInTheDocument();
   });
