@@ -12,6 +12,7 @@ import {
 } from "@/actions/sre-services";
 import type { SreOnboardingStatus } from "@/actions/sre-onboarding";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ServiceFormDialog } from "@/components/sre/services/service-form-dialog";
 import { ServiceMap } from "@/components/sre/services/service-map";
@@ -203,7 +204,8 @@ export function ServiceCatalog({
         title="Services"
         icon={NAV.services.icon}
         tone={NAV.services.tone}
-        description="Group monitors and jobs by the service they check, so investigations know what is related."
+        description="The parts of your product, so incidents show what is affected"
+        titleAdornment={<PageHelp page="services" />}
         actions={
           services.length > 0 ? (
             <>
@@ -240,7 +242,7 @@ export function ServiceCatalog({
           description={
             permissions.canCreate
               ? "Add a service, then link its monitors and dependencies to give incidents useful context."
-              : "No services have been added to this project yet. Ask a project editor or administrator to add one."
+              : "Services are the parts of your product, so incidents show what is affected. Ask a project editor or administrator to add one."
           }
           icon={<Boxes className="h-10 w-10" />}
           action={

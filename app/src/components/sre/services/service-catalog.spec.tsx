@@ -209,11 +209,18 @@ describe("ServiceCatalog", () => {
     render(<ServiceCatalog initialServices={[service]} loadError={null} />);
     expect(screen.queryByRole("columnheader", { name: /Service ID/ })).toBeNull();
     expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent("Title");
-    expect(screen.getByText(/Group monitors and jobs by the service they check/)).toBeInTheDocument();
+    expect(screen.getByText("The parts of your product, so incidents show what is affected")).toBeInTheDocument();
     const trigger = screen.getAllByRole("button").find((b) => b.getAttribute("aria-haspopup") === "menu" && b.closest("tr"))!;
     fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy ID" }));
     expect(writeText).toHaveBeenCalledWith(service.id);
+  });
+
+  it("says what services are and who can add one without the button", () => {
+    render(<ServiceCatalog initialServices={[]} loadError={null} />);
+    expect(screen.getByText(/Services are the parts of your product/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add service" })).not.toBeInTheDocument();
   });
 
   it("defaults to read-only controls", () => {

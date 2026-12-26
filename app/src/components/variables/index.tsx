@@ -12,6 +12,7 @@ import { Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { NAV } from "@/lib/nav-areas";
 import { VariableDialog } from "./variable-dialog";
@@ -280,8 +281,12 @@ export default function Variables() {
         title="Variables"
         icon={NAV.variables.icon}
         tone={NAV.variables.tone}
-        titleAdornment={<VariablesHelp />}
-        description="Manage configuration values, secrets and file datasets"
+        titleAdornment={
+          <PageHelp page="variables">
+            <VariablesHelp />
+          </PageHelp>
+        }
+        description="Values and secrets your tests and monitors can use"
         actions={isEmpty ? undefined : addButton}
       />
       {isEmpty ? (
@@ -291,10 +296,10 @@ export default function Variables() {
           description={
             canAdd
               ? "Add a variable, secret or file to use in your Playwright and k6 scripts."
-              : "No variables have been added to this project yet. Ask a project editor or administrator to add one."
+              : "Variables hold values and secrets your tests and monitors use. Ask a project editor or administrator to add one."
           }
           icon={<NAV.variables.icon className="h-10 w-10" />}
-          action={addButton}
+          action={canAdd ? addButton : undefined}
         />
       ) : (
         <DataTable
