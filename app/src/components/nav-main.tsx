@@ -6,8 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { prefetchSidebarRoute } from "@/lib/prefetch-utils";
-import { AREA_ACTIVE_ICON } from "@/lib/nav-areas";
-import type { AreaTone, NavTone } from "@/components/ui/icon-chip";
+import { GROUP_ACTIVE_ICON } from "@/lib/nav-areas";
 
 import {
   Collapsible,
@@ -64,16 +63,6 @@ function HoverPrefetchLink({
   );
 }
 
-// The current page's icon takes its group's area colour (DESIGN.md); other groups stay neutral.
-// Settings has no entry: its items keep the neutral sidebar active style.
-// Check and More mix areas, so their items carry their own NAV tone.
-const GROUP_TONE: Partial<Record<string, AreaTone>> = {
-  Respond: "respond",
-  Communicate: "communicate",
-};
-
-const activeIcon = (tone?: NavTone) => (tone ? AREA_ACTIVE_ICON[tone] : undefined);
-
 /** True for the item's own page and its sub-pages ("/" matches the dashboard only). */
 export function isCurrentRoute(pathname: string, url: string): boolean {
   if (url === "/") return pathname === "/";
@@ -94,8 +83,6 @@ export type MenuItem = {
   url: string;
   icon?: IconComponent;
   isActive?: boolean;
-  /** Overrides the group's area colour for this item (e.g. Copilot is AI). */
-  tone?: NavTone;
   /** Muted text after the label (setup progress, release version). */
   badge?: string;
   /** Live count: "alert" is a red dot and number (down, open), "active" a spinner and number (runs). */
@@ -173,7 +160,7 @@ export function NavMain({
                   tooltip={item.count && item.count.value > 0 ? `${item.title}: ${item.count.label}` : item.title}
                   asChild
                   isActive={!item.url.startsWith("http") && isCurrentRoute(pathname, item.url)}
-                  className={activeIcon(item.tone ?? GROUP_TONE[groupLabel])}
+                  className={GROUP_ACTIVE_ICON[groupLabel]}
                 >
                   {item.url.startsWith("http") ? (
                     <a

@@ -246,7 +246,7 @@ export function CreatePageContent({
           icon: (
             <NAV.services.icon
               size={20}
-              className={typeText("sre", "service")}
+              className={AREA_TEXT[NAV.services.tone]}
             />
           ),
           title: "Service",
@@ -259,7 +259,7 @@ export function CreatePageContent({
           icon: (
             <NAV.integrations.icon
               size={20}
-              className={typeText("sre", "integration")}
+              className={AREA_TEXT[NAV.integrations.tone]}
             />
           ),
           title: "Integration",
@@ -272,7 +272,7 @@ export function CreatePageContent({
           icon: (
             <NAV.privateAgents.icon
               size={20}
-              className={typeText("sre", "privateAgent")}
+              className={AREA_TEXT[NAV.privateAgents.tone]}
             />
           ),
           title: "Private Agent",

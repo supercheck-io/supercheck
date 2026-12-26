@@ -67,8 +67,9 @@ import {
   type StatusPagesResponse,
 } from "@/hooks/use-status-pages";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
-import { NAV } from "@/lib/nav-areas";
+import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { cn } from "@/lib/utils";
 
 // GET /api/status-pages returns at most this many rows and the list has no pagination.
 const STATUS_PAGES_LIST_CAP = 100;
@@ -466,7 +467,7 @@ export default function StatusPagesList() {
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-primary/10 flex-shrink-0">
-                          <Tally4 className="h-5 w-5 text-success" />
+                          <Tally4 className={cn("h-5 w-5", AREA_TEXT[NAV.statusPages.tone])} />
                         </div>
                         <div className="min-w-0 flex-1">
                           {/* Two lines before clipping: long names were cut to a few characters next to the badge. */}
