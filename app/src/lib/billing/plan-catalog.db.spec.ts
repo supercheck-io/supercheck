@@ -60,8 +60,40 @@ describe.each(["plus", "pro"] as const)("%s catalog matches the migrated rows", 
   });
 });
 
+describe("0115 Pro member limit", () => {
+  const migrate = () => client.unsafe(readFileSync(path.join(__dirname, "../../db/migrations/0115_pro_member_limit.sql"), "utf8"));
+  const members = async (plan: "plus" | "pro") =>
+    (await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, plan)))[0].maxTeamMembers;
+  afterEach(async () => {
+    await client`UPDATE plan_limits SET max_team_members = 10, max_projects = 50 WHERE plan = 'pro'`;
+    await client`UPDATE overage_pricing SET playwright_minute_price_cents = 0.5 WHERE plan = 'pro'`;
+  });
+
+  it("moves a stock Pro row to the catalog value, also when run twice, and leaves Plus alone", async () => {
+    await client`UPDATE plan_limits SET max_team_members = 25 WHERE plan = 'pro'`;
+    await migrate();
+    await migrate();
+    expect(await members("pro")).toBe(catalog.pro.limits.maxTeamMembers);
+    expect(await members("plus")).toBe(catalog.plus.limits.maxTeamMembers);
+  });
+
+  it("keeps a custom contract", async () => {
+    await client`UPDATE plan_limits SET max_team_members = 25, max_projects = 80 WHERE plan = 'pro'`;
+    await migrate();
+    expect(await members("pro")).toBe(25);
+    await client`UPDATE plan_limits SET max_projects = 50 WHERE plan = 'pro'`;
+    await client`UPDATE overage_pricing SET playwright_minute_price_cents = 0.4 WHERE plan = 'pro'`;
+    await migrate();
+    expect(await members("pro")).toBe(25);
+    await client`UPDATE overage_pricing SET playwright_minute_price_cents = 0.5 WHERE plan = 'pro'`;
+    await client`UPDATE plan_limits SET max_team_members = 40 WHERE plan = 'pro'`;
+    await migrate();
+    expect(await members("pro")).toBe(40);
+  });
+});
+
 it("0098 corrects historical organization limits and AI credit rates", async () => {
-  await client`UPDATE plan_limits SET max_organizations = CASE plan WHEN 'plus' THEN 2 ELSE 10 END WHERE plan IN ('plus', 'pro')`;
+  await client`UPDATE plan_limits SET max_organizations = CASE plan WHEN 'plus' THEN 2 ELSE 10 END, max_team_members = CASE plan WHEN 'plus' THEN 5 ELSE 25 END WHERE plan IN ('plus', 'pro')`;
   await client`UPDATE overage_pricing SET ai_credit_price_cents = CASE plan WHEN 'plus' THEN 5 ELSE 3 END WHERE plan IN ('plus', 'pro')`;
   const sql = readFileSync(path.join(__dirname, "../../db/migrations/0098_stale_plan_values.sql"), "utf8");
   for (const statement of sql.split("--> statement-breakpoint")) await client.unsafe(statement);

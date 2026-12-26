@@ -48,7 +48,7 @@
       "defaultSpendingLimitCents": 30000,
       "runningCapacity": 10,
       "queuedCapacity": 100,
-      "maxTeamMembers": 25,
+      "maxTeamMembers": 10,
       "maxOrganizations": 1,
       "maxProjects": 50,
       "maxStatusPages": 20,
