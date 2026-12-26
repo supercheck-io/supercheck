@@ -20,6 +20,7 @@ jest.mock("@/hooks/use-app-config", () => ({
   useAppConfig: () => ({ isCloudHosted: true }),
 }));
 const mockRefetchDetails = jest.fn();
+let mockDialogProps: { onSubmit: (data: object) => Promise<unknown> };
 const loadedOrgDetails = { details: { id: "org-1", name: "Test organization" }, isLoading: false, error: null, refetch: mockRefetchDetails };
 let mockOrgDetails: Omit<typeof loadedOrgDetails, "details" | "error"> & { details: { id: string; name: string } | null; error: Error | null } = loadedOrgDetails;
 const loadedOrgMembers = {
@@ -69,7 +70,10 @@ jest.mock("@/components/org-admin/subscription-tab", () => ({
   SubscriptionTab: () => null,
 }));
 jest.mock("@/components/members/MemberAccessDialog", () => ({
-  MemberAccessDialog: ({ open }: { open: boolean }) => (open ? <p>Invitation dialog</p> : null),
+  MemberAccessDialog: (props: { open: boolean }) => {
+    mockDialogProps = props as unknown as typeof mockDialogProps;
+    return props.open ? <p>Invitation dialog</p> : null;
+  },
 }));
 jest.mock("@/components/sre/private-agents/private-agents-admin-view", () => ({
   PrivateAgentsAdminView: () => null,
@@ -298,3 +302,16 @@ it.each([["members", "Members table"], ["projects", "Projects table"]])(
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   },
 );
+
+it("tells the invite dialog what the server answered for an address", async () => {
+  mockSearchParams = new URLSearchParams("tab=members");
+  renderPage();
+  await screen.findByText("Members table");
+  const answer = (status: number, body: object, headers = new Headers()) =>
+    mockFetch.mockResolvedValueOnce({ status, headers, json: async () => body });
+
+  answer(429, { error: "Rate limit exceeded." }, new Headers({ "Retry-After": "120" }));
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toEqual({ error: "Rate limit exceeded.", status: 429, retryAfter: 120 });
+  answer(200, { success: true, data: { emailSent: false, inviteLink: "https://app.example.com/invite/1" } });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toEqual({ inviteLink: "https://app.example.com/invite/1" });
+});

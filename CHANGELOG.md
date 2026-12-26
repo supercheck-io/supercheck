@@ -10,6 +10,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
+- **Inviting several people.** **Invite Member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can opt out of setup reminders and tips.
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.

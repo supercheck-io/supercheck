@@ -21,6 +21,7 @@ export interface AppConfig {
   setup?: SetupFeatures;
   showCommunityLinks: boolean;
   limits: {
+    maxInvitationsPerHour?: number;
     maxJobNotificationChannels: number;
     maxMonitorNotificationChannels: number;
     recentMonitorResultsLimit?: number;

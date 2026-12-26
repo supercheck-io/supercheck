@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -23,12 +23,20 @@ import {
   Loader2,
   FolderOpen,
   CheckCircle2,
+  XCircle,
+  TriangleAlert,
+  MinusCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { FormInput } from "@/components/ui/form-input";
+import { Textarea } from "@/components/ui/textarea";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { CopyButton } from "@/components/ui/copy-button";
+import { dollars, plusUpgradeHint } from "@/components/billing/member-seats";
+import catalog from "@/lib/billing/plan-catalog.json";
 import { UserAvatar } from "@/components/ui/user-cell";
 import {
   inviteMemberSchema,
+  parseInviteEmails,
   updateMemberSchema,
 } from "@/lib/validations/member";
 import { z } from "zod";
@@ -49,6 +57,45 @@ interface MemberData {
   selectedProjects: string[];
 }
 
+/** Seats as the server counts them: members plus unanswered invitations. */
+export interface InviteSeats {
+  plan: string | null;
+  current: number;
+  limit: number;
+  extraMemberPriceCents: number;
+}
+
+/** What the invite or update request answered. A refused invitation has `error`; a thrown error also counts as refused. */
+export interface MemberSubmitResult {
+  successMessage?: string;
+  error?: string;
+  status?: number;
+  /** Seconds until the server accepts another invitation. */
+  retryAfter?: number;
+  /** Set when the invitation exists but its email could not be sent. */
+  inviteLink?: string;
+}
+
+interface InviteResult {
+  email: string;
+  state: "sent" | "unmailed" | "failed" | "skipped";
+  message: string;
+  inviteLink?: string;
+}
+
+// An unsent email's link is shown nowhere else, so it survives the next send and a reopen.
+const keptLinks = (results: InviteResult[]) => results.filter((r) => r.state === "unmailed");
+
+// After these, the rest of the batch would be refused too.
+const STOP_STATUSES = new Set([401, 403, 429, 503]);
+
+const resultIcons = {
+  sent: { icon: CheckCircle2, color: "text-success" },
+  unmailed: { icon: TriangleAlert, color: "text-warning" },
+  failed: { icon: XCircle, color: "text-destructive" },
+  skipped: { icon: MinusCircle, color: "text-muted-foreground" },
+};
+
 interface MemberAccessDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -57,7 +104,10 @@ interface MemberAccessDialogProps {
   projects: Project[];
   onSubmit: (
     memberData: MemberData
-  ) => Promise<{ successMessage?: string } | void>;
+  ) => Promise<MemberSubmitResult | void>;
+  /** Invite mode. Omit where there is no seat limit; `null` when the count cannot be read. */
+  seats?: InviteSeats | null;
+  maxPerBatch?: number;
   isLoading?: boolean;
   isCloudMode?: boolean;
   // Server only lets org owners assign org_admin.
@@ -147,6 +197,8 @@ export function MemberAccessDialog({
   isLoading = false,
   isCloudMode = true,
   actorRole,
+  seats,
+  maxPerBatch = 10,
 }: MemberAccessDialogProps) {
   const accessLevels = allAccessLevels.filter(
     (l) => l.role !== "org_admin" || actorRole === "org_owner"
@@ -156,6 +208,18 @@ export function MemberAccessDialog({
     role: "project_editor",
     selectedProjects: [],
   });
+
+  const [emailText, setEmailText] = useState("");
+  const [emailFocused, setEmailFocused] = useState(false);
+  const [results, setResults] = useState<InviteResult[]>([]);
+  const [stopReason, setStopReason] = useState("");
+  const [sending, setSending] = useState(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const { emails, invalid } = parseInviteEmails(emailText);
+
+  useEffect(() => {
+    if (results.length > 0) resultsRef.current?.focus();
+  }, [results]);
 
   const memberId = member?.id;
   const memberName = member?.name;
@@ -191,6 +255,9 @@ export function MemberAccessDialog({
         role: "project_editor",
         selectedProjects: [],
       });
+      setEmailText("");
+      setResults(keptLinks);
+      setStopReason("");
     }, 0);
 
     return () => window.clearTimeout(timer);
@@ -240,26 +307,64 @@ export function MemberAccessDialog({
     }));
   };
 
-  const handleSubmit = async () => {
-    const trimmedEmail = formData.email.trim();
+  const sendInvitations = async () => {
+    if (emails.length === 0 || invalid.length > 0) {
+      toast.error(emailText.trim() ? "Please enter a valid email address" : "Email is required");
+      return;
+    }
+    const checked = inviteMemberSchema.safeParse({ ...formData, email: emails[0] });
+    if (!checked.success) {
+      toast.error(checked.error.issues[0].message);
+      return;
+    }
 
-    // Note: Disposable email check removed - invitations go to trusted emails
-    // The inviter already trusts the email they're inviting
-
-    // Validate form data using appropriate schema
-    try {
-      if (mode === "invite") {
-        inviteMemberSchema.parse({
-          email: trimmedEmail,
-          role: formData.role,
-          selectedProjects: formData.selectedProjects,
-        });
-      } else {
-        updateMemberSchema.parse({
-          role: formData.role,
-          selectedProjects: formData.selectedProjects,
-        });
+    setSending(true);
+    const kept = keptLinks(results);
+    setResults(kept);
+    setStopReason("");
+    const done: InviteResult[] = [];
+    let stopped = "";
+    // One at a time through the single invite request, so every server check applies to each address.
+    for (const email of emails) {
+      if (stopped) {
+        done.push({ email, state: "skipped", message: "Not sent" });
+        continue;
       }
+      try {
+        const result = await onSubmit({ ...formData, email });
+        if (result?.error) {
+          const stops = result.status !== undefined && STOP_STATUSES.has(result.status);
+          // A stopping answer is about the whole batch: it is said once, under the list.
+          done.push(stops ? { email, state: "skipped", message: "Not sent" } : { email, state: "failed", message: result.error });
+          if (stops) {
+            const minutes = Math.ceil((result.retryAfter ?? 0) / 60);
+            stopped = result.status === 429 && minutes > 0
+              ? `${result.error} Try again in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
+              : result.error;
+          }
+        } else if (result?.inviteLink) {
+          done.push({ email, state: "unmailed", message: "Invited, but the email could not be sent. Share the link yourself.", inviteLink: result.inviteLink });
+        } else {
+          done.push({ email, state: "sent", message: "Invitation sent" });
+        }
+      } catch (error) {
+        console.error("Error inviting member:", error);
+        done.push({ email, state: "failed", message: "Failed to send invitation" });
+      }
+    }
+    setEmailText(done.filter((r) => r.state === "failed" || r.state === "skipped").map((r) => r.email).join("\n"));
+    setStopReason(stopped);
+    setResults([...kept.filter((k) => !done.some((d) => d.email === k.email && d.state === "unmailed")), ...done]);
+    setSending(false);
+  };
+
+  const handleSubmit = async () => {
+    if (mode === "invite") return sendInvitations();
+    try {
+      updateMemberSchema.parse({
+        role: formData.role,
+        selectedProjects: formData.selectedProjects,
+      });
     } catch (error) {
       if (error instanceof z.ZodError) {
         if (error.issues && error.issues.length > 0) {
@@ -272,47 +377,27 @@ export function MemberAccessDialog({
     }
 
     try {
-      const result = await onSubmit({
-        ...formData,
-        email: trimmedEmail,
-        selectedProjects: formData.selectedProjects,
-      });
-
+      const result = await onSubmit(formData);
       const selectedRoleLabel = accessLevels.find(
         (level) => level.role === formData.role
       )?.fullLabel;
-      const defaultSuccessMessage =
-        mode === "invite"
-          ? "Invitation sent successfully"
-          : selectedRoleLabel
-            ? `Member access updated to ${selectedRoleLabel}`
-            : "Member access updated successfully";
-
-      // Reset form for invite mode
-      if (mode === "invite") {
-        setFormData({
-          email: "",
-          role: "project_editor",
-          selectedProjects: [],
-        });
-      }
 
       onOpenChange(false);
-      toast.success(result?.successMessage ?? defaultSuccessMessage);
-    } catch (error) {
-      console.error(
-        `Error ${mode === "invite" ? "inviting" : "updating"} member:`,
-        error
+      toast.success(
+        result?.successMessage ??
+          (selectedRoleLabel
+            ? `Member access updated to ${selectedRoleLabel}`
+            : "Member access updated successfully")
       );
-      const errorMessage =
-        error instanceof Error
-          ? error.message
-          : mode === "invite"
-            ? "Failed to send invitation"
-            : "Failed to update member access";
-      toast.error(errorMessage);
+    } catch (error) {
+      console.error("Error updating member:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to update member access");
     }
   };
+
+  const overBatch = emails.length - maxPerBatch;
+  const freeSeats = seats ? Math.max(0, seats.limit - seats.current) : 0;
+  const overSeats = seats ? emails.length > freeSeats : false;
 
   const requiresProjectSelection = rolesRequiringProjectSelection.has(
     formData.role
@@ -320,7 +405,8 @@ export function MemberAccessDialog({
   const selectedRole = accessLevels.find((l) => l.role === formData.role);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    // Closing mid-batch would hide which invitations went out.
+    <Dialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange(next); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader className="space-y-3">
           <DialogTitle className="flex items-center gap-3">
@@ -335,7 +421,7 @@ export function MemberAccessDialog({
               </span>
               <p className="text-sm font-normal text-muted-foreground mt-0.5">
                 {mode === "invite"
-                  ? "Add a new member to your organization"
+                  ? "Add people to your organization"
                   : "Update member access and permissions"}
               </p>
             </div>
@@ -343,7 +429,35 @@ export function MemberAccessDialog({
         </DialogHeader>
 
         <div className="space-y-5 py-4 overflow-hidden">
-          {/* Email Input - only for invite mode */}
+          {mode === "invite" && results.length > 0 && (
+            <div ref={resultsRef} tabIndex={-1} role="status" className="space-y-2 outline-none">
+              <p className="text-sm font-medium">
+                {results.filter((r) => r.state === "sent" || r.state === "unmailed").length} of {results.length} invited
+              </p>
+              <ul className="divide-y rounded-lg border">
+                {results.map((result) => {
+                  const { icon: Icon, color } = resultIcons[result.state];
+                  return (
+                    <li key={`${result.state}:${result.email}`} className="flex items-start gap-2 p-2.5">
+                      <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", color)} aria-hidden />
+                      <div className="min-w-0 flex-1 text-sm">
+                        <p className="break-all font-medium">{result.email}</p>
+                        <p className="text-xs text-muted-foreground">{result.message}</p>
+                      </div>
+                      {result.inviteLink && <CopyButton value={result.inviteLink} className="h-6 w-6 opacity-100" aria-label={`Copy invite link for ${result.email}`} />}
+                    </li>
+                  );
+                })}
+              </ul>
+              {stopReason && (
+                <Alert variant="warning">
+                  <TriangleAlert />
+                  <AlertDescription>{stopReason}</AlertDescription>
+                </Alert>
+              )}
+            </div>
+          )}
+
           {mode === "invite" && (
             <div className="space-y-2">
               <Label
@@ -351,20 +465,68 @@ export function MemberAccessDialog({
                 className="text-sm font-medium flex items-center gap-2"
               >
                 <Mail className="h-4 w-4 text-muted-foreground" />
-                Email Address
+                Email addresses
               </Label>
-              <FormInput
+              <Textarea
                 id="email"
-                type="email"
-                value={formData.email}
-                onChange={(e) =>
-                  setFormData({ ...formData, email: e.target.value })
-                }
+                value={emailText}
+                onChange={(e) => setEmailText(e.target.value)}
+                onFocus={() => setEmailFocused(true)}
+                onBlur={() => setEmailFocused(false)}
                 placeholder="colleague@company.com"
-                maxLength={255}
-                showCharacterCount={false}
-                className="h-11"
+                rows={2}
+                className="max-h-32"
+                aria-describedby="email-help"
+                aria-invalid={!emailFocused && invalid.length > 0}
+                disabled={sending}
               />
+              <p id="email-help" className="text-xs text-muted-foreground">
+                Separate several addresses with commas, spaces or new lines. They all get the same access.
+              </p>
+              {!emailFocused && invalid.length > 0 && (
+                <p className="break-all text-xs text-destructive">
+                  Not an email address: {invalid.join(", ")}
+                </p>
+              )}
+              {seats === null && (
+                <p className="text-sm text-muted-foreground">
+                  Seat count unavailable. The member limit is still checked when you send.
+                </p>
+              )}
+              {seats && (
+                <p className="text-sm text-muted-foreground" aria-live="polite">
+                  {seats.current} of {seats.limit} seats used.
+                  {emails.length > 0 && ` This sends ${emails.length} ${emails.length === 1 ? "invitation" : "invitations"}.`}{" "}
+                  Viewers and pending invitations use a seat.
+                </p>
+              )}
+              {seats && overSeats && (
+                <Alert variant="warning">
+                  <TriangleAlert />
+                  <AlertDescription>
+                    <p>
+                      {freeSeats === 0 ? "No seats are free." : `Only ${freeSeats} ${freeSeats === 1 ? "seat is" : "seats are"} free.`}{" "}
+                      Invitations over the limit are refused.
+                    </p>
+                    {seats.plan === "pro" && (
+                      <p>
+                        {seats.current + emails.length > catalog.pro.maxTotalMembers
+                          ? `Need more than ${catalog.pro.maxTotalMembers} members? Contact us at hello@supercheck.io.`
+                          : `Extra members are ${dollars(seats.extraMemberPriceCents)} per member per month. The organization owner can add seats on the Subscription tab.`}
+                      </p>
+                    )}
+                    {seats.plan === "plus" && <p>{plusUpgradeHint(seats.limit)}</p>}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {overBatch > 0 && (
+                <Alert variant="error">
+                  <XCircle />
+                  <AlertDescription>
+                    You can send {maxPerBatch} invitations an hour. Remove {overBatch} {overBatch === 1 ? "address" : "addresses"} and send the rest later.
+                  </AlertDescription>
+                </Alert>
+              )}
             </div>
           )}
 
@@ -536,11 +698,11 @@ export function MemberAccessDialog({
         </div>
 
         <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
+            {results.length > 0 ? "Close" : "Cancel"}
           </Button>
-          <Button onClick={handleSubmit} disabled={isLoading}>
-            {isLoading ? (
+          <Button onClick={handleSubmit} disabled={isLoading || sending || (mode === "invite" && overBatch > 0)}>
+            {isLoading || sending ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 {mode === "invite" ? "Sending..." : "Updating..."}
@@ -550,7 +712,7 @@ export function MemberAccessDialog({
                 {mode === "invite" ? (
                   <>
                     <Mail className="mr-2 h-4 w-4" />
-                    Send Invitation
+                    {emails.length > 1 ? `Send ${emails.length} invitations` : "Send Invitation"}
                   </>
                 ) : (
                   "Update Access"

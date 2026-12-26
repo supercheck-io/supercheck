@@ -25,7 +25,7 @@ export interface TeamMemberSeats {
 
 const MAX_MEMBERS = catalog.pro.maxTotalMembers;
 export const PENDING_REFRESH_MS = 10_000;
-const dollars = (cents: number) =>
+export const dollars = (cents: number) =>
   `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** The monthly change of moving from `limit` to `next` seats, as shown before buying. */

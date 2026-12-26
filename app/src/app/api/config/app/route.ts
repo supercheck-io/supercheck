@@ -12,6 +12,7 @@ import { resolveSetupFeatures } from "@/lib/setup/features";
 import {
   getStatusPageRuntimeConfig,
 } from "@/lib/status-page-domain";
+import { getInviteRateLimitMax } from "@/lib/invite-rate-limit";
 
 // This endpoint exposes runtime configuration sourced from environment
 // variables. Force dynamic evaluation so Compose env changes are reflected
@@ -72,6 +73,7 @@ export async function GET(request: NextRequest) {
 
     // Application limits
     limits: {
+      maxInvitationsPerHour: getInviteRateLimitMax(),
       maxJobNotificationChannels: parseInt(
         process.env.MAX_JOB_NOTIFICATION_CHANNELS || "10",
         10
