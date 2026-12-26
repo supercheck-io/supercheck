@@ -31,9 +31,10 @@ export function MemberWelcome({ screen: loaded }: { screen: MemberFirstScreen | 
   useEffect(() => {
     if (!settled || saving.current) return;
     saving.current = true;
+    // Not after a failed read: saving would hide that a new person was never counted.
     const save =
-      isNew || screen
-        ? savePreferences({ persona: prefs.data?.persona ?? null })
+      prefs.data && (isNew || screen)
+        ? savePreferences({ persona: prefs.data.persona })
             .then((saved) => queryClient.setQueryData(USER_PREFERENCES_QUERY_KEY, saved))
             .catch(() => undefined)
         : Promise.resolve();

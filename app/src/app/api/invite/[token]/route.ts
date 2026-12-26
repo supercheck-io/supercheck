@@ -19,6 +19,12 @@ import { invitedProjectIds } from "@/lib/invitation-project-info";
 import { isUuid } from "@/lib/uuid";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 
+/**
+ * Mailbox proof wherever a verification email can reach this address; on a self-hosted server
+ * without SMTP, or for a domain the mailer never sends to, the invite link the admin shared is the proof.
+ */
+const needsMailboxProof = (email: string) => isCloudHosted() || (isEmailConfigured() && !isUndeliverableRecipient(email));
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ token: string }> }
@@ -79,7 +85,7 @@ export async function GET(
     const isMatchingUser = Boolean(viewer?.user?.email &&
       viewer.user.email.toLowerCase().trim() === invite.email.toLowerCase().trim());
     const canViewEmail = isMatchingUser;
-    const canViewPersonalDetails = isMatchingUser && (isCloudHosted() ? viewer?.user?.emailVerified === true : true);
+    const canViewPersonalDetails = isMatchingUser && (viewer?.user?.emailVerified === true || !needsMailboxProof(invite.email));
 
     const invitedIds = invitedProjectIds(invite.selectedProjects).filter(isUuid);
     const namesProjects = canViewPersonalDetails && invitedIds.length > 0 && ['project_admin', 'project_editor'].includes(invite.role?.toLowerCase() ?? '');
@@ -203,9 +209,7 @@ export async function POST(
     }
     // Only a pending invitation addressed to this user learns the organization's deletion state.
     if (await isOrgPendingDeletion(invite.organizationId, { fresh: true })) return pendingDeletionResponse();
-    // Mailbox proof wherever a verification email can reach this address; on a self-hosted server
-    // without SMTP, or for a domain the mailer never sends to, the invite link the admin shared is the proof.
-    if (isCloudHosted() || (isEmailConfigured() && !isUndeliverableRecipient(currentUser.email))) {
+    if (needsMailboxProof(currentUser.email)) {
       const [acceptingUser] = await db
         .select({ emailVerified: userTable.emailVerified })
         .from(userTable)

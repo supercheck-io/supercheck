@@ -27,7 +27,7 @@ const { track } = jest.requireMock("@/lib/analytics/track") as { track: jest.Moc
 
 type Reply = { status: number; body: unknown; headers?: Record<string, string> };
 let setup: SetupResponse;
-let preferences: { persona: null; seen: boolean };
+let preferences: { persona: "qa" | null; seen: boolean };
 /** Answers that replace the default one, by "METHOD path". */
 let answers: Record<string, Reply | (() => Reply)>;
 let results: Array<ReturnType<typeof result>>;
@@ -836,9 +836,18 @@ describe("MemberWelcome", () => {
   });
 
   it("does not count someone with an account who joins another organization as a signup", async () => {
-    preferences.seen = true;
+    preferences = { persona: "qa", seen: true };
     renderPage(<MemberWelcome screen={editor} />);
     await settle();
+    expect(calls("PUT", "/api/me/preferences")).toEqual([{ persona: "qa" }]);
     expect(track).not.toHaveBeenCalled();
+  });
+
+  it("shows the screen but saves nothing when preferences can't be read", async () => {
+    answers["GET /api/me/preferences"] = { status: 500, body: {} };
+    renderPage(<MemberWelcome screen={editor} />);
+    await heading("Welcome to Harbor Goods, Sam");
+    await act(async () => undefined);
+    expect(calls("PUT", "/api/me/preferences")).toEqual([]);
   });
 });
