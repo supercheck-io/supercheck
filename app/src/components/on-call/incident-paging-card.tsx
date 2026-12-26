@@ -66,7 +66,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
                 <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending || movingOn}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
                   {(people.data?.people ?? []).filter((person) => person.inProject).map((person) => (
-                    <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}</DropdownMenuItem>
+                    <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}{person.emailOnly && <span className="ml-auto pl-3 text-xs text-muted-foreground">Email only</span>}</DropdownMenuItem>
                   ))}
                   {!people.data && <DropdownMenuItem disabled>{people.error ? "People could not be loaded" : "Loading people..."}</DropdownMenuItem>}
                 </DropdownMenuContent>

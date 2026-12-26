@@ -1,0 +1,82 @@
+/** On-call as the app shows it: one person, over all their projects. */
+import { and, desc, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
+
+import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules, organization, projects, sreIncidents } from "@/db/schema";
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
+import { listSchedules, type ShiftView } from "@/lib/on-call/manage";
+import { projectsUsing } from "@/lib/on-call/schedule-use";
+import { runStillNeeded } from "@/lib/on-call/still-needed";
+import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
+import { db } from "@/utils/db";
+
+type Person = { id: string; name: string };
+/** `endsAt` is null while no end is in sight, for example when they are alone on the schedule. `then`: who takes over; null when nobody does. */
+export type MyShift = { startsAt: Date; endsAt: Date | null; then: Person | null };
+
+/** The person's own shifts, with shifts that follow each other at once joined. `shifts` is every shift for the next weeks, in order. */
+export function myShifts(shifts: ShiftView[], userId: string, now = new Date()): MyShift[] {
+  const mine: MyShift[] = [];
+  for (let i = 0; i < shifts.length; i += 1) {
+    if (shifts[i]!.person.id !== userId) continue;
+    const { startsAt } = shifts[i]!;
+    while (shifts[i + 1]?.person.id === userId && +shifts[i + 1]!.startsAt === +shifts[i]!.endsAt) i += 1;
+    const { endsAt } = shifts[i]!;
+    const after = shifts[i + 1];
+    if (after) mine.push({ startsAt, endsAt, then: +after.startsAt === +endsAt ? after.person : null });
+    // What follows the last shift is not known here.
+    else if (startsAt <= now) mine.push({ startsAt, endsAt: null, then: null });
+  }
+  return mine;
+}
+
+export async function getMobileOnCall(userId: string, now = new Date()) {
+  const [onSchedules, asked] = await Promise.all([
+    db.select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId })
+      .from(onCallSchedules)
+      .innerJoin(organization, and(eq(organization.id, onCallSchedules.organizationId), notInPendingOrganization(organization.id)))
+      .where(or(
+        exists(db.select({ one: sql`1` }).from(onCallScheduleMembers).where(and(eq(onCallScheduleMembers.scheduleId, onCallSchedules.id), eq(onCallScheduleMembers.userId, userId)))),
+        exists(db.select({ one: sql`1` }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, onCallSchedules.id), eq(onCallOverrides.userId, userId), gt(onCallOverrides.endsAt, now)))),
+      )),
+    // Every incident they were paged for that nobody has acknowledged, also after the page moved on.
+    db.selectDistinct({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
+      .from(onCallDeliveries)
+      .innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
+      .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
+      .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
+      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), runStillNeeded(sql`${onCallRuns.id}`)))
+      .orderBy(desc(sreIncidents.createdAt))
+      .limit(50),
+  ]);
+
+  // A schedule pages nobody until a policy of some project uses it.
+  const organizationIds = [...new Set(onSchedules.map((row) => row.organizationId))];
+  const uses = await Promise.all(organizationIds.map((id) => projectsUsing(id, onSchedules.filter((row) => row.organizationId === id).map((row) => row.id))));
+
+  // Someone may have left a project they were on call for, so access is checked again for each.
+  const projectIds = [...new Set([...uses.flat().map((row) => row.id), ...asked.map((row) => row.project.id)])];
+  const contexts = new Map(
+    (await Promise.all(projectIds.map((id) => resolveProjectPermissionContext(userId, id, { requireMembership: true }))))
+      .flatMap((context) => (context && !context.orgPendingDeletion && checkPermissionWithContext("sre_incident", "view", context) ? [[context.project.id, context] as const] : [])),
+  );
+
+  const schedules = await Promise.all(uses.map(async (rows) => {
+    const mine = [...new Set(rows.map((row) => row.id))].flatMap((id) => contexts.get(id) ?? []);
+    const result = mine[0] && (await listSchedules(mine[0], true));
+    if (!result?.ok) return [];
+    return result.schedules.flatMap(({ id, name, timezone, onCallNow, next, shifts, usedBy }) => {
+      // The phone opens a schedule through one project: one where they can also change cover, when there is one.
+      const through = mine.filter((context) => usedBy.some((project) => project.id === context.project.id));
+      const context = through.find((c) => checkPermissionWithContext("sre_incident", "update", c)) ?? through[0];
+      if (!context) return [];
+      const paged = usedBy.some((project) => !project.skipped.some((person) => person.id === userId));
+      return [{
+        id, name, timezone, onCallNow, next,
+        project: { id: context.project.id, name: usedBy.find((project) => project.id === context.project.id)!.name },
+        canCover: checkPermissionWithContext("sre_incident", "update", context),
+        mine: paged ? myShifts(shifts ?? [], userId, now) : [],
+      }];
+    });
+  }));
+  return { waiting: asked.filter((row) => contexts.has(row.project.id)).map(({ createdAt: _createdAt, ...row }) => row), schedules: schedules.flat() };
+}

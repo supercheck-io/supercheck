@@ -141,6 +141,13 @@ export async function register() {
       console.error('[Instrumentation] Failed to initialize incident sweep scheduler:', error);
     }
 
+    try {
+      const { initializeMobilePush } = await import('@/lib/mobile/push-queue');
+      await initializeMobilePush();
+    } catch (error) {
+      console.error('[Instrumentation] Failed to initialize mobile alerts:', error);
+    }
+
     // Initialize SRE alert triage processor only when explicitly enabled.
     try {
       const { initializeSreAlertTriageProcessor } = await import('@/sre/lib/background-alert-triage-processor');

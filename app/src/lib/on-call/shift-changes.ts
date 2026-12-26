@@ -4,7 +4,7 @@ import { onCallDeliveries, onCallScheduleMembers, onCallSchedules } from "@/db/s
 import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
-import { canRespond, listResponders } from "./people";
+import { canRespond, listResponders, messagesTo } from "./people";
 import { anchorFor, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 
@@ -47,10 +47,10 @@ export async function watchShifts(tx: Tx, schedule: { id: string; organizationId
       const [person] = await listResponders(schedule.organizationId, [userId], tx);
       const project = person && usedBy.find((p) => canRespond(person, p.id));
       if (!project) return;
-      const recent = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
+      const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
         .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
       if (recent.length >= MAX_NOTICES) return;
-      await tx.insert(onCallDeliveries).values({ organizationId: schedule.organizationId, projectId: project.id, kind, method: "email", scheduleId: schedule.id, userId, shiftStartsAt, shiftEndsAt });
+      await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftStartsAt, shiftEndsAt }, tx));
     };
     for (const [userId, lost] of only(before, after)) await tell("removed", userId, lost.startsAt, to);
     for (const [userId, shift] of only(after, before)) if (shift.startsAt.getTime() > now.getTime() + DAY_MS || (shift.startsAt > now && onCallAt(before, now)?.userId === userId)) await tell("upcoming", userId, shift.startsAt, shift.endsAt);

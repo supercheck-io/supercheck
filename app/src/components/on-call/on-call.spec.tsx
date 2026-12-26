@@ -35,7 +35,7 @@ jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.su
 const me = { id: "me", name: "Maya" };
 const sam = { id: "sam", name: "Sam" };
 const schedule: Schedule = {
-  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], usedByOthers: false, canCover: true,
+  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], noPhone: [], quietPhone: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], usedByOthers: false, canCover: true,
   onCallNow: { person: me, startsAt: "2099-01-05T08:00:00.000Z", endsAt: "2099-01-12T08:00:00.000Z", cover: false },
   next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
 };
@@ -100,6 +100,14 @@ describe("schedules", () => {
     expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
     show(<ScheduleDetail id="sch-1" canManage />);
     expect(await screen.findByText(/Sam can no longer work on incidents in any project/)).toHaveTextContent("Edit the schedule to replace them.");
+  });
+
+  it("warns about phones silent mode can mute, and about people who can only be paged by email", async () => {
+    const flagged = { ...schedule, quietPhone: [sam], noPhone: [me] };
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...flagged, shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage={false} />);
+    expect(await screen.findByText(/Silent mode can mute pages on the phone of Sam\./)).toBeInTheDocument();
+    expect(screen.getByText(/You can only be paged by email\./)).toBeInTheDocument();
   });
 
   it("says which projects use a schedule, and who one of them skips", async () => {
@@ -223,6 +231,16 @@ describe("cover", () => {
   it("prefills in the schedule's zone, midnight included", () => {
     expect(localInputValue(new Date("2026-01-05T08:00:00Z"), "Europe/Berlin")).toBe("2026-01-05T09:00");
     expect(localInputValue(new Date("2026-01-04T23:00:00Z"), "Europe/Berlin")).toBe("2026-01-05T00:00");
+  });
+
+  it("marks who can only be paged by email in the cover dialog", async () => {
+    replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }, { ...sam, inProject: true, emailOnly: true }] };
+    show(<CoverDialog schedule={schedule} onClose={jest.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", undefined));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Who covers" }), { key: "Enter" });
+    expect(await screen.findByRole("option", { name: "Sam, email only" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Maya (you)" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Maya.*email only/ })).toBeNull();
   });
 });
 
@@ -452,6 +470,19 @@ describe("incident paging", () => {
     expect(await screen.findByText("Nobody has been paged yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pass to..." })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Escalate now" })).toBeNull();
+  });
+
+  it("marks people who can only be paged by email in the Pass to menu", async () => {
+    answer(paging());
+    replies["/api/on-call/people"] = {
+      people: [{ ...me, inProject: true }, { ...sam, inProject: true, emailOnly: true }, { id: "priya", name: "Priya", inProject: true }],
+    };
+    card();
+    await screen.findByText(/^Paging Sam\. Priya in \d min\.$/);
+    fireEvent.keyDown(await screen.findByRole("button", { name: /Pass to/ }), { key: "Enter" });
+    expect(within(await screen.findByRole("menuitem", { name: /Sam/ })).getByText("Email only")).toBeInTheDocument();
+    expect(within(screen.getByRole("menuitem", { name: /Priya/ })).queryByText("Email only")).toBeNull();
+    expect(within(screen.getByRole("menuitem", { name: "You" })).queryByText("Email only")).toBeNull();
   });
 
   it("explains paging with Escalate now only once a step has gone out, and shows no help to readers or after acknowledgement", async () => {

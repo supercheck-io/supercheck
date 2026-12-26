@@ -55,7 +55,7 @@ export function CoverDialog({ schedule, shift, onClose }: { schedule: Schedule; 
             <Label htmlFor="cover-person">Who covers</Label>
             <Select value={userId} onValueChange={setUserId}>
               <SelectTrigger id="cover-person" className="w-full"><SelectValue placeholder={people.error ? "People could not be loaded" : "Pick a person"} /></SelectTrigger>
-              <SelectContent>{(people.data?.people ?? []).map((person) => <SelectItem key={person.id} value={person.id}>{person.id === currentUserId ? `${person.name} (you)` : person.name}</SelectItem>)}</SelectContent>
+              <SelectContent>{(people.data?.people ?? []).map((person) => <SelectItem key={person.id} value={person.id}>{person.id === currentUserId ? `${person.name} (you)` : person.name}{person.emailOnly && ", email only"}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

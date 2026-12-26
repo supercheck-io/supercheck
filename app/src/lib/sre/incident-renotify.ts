@@ -331,6 +331,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
           ...message,
           // Per attempt: with a key per page, the retry after a crash would be dropped as already announced.
           dedupeDiscriminator: `${claim.kind === "reminder" ? "renotify" : "escalate"}:${claim.at.getTime()}`,
+          pageId: `${claim.period ?? "opened"}:${"n" in claim ? claim.n : 1}`,
           report,
         });
       } catch (error) {

@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 
 jest.mock("@react-email/render", () => {
   const { renderToStaticMarkup } = jest.requireActual("react-dom/server");

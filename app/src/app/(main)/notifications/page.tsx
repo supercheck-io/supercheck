@@ -22,9 +22,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
-import { Plus, BellRing, History, Users } from "lucide-react";
+import { Plus, BellRing, History, Smartphone, Users } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
+import { Phones, usePhones } from "@/components/alerts/phones";
 import { InfoPopover } from "@/components/ui/info-popover";
 
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
@@ -67,11 +68,14 @@ function NotificationsPage() {
   const [deletingProvider, setDeletingProvider] =
     useState<NotificationProvider | null>(null);
   const searchParams = useSearchParams();
-  const tab = searchParams.get("tab") === "history" ? "history" : "channels";
+  // Shown once the person has signed in to the mobile app.
+  const phones = usePhones();
+  const requestedTab = searchParams.get("tab");
+  const tab = requestedTab === "history" || (requestedTab === "phones" && phones.length > 0) ? requestedTab : "channels";
   const onTabChange = (next: string) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (next === "history") params.set("tab", "history");
-    else params.delete("tab");
+    if (next === "channels") params.delete("tab");
+    else params.set("tab", next);
     const qs = params.toString();
     router.replace(qs ? `/notifications?${qs}` : "/notifications", { scroll: false });
   };
@@ -269,6 +273,12 @@ function NotificationsPage() {
                           <History className="h-4 w-4" />
                           Delivery history
                         </TabsTrigger>
+                        {phones.length > 0 && (
+                          <TabsTrigger value="phones" className="gap-2">
+                            <Smartphone className="h-4 w-4" />
+                            My phones
+                          </TabsTrigger>
+                        )}
                       </TabsList>
                       {tab === "channels" && (providers.length > 0 || providersLoading) ? (
                         <Button onClick={() => openCreateDialog()} disabled={!canCreate}>
@@ -322,6 +332,9 @@ function NotificationsPage() {
                 </TabsContent>
                 <TabsContent value="history" className="mt-0 pt-4">
                   <DeliveryHistory />
+                </TabsContent>
+                <TabsContent value="phones" className="mt-0 pt-4">
+                  <Phones phones={phones} />
                 </TabsContent>
               </Tabs>
             </div>

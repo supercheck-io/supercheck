@@ -1,0 +1,182 @@
+import { useMutation } from "@tanstack/react-query";
+import * as Application from "expo-application";
+import * as WebBrowser from "expo-web-browser";
+import { useRouter } from "expo-router";
+import { useState } from "react";
+import { Platform } from "react-native";
+
+import { BellRing, Check, ChevronsUpDown, CircleHelp, LogOut, PhoneCall, UserX } from "@/components/icons";
+import { AlertHelpSheet } from "@/components/alert-help-sheet";
+import { ProjectSheet } from "@/components/project-sheet";
+import { QuietHoursSheet } from "@/components/quiet-hours-sheet";
+import { Screen } from "@/components/screen";
+import { Sheet } from "@/components/sheet";
+import { useToast } from "@/components/toast";
+import { Button, Dot, Heading, List, Row, SwitchRow, Txt } from "@/components/ui";
+import { api, ApiError } from "@/lib/api";
+import { SERVER_URL } from "@/lib/config";
+import { confirmIdentity } from "@/lib/confirm-identity";
+import { minuteOfDay, shiftTime } from "@/lib/format";
+import { ALERT_LEVEL } from "@/lib/labels";
+import { turns } from "@/lib/on-call";
+import { openAlertSettings, registerDevice, requestAlertPermission } from "@/lib/notifications";
+import { alertHealth, usePhone } from "@/lib/phone";
+import { useDeviceSettings, useOnCall, useProject } from "@/lib/queries";
+import { endSession, setPreferences, useSession } from "@/lib/session";
+import { useColors } from "@/lib/theme";
+import type { AlertLevel, Project } from "@/lib/types";
+
+export default function SettingsScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const toast = useToast();
+  const { me, project } = useProject();
+  const { preferences } = useSession();
+  const phone = usePhone();
+  const settings = useDeviceSettings();
+  const [sheet, setSheet] = useState<"project" | "delete" | "sign-out" | "help" | "quiet" | null>(null);
+  const [levelOf, setLevelOf] = useState<Project | null>(null);
+  const device = me.data?.device;
+  const onCall = useOnCall().data;
+  const shift = onCall ? turns(onCall).current[0] : undefined;
+  const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
+
+  const test = useMutation({
+    mutationFn: async (alarm: boolean) => {
+      // The server may have dropped this phone since the app last asked.
+      await registerDevice();
+      return api("/api/mobile/device/test", { method: "POST", ...(alarm ? { body: { alarm } } : {}) });
+    },
+    onSuccess: (_, alarm) => toast.done(alarm ? "Test alarm sent" : "Test alert sent"),
+    onError: toast.failed,
+  });
+  const signOut = useMutation({
+    mutationFn: async () => {
+      try {
+        await api("/api/mobile/device", { method: "DELETE" });
+      } catch (error) {
+        // Already signed out on the server. Any other failure would leave this phone ringing, so it is shown.
+        if (!(error instanceof ApiError && (error.status === 401 || error.status === 403))) throw error;
+      }
+      await endSession();
+    },
+    onError: toast.failed,
+    onSettled: () => setSheet(null),
+  });
+  const fix = async () => {
+    try {
+      if (phone?.permission === "ask" && (await requestAlertPermission()) === "granted") {
+        await registerDevice();
+      } else await openAlertSettings(phone?.permission ?? "blocked");
+    } catch (error) {
+      toast.failed(error);
+    }
+  };
+  const health = phone && device ? alertHealth(phone, device) : null;
+  const fixable = phone !== null && (phone.permission !== "granted" || (Platform.OS === "android" && device?.breakThrough && !phone.urgent));
+
+  return (
+    <Screen query={me}>
+      {device && me.data ? (
+        <>
+          <List>
+            {health ? <Row first title={health.title} detail={health.text} lines={4} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
+            {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} onPress={() => void fix()} /> : null}
+            <Row first={!health} title="Send a test alert" detail={test.isPending && !test.variables ? "Sending…" : "Arrives in a few seconds"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(false)} />
+            {onCall?.schedules.length ? <Row title="Test the on-call alarm" detail={test.isPending && test.variables ? "Sending…" : "Plays the long alarm of a real page"} left={<PhoneCall size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(true)} /> : null}
+            <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
+          </List>
+
+          <Heading>Alerts on this phone</Heading>
+          <List>
+            <SwitchRow first title="Break through silent mode" detail="Severity 1 and 2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
+            <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
+            <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
+            {onCall?.schedules.length ? <Row title="On-call pages always ring" detail="Also in quiet hours and for projects that are off" left={<PhoneCall size={20} color={colors.text} />} onPress={() => router.push("/on-call")} /> : null}
+            {device.quietHours ? <Row title="Change quiet hours" onPress={() => setSheet("quiet")} /> : null}
+            <SwitchRow title="Hide details on the lock screen" detail="Alerts do not say what is down" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
+          </List>
+
+          {me.data.projects.length ? (
+            <>
+              <Heading>Which projects alert you</Heading>
+              <List>
+                {me.data.projects.map((item, index) => (
+                  <Row key={item.id} first={index === 0} title={item.name} detail={ALERT_LEVEL[device.projectLevels[item.id] ?? "all"]} right={<ChevronsUpDown size={18} color={colors.mutedText} />} onPress={() => setLevelOf(item)} />
+                ))}
+              </List>
+            </>
+          ) : null}
+
+          <Heading>Account</Heading>
+          <List>
+            <Row first title={me.data.user.name} detail={me.data.user.email} />
+            {project ? <Row title={project.name} detail={`Project in ${project.organizationName}`} right={<ChevronsUpDown size={18} color={colors.mutedText} />} onPress={() => setSheet("project")} /> : null}
+            {phone?.identity ? (
+              <SwitchRow
+                title={`Ask for ${phone.identity}`}
+                detail="Before you resolve or pause"
+                value={preferences.confirmIdentity}
+                onChange={(on) => {
+                  // Turning it off has to be proved too, or it would protect nothing.
+                  if (on) setPreferences({ confirmIdentity: true });
+                  else void confirmIdentity("Turn this off").then((ok) => ok && setPreferences({ confirmIdentity: false }));
+                }}
+              />
+            ) : null}
+            <Row title="Sign out" detail="This phone stops getting alerts" left={<LogOut size={20} color={colors.text} />} right={null} onPress={() => setSheet("sign-out")} />
+            <Row title="Delete account" danger left={<UserX size={20} color={colors.failureText} />} right={null} onPress={() => setSheet("delete")} />
+          </List>
+          {Application.nativeApplicationVersion ? <Txt kind="small" color="mutedText" style={{ marginTop: 18, textAlign: "center" }}>{`Version ${Application.nativeApplicationVersion}`}</Txt> : null}
+        </>
+      ) : null}
+
+      {sheet === "project" ? <ProjectSheet onClose={() => setSheet(null)} /> : null}
+      {sheet === "help" ? <AlertHelpSheet onClose={() => setSheet(null)} /> : null}
+      {sheet === "quiet" && device ? <QuietHoursSheet start={device.quietStart} end={device.quietEnd} onSave={save} onClose={() => setSheet(null)} /> : null}
+      {sheet === "sign-out" ? (
+        <Sheet title={shift ? "Sign out while on call?" : "Sign out?"} text={shift ? `You are on call for ${shift.schedule.name}${shift.endsAt ? ` until ${shiftTime(shift.endsAt)}` : ""}. This phone will not ring until you sign in again.` : "This phone stops getting alerts until you sign in again."} onClose={() => setSheet(null)}>
+          {shift ? <Button primary label="Stay signed in" onPress={() => setSheet(null)} /> : null}
+          <Button primary={!shift} danger={Boolean(shift)} label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />
+          {shift ? null : <Button label="Stay signed in" onPress={() => setSheet(null)} />}
+        </Sheet>
+      ) : null}
+      {sheet === "delete" ? (
+        <Sheet title="Delete your account?" text="You lose access on the web too. You sign in and confirm it on the Supercheck website." onClose={() => setSheet(null)}>
+          <Button
+            danger
+            label="Continue on the website"
+            onPress={() => {
+              setSheet(null);
+              // Reads the account again afterwards: a deleted one signs this phone out.
+              void WebBrowser.openBrowserAsync(`${SERVER_URL}/account/delete`).then(() => me.refetch());
+            }}
+          />
+          <Button label="Keep my account" onPress={() => setSheet(null)} />
+        </Sheet>
+      ) : null}
+      {levelOf && device ? (
+        <Sheet title={levelOf.name} text="Which incidents alert you on this phone?" onClose={() => setLevelOf(null)}>
+          <List>
+            {(Object.keys(ALERT_LEVEL) as AlertLevel[]).map((level, index) => {
+              const selected = (device.projectLevels[levelOf.id] ?? "all") === level;
+              return (
+                <Row
+                  key={level}
+                  first={index === 0}
+                  title={ALERT_LEVEL[level]}
+                  selected={selected}
+                  right={selected ? <Check size={20} color={colors.text} /> : null}
+                  onPress={() => {
+                    save({ projectLevels: { ...device.projectLevels, [levelOf.id]: level } });
+                    setLevelOf(null);
+                  }}
+                />
+              );
+            })}
+          </List>
+        </Sheet>
+      ) : null}
+    </Screen>
+  );
+}

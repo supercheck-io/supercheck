@@ -1,8 +1,9 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 let mockMcpEnabled = false;
+let mockCloudHosted = true;
 const mockUpdateUser = jest.fn();
-jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMcpEnabled: mockMcpEnabled }) }));
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMcpEnabled: mockMcpEnabled, isCloudHosted: mockCloudHosted, isFetched: true }) }));
 jest.mock("@/utils/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "user-1", name: "Ada", email: "ada@example.com", image: null } } }),
   authClient: { updateUser: (...a: unknown[]) => mockUpdateUser(...a), $store: { notify: jest.fn() } },
@@ -18,6 +19,7 @@ import { AVATAR_PRESETS, defaultAvatarFor } from "@/lib/avatar-presets";
 describe("AccountDialog", () => {
   beforeEach(() => {
     mockMcpEnabled = false;
+    mockCloudHosted = true;
     mockUpdateUser.mockReset().mockResolvedValue({ error: null });
   });
 
@@ -29,6 +31,15 @@ describe("AccountDialog", () => {
     expect(screen.getByRole("button", { name: "Upload photo" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove photo" })).not.toBeInTheDocument();
     expect(screen.getByText("leave organization row")).toBeInTheDocument();
+  });
+
+  it("offers to delete the account on Supercheck Cloud only", () => {
+    const { unmount } = render(<AccountDialog open onOpenChange={jest.fn()} />);
+    expect(screen.getByRole("link", { name: "Delete" })).toHaveAttribute("href", "/account/delete");
+    unmount();
+    mockCloudHosted = false;
+    render(<AccountDialog open onOpenChange={jest.fn()} />);
+    expect(screen.queryByRole("link", { name: "Delete" })).not.toBeInTheDocument();
   });
 
   it("has no license footer (the source link lives in the community links)", () => {

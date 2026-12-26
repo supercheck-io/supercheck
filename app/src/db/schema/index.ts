@@ -84,5 +84,7 @@ export * from "./project-setup";
 // How users found Supercheck (campaign tags and the optional signup question)
 export * from "./user-attribution";
 
+// Phones signed in to the mobile app, and the alerts sent to them
+export * from "./mobile";
 // Onboarding email send record, and who agreed to setup emails
 export * from "./lifecycle-emails";

@@ -10,6 +10,8 @@ import {
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
+import { usersWithPhone } from "@/lib/mobile/push-page";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
@@ -20,8 +22,8 @@ import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
-import { canRespond, listResponders, pageablePeople, pageablePerson } from "./people";
-import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
+import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { watchShifts } from "./shift-changes";
 
@@ -96,6 +98,10 @@ export type ScheduleView = {
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
   /** Still listed or covering, but no longer able to work on incidents in any project. Someone else is on call in their turn. */
   unavailable: Person[];
+  /** On the schedule without the app on a phone, so an email is all they get. Empty where there is no mobile app. */
+  noPhone: Person[];
+  /** Those with the app on a phone that silent mode or Do Not Disturb can still mute. */
+  quietPhone: Person[];
   /** Projects with a policy that pages this schedule, of those the caller can see. `skipped` cannot work on that project's incidents, so its pages go to the next person. */
   usedBy: Array<Person & { skipped: Person[] }>;
   /** Projects the caller cannot see use it too. */
@@ -186,6 +192,7 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
   const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
   const covers = await db.select().from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, row.id), gt(onCallOverrides.endsAt, now))).orderBy(asc(onCallOverrides.startsAt));
   const everyone = [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])];
+  const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
   const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map((shift) => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override }));
@@ -196,6 +203,8 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
     members: rotation.memberIds.map(person),
     covers: covers.map((cover) => ({ id: cover.id, person: person(cover.userId), startsAt: cover.startsAt, endsAt: cover.endsAt })),
     unavailable: everyone.filter((id) => rotation.unavailable?.has(id)).map(person),
+    noPhone: everyone.filter((id) => !phones.has(id) && !rotation.unavailable?.has(id)).map(person),
+    quietPhone: everyone.filter((id) => phones.has(id) && !awake.has(id) && !rotation.unavailable?.has(id)).map(person),
     usedBy: uses.filter((use) => visible(use.id)).map((use) => ({
       id: use.id, name: use.name,
       skipped: everyone.filter((id) => { const found = responders.get(id); return found && !canRespond(found, use.id); }).map(person),
@@ -210,14 +219,15 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
 
 const scheduleDetail = async (actor: OnCallActor, row: ScheduleRow) => toScheduleView(row, true, await scheduleContext(actor, [row.id]));
 
-export async function listSchedules(actor: OnCallActor): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
+/** `detail` adds the shifts of the next 30 days. */
+export async function listSchedules(actor: OnCallActor, detail = false): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const rows = await db.select().from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId)).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
   const context = await scheduleContext(actor, rows.map((row) => row.id));
   const schedules: ScheduleView[] = [];
   // One at a time: a long list must not take the database connections that paging needs.
-  for (const row of rows) schedules.push(await toScheduleView(row, false, context));
+  for (const row of rows) schedules.push(await toScheduleView(row, detail, context));
   return { ok: true, schedules };
 }
 
@@ -229,7 +239,7 @@ export async function getSchedule(actor: OnCallActor, id: string): Promise<OnCal
 }
 
 /** Who is on call through a range of days. The past is worked out from today's rotation, so it can differ from who was really paged. */
-export async function scheduleCalendar(actor: OnCallActor, id: string, range: unknown): Promise<OnCallResult<{ shifts: CalendarShiftView[] }>> {
+export async function scheduleCalendar(actor: OnCallActor, id: string, range: unknown): Promise<OnCallResult<{ shifts: CalendarShiftView[]; handovers: Date[] }>> {
   const parsed = calendarRangeSchema.safeParse(range);
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "view");
@@ -239,7 +249,7 @@ export async function scheduleCalendar(actor: OnCallActor, id: string, range: un
   const shifts = calendarShifts(rotation, parsed.data.from, parsed.data.to);
   const people = await names(shifts.flatMap((shift) => [...(shift.userId ? [shift.userId] : []), ...shift.coveringFor]));
   const person = (userId: string): Person => ({ id: userId, name: people.get(userId) ?? "Unknown" });
-  return { ok: true, shifts: shifts.map(({ userId, coveringFor, ...shift }) => ({ ...shift, person: userId ? person(userId) : null, coveringFor: coveringFor.map(person) })) };
+  return { ok: true, handovers: handoversBetween(rotation, parsed.data.from, parsed.data.to), shifts: shifts.map(({ userId, coveringFor, ...shift }) => ({ ...shift, person: userId ? person(userId) : null, coveringFor: coveringFor.map(person) })) };
 }
 
 /** A unique index broken by a second save with the same name, wherever drizzle put the Postgres error. */
@@ -583,7 +593,7 @@ export async function saveDefaultSettings(actor: OnCallActor, input: unknown): P
   return { ok: true, ...(await readSettings(actor)) };
 }
 
-/** Emails everyone the policy would page right now, marked as a test. Channels are tested on their own page. */
+/** Pages everyone the policy would page right now, marked as a test. Channels are tested on their own page. */
 export async function sendTestPage(actor: OnCallActor, policyId: string): Promise<OnCallResult<{ people: Person[] }>> {
   const refused = await gate(actor, "configure");
   if (refused) return refused;
@@ -601,18 +611,19 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   if (!people.size) return fail("conflict", "Nobody would be paged right now");
   const tooMany = limited(await checkOnCallTestRateLimit(actor.project.id), "Too many test pages. Try again in a few minutes.");
   if (tooMany) return tooMany;
-  await db.insert(onCallDeliveries).values([...people.keys()].map((userId) => ({ ...scopeOf(actor), kind: "test" as const, method: "email" as const, userId })));
+  await db.insert(onCallDeliveries).values(await messagesTo([...people.keys()], { ...scopeOf(actor), kind: "test" }));
   await audit(actor, "on_call_test_page_sent", "escalation_policy", policyId, { people: people.size });
   return { ok: true, people: [...people.values()] };
 }
 
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */
-export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean }> }>> {
+export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean; emailOnly: boolean }> }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const all = canManageSchedules(actor);
-  const people = (await listResponders(actor.organizationId)).map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) }));
-  return { ok: true, people: people.filter((person) => all || person.inProject) };
+  const people = (await listResponders(actor.organizationId)).map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })).filter((person) => all || person.inProject);
+  const phones = await usersWithPhone(people.map((person) => person.id));
+  return { ok: true, people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })) };
 }
 
 export type PageView = {
@@ -662,8 +673,9 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
       FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id
       WHERE r.project_id = ${actor.project.id}::uuid AND r.created_at > now() - interval '30 days' AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND i.acknowledged_at >= r.opened_at`),
     db.execute<{ id: string; name: string; pages: number; night: number }>(sql`
-      SELECT u.id, u.name, count(*)::int AS pages,
-        count(*) FILTER (WHERE extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) >= 22 OR extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) < 7)::int AS night
+      -- One page can go out by email and by phone.
+      SELECT u.id, u.name, count(DISTINCT (d.run_id, d.position))::int AS pages,
+        count(DISTINCT (d.run_id, d.position)) FILTER (WHERE extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) >= 22 OR extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) < 7)::int AS night
       FROM on_call_deliveries d JOIN "user" u ON u.id = d.user_id LEFT JOIN on_call_schedules s ON s.id = d.schedule_id
       WHERE d.project_id = ${actor.project.id}::uuid AND d.created_at > now() - interval '30 days' AND d.kind IN ('page', 'fallback') AND d.status = 'sent'
       GROUP BY u.id, u.name ORDER BY pages DESC, u.name LIMIT 50`),

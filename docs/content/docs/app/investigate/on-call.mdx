@@ -15,7 +15,7 @@ flowchart TB
   Ack -->|No| Second[Step 2: page the next person]
   Second --> Ack2{Acknowledged in 10 minutes?}
   Ack2 -->|Yes| Stop
-  Ack2 -->|No| Admins[Repeat the steps, then email the project admins]
+  Ack2 -->|No| Admins[Repeat the steps, then page the project admins]
 
   classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
   classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
@@ -79,7 +79,7 @@ When you add a severity, open incidents of that severity from the last 2 days th
 <Step>
 ### Send a test page
 
-Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test. Channels are skipped. A project can send 5 test pages in 10 minutes.
+Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. Channels are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
@@ -103,14 +103,14 @@ To add it, select **Add cover** or a day in the calendar. Where covers overlap, 
 | **Not used** | No policy uses it yet, so it pages nobody. |
 | **Needs a change** | Someone in the rotation cannot work on incidents in a project that uses it. That project's pages go to the next person. Edit the schedule to replace them. |
 
-Once a policy uses the schedule, people get an email:
+Once a policy uses the schedule, people get an email, and an alert in the mobile app:
 
 - up to a day before their shift, and when it starts
 - when someone else gives them cover that starts more than a day from now
 - when someone else covers their shift, or removes their cover
 - when a change to the rotation takes them off the current shift
 
-Other changes to the rotation send no email, so tell your team.
+Other changes to the rotation send no message, so tell your team.
 
 ## When you are paged
 
@@ -118,7 +118,7 @@ Other changes to the rotation send no email, so tell your team.
 <Step>
 ### Open the incident
 
-Use the link in the page email.
+Use the link in the page email, or tap the alert on your phone.
 </Step>
 <Step>
 ### Select Acknowledge
@@ -133,6 +133,16 @@ The **Paging** card on the incident shows who was paged, who is next and when. I
 |---|---|
 | **Escalate now** | The next step is paged without waiting. |
 | **Pass to...** | The person you pick is paged, and the wait starts again. |
+
+## Pages on your phone
+
+The mobile app works with Supercheck Cloud. It is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
+
+- It rings like an alarm, also in quiet hours and for projects you turned off.
+- It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.
+- **On-call** in the app shows your shifts and a two-week calendar. Use **Hand over** to give your shift to someone, and **Take over** to take theirs.
+
+Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift.
 
 ## When nobody is paged
 

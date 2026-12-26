@@ -9,10 +9,11 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 jest.mock("@/lib/sentry-lazy", () => ({ reportProblem: jest.fn() }));
 const mockSend = jest.fn();
-jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(...a) }));
+jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(...a), ringAgain: jest.fn(), sendHandled: jest.fn() }));
 const mockNotify = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 
@@ -483,15 +484,6 @@ describe("two apps and crashes", () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
-  it("never claims a pending delivery that goes to the phone", async () => {
-    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, user_id, method, status)
-      VALUES (${randomUUID()}, ${org}, ${project}, 'test', ${people.you}, 'push', 'pending')`;
-    await onCallTick();
-    expect(mockSend).not.toHaveBeenCalled();
-    const [row] = await client`SELECT status, attempts FROM on_call_deliveries WHERE method = 'push'`;
-    expect(row).toMatchObject({ status: "pending", attempts: 0 });
-  });
-
   it("moves on at once from an address that cannot get mail", async () => {
     await policy([user(people.you, 60), user(people.sam)]);
     const id = await incident();
@@ -930,17 +922,17 @@ describe("shift notices", () => {
     expect(row!.soon).toBe(true);
   });
 
-  it("does not mail someone again and again when cover is added and removed", async () => {
+  it("tells people who has the shift when cover is added and removed, but at most three times an hour", async () => {
     const id = await schedule([people.sam]);
     await onCallTick();
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const cover = randomUUID();
-      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${cover}, ${id}, ${people.priya}, now() - interval '1 minute', now() + interval '2 days')`;
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at, created_by_user_id) VALUES (${cover}, ${id}, ${people.priya}, now() - interval '1 minute', now() + interval '2 days', ${people.priya})`;
       await again();
       await client`DELETE FROM on_call_overrides WHERE id = ${cover}`;
       await again();
     }
-    expect(told()).toEqual(["shift:priya", "shift:sam"]);
+    expect(told()).toEqual([...Array(3).fill("shift:priya"), ...Array(3).fill("shift:sam")]);
   });
 });
 

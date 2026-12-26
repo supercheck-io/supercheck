@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Pencil, RefreshCw, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { BellOff, ChevronLeft, Pencil, RefreshCw, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
@@ -74,6 +74,18 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
               <Alert variant="warning" className="mt-3">
                 <TriangleAlert className="h-4 w-4" />
                 <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on incidents in any project. Someone else is paged in their turn. {canManage ? "Edit the schedule to replace them." : "Ask an organization admin to change the schedule."}</AlertDescription>
+              </Alert>
+            )}
+            {schedule.noPhone.length > 0 && (
+              <Alert variant="warning" className="mt-3">
+                <BellOff className="h-4 w-4" />
+                <AlertDescription>{schedule.noPhone.map((member) => personName(member, currentUserId)).join(", ")} can only be paged by email. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
+              </Alert>
+            )}
+            {schedule.quietPhone.length > 0 && (
+              <Alert variant="warning" className="mt-3">
+                <BellOff className="h-4 w-4" />
+                <AlertDescription>Silent mode can mute pages on the phone of {schedule.quietPhone.map((member) => personName(member, currentUserId)?.replace(/^You$/, "you")).join(", ")}. On an iPhone, keep the ring switch on during a shift. On Android, let On-call pages through Do Not Disturb.</AlertDescription>
               </Alert>
             )}
             {schedule.usedBy.filter((project) => project.skipped.length > 0).map((project) => (

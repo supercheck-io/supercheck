@@ -116,3 +116,14 @@ export function calendarShifts(r: Rotation, from: Date, to: Date): CalendarShift
   gap(at, to);
   return out;
 }
+
+/** The schedule's daily handover time on every day of the range, also on days without a change: a calendar gives each day to whoever is on call then. */
+export function handoversBetween(r: Pick<Rotation, "handoffTime" | "timezone">, from: Date, to: Date): Date[] {
+  const times: Date[] = [];
+  // A day more on both sides: the date in the schedule's zone can be the one before or after.
+  for (let day = from.getTime() - DAY; day < to.getTime() + DAY; day += DAY) {
+    const at = zonedTimeToUtc(isoDate(day), r.handoffTime, r.timezone);
+    if (at >= from && at < to) times.push(at);
+  }
+  return times;
+}

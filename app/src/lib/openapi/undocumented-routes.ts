@@ -107,6 +107,23 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
     ],
   },
   {
+    reason: "Made for the mobile app's own screens and sign-in, so they can change with the app",
+    routes: [
+      "/api/mobile/alerts",
+      "/api/mobile/auth/authorize",
+      "/api/mobile/auth/token",
+      "/api/mobile/device",
+      "/api/mobile/device/test",
+      "/api/mobile/devices",
+      "/api/mobile/devices/{id}",
+      "/api/mobile/home",
+      "/api/mobile/incidents/{id}",
+      "/api/mobile/me",
+      "/api/mobile/on-call",
+      "/api/mobile/runs/{id}",
+    ],
+  },
+  {
     reason: "Works only from the signed-in app, not with a CLI token",
     routes: [
       "/api/ai/analyze-job",
@@ -115,6 +132,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/ai/create-test",
       "/api/ai/fix-test",
       "/api/ai/fix-test-stream",
+      "/api/me/account",
       "/api/me/heard-about",
       "/api/me/preferences",
       "/api/organizations/switch",

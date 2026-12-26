@@ -1,0 +1,74 @@
+{
+  "name": "@supercheck/mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Supercheck for iPhone and Android: alerts, incidents, monitors and runs",
+  "license": "AGPL-3.0-only",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "jest",
+    "bundle": "expo export --platform ios --platform android --output-dir dist"
+  },
+  "dependencies": {
+    "@expo-google-fonts/geist": "^0.4.2",
+    "@expo/metro-runtime": "~58.0.19",
+    "@tanstack/react-query": "^5.108.9",
+    "expo": "~58.1.5",
+    "expo-application": "~58.1.2",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-device": "~58.0.5",
+    "expo-font": "~58.0.12",
+    "expo-haptics": "~58.0.8",
+    "expo-linking": "~58.0.18",
+    "expo-local-authentication": "~58.0.3",
+    "expo-network": "~58.0.6",
+    "expo-notifications": "~58.1.12",
+    "expo-router": "~58.1.2",
+    "expo-secure-store": "~58.0.4",
+    "expo-splash-screen": "~58.0.16",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
+    "expo-web-browser": "~58.1.0",
+    "lucide-react-native": "^1.96.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^14.1.1",
+    "@types/jest": "^29.5.14",
+    "@types/react": "^19.3.4",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "^29.7.0",
+    "jest-expo": "~58.0.18",
+    "react-dom": "19.3.0",
+    "react-native-web": "~0.21.4",
+    "typescript": "~5.9.0"
+  },
+  "overrides": {
+    "css-select": "7.0.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1",
+    "plist": "6.0.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-reanimated": "4.7.1",
+    "react-native-worklets": "0.13.3",
+    "test-exclude@^7.0.0": {
+      "glob": "15.0.10",
+      "minimatch": "11.0.22"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "11.0.22"
+    }
+  }
+}

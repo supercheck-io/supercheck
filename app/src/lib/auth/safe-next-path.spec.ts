@@ -110,6 +110,15 @@ describe("sanitizeNextPath: pre-filled monitor form from the free tools", () => 
     expect(sanitizeNextPath(input)).toBeNull();
   });
 
+  it("resumes the mobile app's sign-in only with a well-formed challenge and state", () => {
+    const path = `/mobile/authorize?code_challenge=${"a".repeat(43)}&state=${"b".repeat(22)}`;
+    expect(sanitizeNextPath(path)).toBe(path);
+    expect(sanitizeNextPath("/account/delete")).toBe("/account/delete");
+    for (const bad of [`${path}&redirect_uri=https://evil.example`, path.replace("a".repeat(43), "short"), "/mobile/authorize", "/account/delete?x=1"]) {
+      expect(sanitizeNextPath(bad)).toBeNull();
+    }
+  });
+
   it("keeps the 128 cap for every other path", () => {
     expect(sanitizeNextPath(`/device?code=${"A".repeat(130)}`)).toBeNull();
   });

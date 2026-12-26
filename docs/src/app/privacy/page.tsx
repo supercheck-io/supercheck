@@ -38,7 +38,7 @@ export default function PrivacyPage() {
                         <ul className="mb-4 list-disc space-y-2 pl-6">
                             <li>Email address</li>
                             <li>Name (if provided)</li>
-                            <li>Profile information from OAuth providers (GitHub, Google) if used</li>
+                            <li>Profile information from OAuth providers (GitHub, Google, Apple) if used</li>
                         </ul>
                         <p className="mb-4">
                             We also store the campaign tags of the link you signed up from (and the site that referred you) and your optional answer to &quot;How did you hear about us?&quot;, to understand which channels work. We use no cookies or browser storage for this.
@@ -56,6 +56,14 @@ export default function PrivacyPage() {
                             <li>Performance metrics from k6 load tests</li>
                             <li>Incident reports, investigation conversations, and evidence from connectors you configure</li>
                         </ul>
+
+                        <h3 className="mb-3 mt-6 text-xl font-medium">Mobile App</h3>
+                        <p className="mb-4">
+                            If you use the Supercheck mobile app, we store the phone&apos;s name, system and app version, its
+                            time zone, when it was last used, your alert settings and the token that lets us send it
+                            notifications. We keep the alerts sent to you for 7 days. Signing the phone out deletes its
+                            record. The app does not collect your location, contacts or files.
+                        </p>
 
                         <h3 className="mb-3 mt-6 text-xl font-medium">Product Updates</h3>
                         <p className="mb-4">
@@ -121,7 +129,7 @@ export default function PrivacyPage() {
                             We share data with third parties only as necessary to provide the Service:
                         </p>
                         <ul className="mb-4 list-disc space-y-2 pl-6">
-                            <li><strong>Authentication providers:</strong> GitHub, Google for OAuth sign-in</li>
+                            <li><strong>Authentication providers:</strong> GitHub, Google, Apple for OAuth sign-in</li>
                             <li><strong>AI services:</strong> Inputs you submit or authorize for test generation, analysis, and
                                 investigations, such as test code, logs, error messages, and selected connector evidence.
                                 Avoid including secrets in these inputs.</li>
@@ -129,6 +137,9 @@ export default function PrivacyPage() {
                             <li><strong>Email delivery provider:</strong> Receives your email address and the content of the emails we send you, such as sign-in, alert, trial and setup emails, to deliver them</li>
                             <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
+                            <li><strong>Mobile notifications:</strong> If you turn on notifications in the mobile app, Expo and
+                                then Apple or Google receive the notification token and the text of each alert so they can
+                                deliver it. You can hide the details of alerts in the app.</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
                             <li><strong>Customer relationship management:</strong> Attio receives your name, email address,
                                 organization name and sign-up date so we can manage our relationship with you</li>

@@ -85,11 +85,14 @@ export function LoginForm({
     isCloudHosted,
     isGithubEnabled,
     isGoogleEnabled,
+    isAppleEnabled,
     isSignupEnabled,
     isFetched,
     error: configError,
   } = useAppConfig();
-  const hasSocialAuth = isGithubEnabled || isGoogleEnabled;
+  const hasSocialAuth = isGithubEnabled || isGoogleEnabled || isAppleEnabled;
+  const socialNames =
+    [isGithubEnabled && "GitHub", isGoogleEnabled && "Google", isAppleEnabled && "Apple"].filter(Boolean).join(", ").replace(/, (\w+)$/, " or $1") || "GitHub or Google";
   const shouldShowSocialAuth = (hasSocialAuth || !isFetched || !!configError);
   const shouldShowLegalFooter = isFetched && !configError && isCloudHosted;
 
@@ -163,9 +166,9 @@ export function LoginForm({
                 ) : isSelfHosted && !isSignupEnabled ? (
                   "Contact your administrator for an account"
                 ) : startTrial ? (
-                  `Continue with GitHub or Google to create your account. ${catalog.trial.durationDays} days free, no card required.`
+                  `Continue with ${socialNames} to create your account. ${catalog.trial.durationDays} days free, no card required.`
                 ) : (
-                  "New here? Sign in with GitHub or Google to get started"
+                  `New here? Sign in with ${socialNames} to get started`
                 )
               }
             />

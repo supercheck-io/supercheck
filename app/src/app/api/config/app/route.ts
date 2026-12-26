@@ -5,6 +5,7 @@ import {
   isSignupEnabled,
   isStatusPageBrandingHidden,
 } from "@/lib/feature-flags";
+import { isAppleSignInEnabled } from "@/lib/auth/apple-sign-in";
 import { isMcpServerEnabled } from "@/lib/mcp/config";
 import { isEmailConfigured } from "@/lib/email-service";
 import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
@@ -47,6 +48,7 @@ export async function GET(request: NextRequest) {
       google: {
         enabled: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
       },
+      apple: { enabled: isAppleSignInEnabled() },
     },
 
     // Registration settings

@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+
+import { deviceForApp, requireMobileDevice } from "@/lib/mobile/device";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { getSelectableOrganizations, getSelectableProjects } from "@/lib/session";
+
+type AppContext = Parameters<typeof checkPermissionWithContext>[2];
+
+/** The actions the app offers. The server checks each one again when it is used. */
+function allowedActions(context: AppContext) {
+  return {
+    updateIncidents: checkPermissionWithContext("sre_incident", "update", context),
+    updateMonitors: checkPermissionWithContext("monitor", "update", context),
+    runJobs: checkPermissionWithContext("job", "trigger", context),
+    cancelRuns: checkPermissionWithContext("run", "cancel", context),
+    postStatus: checkPermissionWithContext("status_page", "update", context),
+  };
+}
+
+/** Who is signed in on this phone, their projects, and the phone's settings. */
+export async function GET() {
+  try {
+    const current = await requireMobileDevice();
+    if (current instanceof NextResponse) return current;
+    const userId = current.user.id;
+    const [projects, organizations] = await Promise.all([getSelectableProjects(userId), getSelectableOrganizations(userId)]);
+    const pendingDeletion = new Set(organizations.filter((org) => org.deletionRequestedAt).map((org) => org.id));
+    return NextResponse.json(
+      {
+        user: current.user,
+        device: deviceForApp(current.device),
+        projects: projects.map((project) => ({
+          id: project.id,
+          name: project.name,
+          organizationName: project.organizationName,
+          isDefault: project.isDefault,
+          can: allowedActions({
+            userId,
+            organizationId: project.organizationId,
+            orgPendingDeletion: pendingDeletion.has(project.organizationId),
+            project: { id: project.id, userRole: project.role ?? "" },
+          }),
+        })),
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    console.error("Mobile profile error:", error instanceof Error ? error.name : "Unknown error");
+    return NextResponse.json({ error: "Could not load your account" }, { status: 500 });
+  }
+}

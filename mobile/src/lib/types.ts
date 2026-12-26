@@ -1,0 +1,162 @@
+/** What the server sends. The mobile routes are in app/src/app/api/mobile, the others are the public API. */
+export type Severity = "sev1" | "sev2" | "sev3" | "sev4";
+export type IncidentStatus = "triggered" | "acknowledged" | "investigating" | "fixing" | "monitoring" | "resolved";
+export type MonitorType = "http_request" | "website" | "ping_host" | "port_check" | "synthetic_test" | "heartbeat" | "mcp_server";
+export type MonitorStatus = "up" | "down" | "paused" | "pending" | "maintenance" | "error";
+export type RunStatus = "queued" | "running" | "passed" | "failed" | "error" | "blocked" | "cancelled";
+export type AlertLevel = "all" | "high" | "off";
+export type PageStatus = "investigating" | "identified" | "monitoring" | "resolved";
+
+export type DeviceSettings = {
+  id: string;
+  name: string;
+  pushEnabled: boolean;
+  breakThrough: boolean;
+  jobFailures: boolean;
+  hideDetails: boolean;
+  quietHours: boolean;
+  quietStart: number;
+  quietEnd: number;
+  timezone: string;
+  projectLevels: Record<string, AlertLevel>;
+  lastPushAt: string | null;
+};
+export type Permissions = { updateIncidents: boolean; updateMonitors: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
+export type Project = { id: string; name: string; organizationName: string; isDefault: boolean; can: Permissions };
+export type Me = { user: { id: string; name: string; email: string }; device: DeviceSettings; projects: Project[] };
+
+export type IncidentRow = {
+  id: string;
+  number: number;
+  title: string;
+  severity: Severity;
+  displayStatus: IncidentStatus;
+  acknowledgedAt: string | null;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+export type StatusPage = { id: string; name: string; incident: { id: string; name: string; status: PageStatus } | null };
+export type Home = {
+  at: string;
+  monitors: {
+    counts: { down: number; up: number; planned: number; paused: number; pending: number };
+    down: { id: string; name: string; type: MonitorType; since: string | null }[];
+  } | null;
+  incidents: { open: IncidentRow[]; resolved: IncidentRow[] } | null;
+  failedJobs: { runId: string; jobId: string; jobName: string; status: RunStatus; at: string }[] | null;
+  statusPages: StatusPage[] | null;
+};
+
+export type Run = {
+  id: string;
+  status: RunStatus;
+  trigger: "manual" | "remote" | "schedule";
+  triggeredByName: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  durationMs: number | null;
+  job: { id: string; name: string; testIds: string[] } | null;
+  latestRunId: string | null;
+  reason: string | null;
+  tests: { total: number; passed: number | null; failed: number | null } | null;
+  performance: { requests: number | null; failedRequests: number | null; p95Ms: number | null; thresholdsPassed: boolean | null } | null;
+  failures: { title: string; message: string | null; screenshotUrl: string | null }[];
+};
+export type RunRow = {
+  id: string;
+  jobId: string | null;
+  jobName: string | null;
+  status: RunStatus;
+  trigger: Run["trigger"];
+  durationMs: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  cancelled: boolean;
+};
+
+export type IncidentDetail = {
+  incident: IncidentRow & {
+    serviceName: string | null;
+    resolutionSummary: string | null;
+    rootCause: string | null;
+    confidence: number | null;
+    suggestedFix: string | null;
+  };
+  trigger: {
+    monitor: { id: string; name: string; type: MonitorType; status: MonitorStatus; since: string | null; lastCheckAt: string | null } | null;
+    failure: { at: string; location: string; message: string | null; testTitle: string | null; screenshotUrl: string | null } | null;
+    run: Run | null;
+  };
+  resources: { type: "service" | "monitor"; id: string; name: string }[];
+  timeline: { id: string; at: string; actor: string | null; title: string; body: string | null }[];
+  statusPageIncidents: { id: string; statusPageId: string; statusPageName: string; status: PageStatus; deliverNotifications: boolean }[];
+  people: { id: string; name: string }[];
+};
+
+export type Monitor = {
+  id: string;
+  name: string;
+  target: string;
+  type: MonitorType;
+  status: MonitorStatus;
+  enabled: boolean;
+  inMaintenance?: boolean;
+  frequencyMinutes: number;
+  lastCheckAt: string | null;
+  lastStatusChangeAt: string | null;
+};
+export type MonitorStats = { data: { period30d: { uptimePercentage: number | null } } };
+export type HistoryRange = "24h" | "7d" | "30d";
+export type MonitorHistory = {
+  data: {
+    bucketMs: number;
+    from: number;
+    to: number;
+    buckets: { t: number; total: number; up: number; avgMs: number | null }[];
+    maintenance: { start: number; end: number }[];
+    summary: { avgResponseTimeMs: number | null };
+  };
+};
+export type MonitorResult = { id: string; checkedAt: string; location: string; isUp: boolean; responseTimeMs: number | null; details: { errorMessage?: string | null } | null };
+
+export type Alert = {
+  id: string;
+  kind: "incident" | "job" | "monitor";
+  event: string;
+  targetId: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  body: string;
+  severity: Severity | null;
+  createdAt: string;
+};
+export type Person = { id: string; name: string };
+export type ShiftView = { person: Person; startsAt: string; endsAt: string; cover: boolean };
+/** One schedule this person is on. `endsAt` is null while no end is in sight. */
+export type OnCallSchedule = {
+  id: string;
+  name: string;
+  timezone: string;
+  onCallNow: ShiftView | null;
+  next: ShiftView | null;
+  project: { id: string; name: string };
+  canCover: boolean;
+  mine: { startsAt: string; endsAt: string | null; then: Person | null }[];
+};
+export type OnCall = {
+  waiting: { id: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
+  schedules: OnCallSchedule[];
+};
+export type ScheduleDetail = { id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
+export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
+export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
+export type Paging = {
+  status: string;
+  position: number;
+  pagedNow: { person: Person | null; channel: { name: string } | null } | null;
+  next: { at: string; type: "schedule" | "user" | "channel" | "admins"; name: string | null } | null;
+};
+export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

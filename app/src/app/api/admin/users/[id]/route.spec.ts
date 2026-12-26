@@ -28,14 +28,14 @@ import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup"
 import { leaveSchedules } from "@/lib/on-call/shift-changes";
 import { DELETE, POST, PUT } from "./route";
 // The deletion transaction locks the user's memberships, then checks for sole ownership again.
-const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }), limit: async () => [] }) }) });
+const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
 beforeEach(() => {
   jest.clearAllMocks();
   (readOrgPendingOn as jest.Mock).mockResolvedValue(true); // organizations this request scheduled are still pending
   (getCurrentUser as jest.Mock).mockResolvedValue({ id: "admin" });
   (db.select as jest.Mock).mockReset()
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
-    .mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [] }) }) }); // no sole-owned organizations
+    .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) }); // no sole-owned organizations
   const tx = {
     select: noMemberships,
     delete: () => ({ where: async () => undefined }),
@@ -92,7 +92,7 @@ it("does not claim deletion when the transaction fails", async () => {
 it("blocks deleting a user who is the only owner of an organization that has other members", async () => {
   (db.select as jest.Mock).mockReset()
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
-    .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ organizationId: "org-1" }] }) }) });
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ id: "org-1", name: "Team" }] }) }) }) });
   const response = await DELETE(new NextRequest("http://localhost/api/admin/users/target"), { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
   expect(response.status).toBe(409);
   expect(db.transaction).not.toHaveBeenCalled();

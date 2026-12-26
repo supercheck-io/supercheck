@@ -322,6 +322,7 @@ describe('QueueAlertingService', () => {
         'job-scheduler',
         'k6-eu-central',
         'k6-global',
+        'mobile-push',
         'monitor-scheduler',
         'monitor-us-east',
         'playwright-global',

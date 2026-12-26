@@ -7791,6 +7791,58 @@ paths:
               description: Seconds to wait before retrying.
               schema:
                 type: integer
+  /api/monitors/{id}/check:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Monitor ID
+    post:
+      operationId: checkMonitorNow
+      summary: Check a monitor now
+      description: "Requests one check in each available monitor location, outside its
+        schedule. It is a normal check: it counts for uptime and can send alerts
+        and open incidents. Requires monitor manage or update permission. One
+        check per monitor every 30 seconds. The check runs in the background;
+        read its result with `GET /api/monitors/{id}/results`."
+      tags:
+        - Monitors
+      responses:
+        "202":
+          description: Check started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          description: "Checking needs an active subscription (Supercheck Cloud only), for
+            example after a trial has ended. Body: `{ error, code }`."
+        "403":
+          description: Insufficient permission
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The monitor is paused, or it is a heartbeat monitor, which has no
+            check to run
+        "429":
+          description: This monitor was checked in the last 30 seconds
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+        "500":
+          description: Internal server error
   /api/monitors/{id}/notifications:
     parameters:
       - name: id
@@ -12719,6 +12771,11 @@ paths:
                 resolvedAt:
                   type: string
                   format: date-time
+                sreIncidentId:
+                  type: string
+                  format: uuid
+                  description: The team's own incident this post belongs to. Resolving that
+                    incident can then resolve this one.
       responses:
         "201":
           description: Posted incident
@@ -13678,7 +13735,7 @@ paths:
     post:
       operationId: sendEscalationPolicyTestPage
       summary: Send a test page from an escalation policy
-      description: Emails everyone the policy would page right now, marked as a test.
+      description: Pages everyone the policy would page right now, marked as a test.
         Notification channels are skipped. Refused when nobody would be paged or
         after 5 test pages in 10 minutes for the project. Needs permission to
         configure incidents.
@@ -13776,8 +13833,8 @@ paths:
         People take turns in the order of `memberIds`; each must be able to work
         on incidents in at least one project. Weekly rotations need
         `handoffWeekday` (0 is Sunday); daily rotations ignore it. Once an
-        escalation policy uses the schedule, the next person is emailed when
-        their shift starts. Needs an organization owner or admin.
+        escalation policy uses the schedule, the next person is told when their
+        shift starts. Needs an organization owner or admin.
       tags:
         - AI SRE
       requestBody:
@@ -14144,9 +14201,17 @@ paths:
                         - endsAt
                         - coverId
                         - coveringFor
+                  handovers:
+                    type: array
+                    items:
+                      type: string
+                      format: date-time
+                    description: The schedule's handover time on each day of the range, also on days
+                      when the same person stays on call.
                 required:
                   - success
                   - shifts
+                  - handovers
         "400":
           description: Invalid ID or range
         "401":
@@ -18182,10 +18247,16 @@ components:
         inProject:
           type: boolean
           description: Whether this person can work on the active project's incidents.
+        emailOnly:
+          type: boolean
+          description: True when no phone with the mobile app can be alerted, so pages
+            reach this person by email only. Always false on servers without the
+            mobile app.
       required:
         - id
         - name
         - inProject
+        - emailOnly
     OnCallShift:
       type: object
       properties:
@@ -18240,6 +18311,18 @@ components:
             $ref: "#/components/schemas/OnCallPerson"
           description: People still in the schedule or on cover who can no longer work on
             incidents in any project. The next person takes their turn.
+        noPhone:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnCallPerson"
+          description: People in the schedule or on cover without the mobile app on a
+            phone. They are paged by email only.
+        quietPhone:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnCallPerson"
+          description: People in the schedule or on cover whose phone can still mute a
+            page in silent mode or Do Not Disturb.
         covers:
           type: array
           items:
@@ -18310,6 +18393,8 @@ components:
         - handoffWeekday
         - members
         - unavailable
+        - noPhone
+        - quietPhone
         - covers
         - onCallNow
         - next

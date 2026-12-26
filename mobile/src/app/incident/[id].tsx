@@ -1,0 +1,295 @@
+import * as Haptics from "expo-haptics";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { useCheckAndWait } from "@/components/check-now";
+import { CircleCheck, Ellipsis, MessageSquare, RefreshCw, Sparkles, UserRound } from "@/components/icons";
+import { PagingCard } from "@/components/paging-card";
+import { Picture } from "@/components/picture";
+import { PostStatusSheet } from "@/components/post-status-sheet";
+import { MonitorRow, RunRow } from "@/components/rows";
+import { Screen } from "@/components/screen";
+import { Field, Sheet } from "@/components/sheet";
+import { useToast } from "@/components/toast";
+import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@/components/ui";
+import { confirmIdentity } from "@/lib/confirm-identity";
+import { duration, moment, severity, since } from "@/lib/format";
+import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
+import { RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
+import { useColors } from "@/lib/theme";
+import type { IncidentDetail } from "@/lib/types";
+
+type Open = "more" | "note" | "assign" | "resolve" | "post" | null;
+
+export default function IncidentScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const colors = useColors();
+  const toast = useToast();
+  const { me, can } = useProject();
+  const query = useIncident(id);
+  const statusPages = useHome().data?.statusPages;
+  const acknowledge = useAcknowledge(id);
+  const [sheet, setSheet] = useState<Open>(null);
+  const data = query.data;
+  const monitor = data?.trigger.monitor;
+  const check = useCheckAndWait(monitor?.id ?? "", monitor?.lastCheckAt);
+
+  const incident = data?.incident;
+  const open = incident !== undefined && incident.displayStatus !== "resolved";
+  const status = incident && (INCIDENT_STATUS[incident.displayStatus] ?? { label: "Open", tone: "neutral" as const });
+  const mine = incident?.assigneeUserId != null && incident.assigneeUserId === me.data?.user.id;
+  const down = monitor ? monitorState(monitor) === "down" : false;
+  const linked = data?.statusPageIncidents[0];
+  const page = linked ? { id: linked.statusPageId, name: linked.statusPageName } : statusPages?.[0];
+  const canPost = open && can.postStatus && page !== undefined;
+
+  // One next step at a time: take it, see if it still fails, close it.
+  const next = !open || !can.updateIncidents ? null : incident.displayStatus === "triggered" ? "acknowledge" : down && can.updateMonitors && monitor?.type !== "heartbeat" ? "check" : "resolve";
+  const footer = next || canPost ? (
+    <>
+      {next === "acknowledge" ? (
+        <Button
+          primary
+          label="Acknowledge"
+          busy={acknowledge.isPending}
+          onPress={() =>
+            acknowledge.mutate(undefined, {
+              onSuccess: () => {
+                void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+                toast.done("Acknowledged. Reminders stop.");
+              },
+              onError: toast.failed,
+            })
+          }
+          share
+        />
+      ) : null}
+      {next === "check" ? <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} share /> : null}
+      {next === "resolve" ? <Button primary label="Resolve" onPress={() => setSheet("resolve")} share /> : null}
+      {canPost ? <Button label="Post update" onPress={() => setSheet("post")} share /> : null}
+    </>
+  ) : null;
+
+  return (
+    <Screen query={query} footer={footer}>
+      <Stack.Screen
+        options={{
+          title: incident ? `#${incident.number}` : "Incident",
+          headerRight: open && can.updateIncidents ? () => <IconButton label="More actions" icon={Ellipsis} onPress={() => setSheet("more")} /> : undefined,
+        }}
+      />
+      {data && incident && status ? (
+        <>
+          <Txt kind="title" accessibilityRole="header">{incident.title}</Txt>
+          <View style={styles.badges}>
+            <Badge {...status} />
+            <Badge label={severity(incident.severity)} tone={SEVERITY_TONE[incident.severity] ?? "neutral"} />
+            <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
+          </View>
+          <Txt color="mutedText">{handledBy(data, mine)}</Txt>
+          {open && !incident.acknowledgedAt ? <PagingCard id={id} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
+
+          {incident.rootCause || incident.suggestedFix ? (
+            <View style={[styles.copilot, { borderColor: colors.border }]}>
+              <View style={styles.copilotHead}>
+                <Sparkles size={18} color={colors.ai} />
+                <Txt kind="strong" style={styles.fill}>Copilot</Txt>
+                {incident.confidence != null ? <Txt kind="badge" color="mutedText">{`${Math.round(incident.confidence * 100)}% confident`}</Txt> : null}
+              </View>
+              {incident.rootCause ? <Txt selectable>{incident.rootCause}</Txt> : null}
+              {incident.suggestedFix ? <Txt selectable><Txt kind="strong">Suggested fix: </Txt>{incident.suggestedFix}</Txt> : null}
+            </View>
+          ) : null}
+          {incident.resolutionSummary ? (
+            <>
+              <Heading>What fixed it</Heading>
+              <Txt selectable>{incident.resolutionSummary}</Txt>
+            </>
+          ) : null}
+
+          <Trigger data={data} />
+
+          {data.statusPageIncidents.length ? (
+            <>
+              <Heading>What customers see</Heading>
+              <List>{data.statusPageIncidents.map((item, index) => <Row key={item.id} first={index === 0} title={item.statusPageName} detail={item.status[0]!.toUpperCase() + item.status.slice(1)} />)}</List>
+            </>
+          ) : null}
+
+          {data.timeline.length ? (
+            <>
+              <Heading>Timeline</Heading>
+              {data.timeline.map((event) => (
+                <View key={event.id} style={[styles.event, { borderLeftColor: colors.border }]}>
+                  <Txt kind="small" color="mutedText">{[moment(event.at), event.actor].filter(Boolean).join(", ")}</Txt>
+                  <Txt>{event.title}</Txt>
+                  {event.body ? <Txt kind="small" color="mutedText" numberOfLines={8} selectable>{event.body}</Txt> : null}
+                </View>
+              ))}
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {data && incident && sheet === "more" ? (
+        <Sheet title={`Incident #${incident.number}`} onClose={() => setSheet(null)}>
+          <List>
+            <Row first title="Add a note" detail="Visible to your team" left={<MessageSquare size={20} color={colors.text} />} onPress={() => setSheet("note")} />
+            <Row title={mine ? "Hand over" : "Change who handles it"} detail={incident.assigneeName ? `${mine ? "You are" : `${incident.assigneeName} is`} handling it now` : "Nobody is assigned"} left={<UserRound size={20} color={colors.text} />} onPress={() => setSheet("assign")} />
+            {next === "resolve" ? null : <Row title="Resolve" detail={down ? "Even though it still fails" : undefined} left={<CircleCheck size={20} color={colors.text} />} onPress={() => setSheet("resolve")} />}
+          </List>
+          <Button label="Close" onPress={() => setSheet(null)} />
+        </Sheet>
+      ) : null}
+      {sheet === "note" ? <NoteSheet id={id} onClose={() => setSheet(null)} /> : null}
+      {data && sheet === "assign" ? <AssignSheet data={data} userId={me.data?.user.id} onClose={() => setSheet(null)} /> : null}
+      {data && sheet === "resolve" ? <ResolveSheet data={data} down={down} onClose={() => setSheet(null)} /> : null}
+      {page && incident && sheet === "post" ? (
+        <PostStatusSheet page={page} updateOf={linked ? { id: linked.id, name: incident.title } : null} incident={incident} onClose={() => setSheet(null)} />
+      ) : null}
+    </Screen>
+  );
+}
+
+function handledBy({ incident }: IncidentDetail, mine: boolean) {
+  if (incident.displayStatus === "resolved") return incident.assigneeName ? `Handled by ${mine ? "you" : incident.assigneeName}.` : `Resolved ${moment(incident.resolvedAt)}.`;
+  if (incident.assigneeName) return `Handled by ${mine ? "you" : incident.assigneeName}.${incident.acknowledgedAt ? " Reminders have stopped." : ""}`;
+  return incident.acknowledgedAt ? "Acknowledged, but nobody is assigned." : "Nobody has acknowledged this yet.";
+}
+
+/** What opened the incident: a monitor with what its check saw, or a job with its failed run. */
+function Trigger({ data }: { data: IncidentDetail }) {
+  const { monitor, failure, run } = data.trigger;
+  const colors = useColors();
+  if (!monitor && !run) return null;
+  const picture = failure?.screenshotUrl ?? run?.failures[0]?.screenshotUrl;
+  const title = failure?.testTitle ?? run?.failures[0]?.title;
+  const message = failure?.message ?? run?.failures[0]?.message ?? run?.reason;
+  return (
+    <>
+      <Heading>{monitor?.status === "up" ? "What failed" : "What the check saw"}</Heading>
+      <View style={styles.evidence}>
+        {title || message ? (
+          <View style={[styles.message, { backgroundColor: colors.card }]}>
+            {title ? <Txt kind="strong">{title}</Txt> : null}
+            {message ? <Txt kind="small" color={title ? "mutedText" : "text"} selectable>{message}</Txt> : null}
+          </View>
+        ) : null}
+        {picture ? <Picture path={picture} caption="Screenshot at the moment it failed" /> : null}
+        <List>
+          {monitor ? <MonitorRow first id={monitor.id} name={monitor.name} type={monitor.type} state={monitorState(monitor)} changedAt={monitor.since} /> : null}
+          {run ? <RunRow first={!monitor} id={run.id} name={run.job?.name ?? null} status={run.status} at={run.completedAt ?? run.startedAt} durationMs={run.durationMs} /> : null}
+        </List>
+      </View>
+    </>
+  );
+}
+
+function NoteSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const toast = useToast();
+  const note = useAddNote(id);
+  const [text, setText] = useState("");
+  const send = () =>
+    note.mutate(text.trim(), {
+      onSuccess: () => {
+        toast.done("Note added");
+        onClose();
+      },
+      onError: toast.failed,
+    });
+  return (
+    <Sheet title="Add a note" text="Your team sees it on the timeline." onClose={onClose}>
+      <Field label="Note" value={text} onChangeText={setText} multiline autoFocus maxLength={5000} />
+      <Button primary label="Add note" busy={note.isPending} disabled={!text.trim()} onPress={send} />
+      <Button label="Cancel" onPress={onClose} />
+    </Sheet>
+  );
+}
+
+function AssignSheet({ data, userId, onClose }: { data: IncidentDetail; userId: string | undefined; onClose: () => void }) {
+  const toast = useToast();
+  const assign = useAssign(data.incident.id);
+  const people = data.people.filter((person) => person.id !== data.incident.assigneeUserId).sort((a, b) => Number(b.id === userId) - Number(a.id === userId));
+  return (
+    <Sheet title="Who handles it?" text={people.some((person) => person.id !== userId) ? "They are alerted now." : undefined} onClose={onClose}>
+      {people.length ? (
+        <List>
+          {people.map((person, index) => (
+            <Row
+              key={person.id}
+              first={index === 0}
+              title={person.id === userId ? "Me" : person.name}
+              disabled={assign.isPending}
+              onPress={() =>
+                assign.mutate(person.id, {
+                  onSuccess: () => {
+                    toast.done(person.id === userId ? "You are handling it" : `Handed over to ${person.name}`);
+                    onClose();
+                  },
+                  onError: toast.failed,
+                })
+              }
+            />
+          ))}
+        </List>
+      ) : (
+        <Txt color="mutedText">Nobody else in this project can handle incidents.</Txt>
+      )}
+      <Button label="Cancel" onPress={onClose} />
+    </Sheet>
+  );
+}
+
+function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boolean; onClose: () => void }) {
+  const toast = useToast();
+  const { can } = useProject();
+  const resolve = useResolve(data.incident.id);
+  const [summary, setSummary] = useState("");
+  const [publish, setPublish] = useState(false);
+  const monitor = data.trigger.monitor;
+  const linked = data.statusPageIncidents.length > 0 && can.postStatus;
+  const send = async () => {
+    if (!(await confirmIdentity("Resolve this incident"))) return;
+    resolve.mutate(
+      { summary, publish },
+      {
+        onSuccess: ({ warning, alreadyResolved }) => {
+          if (warning) toast.warn(`Resolved. ${warning}`);
+          else if (alreadyResolved && publish) toast.warn("This was already resolved. Check your status page.");
+          else toast.done("Incident resolved");
+          onClose();
+        },
+        onError: toast.failed,
+      },
+    );
+  };
+  return (
+    <Sheet title="Resolve this incident?" text={!monitor ? undefined : down ? `${monitor.name} is still failing. If it fails again after a recovery, a new alert goes out.` : monitor.status === "up" ? `${monitor.name} passes again.` : undefined} onClose={onClose}>
+      <Field label="What fixed it (optional)" value={summary} onChangeText={setSummary} placeholder="For the post-mortem" multiline maxLength={2000} />
+      {linked ? (
+        <List>
+          <SwitchRow
+            first
+            title="Also tell customers it is resolved"
+            detail={`Posts ${summary.trim() ? "the text above" : `“${RESOLVED_TEXT}”`} on your status page${data.statusPageIncidents.some((item) => item.deliverNotifications) ? " and emails subscribers" : ""}`}
+            value={publish}
+            onChange={setPublish}
+          />
+        </List>
+      ) : null}
+      <Button primary label="Resolve incident" busy={resolve.isPending} onPress={() => void send()} />
+      <Button label="Cancel" onPress={onClose} />
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, minWidth: 0 },
+  badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 12 },
+  copilot: { borderWidth: 1, borderRadius: 14, padding: 15, gap: 10, marginTop: 18 },
+  copilotHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  evidence: { gap: 12 },
+  message: { borderRadius: 14, padding: 14, gap: 4 },
+  event: { borderLeftWidth: 2, paddingLeft: 14, paddingBottom: 16, gap: 1 },
+});

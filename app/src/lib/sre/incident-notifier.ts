@@ -31,6 +31,7 @@ import { renderIncidentUpdateEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { safeText } from "@/lib/mcp/redact";
+import { enqueueIncidentPush } from "@/lib/mobile/push-queue";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { createLogger } from "@/lib/logger/index";
 import {
@@ -88,6 +89,8 @@ type IncidentNotifyInput = {
   emailDetail?: string;
   /** Distinguishes repeats of one event, such as the investigation run id. */
   dedupeDiscriminator?: string;
+  /** `unacknowledged` and `escalated`: the same for every attempt to send one page, so a retry does not ring a phone again. */
+  pageId?: string;
   /** `resolved` or `reopened` by the alert flow rather than a person (channels already got the alert). */
   automatic?: boolean;
   /** `escalated`: the policy's one target, replacing the policy channel lookup. */
@@ -641,6 +644,19 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
       if (input.report) input.report.skipped = true;
       return true;
     }
+
+    // Phones have their own queue and settings; what happens there never changes who gets email and chat below.
+    await enqueueIncidentPush({
+      incidentId: incident.id,
+      organizationId: input.organizationId,
+      projectId: input.projectId,
+      event: input.event,
+      actorUserId: input.actorUserId,
+      assigneeUserId: input.assigneeUserId,
+      commanderUserId: input.commanderUserId,
+      escalatedToUserIds: input.targets?.userIds,
+      reopenedAt: incident.reopenedAt?.toISOString() ?? null,
+    }, input.pageId);
 
     const url = buildIncidentUrl(incident.id);
     // A new incident is explained by the alert that opened it: what failed, when, and on which service.
