@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
-import { personName, shiftTime } from "@/components/on-call/format";
+import { personName, shiftTime, usedByText } from "@/components/on-call/format";
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
@@ -56,7 +56,7 @@ const columns: ColumnDef<Schedule>[] = [
     id: "usedBy",
     header: "Used by",
     cell: ({ row }) => {
-      const projects = row.original.usedBy.map((project) => project.name).join(", ");
+      const projects = usedByText(row.original);
       return projects ? <span className="block max-w-56 truncate" title={projects}>{projects}</span> : <TableBadge tone="neutral">Not used</TableBadge>;
     },
   },

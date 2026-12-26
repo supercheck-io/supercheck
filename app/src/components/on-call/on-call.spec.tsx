@@ -35,7 +35,7 @@ jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.su
 const me = { id: "me", name: "Maya" };
 const sam = { id: "sam", name: "Sam" };
 const schedule: Schedule = {
-  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], canCover: true,
+  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], usedByOthers: false, canCover: true,
   onCallNow: { person: me, startsAt: "2099-01-05T08:00:00.000Z", endsAt: "2099-01-12T08:00:00.000Z", cover: false },
   next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
 };
@@ -101,11 +101,11 @@ describe("schedules", () => {
   });
 
   it("says which projects use a schedule, and who one of them skips", async () => {
-    const shared = { ...schedule, usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }, { id: "p-2", name: "Website", skipped: [sam] }] };
+    const shared = { ...schedule, usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }, { id: "p-2", name: "Website", skipped: [sam] }], usedByOthers: true };
     replies["/api/on-call/schedules"] = { schedules: [shared, { ...schedule, id: "sch-2", name: "Spare", usedBy: [] }] };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...shared, canCover: false, shifts: [] } };
     const { unmount } = show(<SchedulesPanel canConfigure canManage={false} header={(action) => <div>{action}</div>} />);
-    expect(await screen.findByText("Checkout, Website")).toBeInTheDocument();
+    expect(await screen.findByText("Checkout, Website, other projects")).toBeInTheDocument();
     expect(screen.getByText("Not used")).toBeInTheDocument();
     expect(screen.getByText(/Shared by all projects/)).toHaveTextContent("Owners and admins can change them.");
     expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();

@@ -97,6 +97,8 @@ export type ScheduleView = {
   unavailable: Person[];
   /** Projects with a policy that pages this schedule, of those the caller can see. `skipped` cannot work on that project's incidents, so its pages go to the next person. */
   usedBy: Array<Person & { skipped: Person[] }>;
+  /** Projects the caller cannot see use it too. */
+  usedByOthers: boolean;
   canCover: boolean;
   onCallNow: ShiftView | null;
   next: ShiftView | null;
@@ -197,6 +199,7 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
       id: use.id, name: use.name,
       skipped: everyone.filter((id) => { const found = responders.get(id); return found && !canRespond(found, use.id); }).map(person),
     })),
+    usedByOthers: uses.some((use) => !visible(use.id)),
     canCover: checkPermissionWithContext("sre_incident", "update", actor) && (canManageSchedules(actor) || uses.some((use) => use.id === actor.project.id)),
     onCallNow: current,
     next: shifts[current ? 1 : 0] ?? null,
@@ -361,7 +364,7 @@ export async function addCover(actor: OnCallActor, scheduleId: string, input: un
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
     if (!row) return fail("not_found", "Schedule not found");
-    const unknown = await unknownPerson(actor, null, [parsed.data.userId], tx);
+    const unknown = await unknownPerson(actor, canManageSchedules(actor) ? null : actor.project.id, [parsed.data.userId], tx);
     if (unknown) return unknown;
     const [upcoming] = await tx.select({ n: count() }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date())));
     if (upcoming!.n >= MAX_UPCOMING_COVERS) return fail("conflict", `A schedule can have at most ${MAX_UPCOMING_COVERS} upcoming covers`);
@@ -595,12 +598,13 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   return { ok: true, people: [...people.values()] };
 }
 
-/** People who can be put on a schedule. Only those `inProject` can be a policy step or be passed a page here. */
+/** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */
 export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean }> }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const people = await listResponders(actor.organizationId);
-  return { ok: true, people: people.map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })) };
+  const all = canManageSchedules(actor);
+  const people = (await listResponders(actor.organizationId)).map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) }));
+  return { ok: true, people: people.filter((person) => all || person.inProject) };
 }
 
 export type PageView = {

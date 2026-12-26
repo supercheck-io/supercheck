@@ -7,7 +7,7 @@ import { ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from "lucide-
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
-import { personName, rotationText, shiftRange, shiftTime } from "@/components/on-call/format";
+import { personName, rotationText, shiftRange, shiftTime, usedByText } from "@/components/on-call/format";
 import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
@@ -71,7 +71,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
             {schedule.members.length > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">Order: {schedule.members.map((member) => personName(member, currentUserId)).join(", then ")}</p>
             )}
-            <p className="mt-1 text-sm text-muted-foreground">{schedule.usedBy.length ? `Used by: ${schedule.usedBy.map((project) => project.name).join(", ")}` : "Not used by an escalation policy yet, so it pages nobody."}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{usedByText(schedule) ? `Used by: ${usedByText(schedule)}` : "Not used by an escalation policy yet, so it pages nobody."}</p>
           </section>
 
           {schedule.covers.length > 0 && (

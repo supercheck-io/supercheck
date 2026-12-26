@@ -10,12 +10,13 @@ type Params = Record<string, string>;
 type Work = (actor: OnCallActor, params: Params, body: unknown, request: NextRequest) => Promise<OnCallResult<object>>;
 
 /** One on-call route: origin, permission, path ids and body are checked here, the rules live in lib/on-call/manage. */
-export function onCallRoute(action: "view" | "update" | "configure", work: Work, options: { body?: boolean; status?: number } = {}) {
+export function onCallRoute(action: "view" | "update" | "configure", work: Work, options: { body?: boolean; status?: number; /** Refuses CLI tokens, which belong to one project. */ browserOnly?: boolean } = {}) {
   return async (request: NextRequest, context: { params: Promise<unknown> }) => {
     const originError = request.method === "GET" ? null : requireSreSameOriginRequest(request);
     if (originError) return originError;
     const auth = await requireSreApiPermissions([{ resource: "sre_incident", action }]);
     if (!auth.success) return auth.response;
+    if (options.browserOnly && auth.context.isCliAuth) return NextResponse.json({ error: "Change organization settings in the browser; CLI tokens are project-scoped" }, { status: 403 });
     const params = Object.fromEntries(Object.entries(((await context.params) ?? {}) as Params).map(([key, value]) => [key, value.toLowerCase()]));
     if (!Object.values(params).every(isUuid)) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
     let body: unknown;
