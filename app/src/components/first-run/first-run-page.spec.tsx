@@ -813,6 +813,20 @@ describe("MemberWelcome", () => {
     await settle();
   });
 
+  it("can't be left before the signup is counted and the screen is saved as seen", async () => {
+    useAppConfig.mockReturnValue({ isSelfHosted: false, isFetched: false, error: null });
+    const view = renderPage(<MemberWelcome screen={editor} />);
+    await waitFor(() => expect(calls("GET", "/api/me/preferences")).toHaveLength(1));
+    await act(async () => undefined);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(calls("PUT", "/api/me/preferences")).toEqual([]);
+    useAppConfig.mockReturnValue({ isSelfHosted: false, isFetched: true, error: null });
+    view.rerender(<MemberWelcome screen={editor} />);
+    expect(await screen.findByRole("button", { name: "Skip" })).toBeInTheDocument();
+    await settle();
+    expect(track).toHaveBeenCalledTimes(1);
+  });
+
   it("can be skipped, even when it can't be saved as seen", async () => {
     answers["PUT /api/me/preferences"] = { status: 500, body: {} };
     renderPage(<MemberWelcome screen={editor} />);

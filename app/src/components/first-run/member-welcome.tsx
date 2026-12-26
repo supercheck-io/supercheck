@@ -40,6 +40,7 @@ export function MemberWelcome({ screen: loaded }: { screen: MemberFirstScreen | 
     // Nothing here is worth keeping the person from the dashboard.
     if (!screen) void save.then(() => router.replace("/"));
   }, [settled, isNew, screen, prefs.data, queryClient, router]);
+  // Not before it is settled: leaving earlier would lose the signup count and the save.
   // Replaced, so Back does not open the screen again.
-  return screen ? <MemberScreen screen={screen} onLeave={(href) => router.replace(href)} /> : <FirstRunSkeleton />;
+  return screen && settled ? <MemberScreen screen={screen} onLeave={(href) => router.replace(href)} /> : <FirstRunSkeleton />;
 }
