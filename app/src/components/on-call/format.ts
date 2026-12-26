@@ -31,10 +31,10 @@ export const stepsText = (policy: Policy) =>
 export const usedForText = (policy: Policy) =>
   [...(policy.wholeProject ? ["Whole project"] : []), ...policy.services.map((service) => service.name)].join(", ");
 
-/** "now", "in 4 min": time until a step, rounded up so it never says 0. */
+/** "now", "in 4 min": time until a step, never 0. Rounded to the nearest: the clock on screen can be some seconds old. */
 export function inMinutes(at: string, now: number): string {
   const ms = Date.parse(at) - now;
-  return ms <= 0 ? "now" : `in ${formatDuration(Math.ceil(ms / 60_000))}`;
+  return ms <= 0 ? "now" : `in ${formatDuration(Math.max(1, Math.round(ms / 60_000)))}`;
 }
 
 /** Who a test page went to. */

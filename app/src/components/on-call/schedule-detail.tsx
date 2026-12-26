@@ -65,7 +65,7 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
             {schedule.noPhone.length > 0 && (
               <Alert variant="warning" className="mt-3">
                 <BellOff className="h-4 w-4" />
-                <AlertDescription>No phone can wake {schedule.noPhone.map((member) => personName(member, currentUserId)?.replace(/^You$/, "you")).join(", ")} at night. Pages still go by email. To change that, open Settings in the Supercheck app on that phone.</AlertDescription>
+                <AlertDescription>No phone can wake {schedule.noPhone.map((member) => personName(member, currentUserId)?.replace(/^You$/, "you")).join(", ")} at night, so pages go by email only. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
               </Alert>
             )}
             {schedule.members.length > 0 && (

@@ -1,6 +1,6 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 
-import { emailAppUrl } from "@/emails/base-layout";
+import { emailAppUrl, type DetailField } from "@/emails/base-layout";
 import { incidentUpdateFields, incidentUpdateHeadline, INCIDENT_EVENT_MESSAGE } from "@/emails/incident-update";
 import { onCallOverrides, onCallRuns, onCallSchedules, projects, sreIncidents, sreServices, user } from "@/db/schema";
 import { renderIncidentUpdateEmail, renderOnCallNoticeEmail, type RenderedEmail } from "@/lib/email-renderer";
@@ -171,7 +171,7 @@ function offAt(rotation: Rotation, shift: Shift): Date | null {
   return end.getTime() < horizon ? end : null;
 }
 
-type Notice = { title: string; message: string; url: string; sound: "page" | "loud" | "normal"; phoneText?: string };
+type Notice = { title: string; message: string; url: string; fields?: DetailField[]; sound: "page" | "loud" | "normal"; phoneText?: string };
 
 /** Null when the shift is not theirs any more, for example after cover was added while the mail server was down. */
 async function notice(delivery: Delivery, userId: string): Promise<Notice | null> {
@@ -190,15 +190,23 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
   const forSchedule = name ? ` for ${name}` : "";
   const until = (shift: Shift) => { const end = offAt(rotation, shift); return end ? ` until ${at(end)}` : ""; };
   const current = onCallAt(rotation, now);
+  const fields = (shift: Shift) => {
+    const end = offAt(rotation, shift);
+    return [
+      ...(name ? [{ title: "Schedule", value: name }] : []),
+      { title: "Starts", value: at(shift.startsAt) },
+      ...(end ? [{ title: "Ends", value: at(end) }] : []),
+    ];
+  };
   if (delivery.kind === "upcoming") {
     const shift = shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
     if (!shift || current?.userId === userId) return null;
-    return { title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, sound: "normal" };
+    return { title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, fields: fields(shift), sound: "normal" };
   }
   if (current?.userId !== userId) return null;
   const [handedOver] = current.coverId
     ? await db.select({ id: onCallOverrides.id }).from(onCallOverrides)
         .where(and(eq(onCallOverrides.id, current.coverId), sql`${onCallOverrides.createdByUserId} IS DISTINCT FROM ${userId}::uuid`, gt(onCallOverrides.createdAt, new Date(delivery.createdAt.getTime() - HANDED_OVER_MS)))).limit(1)
     : [];
-  return { title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url, sound: handedOver ? "loud" : "normal" };
+  return { title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url, fields: fields(current), sound: handedOver ? "loud" : "normal" };
 }
