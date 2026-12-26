@@ -39,17 +39,18 @@ export function InvestigationCard({ query, data, canStart }: { query: Pick<UseQu
   const ended = investigation?.status !== "completed" ? null
     : investigation.partial ? "The last investigation stopped early. What it found is in the timeline."
     : incident.rootCause ? null : "The last investigation found no clear cause. The timeline shows what it looked at.";
-  // The request may have arrived although its answer did not. Until the incident is read again, a second tap could start a second one.
-  const unsure = start.error instanceof ConnectionError && (query.isError || query.isPaused);
+  // It started, or its request may have arrived although the answer did not. Until the incident is read again, a second tap could start a second one.
+  const unsure = (start.isSuccess || start.error instanceof ConnectionError) && (query.isError || query.isPaused);
   if (!incident.rootCause && !incident.suggestedFix && !offer && !running && !failed && !ended) return null;
 
   const investigate = () =>
     start.mutate(undefined, {
       onSuccess: () => toast.done("Investigation started"),
       onError: (error) => {
-        // Someone else was faster, or only the answer was lost: the screen already shows the one that runs.
+        // Someone else was faster, or only the answer was lost: the screen already shows the one that runs, or what it found.
         const now = client.getQueryState<IncidentDetail>(["project", projectId, "incident", incident.id]);
-        if (now?.data?.investigation?.status === "running") return;
+        const latest = now?.data?.investigation;
+        if (latest && (latest.status === "running" || latest.id !== investigation?.id)) return;
         const lost = error instanceof ConnectionError && (now?.status === "error" || now?.fetchStatus === "paused");
         const text = lost ? "No connection. The investigation may have started." : refusal(error);
         if (text) toast.warn(text);

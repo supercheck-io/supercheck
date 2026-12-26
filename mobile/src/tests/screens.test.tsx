@@ -373,6 +373,29 @@ describe("Investigation", () => {
     expect(screen.queryByText(/already running|used up|No connection/)).toBeNull();
   });
 
+  it("shows no error when the answer was lost and the investigation is done already", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart("lost", { ...incident({ rootCause: "The database is full." }), investigation: run("completed") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText("The database is full.")).toBeTruthy();
+    expect(screen.queryByText(/No connection|not connect|went wrong/i)).toBeNull();
+  });
+
+  it("does not offer a second start when the first one arrived and the incident cannot be read again", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status: 202, body: { success: true } }, "lost");
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/as soon as you are back online/)).toBeTruthy();
+    await fireEvent.press(button("Investigate")!);
+    expect(sent).toHaveLength(1);
+  });
+
   it("does not offer a second start while it cannot know whether the first one arrived", async () => {
     serve(ALL, { [PATH]: incident() });
     answerStart("lost", "lost");
