@@ -75,9 +75,10 @@ test.describe('Project setup access control @setup', SIGN_UP_GATED, () => {
     }
   });
 
-  test('a project admin takes over the setup lock from the owner; an editor cannot @critical', async ({ orgOwnerPage, getPageForRole }) => {
+  test('a project admin takes over the setup lock from the owner; an editor cannot @critical', async ({ getPageForRole }) => {
     // Role pages are opened only after their credentials are known to exist; the fixtures throw otherwise.
-    test.skip(!hasRbacUser('projectAdmin') || !hasRbacUser('editor'), 'E2E project admin and editor credentials are not configured');
+    test.skip(!hasRbacUser('orgOwner') || !hasRbacUser('projectAdmin') || !hasRbacUser('editor'), 'E2E org owner, project admin and editor credentials are not configured');
+    const orgOwnerPage = await getPageForRole(Role.OrgOwner);
     const projectAdminPage = await getPageForRole(Role.ProjectAdmin);
     const editorPage = await getPageForRole(Role.Editor);
     const projectId = await currentProjectId(orgOwnerPage);

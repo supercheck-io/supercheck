@@ -172,7 +172,7 @@ describe("ticks", () => {
     const draft = uuidv7();
     await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (${draft}, ${orgA}, ${projA}, 's', 'my-page', 'draft')`;
     const steps = await getFirstSteps(context());
-    expect(steps.statusPage).toEqual({ done: false, draftId: draft });
+    expect(steps.statusPage).toEqual({ done: false });
     expect(steps.team).toEqual({ done: true, used: 2, limit: 5 });
     await client`UPDATE status_pages SET status = 'published'`;
     expect(await ticks()).toEqual([true, true, true, true]);

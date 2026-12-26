@@ -29,7 +29,9 @@ let setup: SetupResponse;
 let preferences: { persona: null; seen: boolean };
 /** Answers that replace the default one, by "METHOD path". */
 let answers: Record<string, Reply | (() => Reply)>;
-let results: unknown[];
+let results: Array<ReturnType<typeof result>>;
+/** The monitor's stored state, where it is not simply the newest result's. */
+let monitor: { status?: string; lastCheckAt?: string | null };
 const ok = (body: unknown = {}): Reply => ({ status: 200, body });
 
 const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
@@ -57,6 +59,10 @@ const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
             return { status: 201, body: { id: MONITOR_ID } };
           case `GET /api/monitors/${MONITOR_ID}/results`:
             return ok({ data: results.slice(0, 1) });
+          case `GET /api/monitors/${MONITOR_ID}`:
+            return ok({ status: !results[0] ? "pending" : results[0].isUp ? "up" : "down", lastCheckAt: results[0]?.checkedAt ?? null, recentResults: results, ...monitor });
+          case `PATCH /api/monitors/${MONITOR_ID}`:
+            return ok({ updatedAt: new Date().toISOString() });
           default:
             return ok();
         }
@@ -74,7 +80,16 @@ const refreshProjects = jest.fn();
 Element.prototype.scrollIntoView = jest.fn();
 
 let resultId = 0;
-const result = (isUp: boolean, details: Record<string, unknown> = {}, responseTimeMs: number | null = 182) => ({ id: `r${++resultId}`, isUp, responseTimeMs, details });
+const result = (isUp: boolean, details: Record<string, unknown> = {}, responseTimeMs: number | null = 182) => {
+  const startedAtMs = Date.now() + ++resultId;
+  return { id: `r${resultId}`, executionGroupId: null as string | null, checkedAt: new Date(startedAtMs).toISOString(), isUp, responseTimeMs, details: { startedAtMs, ...details } };
+};
+/** What the server does on a change: it saves, then starts a check by itself, which gives `next`. */
+const changeStartsCheck = (next: () => ReturnType<typeof result>) => () => {
+  const updatedAt = new Date().toISOString();
+  results = [next(), ...results];
+  return ok({ updatedAt });
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -82,6 +97,7 @@ beforeEach(() => {
   search = "";
   answers = {};
   results = [];
+  monitor = {};
   preferences = { persona: null, seen: false };
   setup = {
     projectId: PROJECT_ID,
@@ -124,9 +140,9 @@ describe("the form", () => {
 
     expect(calls("POST", "/setup/address")).toEqual([{ url: "https://harborgoods.example/" }]);
     expect(calls("POST", "/api/notification-providers")).toEqual([expect.objectContaining({ type: "email", config: expect.objectContaining({ emails: "priya@harborgoods.example" }) })]);
-    const [monitor] = calls("POST", "/api/monitors");
-    expect(monitor).toMatchObject({ name: "harborgoods.example website", type: "website", target: "https://harborgoods.example/", frequencyMinutes: 5, config: { enableSslCheck: true } });
-    expect(monitor.alertConfig).toMatchObject({ enabled: true, notificationProviders: [CHANNEL_ID], alertOnFailure: true, incidentEnabled: true });
+    const [sent] = calls("POST", "/api/monitors");
+    expect(sent).toMatchObject({ onlyInEmptyProject: true, name: "harborgoods.example website", type: "website", target: "https://harborgoods.example/", frequencyMinutes: 5, config: { enableSslCheck: true } });
+    expect(sent.alertConfig).toMatchObject({ enabled: true, notificationProviders: [CHANNEL_ID], alertOnFailure: true, incidentEnabled: true });
     expect(calls("PUT", "/api/me/preferences")).toEqual([{ persona: null, setupEmails: true }]);
     expect(calls("PUT", "/setup")).toEqual([expect.objectContaining({ status: "completed", draft: expect.objectContaining({ created: { "first-run": MONITOR_ID } }) })]);
   });
@@ -256,7 +272,7 @@ describe("an address that can't be used saves nothing", () => {
     answers["POST /api/monitors"] = { status: 402, body: { error: "Your trial has ended" } };
     await start();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your trial has ended");
-    answers["GET /api/notification-providers"] = ok([{ id: CHANNEL_ID, type: "email", name: "Email – priya@harborgoods.example" }]);
+    answers["GET /api/notification-providers"] = ok([{ id: CHANNEL_ID, type: "email", name: "Renamed", isEnabled: true, config: { emails: "priya@harborgoods.example" } }]);
     delete answers["POST /api/monitors"];
     results = [result(true)];
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -264,10 +280,29 @@ describe("an address that can't be used saves nothing", () => {
     expect(calls("POST", "/api/notification-providers")).toHaveLength(1);
   });
 
+  it.each([
+    ["goes to someone else", { isEnabled: true, config: { emails: "sam@harborgoods.example" } }],
+    ["is turned off", { isEnabled: false, config: { emails: "priya@harborgoods.example" } }],
+  ])("adds a channel when the one with the expected name %s", async (_name, channel) => {
+    answers["GET /api/notification-providers"] = ok([{ id: OTHER_ID, type: "email", name: "Email – priya@harborgoods.example", ...channel }]);
+    results = [result(true)];
+    await start();
+    await heading("Your site is up. We're watching it now.");
+    expect(calls("POST", "/api/monitors")[0].alertConfig.notificationProviders).toEqual([CHANNEL_ID]);
+  });
+
+  it("adds no channel and no monitor when the channels can't be read", async () => {
+    answers["GET /api/notification-providers"] = { status: 500, body: {} };
+    await start();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the alert channels. Try again.");
+    expect(calls("POST", "/api/notification-providers")).toEqual([]);
+    expect(calls("POST", "/api/monitors")).toEqual([]);
+  });
+
   it("uses the monitor of a first try whose answer was lost, instead of adding another", async () => {
     let made = false;
     answers["GET /setup"] = () => ok({ ...setup, projectEmpty: !made });
-    answers["GET /api/monitors"] = ok({ data: [{ id: MONITOR_ID, type: "website", target: "https://harborgoods.example/", name: "x" }] });
+    answers["GET /api/monitors"] = ok({ data: [{ id: MONITOR_ID, type: "website", target: "https://harborgoods.example/", createdByUserId: "u1" }] });
     answers["POST /api/monitors"] = () => {
       made = true;
       return { status: 502, body: {} };
@@ -280,14 +315,53 @@ describe("an address that can't be used saves nothing", () => {
     expect(calls("POST", "/api/monitors").filter(Boolean)).toHaveLength(1);
   });
 
-  it("does not take a failed read of the monitors for someone else's setup", async () => {
+  const filledMeanwhile = (monitors: unknown, post: Reply = { status: 409, body: { error: "In use" } }) => {
+    let made = false;
+    answers["GET /setup"] = () => ok({ ...setup, projectEmpty: !made });
+    answers["GET /api/monitors"] = ok({ data: monitors });
+    answers["POST /api/monitors"] = () => {
+      made = true;
+      return post;
+    };
+  };
+
+  it("leaves a teammate's monitor of the same address alone", async () => {
+    filledMeanwhile([{ id: MONITOR_ID, type: "website", target: "https://harborgoods.example/", createdByUserId: "u2" }]);
+    await start();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    expect(calls("PUT", "/setup")).toEqual([]);
+  });
+
+  it("does not adopt the person's own monitor that this form did not make", async () => {
     let reads = 0;
     answers["GET /setup"] = () => ok({ ...setup, projectEmpty: reads++ === 0 });
-    answers["GET /api/monitors"] = { status: 500, body: {} };
+    answers["GET /api/monitors"] = ok({ data: [{ id: MONITOR_ID, type: "website", target: "https://harborgoods.example/", createdByUserId: "u1" }] });
     await start();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read this project. Try again.");
-    expect(push).not.toHaveBeenCalled();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
     nothingSaved();
+  });
+
+  it("goes to the dashboard when the server finds the project in use at the last moment", async () => {
+    filledMeanwhile([]);
+    await start();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
+  it("says why when the refusal is about something else, such as a project switch in another tab", async () => {
+    answers["POST /api/monitors"] = { status: 409, body: { error: "Project changed in another tab" } };
+    await start();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Project changed in another tab");
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("does not take a failed read of the monitors for someone else's setup", async () => {
+    filledMeanwhile([], { status: 502, body: {} });
+    await start();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    answers["GET /api/monitors"] = { status: 500, body: {} };
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Could not read this project. Try again."));
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("is off while the organization has no access, except for leaving", async () => {
@@ -350,14 +424,63 @@ describe("a first check that fails keeps the monitor", () => {
     expect(calls("PATCH", "/api/monitors")).toEqual([]);
 
     delete answers["POST /setup/address"];
+    answers[`PATCH /api/monitors/${MONITOR_ID}`] = changeStartsCheck(() => result(true));
+    fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
+    await heading("Your site is up. We're watching it now.");
+    expect(calls("PATCH", `/api/monitors/${MONITOR_ID}`)).toEqual([{ name: "shop.example website", target: "https://shop.example/", config: { enableSslCheck: true }, alertConfig: { alertOnSslExpiration: true } }]);
+    expect(calls("POST", "/api/monitors").filter(Boolean)).toHaveLength(1);
+    // Saving started the check, so a second one is not asked for.
+    expect(calls("POST", `/api/monitors/${MONITOR_ID}/check`)).toEqual([]);
+  });
+
+  it("checks again when the address was sent unchanged", async () => {
+    results = [result(false, { statusCode: 503 })];
+    await start();
+    await heading("Your site answered with an error");
+    fireEvent.click(screen.getByRole("button", { name: "Change address" }));
     answers[`POST /api/monitors/${MONITOR_ID}/check`] = () => {
       results = [result(true), ...results];
       return ok();
     };
     fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
     await heading("Your site is up. We're watching it now.");
-    expect(calls("PATCH", `/api/monitors/${MONITOR_ID}`)).toEqual([{ name: "shop.example website", target: "https://shop.example/", config: { enableSslCheck: true }, alertConfig: { alertOnSslExpiration: true } }]);
-    expect(calls("POST", "/api/monitors").filter(Boolean)).toHaveLength(1);
+    expect(calls("PATCH", "/api/monitors")).toEqual([]);
+  });
+
+  it("does not show a late result of the old address as the new one's", async () => {
+    results = [result(false, { statusCode: 503 })];
+    await start();
+    await heading("Your site answered with an error");
+    fireEvent.click(screen.getByRole("button", { name: "Change address" }));
+    type(screen.getByLabelText("Website address"), "shop.example");
+    fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
+    await heading("Checking shop.example");
+    await act(async () => undefined);
+    // A scheduled check of the old address was still running when the new one was saved, and answers now.
+    results = [result(false, { statusCode: 500, startedAtMs: Date.now() - 5_000 }), ...results];
+    const reads = calls("GET", `/api/monitors/${MONITOR_ID}`).length;
+    await waitFor(() => expect(calls("GET", `/api/monitors/${MONITOR_ID}`).length).toBeGreaterThan(reads), { timeout: 4000 });
+    await act(async () => undefined);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Checking shop.example");
+    results = [result(true), ...results];
+    await heading("Your site is up. We're watching it now.");
+  });
+
+  it("waits for all locations, then shows what they decided together", async () => {
+    const location = (isUp: boolean, details = {}) => ({ ...result(isUp, details), executionGroupId: "g1" });
+    results = [location(false, { statusCode: 503 })];
+    monitor = { status: "pending", lastCheckAt: null };
+    await start();
+    await heading("Checking harborgoods.example");
+    await waitFor(() => expect(calls("GET", `/api/monitors/${MONITOR_ID}`).length).toBeGreaterThan(0));
+    await act(async () => undefined);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Checking harborgoods.example");
+
+    // Two of three answered: the monitor is up, though the first and the last result are not.
+    results = [location(false, { statusCode: 503 }), location(true), location(true), ...results];
+    monitor = { status: "up", lastCheckAt: results[0].checkedAt };
+    await heading("Your site is up. We're watching it now.");
+    expect(screen.getByText(/answered in 182 ms/)).toBeInTheDocument();
   });
 
   it("403: says a firewall probably stopped the check, and can count the answer as working", async () => {
@@ -367,13 +490,11 @@ describe("a first check that fails keeps the monitor", () => {
     expect(screen.getByText(/a firewall or bot protection stopped us/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "How to allow us" })).toHaveAttribute("href", expect.stringContaining("#allow-supercheck"));
 
-    answers[`POST /api/monitors/${MONITOR_ID}/check`] = () => {
-      results = [result(true), ...results];
-      return ok();
-    };
+    answers[`PATCH /api/monitors/${MONITOR_ID}`] = changeStartsCheck(() => result(true));
     fireEvent.click(screen.getByRole("button", { name: "Count 403 as working" }));
     await heading("Your site is up. We're watching it now.");
     expect(calls("PATCH", `/api/monitors/${MONITOR_ID}`)).toEqual([{ config: { expectedStatusCodes: "200-299,403" } }]);
+    expect(calls("POST", `/api/monitors/${MONITOR_ID}/check`)).toEqual([]);
   });
 
   it("no answer at all: gives the reason", async () => {
