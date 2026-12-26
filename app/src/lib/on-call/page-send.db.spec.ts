@@ -122,6 +122,9 @@ it("still mails the admins once every step has run", async () => {
 });
 
 describe("shift notices", () => {
+  beforeAll(async () => {
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count) VALUES (${randomUUID()}, ${org}, ${project}, 'Policy', ${JSON.stringify([{ targetType: "schedule", targetId: schedule, waitMinutes: 5 }])}::text::jsonb, 0)`;
+  });
   const cover = async (userId: string, from: string, until: string) => {
     await client`DELETE FROM on_call_overrides`;
     await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${userId}, now() + ${from}::interval, now() + ${until}::interval)`;
@@ -145,6 +148,17 @@ describe("shift notices", () => {
     expect(await send({ kind: "upcoming", userId: owner, scheduleId: schedule })).toBe("cancelled");
     await client`DELETE FROM on_call_overrides`;
     expect(await send({ kind: "upcoming", userId: owner, scheduleId: schedule })).toBe("cancelled");
+  });
+
+  it("sends nothing once no policy uses the schedule", async () => {
+    await cover(owner, "-1 hour", "30 hours");
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([{ targetType: "user", targetId: owner, waitMinutes: 5 }])}::text::jsonb`;
+    try {
+      expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("cancelled");
+      expect(mockSend).not.toHaveBeenCalled();
+    } finally {
+      await client`UPDATE escalation_policies SET steps = ${JSON.stringify([{ targetType: "schedule", targetId: schedule, waitMinutes: 5 }])}::text::jsonb`;
+    }
   });
 
   it("counts shifts of the same person that follow at once as one", async () => {

@@ -56,8 +56,9 @@ export function onCallAt(r: Rotation, at: Date): Shift | null {
     }
   }
   const turn = mod(index, r.memberIds.length);
-  const [first, second] = [...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)].filter((id) => !away(id));
-  return { userId: active?.userId ?? ((lost && second) || first!), startsAt, endsAt, override: Boolean(active), coverId: active?.id };
+  const order = [...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)].filter((id) => !away(id));
+  const stepsIn = (lost && order.find((id) => id !== r.memberIds[turn])) || order[0]!;
+  return { userId: active?.userId ?? stepsIn, startsAt, endsAt, override: Boolean(active), coverId: active?.id };
 }
 
 /** Every shift from the one at `from` until `to`. */

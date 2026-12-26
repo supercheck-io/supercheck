@@ -78,9 +78,8 @@ export function useOnCallSave() {
       toast.error(error instanceof Error ? error.message : "Something went wrong. Try again.");
       return null;
     } finally {
-      setPending(false);
-      // Also after a failure: "already moved on" means this view is out of date.
-      void queryClient.invalidateQueries({ queryKey: ON_CALL_QUERY_KEY });
+      // Also after a failure: "already moved on" means this view is out of date. Pending until it is fresh, so the next click builds on this one.
+      void queryClient.invalidateQueries({ queryKey: ON_CALL_QUERY_KEY }).finally(() => setPending(false));
       if (options.incidentId) void queryClient.invalidateQueries({ queryKey: getSreIncidentTimelineQueryKey(projectId, options.incidentId) });
     }
   }

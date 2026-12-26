@@ -167,6 +167,16 @@ describe("schedules", () => {
     expect(sent("PATCH")).toEqual([{ url: "/api/on-call/schedules/sch-1", body: { name: "Main" } }]);
   });
 
+  it("an edit does not undo what someone else changed while the form was open", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const form = (current: Schedule) => <QueryClientProvider client={client}><ScheduleForm schedule={current} onClose={jest.fn()} /></QueryClientProvider>;
+    const { rerender } = render(form(schedule));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Main" } });
+    rerender(form({ ...schedule, handoffTime: "10:00", members: [sam, me] }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ url: "/api/on-call/schedules/sch-1", body: { name: "Main" } }]));
+  });
+
   it("sends people in the order shown", async () => {
     replies["PATCH /api/on-call/schedules/sch-1"] = { schedule };
     show(<ScheduleForm schedule={schedule} onClose={jest.fn()} />);
@@ -311,6 +321,22 @@ describe("paged severities", () => {
     expect(await screen.findByRole("checkbox", { name: "SEV1" })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "SEV3" }));
     await waitFor(() => expect(sent("PUT")).toEqual([{ url: "/api/on-call/settings", body: { severities: ["sev1", "sev3"] } }]));
+  });
+
+  it("takes the next change only once the last one is on screen, so none is lost", async () => {
+    replies["/api/on-call/policies"] = { policies: [policy], severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
+    show(<PoliciesPanel canConfigure canManage header={() => null} />);
+    const sev3 = await screen.findByRole("checkbox", { name: "SEV3" });
+    let refresh!: () => void;
+    fetchMock.mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => ({ success: true }) }))
+      .mockImplementationOnce(() => new Promise((resolve) => { refresh = () => resolve({ ok: true, status: 200, json: async () => ({ policies: [policy], severities: ["sev1", "sev3"], defaultSeverities: ["sev1", "sev2"], usesDefault: false }) }); }));
+    fireEvent.click(sev3);
+    await waitFor(() => expect(refresh).toBeDefined());
+    expect(screen.getByRole("checkbox", { name: "SEV4" })).toBeDisabled();
+    refresh();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "SEV4" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("checkbox", { name: "SEV4" }));
+    await waitFor(() => expect(sent("PUT").at(-1)!.body).toEqual({ severities: ["sev1", "sev3", "sev4"] }));
   });
 });
 
