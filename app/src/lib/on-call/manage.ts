@@ -532,6 +532,7 @@ export async function createPolicy(actor: OnCallActor, input: unknown): Promise<
     const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
       if (limit) {
+        // shortcut: restoring a deleted project can bring back one policy over the limit; count deleted projects too if that is misused.
         const [all] = await tx.select({ n: count() }).from(escalationPolicies).where(and(eq(escalationPolicies.organizationId, actor.organizationId), notInDeletedProject(escalationPolicies.projectId)));
         if (all!.n >= limit.max) orRefuse({ ok: false, code: "subscription_required", error: limit.error });
       }
