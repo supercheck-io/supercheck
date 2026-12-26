@@ -9322,6 +9322,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`organizationId` is not the signed-in organization (`code`:
+            `organization_changed`)"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -15365,6 +15368,10 @@ components:
           description: Required for project_admin and project_editor. Must be active
             projects in the current organization.
           maxItems: 50
+        organizationId:
+          type: string
+          description: Optional. Refused with 409 when it is not the organization the
+            session is signed in to.
     OrganizationMemberUpdateRequest:
       type: object
       required:

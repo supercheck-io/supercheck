@@ -437,7 +437,12 @@ function OrgAdminDashboardContent() {
   const [showCreateProjectDialog, setShowCreateProjectDialog] = useState(false);
   // Stable, because the tables rebuild their toolbar when these change: a new function per render replaced the button
   // while its dialog opened, so focus had nowhere to return to.
-  const openInviteDialog = useCallback(() => setShowInviteDialog(true), []);
+  // The organization the form was opened for; another tab can switch the session mid-batch.
+  const [inviteOrganizationId, setInviteOrganizationId] = useState<string>();
+  const openInviteDialog = useCallback(() => {
+    setInviteOrganizationId(orgDetails?.id);
+    setShowInviteDialog(true);
+  }, [orgDetails?.id]);
 
   // Read on every open: an old count must not look current.
   const seatsQuery = useQuery({
@@ -1295,30 +1300,43 @@ function OrgAdminDashboardContent() {
             seats={inviteSeats}
             maxPerBatch={appConfig?.limits.maxInvitationsPerHour}
             onSubmit={async (memberData) => {
-              const response = await fetch("/api/organizations/members/invite", {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  email: memberData.email,
-                  role: memberData.role,
-                  selectedProjects: memberData.selectedProjects,
-                }),
-              });
-
-              const data = await response.json();
+              const refreshSeats = () => void queryClient.invalidateQueries({ queryKey: INVITE_SEATS_QUERY_KEY });
+              let response: Response;
+              let data;
+              try {
+                response = await fetch("/api/organizations/members/invite", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    organizationId: inviteOrganizationId,
+                    email: memberData.email,
+                    role: memberData.role,
+                    selectedProjects: memberData.selectedProjects,
+                  }),
+                });
+                data = await response.json();
+              } catch (error) {
+                // The invitation may exist even though no answer came back.
+                invalidateMembers();
+                invalidateStats();
+                refreshSeats();
+                throw error;
+              }
 
               if (!data.success) {
+                refreshSeats();
                 return {
                   error: data.error || "Failed to send invitation",
                   status: response.status,
+                  code: data.code as string | undefined,
                   retryAfter: Number(response.headers?.get("Retry-After")) || undefined,
                 };
               }
               invalidateMembers();
               invalidateStats();
-              void queryClient.invalidateQueries({ queryKey: INVITE_SEATS_QUERY_KEY });
+              refreshSeats();
               // The email failed, so the link is the only way to reach the invitee.
               return data.data?.emailSent === false ? { inviteLink: data.data.inviteLink as string } : undefined;
             }}

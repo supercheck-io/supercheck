@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { toast } from "sonner";
 import { MemberAccessDialog } from "./MemberAccessDialog";
 
-jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 
 const renderDialog = (actorRole?: string) =>
   render(<MemberAccessDialog open onOpenChange={jest.fn()} mode="invite" projects={[]} onSubmit={jest.fn()} actorRole={actorRole} />);
@@ -130,5 +130,93 @@ describe("editing one member", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Update Access" })); });
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ id: "u1", role: "project_viewer" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+const link = "https://app.example.com/invite/1";
+/** An answer the test releases by hand, to act while a request is in flight. */
+function held() {
+  let release!: (value: object | undefined) => void;
+  return { promise: new Promise<object | undefined>((resolve) => { release = resolve; }), release: (value?: object) => release(value) };
+}
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+describe("a batch that does not go to plan", () => {
+  it("stops when the organization changed, but not at another 409", async () => {
+    const onSubmit = jest.fn()
+      .mockResolvedValueOnce({ error: "Invitation already sent to this email", status: 409 })
+      .mockResolvedValueOnce({ error: "Selected organization changed.", status: 409, code: "organization_changed" });
+    await openInvite({ onSubmit });
+    type("a@x.com b@x.com c@x.com");
+    await send();
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert").textContent).toContain("Selected organization changed.");
+  });
+
+  it("sends nothing more once it is gone, and still hands over the link of the request in flight", async () => {
+    const first = held();
+    const onSubmit = jest.fn().mockReturnValueOnce(first.promise);
+    const { unmount } = render(<MemberAccessDialog open onOpenChange={jest.fn()} mode="invite" projects={[]} onSubmit={onSubmit} />);
+    await settle();
+    fireEvent.click(button(/^Viewer/));
+    type("nomail@x.com b@x.com");
+    await send();
+    unmount();
+    await act(async () => first.release({ inviteLink: link }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("nomail@x.com"), expect.objectContaining({ action: expect.objectContaining({ label: "Copy link" }) }));
+  });
+
+  it("locks role and projects while sending", async () => {
+    const first = held();
+    render(<MemberAccessDialog open onOpenChange={jest.fn()} mode="invite" projects={[{ id: "11111111-1111-4111-8111-111111111111", name: "Checkout" }]} onSubmit={() => first.promise} />);
+    await settle();
+    fireEvent.click(button("Select All"));
+    type("a@x.com");
+    await send();
+    for (const name of [/^Viewer/, /^Editor/, "Select All", "Clear"]) expect(button(name).disabled).toBe(true);
+    expect((screen.getByRole("checkbox") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => first.release());
+    expect(button(/^Viewer/).disabled).toBe(false);
+  });
+
+  it("drops an old link once the address is invited again", async () => {
+    const onSubmit = jest.fn().mockResolvedValueOnce({ inviteLink: link }).mockResolvedValue(undefined);
+    await openInvite({ onSubmit });
+    type("nomail@x.com");
+    await send();
+    type("nomail@x.com");
+    await send();
+    expect(screen.queryByRole("button", { name: "Copy invite link for nomail@x.com" })).toBeNull();
+    expect(screen.getByText("1 of 1 invited")).toBeTruthy();
+  });
+
+  it("does not call a lost answer a failure or offer the address again", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await openInvite({ onSubmit: jest.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+    type("a@x.com");
+    await send();
+    expect(screen.getByText("No answer from the server. Check the Members list before you send it again.")).toBeTruthy();
+    expect(box().value).toBe("");
+  });
+
+  it("keeps the unsent addresses and the reason through a close, and opens empty after a full send", async () => {
+    const onSubmit = jest.fn().mockResolvedValueOnce({ error: "Team member limit reached.", status: 403 }).mockResolvedValue(undefined);
+    const dialog = (open: boolean) => <MemberAccessDialog open={open} onOpenChange={jest.fn()} mode="invite" projects={[]} onSubmit={onSubmit} />;
+    const { rerender } = render(dialog(true));
+    await settle();
+    const reopen = async () => { rerender(dialog(false)); rerender(dialog(true)); await settle(); };
+    fireEvent.click(button(/^Viewer/));
+    type("a@x.com b@x.com");
+    await send();
+    await reopen();
+    expect(box().value).toBe("a@x.com\nb@x.com");
+    expect(screen.getByRole("alert").textContent).toContain("Team member limit reached.");
+    await send();
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ role: "project_viewer" }));
+    await reopen();
+    expect(box().value).toBe("");
+    expect(screen.queryByText(/invited$/)).toBeNull();
   });
 });

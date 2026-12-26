@@ -392,3 +392,12 @@ it("releases the reservation token when the limiter call fails", async () => {
   expect((await POST(request())).status).toBe(503);
   expect(zrem).toHaveBeenCalledWith(expect.stringContaining("invite:ratelimit"), expect.any(String));
 });
+
+it("answers 409 with its own code when the form was opened for another organization", async () => {
+  const response = await POST(new NextRequest("https://app.supercheck.io/api/organizations/members/invite", {
+    method: "POST", body: JSON.stringify({ organizationId: "other", email: "owner@example.com", role: "project_viewer", selectedProjects: [] }),
+  }));
+  expect(response.status).toBe(409);
+  expect((await response.json()).code).toBe("organization_changed");
+  expect(mockInsert).not.toHaveBeenCalled();
+});

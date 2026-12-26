@@ -148,7 +148,14 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON in request body" }, { status: 400 });
     }
-    const { email, role, selectedProjects } = body;
+    const { email, role, selectedProjects, organizationId: openedFor } = body;
+    // Optional: clients that send it are refused once the session has moved to another organization.
+    if (openedFor !== undefined && openedFor !== organizationId) {
+      return NextResponse.json(
+        { error: "You switched organizations since you opened this form. Reload the page and try again.", code: "organization_changed" },
+        { status: 409 },
+      );
+    }
     const normalizedEmail =
       typeof email === "string" ? email.toLowerCase().trim() : "";
     const normalizedSelectedProjects = Array.isArray(selectedProjects)

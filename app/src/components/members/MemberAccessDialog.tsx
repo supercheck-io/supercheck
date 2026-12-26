@@ -70,6 +70,7 @@ export interface MemberSubmitResult {
   successMessage?: string;
   error?: string;
   status?: number;
+  code?: string;
   /** Seconds until the server accepts another invitation. */
   retryAfter?: number;
   /** Set when the invitation exists but its email could not be sent. */
@@ -78,7 +79,7 @@ export interface MemberSubmitResult {
 
 interface InviteResult {
   email: string;
-  state: "sent" | "unmailed" | "failed" | "skipped";
+  state: "sent" | "unmailed" | "failed" | "skipped" | "unknown";
   message: string;
   inviteLink?: string;
 }
@@ -89,11 +90,19 @@ const keptLinks = (results: InviteResult[]) => results.filter((r) => r.state ===
 // After these, the rest of the batch would be refused too.
 const STOP_STATUSES = new Set([401, 403, 429, 503]);
 
+function handOverLink(email: string, link: string) {
+  toast.warning(`The invitation email to ${email} could not be sent. Copy the invite link and share it yourself.`, {
+    duration: Infinity,
+    action: { label: "Copy link", onClick: () => { void navigator.clipboard.writeText(link).then(() => toast.success("Invite link copied")); } },
+  });
+}
+
 const resultIcons = {
   sent: { icon: CheckCircle2, color: "text-success" },
   unmailed: { icon: TriangleAlert, color: "text-warning" },
   failed: { icon: XCircle, color: "text-destructive" },
   skipped: { icon: MinusCircle, color: "text-muted-foreground" },
+  unknown: { icon: TriangleAlert, color: "text-warning" },
 };
 
 interface MemberAccessDialogProps {
@@ -216,6 +225,20 @@ export function MemberAccessDialog({
   const [sending, setSending] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   const { emails, invalid } = parseInviteEmails(emailText);
+  // The last batch left addresses unsent: a reopen shows them again with the reason.
+  const unfinished = useRef(false);
+  const gone = useRef(false);
+  const unsentLinks = useRef(new Map<string, string>());
+
+  // Leaving the page or tab unmounts the dialog: stop the batch and hand over the links it was showing.
+  useEffect(() => {
+    gone.current = false;
+    const links = unsentLinks.current;
+    return () => {
+      gone.current = true;
+      links.forEach((link, email) => handOverLink(email, link));
+    };
+  }, []);
 
   useEffect(() => {
     if (results.length > 0) resultsRef.current?.focus();
@@ -234,7 +257,7 @@ export function MemberAccessDialog({
   // Initialize form data when dialog opens.
   // Depend on member id (not full member object) to avoid resetting form on every re-render.
   useEffect(() => {
-    if (!open) {
+    if (!open || (mode === "invite" && unfinished.current)) {
       return;
     }
 
@@ -319,13 +342,15 @@ export function MemberAccessDialog({
     }
 
     setSending(true);
-    const kept = keptLinks(results);
+    unfinished.current = false;
+    let kept = keptLinks(results);
     setResults(kept);
     setStopReason("");
     const done: InviteResult[] = [];
     let stopped = "";
     // One at a time through the single invite request, so every server check applies to each address.
     for (const email of emails) {
+      if (gone.current) return;
       if (stopped) {
         done.push({ email, state: "skipped", message: "Not sent" });
         continue;
@@ -333,7 +358,8 @@ export function MemberAccessDialog({
       try {
         const result = await onSubmit({ ...formData, email });
         if (result?.error) {
-          const stops = result.status !== undefined && STOP_STATUSES.has(result.status);
+          // Only this 409 is about the whole batch; the others are about one address.
+          const stops = result.code === "organization_changed" || (result.status !== undefined && STOP_STATUSES.has(result.status));
           // A stopping answer is about the whole batch: it is said once, under the list.
           done.push(stops ? { email, state: "skipped", message: "Not sent" } : { email, state: "failed", message: result.error });
           if (stops) {
@@ -342,19 +368,30 @@ export function MemberAccessDialog({
               ? `${result.error} Try again in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`
               : result.error;
           }
-        } else if (result?.inviteLink) {
+          continue;
+        }
+        // A new invitation replaces the one an older link points to.
+        kept = kept.filter((k) => k.email !== email);
+        unsentLinks.current.delete(email);
+        setResults(kept);
+        if (result?.inviteLink) {
+          if (gone.current) handOverLink(email, result.inviteLink);
+          else unsentLinks.current.set(email, result.inviteLink);
           done.push({ email, state: "unmailed", message: "Invited, but the email could not be sent. Share the link yourself.", inviteLink: result.inviteLink });
         } else {
           done.push({ email, state: "sent", message: "Invitation sent" });
         }
       } catch (error) {
         console.error("Error inviting member:", error);
-        done.push({ email, state: "failed", message: "Failed to send invitation" });
+        // The server may have created it, so it is not offered for another send.
+        done.push({ email, state: "unknown", message: "No answer from the server. Check the Members list before you send it again." });
       }
     }
+    if (gone.current) return;
+    unfinished.current = done.some((r) => r.state === "failed" || r.state === "skipped");
     setEmailText(done.filter((r) => r.state === "failed" || r.state === "skipped").map((r) => r.email).join("\n"));
     setStopReason(stopped);
-    setResults([...kept.filter((k) => !done.some((d) => d.email === k.email && d.state === "unmailed")), ...done]);
+    setResults([...kept, ...done]);
     setSending(false);
   };
 
@@ -562,6 +599,7 @@ export function MemberAccessDialog({
                   <button
                     key={level.role}
                     type="button"
+                    disabled={sending}
                     onClick={() => handleRoleChange(level.role)}
                     className={cn(
                       "relative flex flex-col items-start p-3 rounded-lg border-2 transition-all text-left",
@@ -607,6 +645,7 @@ export function MemberAccessDialog({
                     size="sm"
                     className="h-7 px-2 text-xs"
                     onClick={handleSelectAllProjects}
+                    disabled={sending}
                   >
                     Select All
                   </Button>
@@ -616,6 +655,7 @@ export function MemberAccessDialog({
                     size="sm"
                     className="h-7 px-2 text-xs"
                     onClick={handleClearProjectSelection}
+                    disabled={sending}
                   >
                     Clear
                   </Button>
@@ -650,6 +690,7 @@ export function MemberAccessDialog({
                             onCheckedChange={() =>
                               handleProjectToggle(project.id)
                             }
+                            disabled={sending}
                           />
                           <div className="flex-1 min-w-0">
                             <div className="font-medium text-sm truncate">
