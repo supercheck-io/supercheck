@@ -178,6 +178,17 @@ describe("one outage pages a person once", () => {
   const mails = () => mockMail.mock.calls.map(([message]) => message as { subject: string; html: string; to: string });
   const pushRows = () => client`SELECT i.title, d.id, d.status, d.joined_id, d.run_id FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id WHERE d.method = 'push' ORDER BY i.incident_number`;
 
+  /** Puts the only failing monitor of this incident in maintenance. */
+  const cover = async (covered: string) => {
+    const [monitor, event, window] = [randomUUID(), randomUUID(), randomUUID()];
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
+    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${covered}, ${event}, 'trigger')`;
+    await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+      VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
+    await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
+  };
+
   it("rings each phone once for ten incidents and two apps, and then shows all ten", async () => {
     await addPhone(people.you);
     await addPhone(people.you);
@@ -472,15 +483,27 @@ describe("one outage pages a person once", () => {
     const covered = await incident({ title: "Covered" });
     await incident({ title: "Real" });
     await onCallTick();
-    const [monitor, event, window] = [randomUUID(), randomUUID(), randomUUID()];
-    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
-    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
-    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${covered}, ${event}, 'trigger')`;
-    await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
-      VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
-    await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
+    await cover(covered);
     await tickAfter(51);
     expect(titles(rings())).toEqual(["Covered, and 1 more", "Real"]);
+  });
+
+  it("keeps a joined page that maintenance holds quiet after the two minutes too, and pages once it is over", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(5);
+    await cover(second);
+    await tickAfter(26);
+    await acknowledge(first);
+    await tickAfter(61);
+    await tickAfter(61);
+    expect(titles(pushed()).filter((title) => title.includes("Second"))).toEqual([]);
+    await client`DELETE FROM maintenance_windows`;
+    await tickAfter(61);
+    expect(titles(rings()).at(-1)).toBe("Second");
   });
 
   it("sends the first email at once and the later ones as one list, without the acknowledged ones", async () => {

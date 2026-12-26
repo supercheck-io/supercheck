@@ -345,9 +345,9 @@ async function mayGo(page: Delivery, batch: Batch): Promise<boolean> {
       return false;
     }
   }
-  // Maintenance may have begun since the first attempt, or since a page joined another. Not checked on the first: the step was, and a page someone passes on goes out anyway.
+  // Maintenance may have begun since the first attempt, or since a page joined another. Not checked on the first: the step was, and a page someone passes on goes out anyway. A held one never counts as first again.
   if ((page.attempts > 1 || batch.joined) && (await runHeld(page.runId))) {
-    await db.update(onCallDeliveries).set({ attempts: page.attempts - 1, retryAt: sql`now() + interval '1 minute'` }).where(mine);
+    await db.update(onCallDeliveries).set({ attempts: Math.max(page.attempts - 1, 1), retryAt: sql`now() + interval '1 minute'` }).where(mine);
     return false;
   }
   return true;
