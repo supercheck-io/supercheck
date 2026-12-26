@@ -5,11 +5,13 @@ import { AccessPausedProvider } from "@/components/subscription-guard";
 const useMonitorsMock = jest.fn();
 jest.mock("@/hooks/use-monitors", () => ({ useMonitors: () => useMonitorsMock() }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: "project_editor" } }) }));
+let mockRole = "project_editor";
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("./columns", () => ({ columns: [] }));
 jest.mock("./data-table", () => ({ DataTable: () => <div data-testid="table" /> }));
 
 const base = { monitors: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn(), invalidate: jest.fn() };
+afterEach(() => { mockRole = "project_editor"; });
 
 it("shows an error with Retry instead of an empty table when the load fails", () => {
   const refetch = jest.fn();
@@ -34,6 +36,14 @@ it("shows a first-run empty state and hides the header create action", () => {
   expect(screen.getByText("No monitors yet")).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Create monitor" })).toHaveLength(1);
   expect(screen.queryByTestId("table")).toBeNull();
+});
+
+it("tells a viewer who can create instead of offering the button", () => {
+  mockRole = "project_viewer";
+  useMonitorsMock.mockReturnValue(base);
+  render(<MonitorsList />);
+  expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create monitor" })).not.toBeInTheDocument();
 });
 
 it("keeps cached monitors and the create action when a refresh fails, with a retry notice", () => {
