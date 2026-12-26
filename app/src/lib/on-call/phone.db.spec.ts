@@ -163,6 +163,20 @@ beforeEach(async () => {
   await client`UPDATE "user" SET banned = false, ban_expires = NULL`;
 });
 
+describe("grouped pages", () => {
+  it("rings once for ten incidents across two concurrent ticks", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    for (let i = 0; i < 10; i++) await incident();
+    await Promise.all([onCallTick(), onCallTick()]);
+    expect(rings()).toHaveLength(1);
+    expect(rings()[0]).toMatchObject({ title: "Checkout is down, and 9 more", data: { kind: "on_call" } });
+    expect(rings()[0].categoryId).toBeUndefined();
+    expect(await client`SELECT id FROM on_call_runs`).toHaveLength(10);
+    expect(await client`SELECT id FROM on_call_deliveries WHERE method = 'push' AND status = 'sent' AND joined_id IS NOT NULL`).toHaveLength(9);
+  });
+});
+
 describe("phone paging", () => {
   it.each([
     ["has a phone", async () => { await addPhone(people.you); }, ["page:0:you:email:sent", "page:0:you:push:sent"]],

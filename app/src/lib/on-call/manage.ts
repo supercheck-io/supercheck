@@ -23,6 +23,7 @@ import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
+import { otherIncidents } from "./page-group";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -628,6 +629,7 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
 }
 
 export type PageView = {
+  joinedIncidentNumber?: number;
   id: string; kind: string; method: string | null; status: string; at: Date; sentAt: Date | null;
   reason?: string;
   /** 1 is the first step. Null when no step was taken. */
@@ -638,6 +640,10 @@ export type PageView = {
 
 async function pages(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> {
   const rows = await db.select({
+    joinedIncidentNumber: sql<number | null>`(SELECT i.incident_number FROM on_call_deliveries d
+      JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
+      WHERE d.id = ${onCallDeliveries.joinedId} AND d.project_id = ${onCallDeliveries.projectId}
+        AND d.user_id = ${onCallDeliveries.userId} AND d.method = ${onCallDeliveries.method})`,
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title,
@@ -647,6 +653,7 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     .where(where).orderBy(desc(onCallDeliveries.createdAt), desc(onCallDeliveries.id)).limit(limit);
   return rows.map((row) => ({
     id: row.id, kind: row.kind, method: row.method, status: row.status, at: row.at, sentAt: row.sentAt,
+    ...(row.joinedIncidentNumber && row.status === "sent" ? { joinedIncidentNumber: row.joinedIncidentNumber } : {}),
     ...(row.kind === "page" && row.position === null && row.status === "cancelled"
       ? { method: null, ...(showReason ? { reason: HOLD_EXPIRED_REASON } : {}) } : {}),
     step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
@@ -694,6 +701,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
 }
 
 export type IncidentPaging = {
+  others?: { id: string; number: number; title: string }[];
   status: string;
   /** Send this back to move on: it stops a second click from skipping a step. */
   position: number;
@@ -732,7 +740,10 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
-  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list } };
+  const mine = list.find((page) => page.kind === "page" && page.person?.id === actor.userId && page.method === "push" && page.status === "sent")
+    ?? list.find((page) => page.kind === "page" && page.person?.id === actor.userId && page.method === "email" && ["pending", "sent"].includes(page.status));
+  const others = mine ? await otherIncidents({ ...scopeOf(actor), userId: actor.userId, method: mine.method === "push" ? "push" : "email" }, run.id) : [];
+  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list, ...(others.length ? { others } : {}) } };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";

@@ -29,7 +29,7 @@ const METHOD: Record<string, string> = { email: "Email", chat: "Channel", push: 
 export function PageStatus({ page }: { page: Page }) {
   if (page.reason) return <TableBadge tone="neutral" compact>Paging stopped</TableBadge>;
   const status = STATUS[page.status] ?? { label: page.status, tone: "neutral" as const };
-  return <TableBadge tone={status.tone} compact>{status.label}</TableBadge>;
+  return <TableBadge tone={status.tone} compact>{page.joinedIncidentNumber ? `Sent together with #${page.joinedIncidentNumber}` : status.label}</TableBadge>;
 }
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";
 export const methodText = (page: Page) => page.method === null ? "-" : METHOD[page.method] ?? page.method;

@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 
 import { emailAppUrl, type DetailField } from "@/emails/base-layout";
 import { incidentUpdateFields, incidentUpdateHeadline, INCIDENT_EVENT_MESSAGE } from "@/emails/incident-update";
@@ -17,6 +17,7 @@ import { db } from "@/utils/db";
 import type { Delivery } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
+import { phoneGroup, type Batch } from "./page-group";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -34,11 +35,11 @@ const HANDED_OVER_MS = 10 * 60_000;
 /** "failed" when it never can go out (no such person, address or channel), "cancelled" when nobody needs it any more. Throws when a retry may help. */
 export type SendOutcome = "sent" | "failed" | "cancelled";
 
-export async function sendDelivery(delivery: Delivery): Promise<SendOutcome> {
+export async function sendDelivery(delivery: Delivery, batch?: Batch): Promise<SendOutcome> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      send(delivery),
+      send(delivery, batch),
       new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("timed out")), SEND_TIMEOUT_MS); }),
     ]);
   } finally {
@@ -46,7 +47,7 @@ export async function sendDelivery(delivery: Delivery): Promise<SendOutcome> {
   }
 }
 
-async function send(delivery: Delivery): Promise<SendOutcome> {
+async function send(delivery: Delivery, batch?: Batch): Promise<SendOutcome> {
   const { organizationId, projectId, userId, channelId, runId } = delivery;
   const person = userId ? await pageablePerson(organizationId, projectId, userId) : null;
   if (userId && !person) return "failed";
@@ -81,7 +82,27 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
     .limit(1);
   // Acknowledged, resolved or reopened since this message was claimed.
   if (!incident) return "cancelled";
-  if (person && delivery.method === "push") return pagePhones(delivery, await phonesOf(delivery, person.id), incident);
+  if (person && delivery.method === "push") {
+    const phones = await phonesOf(delivery, person.id);
+    if (batch && (batch.root || batch.pages.length > 1)) {
+      const group = await phoneGroup(delivery, batch.root ?? delivery.id, batch.pages.map((page) => page.id));
+      if (!group.length) return "cancelled";
+      return pagePhones(delivery, phones, group[0]!, group.length, group[0]!.tag ?? incident.id, batch.quiet);
+    }
+    return pagePhones(delivery, phones, incident);
+  }
+  if (person && batch && (batch.pages.length > 1 || delivery.joinedId)) {
+    const items = await db.select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity })
+      .from(onCallRuns).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
+      .where(and(inArray(onCallRuns.id, batch.pages.map((page) => page.runId!)), eq(sreIncidents.projectId, projectId),
+        eq(sreIncidents.organizationId, organizationId), runStillNeeded(sql`${onCallRuns.id}`)))
+      .orderBy(sreIncidents.severity, sreIncidents.incidentNumber);
+    if (!items.length) return "cancelled";
+    return email(person.email, await renderOnCallNoticeEmail({
+      title: "Incidents waiting for you", message: "Open an incident to acknowledge it.", url: `${emailAppUrl()}/on-call`,
+      incidents: items.map((item) => ({ url: buildIncidentUrl(item.id), text: `#${item.number} [${item.severity.toUpperCase()}] ${safeText(item.title, 300) ?? ""}` })),
+    }));
+  }
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
   // User text sent to email and chat: credentials are masked and the length is bounded.
@@ -116,7 +137,7 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
   return sent ? "sent" : "failed";
 }
 
-async function pagePhones(delivery: Delivery, phones: Phone[], incident: { id: string; number: number; title: string; severity: string; projectName: string }): Promise<SendOutcome> {
+async function pagePhones(delivery: Delivery, phones: Phone[], incident: { id: string; number: number; title: string; severity: string; projectName: string }, count = 1, tag = incident.id, quiet = false): Promise<SendOutcome> {
   if (!phones.length) return "failed";
   const admins = delivery.kind === "fallback";
   const alert: AlertContent = {
@@ -127,18 +148,23 @@ async function pagePhones(delivery: Delivery, phones: Phone[], incident: { id: s
   const listed = await listPage(delivery.userId!, `on-call:${delivery.id}`, alert);
   const now = new Date();
   // The admins' phones ring once, so theirs may arrive later.
-  const sent = await sendToPhones(phones, (phone) => ({ ...buildPushMessage(phone, alert, now), ...(admins ? {} : { ttl: RING_TTL_SECONDS }) }), { alertId: listed });
+  const sent = await sendToPhones(phones, (phone) => ({ ...buildPushMessage(phone, alert, now, { count, tag, quiet }), ...(admins ? {} : { ttl: RING_TTL_SECONDS }) }), { alertId: listed });
   return sent ? "sent" : "failed";
 }
 
 /** The same page once more. Maintenance that began meanwhile, or checks switched off, keep the phone quiet. */
-export async function ringAgain(delivery: Delivery): Promise<void> {
+export async function ringAgain(delivery: Delivery, root?: string): Promise<void> {
   const [run] = await db.select({ incidentId: onCallRuns.incidentId }).from(onCallRuns).where(eq(onCallRuns.id, delivery.runId!)).limit(1);
-  if (run && !(await pagingHeld(run.incidentId, new Date()))) await sendDelivery(delivery);
+  if (run && !(await pagingHeld(run.incidentId, new Date()))) await sendDelivery(delivery, { pages: [delivery], root });
 }
 
 /** Tells the phones of someone who was paged who has the incident now, without a sound. */
-export async function sendHandled(page: Pick<Delivery, "organizationId" | "projectId" | "runId" | "userId">): Promise<void> {
+export async function sendHandled(page: Delivery, root?: string): Promise<void> {
+  const remaining = root ? await phoneGroup(page, root, []) : [];
+  if (remaining.length && page.userId) {
+    await pagePhones(page, await phonesOf(page, page.userId), remaining[0]!, remaining.length, remaining[0]!.tag, true);
+    return;
+  }
   const [incident] = await db
     .select({ id: sreIncidents.id, projectId: sreIncidents.projectId, title: sreIncidents.title, status: sreIncidents.status, acknowledgedAt: sreIncidents.acknowledgedAt, byId: sreIncidents.acknowledgedByUserId, by: user.name })
     .from(onCallRuns)
@@ -152,7 +178,9 @@ export async function sendHandled(page: Pick<Delivery, "organizationId" | "proje
     : !incident.acknowledgedAt ? { text: "You are no longer needed for this", hidden: "You are no longer needed" }
     : incident.byId === page.userId ? { text: "You have it", hidden: "You have it" }
     : { text: `${incident.by ?? "Someone"} has it`, hidden: "Someone has it" };
-  await sendToPhones(await phonesOf(page, page.userId), (phone) => buildHandledMessage(phone, incident, outcome));
+  const [original] = root ? await db.execute<{ id: string }>(sql`SELECT r.incident_id AS id FROM on_call_deliveries d
+    JOIN on_call_runs r ON r.id = d.run_id WHERE d.id = ${root}::uuid AND d.project_id = ${page.projectId}::uuid`) : [];
+  await sendToPhones(await phonesOf(page, page.userId), (phone) => buildHandledMessage(phone, incident, outcome, original?.id));
 }
 
 async function email(to: string, message: RenderedEmail): Promise<SendOutcome> {

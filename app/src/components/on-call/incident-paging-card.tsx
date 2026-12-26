@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
 
@@ -85,6 +86,14 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
       </CardHeader>
       <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
         <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : "Paging has stopped."}</p>
+        {needsSomeone && paging.others?.length ? (
+          <div className="space-y-1 text-sm">
+            <p className="text-muted-foreground">Also waiting for you</p>
+            {paging.others.map((other) => (
+              <Link key={other.id} href={`/incidents/${other.id}`} className="block truncate hover:underline">#{other.number} {other.title}</Link>
+            ))}
+          </div>
+        ) : null}
         {pages.length > 0 && (
           <ol className="space-y-1.5 text-sm">
             {(all ? pages : pages.slice(-SHOWN)).map((page) => (

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { PhoneCall } from "@/components/icons";
@@ -10,7 +10,7 @@ import { WaitingList } from "@/components/waiting-list";
 import { shiftRange, shiftTime } from "@/lib/format";
 import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
 import { pageProblem, usePhone } from "@/lib/phone";
-import { useOnCall, useProject } from "@/lib/queries";
+import { useAcknowledgeAll, useOnCall, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { OnCallSchedule } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
@@ -20,6 +20,7 @@ export default function OnCallScreen() {
   const colors = useColors();
   const router = useRouter();
   const query = useOnCall();
+  const acknowledge = useAcknowledgeAll();
   const { me } = useProject();
   const phone = usePhone();
   const now = useNow(30_000);
@@ -36,7 +37,18 @@ export default function OnCallScreen() {
 
   return (
     <Screen query={query}>
-      {data?.waiting.length ? <View style={styles.waiting}><WaitingList waiting={data.waiting} /></View> : null}
+      {data?.waiting.length ? (
+        <View style={styles.waiting}>
+          <WaitingList waiting={data.waiting} />
+          {data.waiting.length > 1 ? (
+            <Button label="Acknowledge all" busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
+              onSuccess: (failed) => {
+                if (failed.length) Alert.alert("Could not acknowledge", failed.join(", "));
+              },
+            })} />
+          ) : null}
+        </View>
+      ) : null}
       {current.map((turn) => (
         <View key={turn.schedule.id} style={[styles.now, { backgroundColor: colors.card }]}>
           <View style={styles.state}>
