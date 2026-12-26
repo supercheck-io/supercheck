@@ -658,7 +658,7 @@ export function AlertSettings({
               ) : (
                 <div>
                   {providers.length === 0 ? (
-                    <div className="text-center py-6 border-2 border-dashed border-muted-foreground/25 rounded-lg">
+                    <div className="text-center px-4 py-6 border-2 border-dashed border-muted-foreground/25 rounded-lg">
                       <div className="flex flex-col items-center space-y-3">
                         <Bell className="h-8 w-8 text-muted-foreground" />
                         <div>
@@ -828,7 +828,7 @@ export function AlertSettings({
           {!incidentsOn && pagingLine}
           {incidentsOn && (
             <>
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="flex items-center gap-2">
                   <Label htmlFor="incident-severity" className="text-sm">
                     Severity
