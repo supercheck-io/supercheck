@@ -24,7 +24,7 @@ type Draft = { id: string; title: string; severity: Severity; projectId: string;
 export function pagingText(who: WhoIsPaged, severity: Severity) {
   if (who.paged) return `Pages first: ${who.person ? `${who.person}, on call for ${who.target}` : who.target}.`;
   if (who.reason === "severity_not_paged") return `Nobody is paged for ${severityName(severity).toLowerCase()} incidents in this project.`;
-  if (who.reason === "nobody_reachable") return `Nobody is paged: no step of ${who.policy.name} reaches anyone. Only project admins are told.`;
+  if (who.reason === "nobody_reachable") return `No step of ${who.policy.name} reaches anyone, so the project admins are told instead.`;
   return "Nobody is paged. No escalation policy covers this.";
 }
 
@@ -63,7 +63,7 @@ export function ReportIncident() {
   if (!allowed.length) return null;
 
   const start = () => {
-    setDraft((kept) => kept ?? { id: Crypto.randomUUID(), title: "", severity: "sev3", projectId: (allowed.find((project) => project.id === projectId) ?? allowed[0]!).id, service: null, note: "" });
+    setDraft((kept) => kept ?? { id: Crypto.randomUUID(), title: "", severity: "sev3", projectId: allowed.find((project) => project.id === projectId)?.id ?? "", service: null, note: "" });
     setOpen(true);
   };
   const discard = () => {
@@ -72,9 +72,13 @@ export function ReportIncident() {
     setPicking(null);
     report.reset();
   };
+  const { error } = report;
+  // Without a clear answer the report may have arrived all the same.
+  const unclear = error !== null && !(error instanceof ApiError && error.status < 500);
+  // The form must keep showing what was sent: a change made now would be lost if the first try did arrive.
+  const locked = report.isPending || unclear;
   const change = (part: Partial<Draft>) => {
-    // The form must keep showing what was sent.
-    if (report.isPending) return;
+    if (locked) return;
     setDraft((kept) => kept && { ...kept, ...part });
     setPicking(null);
   };
@@ -96,9 +100,7 @@ export function ReportIncident() {
   const project = allowed.find(({ id }) => id === draft.projectId);
 
   const back = () => setPicking(null);
-  const { error } = report;
-  // Without a clear answer the report may have arrived all the same.
-  const unclear = error && !(error instanceof ApiError && error.status < 500);
+  const severalOrganizations = new Set(allowed.map(({ organizationName }) => organizationName)).size > 1;
   // One sheet for the form and its lists: iOS can fail to show a second one while the first is closing.
   return (
     <>
@@ -129,22 +131,22 @@ export function ReportIncident() {
           </>
         ) : (
           <>
-            <Field label="Title" value={draft.title} onChangeText={(title) => change({ title })} maxLength={500} placeholder="Checkout API failures" editable={!report.isPending} />
+            <Field label="Title" value={draft.title} onChangeText={(title) => change({ title })} maxLength={500} placeholder="Checkout API failures" editable={!locked} />
             <View style={{ gap: 6 }}>
               <Txt kind="small" color="mutedText">{severityName(draft.severity)}</Txt>
               <Segments label="Severity" options={SEVERITIES} value={draft.severity} onChange={(severity) => change({ severity })} />
             </View>
             <List>
-              <Row first title="Project" detail={project?.name ?? "Choose a project"} disabled={report.isPending} onPress={allowed.length > 1 || !project ? () => setPicking("project") : undefined} />
-              <Row title="Service (optional)" detail={draft.service?.name ?? "None"} disabled={report.isPending} onPress={() => setPicking("service")} />
+              <Row first title="Project" detail={project ? (severalOrganizations ? `${project.name}, ${project.organizationName}` : project.name) : "Choose a project"} disabled={locked} onPress={allowed.length > 1 || !project ? () => setPicking("project") : undefined} />
+              <Row title="Service (optional)" detail={draft.service?.name ?? "None"} disabled={locked || !project} onPress={() => setPicking("service")} />
             </List>
-            <Field label="Note (optional)" value={draft.note} onChangeText={(note) => change({ note })} multiline maxLength={4000} editable={!report.isPending} />
+            <Field label="Note (optional)" value={draft.note} onChangeText={(note) => change({ note })} multiline maxLength={4000} editable={!locked} />
             <Txt accessibilityLiveRegion="polite">
-              {who.isError ? "Could not check who is paged. You can still send the report." : who.data ? pagingText(who.data.who, draft.severity) : "Checking who is paged"}
+              {!project ? "Choose a project to see who is paged." : who.isError ? "Could not check who is paged. You can still send the report." : who.data ? pagingText(who.data.who, draft.severity) : "Checking who is paged"}
             </Txt>
             {error ? (
               <Txt color="failureText" accessibilityRole="alert" accessibilityLiveRegion="assertive">
-                {errorText(error)}{unclear ? " What you wrote is kept. If the report did arrive, trying again does not open a second incident." : ""}
+                {errorText(error)}{unclear ? " What you wrote is kept. If the report did arrive, trying again does not open a second incident. You can change it once it is sent." : ""}
               </Txt>
             ) : null}
             <Button primary label={error ? "Try again" : "Report incident"} busy={report.isPending} disabled={!draft.title.trim() || !project} onPress={() => send(draft)} />

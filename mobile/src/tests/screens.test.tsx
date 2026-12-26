@@ -163,8 +163,15 @@ describe("Report incident", () => {
     serve(ALL, { ...list, "/api/mobile/me": projects(NONE, ALL), [`${whoIs}*`]: nobody });
     await show(<IncidentsScreen />);
     await openForm();
-    expect(await screen.findByText("Billing")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Project/ })).toBeNull();
+    // Never picked for them: it is not the project they were looking at.
+    expect(await screen.findByText("Choose a project to see who is paged.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await sendForm();
+    expect(sent).toEqual([]);
+    await fireEvent.press(screen.getByRole("button", { name: "Project, Choose a project" }));
+    expect(screen.queryByRole("button", { name: /^Storefront/ })).toBeNull();
+    await fireEvent.press(await screen.findByRole("button", { name: "Billing, Shop" }));
+    expect(await screen.findByText("Nobody is paged. No escalation policy covers this.")).toBeTruthy();
   });
 
   it("says who is paged for the choices, sends them, and opens the incident in its project", async () => {
@@ -209,12 +216,15 @@ describe("Report incident", () => {
     await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
     await fireEvent.changeText(screen.getByLabelText("Note (optional)"), "Since noon");
     await sendForm();
-    expect(await screen.findByText(/^No connection.*What you wrote is kept.*does not open a second incident\.$/)).toBeTruthy();
+    expect(await screen.findByText(/^No connection.*What you wrote is kept.*does not open a second incident\. You can change it once it is sent\.$/)).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
     expect(screen.queryByLabelText("Title")).toBeNull();
     await openForm();
     expect(screen.getByLabelText("Title").props.value).toBe("Cards refused");
     expect(screen.getByLabelText("Note (optional)").props.value).toBe("Since noon");
+    // A change now would be lost when the first try did arrive.
+    expect(screen.getByLabelText("Title").props.editable).toBe(false);
+    await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
     answer = opened("i7", true);
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Already reported as #7")).toBeTruthy();
@@ -267,7 +277,7 @@ describe("Report incident", () => {
   });
 
   it("says when no step reaches anyone, and lets long lists be searched", async () => {
-    expect(pagingText({ paged: false, reason: "nobody_reachable", policy: { name: "Nights" } }, "sev1")).toBe("Nobody is paged: no step of Nights reaches anyone. Only project admins are told.");
+    expect(pagingText({ paged: false, reason: "nobody_reachable", policy: { name: "Nights" } }, "sev1")).toBe("No step of Nights reaches anyone, so the project admins are told instead.");
     serve(ALL, { ...list, [`${whoIs}*`]: nobody, "/api/sre/services": { services: Array.from({ length: 12 }, (_, n) => ({ id: `s${n}`, name: `Service ${n}` })) } });
     await show(<IncidentsScreen />);
     await openForm();
