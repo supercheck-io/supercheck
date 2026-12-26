@@ -13,10 +13,10 @@ const DAY_MS = 86_400_000;
 /** Notices of one kind to one person in an hour: cover added and removed over and over must not flood anyone. */
 const MAX_NOTICES = 3;
 
-/** `accessLost`: only notices about lost access count, which have no end. */
+/** One that was cancelled told them nothing, so it does not count. `accessLost`: only notices about lost access count, which have no end. */
 export async function toldOften(tx: Tx, scheduleId: string, userId: string, kind: "removed" | "upcoming" | "shift", accessLost = false) {
   const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
-    .where(and(eq(onCallDeliveries.scheduleId, scheduleId), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), accessLost ? isNull(onCallDeliveries.shiftEndsAt) : undefined, sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
+    .where(and(eq(onCallDeliveries.scheduleId, scheduleId), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), inArray(onCallDeliveries.status, ["pending", "sent"]), accessLost ? isNull(onCallDeliveries.shiftEndsAt) : undefined, sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
   return recent.length >= MAX_NOTICES;
 }
 

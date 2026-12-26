@@ -338,6 +338,15 @@ describe("a member on call", () => {
     expect(await notices()).toContainEqual(removedNotice(id));
   });
 
+  it("sends the email about lost access when earlier ones were cancelled before they went out", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    await mockDatabase.insert(schema.onCallDeliveries).values([1, 2, 3].map((minutes) => ({
+      organizationId, projectId: first, scheduleId: id, userId: memberId, method: "email" as const, kind: "removed" as const, status: "cancelled" as const, createdAt: new Date(Date.now() - minutes * 60_000),
+    })));
+    await save("project_viewer");
+    expect((await mockDatabase.select().from(schema.onCallDeliveries)).filter((row) => row.kind === "removed" && row.status === "pending").map((row) => row.userId)).toEqual([memberId]);
+  });
+
   it("drops what was still to be said about their shifts, and nobody else's", async () => {
     const id = await schedule("Primary", [memberId, other], [first]);
     const row = { organizationId, projectId: first, scheduleId: id, method: "email" as const };
