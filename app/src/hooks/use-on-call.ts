@@ -30,7 +30,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
-function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchInterval?: number | false; init?: RequestInit } = {}) {
+function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchInterval?: number | false; refetchOnWindowFocus?: "always"; init?: RequestInit } = {}) {
   const { projectId } = useProjectContext();
   return useQuery({
     queryKey: [...ON_CALL_QUERY_KEY, projectId, path],
@@ -40,6 +40,7 @@ function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchIn
     refetchOnMount: true,
     // Who is on call changes with the clock.
     refetchInterval: options.refetchInterval ?? 60_000,
+    ...(options.refetchOnWindowFocus && { refetchOnWindowFocus: options.refetchOnWindowFocus }),
     // Never restored from the browser cache: an old answer would name the wrong person.
     meta: { persist: false },
   });
@@ -59,7 +60,12 @@ export const useIncidentPaging = (incidentId: string, options: { enabled: boolea
 export function useWhoIsPaged(severity: SreSeverity | undefined, source: { monitorId?: string; jobId?: string }) {
   const openedProjectId = useOpenedProjectId();
   const query = new URLSearchParams(Object.entries({ severity, ...source }).filter((entry): entry is [string, string] => Boolean(entry[1])));
-  return useOnCallQuery<{ who: WhoIsPaged }>(`/api/on-call/who-is-paged?${query}`, { enabled: Boolean(severity), init: openedProjectId ? { headers: { [PROJECT_HEADER]: openedProjectId } } : undefined });
+  return useOnCallQuery<{ who: WhoIsPaged }>(`/api/on-call/who-is-paged?${query}`, {
+    enabled: Boolean(severity),
+    // The policy is edited in another tab.
+    refetchOnWindowFocus: "always",
+    init: openedProjectId ? { headers: { [PROJECT_HEADER]: openedProjectId } } : undefined,
+  });
 }
 
 /** One write at a time: `save` shows the result and refreshes every on-call view. Resolves to the response, or null when it failed. */

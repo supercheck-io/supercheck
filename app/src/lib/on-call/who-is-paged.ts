@@ -23,11 +23,7 @@ async function targetName({ targetType, targetId }: EscalationStep) {
   return row?.name;
 }
 
-/**
- * Who an incident of this severity that opens now would page first, and if nobody, why. The rule is the SQL that opens
- * real pages, and steps that reach nobody are passed over like there. Checks no permission: the caller must have proved
- * the scope. Maintenance and paused checks belong to one incident and only delay its page, so they are not looked at.
- */
+/** Who an incident opening now would page first, by the SQL that opens real pages. The caller must have proved the scope. Maintenance only delays a page, so it is not looked at. */
 export async function whoIsPaged(scope: { organizationId: string; projectId: string }, severity: SreSeverity, serviceId?: string | null): Promise<WhoIsPaged> {
   const [row] = await db.execute<{ id: string; name: string; steps: EscalationStep[]; pages: boolean }>(sql`
     SELECT ep.id, ep.name, ep.steps, ${severityPages(sql`${severity}::text`)} AS pages

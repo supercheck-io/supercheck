@@ -183,6 +183,12 @@ function MonitorCreationWizardContent() {
   const [alertConfig, setAlertConfig] = useState<AlertConfig>(
     getInitialAlertConfig
   );
+  // The Create menu can switch the type while the wizard is open.
+  const [alertConfigKey, setAlertConfigKey] = useState(alertDraftKey);
+  if (alertConfigKey !== alertDraftKey) {
+    setAlertConfigKey(alertDraftKey);
+    setAlertConfig(getInitialAlertConfig());
+  }
   const [isCreating, setIsCreating] = useState(false);
   // Restored wizard state (sessionStorage) already carries the preset default, so it is not applied again.
   // MCP monitors start with sev2 incidents; applied once, later edits are never overwritten.

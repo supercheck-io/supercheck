@@ -18,6 +18,7 @@ jest.mock("@/components/alerts/notification-provider-form", () => ({ Notificatio
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
 import { AlertSettings } from "./alert-settings";
+import { incidentTriggers } from "./paging-line";
 
 const base = {
   enabled: true,
@@ -385,6 +386,18 @@ describe("AlertSettings paging line", () => {
     render(<AlertSettings value={base} />);
     expect(line()).toHaveTextContent("Could not check who would be paged.");
     expect(line()).not.toHaveTextContent("Primary on-call");
+  });
+
+  it("claims nothing for a job with alerts off, which opens no incident", () => {
+    render(<AlertSettings value={{ ...base, enabled: false }} context="job" />);
+    expect(screen.queryByTestId("paging-line")).toBeNull();
+    expect(mockAsked).not.toHaveBeenCalled();
+  });
+
+  it("counts an SSL certificate only while its alert is on", () => {
+    const config = { ...base, alertOnFailure: false, notificationProviders: ["p1"] };
+    expect(incidentTriggers({ ...config, alertOnSslExpiration: true }, "monitor", true)).toEqual([{ type: "ssl_expiring", severity: "sev3" }]);
+    expect(incidentTriggers({ ...config, alertOnSslExpiration: false }, "monitor", true)).toEqual([]);
   });
 
   it("answers for both levels of a job on Auto", () => {

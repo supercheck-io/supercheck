@@ -46,3 +46,13 @@ it.each(["ai_endpoint", "mcp_server"])("keeps the 1 failure someone picked for a
   fireEvent.click(await screen.findByText("next"));
   expect(alerts.value.failureThreshold).toBe(1);
 });
+
+it("starts at 2 failures again when the type changes from heartbeat in the open wizard", async () => {
+  mockType = "heartbeat";
+  const view = render(<MonitorCreationWizard />);
+  mockType = "website";
+  view.rerender(<MonitorCreationWizard />);
+  fireEvent.click(await screen.findByText("next"));
+  expect(alerts.value.failureThreshold).toBe(2);
+  expect(alerts.value.incidentSeverity).toBeUndefined();
+});

@@ -18,7 +18,7 @@ export function incidentTriggers(
         // With alerts off, a monitor that opens incidents does so for every failure.
         ["monitor_failure", !config.enabled || config.alertOnFailure],
         // A certificate alert opens its incident only when a channel gets it.
-        ["ssl_expiring", sslChecked && config.enabled && Boolean(config.notificationProviders?.length)],
+        ["ssl_expiring", sslChecked && config.enabled && config.alertOnSslExpiration && Boolean(config.notificationProviders?.length)],
       ];
   return types.filter(([, on]) => on).map(([type]) => ({ type, severity: alertSeverity(type) }));
 }
