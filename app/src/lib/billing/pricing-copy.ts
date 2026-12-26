@@ -71,7 +71,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "What happens if I cancel?",
     answer:
-      `Your plan stays active until the end of the period you paid for. Once that period ends, your monitors are paused and your status pages are archived, so nothing keeps running without a plan. Your tests, jobs, monitors, and status pages are kept. Check details older than ${days(catalog.trial.retention.dataRetentionDays)} are deleted, as on an account without a plan, and other history follows normal data retention. When you subscribe again, paused monitors resume and archived status pages are republished automatically.`,
+      `Your plan stays active until the end of the period you paid for. Once that period ends, you move to the ${catalog.free.name} plan: your ${catalog.free.limits.maxMonitors} oldest uptime monitors keep running, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes from one location, and your oldest status page stays online on its Supercheck address. The rest is paused or archived, not deleted. Check details older than ${days(catalog.free.limits.dataRetentionDays)} are deleted, and other history follows normal data retention. When you subscribe again, everything is restored automatically.`,
   },
   {
     question: "How long is check history kept?",

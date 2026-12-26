@@ -6,6 +6,9 @@ import catalog from "@/lib/billing/plan-catalog.json";
 
 export type TrialNotificationKind = "welcome" | "day3Tip" | "ending" | "ended" | "browserHalf" | "browserFull";
 
+const free = catalog.free.limits;
+const FREE_INCLUDES = `up to ${free.maxMonitors} uptime monitors, checked every ${free.minCheckIntervalMinutes} minutes, and ${free.maxStatusPages} status page`;
+
 /** Onboarding emails teach the product; they carry no billing footer. */
 const isOnboarding = (kind: TrialNotificationKind) => kind === "welcome" || kind === "day3Tip";
 
@@ -15,7 +18,7 @@ interface TrialNotificationEmailProps {
   daysRemaining: number;
   /** Browser-minute allowance, named in the usage emails. */
   browserMinutes?: number;
-  /** Ending and ended only: what the trial end will pause and archive, or did. */
+  /** Ending and ended only: what moving to the Free plan will pause and archive, or did. */
   monitorCount?: number;
   statusPageCount?: number;
   /** No monitor, status page, test or job. */
@@ -72,7 +75,7 @@ const COPY: Record<
     if (isEmpty) {
       return {
         ...base,
-        body: "You have no monitor set up, so nothing will be paused when the trial ends. There is still time to try it with your own website.",
+        body: `You have no monitor set up yet. There is still time to try everything with your own website. After the trial you move to the Free plan, which runs ${FREE_INCLUDES}.`,
         cta: "Start monitoring",
       };
     }
@@ -85,13 +88,13 @@ const COPY: Record<
     if (!change) {
       return {
         ...base,
-        body: "No monitor or status page is active right now, so nothing will be paused. Test and job runs stop when the trial ends. Choose a plan to keep running them. Nothing is deleted.",
+        body: `After the trial you move to the Free plan, which runs ${FREE_INCLUDES}. Test and job runs stop. Choose a plan to keep running them. Nothing is deleted.`,
         cta: "See plans",
       };
     }
     return {
       ...base,
-      body: `Subscribe to keep your setup running. If the trial ends first, ${change[0].toLowerCase()}${change.slice(1)} Nothing is deleted, and subscribing restores your setup.`,
+      body: `Subscribe to keep your whole setup running. If the trial ends first, you move to the Free plan, which runs ${FREE_INCLUDES}, and ${change[0].toLowerCase()}${change.slice(1)} Nothing is deleted, and subscribing restores your setup.`,
       cta: "Keep everything running",
     };
   },
@@ -100,7 +103,7 @@ const COPY: Record<
     if (isEmpty) {
       return {
         ...base,
-        body: "Your account is still here, but creating monitors now needs a plan. If you ran out of time, reply and tell us what you wanted to check.",
+        body: `You are now on the Free plan, which runs ${FREE_INCLUDES}. You can create your first monitor any time. If you ran out of time, reply and tell us what you wanted to check.`,
         cta: "See plans",
       };
     }
@@ -112,8 +115,8 @@ const COPY: Record<
     );
     const kept = `Nothing was deleted: your tests, monitors and status pages are kept, and check details from the last ${catalog.trial.retention.dataRetentionDays} days.`;
     return change
-      ? { ...base, body: `${change} ${kept} Choose a plan and they are restored automatically.`, cta: "Restore my setup" }
-      : { ...base, body: `Test and job runs have stopped. ${kept} Choose a plan to run them again.`, cta: "See plans" };
+      ? { ...base, body: `You are now on the Free plan, which runs ${FREE_INCLUDES}. ${change} ${kept} You can choose which monitors run. Choose a plan and everything is restored automatically.`, cta: "Restore my setup" }
+      : { ...base, body: `You are now on the Free plan, which runs ${FREE_INCLUDES}. Test and job runs have stopped. ${kept} Choose a plan to run them again.`, cta: "See plans" };
   },
   browserHalf: (_days, minutes) => ({
     title: "Half of your trial browser minutes are used",

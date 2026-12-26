@@ -15,6 +15,7 @@ import {
 import type { TrialNotificationKind } from "@/emails";
 import { db } from "@/utils/db";
 import { hasPaidAccess } from "@/lib/execution/trial-limits";
+import catalog from "@/lib/billing/plan-catalog.json";
 import { applyFreePlan, exceedsFreePlan, getFreeLimits, noSubscriptionInForce, restoreFreePlanChanges } from "@/lib/billing/free-plan";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { HEARTBEAT_ANCHOR_ON_RESUME } from "@/lib/monitor-response";
@@ -525,7 +526,7 @@ const MIN_BROWSER_RUN_MS = 5_000;
 
 const MARK_SENT_ATTEMPTS = 3;
 
-/** What the trial end will do (matching suspendOrganizationResources) or, once ended, what it recorded. */
+/** What the trial end will pause (matching applyFreePlan) or, once ended, what it recorded. */
 function resourceCounts(kind: TrialNotificationKind) {
   const org = executionEntitlements.organizationId;
   const suspended = (type: "monitor" | "status_page") =>
@@ -533,10 +534,10 @@ function resourceCounts(kind: TrialNotificationKind) {
   return {
     monitorCount: kind === "ended"
       ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${monitors} ON ${monitors.id} = ${trialSuspensions.resourceId} WHERE ${suspended("monitor")} AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})`
-      : sql<number>`(SELECT count(*)::int FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${monitors.status} <> 'paused' AND ${liveMonitor()})`,
+      : sql<number>`(SELECT (count(*) - least(${catalog.free.limits.maxMonitors}, count(*) FILTER (WHERE ${monitors.type} <> 'synthetic_test')))::int FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${monitors.status} <> 'paused' AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})`,
     statusPageCount: kind === "ended"
       ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${statusPages} ON ${statusPages.id} = ${trialSuspensions.resourceId} WHERE ${suspended("status_page")} AND ${notInDeletedProject(statusPages.projectId)})`
-      : sql<number>`(SELECT count(*)::int FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org} AND ${statusPages.status} = 'published')`,
+      : sql<number>`(SELECT greatest(0, count(*) - ${catalog.free.limits.maxStatusPages})::int FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org} AND ${statusPages.status} = 'published' AND ${notInDeletedProject(statusPages.projectId)})`,
     isEmpty: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${liveMonitor()})
       AND NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org})
       AND NOT EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${org})

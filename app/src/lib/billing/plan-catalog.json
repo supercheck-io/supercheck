@@ -125,7 +125,7 @@
       },
       {
         "question": "What happens when the free trial ends?",
-        "answer": "Your monitors are paused and your status pages are archived, so nothing keeps running without a plan. Your tests, jobs, monitors, and status pages are kept. Check details (the result of each individual check) stay limited to the last {dataRetentionDays} days, as during the trial, so older ones are deleted; uptime history, job runs, and artifacts follow normal data retention. You can still sign in and look at your data, but you cannot create, run, or publish anything until you subscribe. When you subscribe to Plus or Pro, paused monitors resume and archived status pages are republished automatically."
+        "answer": "You move to the Free plan. Your {freeMonitors} oldest uptime monitors keep running, checked every {freeInterval} minutes from one location, and your oldest status page stays online on its Supercheck address. The rest is paused or archived, not deleted, and you can choose which monitors run. Tests, jobs, load tests, browser monitors and AI need a paid plan. Check details stay limited to the last {dataRetentionDays} days, as during the trial; uptime history, job runs, and artifacts follow normal data retention. When you subscribe to Plus or Pro, everything the trial end changed is restored automatically."
       }
     ]
   }

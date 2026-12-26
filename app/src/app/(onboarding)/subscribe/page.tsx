@@ -22,7 +22,7 @@ import { TrialCard } from "@/components/billing/trial-card";
 import { PricingTierCard } from "@/components/billing/pricing-tier-card";
 import { PricingFaqs } from "@/components/billing/pricing-faqs";
 import { trialDaysLabel } from "@/components/trial-banner";
-import { trialEndedText, trialFaqs } from "@/lib/billing/trial-copy";
+import { freePlanText, trialEndedText, trialFaqs } from "@/lib/billing/trial-copy";
 
 import {
   RefreshCw,
@@ -113,6 +113,7 @@ export default function SubscribePage() {
     subscriptionEndsAt?: string | null;
     /** Whether a paid subscription ever existed. The plan is cleared when one is revoked. */
     hasSubscribed?: boolean;
+    free?: boolean;
     trial?: {
       active: boolean;
       expiresAt: string;
@@ -415,7 +416,7 @@ export default function SubscribePage() {
                           ? access?.status === "canceled"
                             ? "Cancellation scheduled"
                             : "Active"
-                          : "Not subscribed"}
+                          : access?.free ? "Free plan" : "Not subscribed"}
             </TableBadge>
           )}
         </div>
@@ -508,15 +509,17 @@ export default function SubscribePage() {
             </div>
           </>
         ) : (
-          activeOrganization && (trialEnded || expired) && (
+          activeOrganization && (trialEnded || expired || access?.free) && (
             <p className="text-sm leading-relaxed text-muted-foreground">
               {trialEnded
                 ? trialEndedText()
-                : "Your subscription has ended. Choose a plan below to restore access."}
+                : expired
+                  ? `Your subscription has ended. ${freePlanText()}`
+                  : freePlanText()}
             </p>
           )
         )}
-        {trialActive && (
+        {(trialActive || access?.free) && (
           <div className="border-t pt-4">
             <Button asChild variant="outline">
               <Link
@@ -526,7 +529,7 @@ export default function SubscribePage() {
                   hardNavigate(currentNextPath() ?? (await defaultDestination(activeProjectId)));
                 }}
               >
-                Continue with your trial
+                {trialActive ? "Continue with your trial" : "Continue on Free"}
                 <ArrowRight aria-hidden="true" className={`h-4 w-4 ${ACTION_ICON.open}`} />
               </Link>
             </Button>
