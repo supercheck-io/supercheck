@@ -716,6 +716,36 @@ describe("setting up on-call", () => {
     expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: { rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, timezone: expect.any(String), memberIds: ["me", "sam"], waitMinutes: 10 } }]);
   });
 
+  it("keeps the order people are put in, and saves daily turns without a weekday", async () => {
+    nothing();
+    tabs();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
+    await pick("1. People who take turns", "Sam");
+    fireEvent.click(screen.getByRole("button", { name: "Move Sam up" }));
+    expect(preview).toHaveTextContent("Sam is paged at once. If nobody answers in 5 min, you are paged too.");
+    await pick("How often the turn changes", "Every day");
+    expect(screen.queryByRole("combobox", { name: "Weekday the turn changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: expect.objectContaining({ rotation: "daily", handoffWeekday: null, memberIds: ["sam", "me"] }) }]));
+  });
+
+  it("leads from the saved form to the test step", async () => {
+    nothing();
+    const ui = () => <QueryClientProvider client={client}><OnCallTabs canConfigure canManage paging projectName="Storefront" /></QueryClientProvider>;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(ui());
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    await screen.findByText("If Storefront breaks now");
+    replies["/api/on-call/schedules"] = { schedules: [schedule] };
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [made] };
+    mockReplace.mockImplementationOnce((url: string) => { mockSearch = url.split("?")[1]!; rerender(ui()); });
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    expect(await screen.findByText("Schedule made")).toBeInTheDocument();
+    expect(screen.queryByText("Who should we wake?")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
+  });
+
   it("keeps the form open when saving fails", async () => {
     nothing();
     replies["POST /api/on-call/setup"] = { error: "This project already has an escalation policy." };
