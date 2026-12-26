@@ -25,13 +25,28 @@ const SYNTHETIC_MINIMUM = `synthetic monitors can run no more often than every $
 export const mayBeStored = (problem: string): boolean =>
   [SSL_NEEDS_HTTPS, PORT_NEEDS_PROTOCOL, SYNTHETIC_MINIMUM].includes(problem) || problem.endsWith(TIMEOUT_LIMIT) || problem.includes(TIMEOUT_OVER_INTERVAL) || problem.startsWith('config.locationConfig.')
 
-/** Alert thresholds of a monitor or a job. */
+/** The API's rule for the runbook link (app/src/lib/runbook-url.ts); empty means none. */
+export function runbookUrlProblem(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined
+  const value = typeof raw === 'string' ? raw.trim() : undefined
+  if (value === '') return undefined
+  if (value && value.replace(/[()|]/g, '%00').length <= 500 && /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}]+$/iu.test(value)) {
+    try {
+      const url = new URL(value)
+      if (!url.username && !url.password) return undefined
+    } catch { /* reported below */ }
+  }
+  return 'alertConfig.runbookUrl must be an https:// address of at most 500 characters, without a username or password'
+}
+
+/** Alert thresholds and runbook link of a monitor or a job. */
 export function alertThresholdProblems(alertConfig: unknown): string[] {
   const alert = isRecord(alertConfig) ? alertConfig : {}
-  return ['failureThreshold', 'recoveryThreshold'].filter((key) => {
+  const runbook = runbookUrlProblem(alert.runbookUrl)
+  return [...(runbook ? [runbook] : []), ...['failureThreshold', 'recoveryThreshold'].filter((key) => {
     const value = alert[key] ?? undefined
     return value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)
-  }).map((key) => `alertConfig.${key} must be an integer from 1 to 100`)
+  }).map((key) => `alertConfig.${key} must be an integer from 1 to 100`)]
 }
 
 const timeoutOf = (def: Definition | undefined): number => (isRecord(def?.config) && typeof def.config.timeoutSeconds === 'number' ? def.config.timeoutSeconds : 0)

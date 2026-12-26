@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { CLIError, ExitCode } from './errors.js'
 import { parseIntStrict } from './number.js'
+import { runbookUrlProblem } from './monitor-definition.js'
 
 /** Request, SSL and alert flags of `monitor create` and `monitor update`, written as the same config and alertConfig fields monitoring-as-code uses. */
 export interface MonitorFlagOptions {
@@ -124,8 +125,10 @@ export function buildAlertConfig(options: MonitorFlagOptions, mode: 'create' | '
     if (!['sev1', 'sev2', 'sev3', 'sev4'].includes(severity)) fail(`Invalid value for --incident-severity: "${options.incidentSeverity}". Expected sev1, sev2, sev3 or sev4.`)
     alert.incidentSeverity = severity
   }
-  // The server checks the address; '' removes a stored one.
-  if (options.runbookUrl !== undefined) alert.runbookUrl = options.runbookUrl.trim()
+  if (options.runbookUrl !== undefined) {
+    if (runbookUrlProblem(options.runbookUrl)) fail('--runbook-url must be an https:// address of at most 500 characters, without a username or password ("" removes it).')
+    alert.runbookUrl = options.runbookUrl.trim()
+  }
   if (options.sslAlert !== undefined) alert.alertOnSslExpiration = options.sslAlert
   return alert
 }

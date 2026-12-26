@@ -93,7 +93,7 @@ export function clipPreview(text: string): string {
 export const RunbookLinks = ({ links }: { links?: { label: string; url: string }[] }) =>
   links?.map((link) => (
     <Text key={link.url} style={runbookText}>
-      <Link href={link.url} style={runbookLink}>
+      <Link href={link.url} rel="noopener noreferrer" style={runbookLink}>
         {link.label}
       </Link>
     </Text>

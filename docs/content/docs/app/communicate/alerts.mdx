@@ -281,7 +281,7 @@ Only `CRITICAL` opens and `RECOVERY` resolves an incident. `{{victorOpsMessageTy
 
 ## Runbook link [#runbook-link]
 
-Under **Incidents** in a monitor's or job's alert settings, **Runbook link** takes the `https://` address of your fix-it steps. It can be up to 500 characters, without a username or password. **Open runbook** then appears in failure, warning and SSL expiry alerts on every channel, in on-call pages and incident emails, and on the incident in the app and on your phone. An incident that covers several checks shows each check's link with its name. Anyone who receives the alert sees the address.
+Under **Incidents** in a monitor's or job's alert settings, **Runbook link** takes the `https://` address of your fix-it steps. It can be up to 500 characters, without a username or password. **Open runbook** then appears in failure, warning and SSL expiry alerts on every channel, in on-call pages and incident emails, and on the incident in the app and on your phone. An incident that covers several checks shows each check's link with its name. Anyone who receives the alert sees the address. A custom webhook body or a paging service preset includes it only if the body uses `{{runbookUrl}}`.
 
 ## Alert types
 

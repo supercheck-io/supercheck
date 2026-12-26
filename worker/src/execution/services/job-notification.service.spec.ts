@@ -197,6 +197,23 @@ describe('JobNotificationService', () => {
       },
     );
 
+    it.each([
+      ['failed', 'https://wiki.example.com/fix'],
+      ['passed', undefined],
+    ] as const)(
+      'sends the runbook link only when the job did not pass (%s)',
+      async (finalStatus, expected) => {
+        const ctx = withPaging(true);
+        const job = await ctx.dbService.getJobById();
+        job.alertConfig.runbookUrl = 'https://wiki.example.com/fix';
+        await ctx.service.handleJobNotifications({ ...passedRun, finalStatus });
+        const [, payload] =
+          ctx.notificationService.sendNotificationToMultipleProviders.mock
+            .calls[0];
+        expect(payload.metadata.runbookUrl).toBe(expected);
+      },
+    );
+
     it('sends no resolve to a paging channel without an open page, even with success alerts on', async () => {
       const ctx = withPaging(true);
       await ctx.service.handleJobNotifications(passedRun);

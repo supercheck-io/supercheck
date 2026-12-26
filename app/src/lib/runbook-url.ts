@@ -6,7 +6,7 @@ export const MAX_RUNBOOK_LINKS = 5;
 export type RunbookLink = { name: string; url: string };
 
 // Spaces, controls and the characters that break out of chat link syntax are never valid unencoded in a URL.
-const HTTPS_URL = /^https:\/\/[^\s<>"\\\x00-\x1f\x7f-\x9f]+$/i;
+const HTTPS_URL = /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}]+$/iu;
 
 /** The trimmed address, undefined for none (absent, null or empty), null when it is not allowed. */
 export function parseRunbookUrl(raw: unknown): string | undefined | null {
@@ -14,7 +14,8 @@ export function parseRunbookUrl(raw: unknown): string | undefined | null {
   if (typeof raw !== "string") return null;
   const value = raw.trim();
   if (!value) return undefined;
-  if (value.length > RUNBOOK_URL_MAX || !HTTPS_URL.test(value)) return null;
+  // Measured as sent in chat, where some characters grow and an over-long link loses the whole message.
+  if (encodeForChatLink(value).length > RUNBOOK_URL_MAX || !HTTPS_URL.test(value)) return null;
   try {
     const url = new URL(value);
     return url.username || url.password ? null : value;
@@ -30,4 +31,4 @@ export const safeRunbookUrl = (raw: unknown): string | undefined => parseRunbook
 export const encodeForChatLink = (url: string) => url.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\|/g, "%7C");
 
 /** The check's name is added only when there is more than one link to tell apart. */
-export const runbookLabel = (link: RunbookLink, count: number) => (count > 1 ? `Open runbook: ${link.name}` : "Open runbook");
+export const runbookLabel = (link: RunbookLink, count: number) => (count > 1 ? `Open runbook: ${link.name.length > 80 ? `${link.name.slice(0, 79)}…` : link.name}` : "Open runbook");

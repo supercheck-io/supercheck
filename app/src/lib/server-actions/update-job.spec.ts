@@ -266,7 +266,7 @@ it("keeps the runbook link when omitted, clears it with null and refuses anythin
   expect(mockSet.mock.calls[0][0].alertConfig.runbookUrl).toBeUndefined();
   mockSet.mockClear();
   mockJob(stored);
-  expect(await updateJob({ ...input, alertConfig: { runbookUrl: "http://wiki.example.com" } } as never, context)).toMatchObject({ success: false });
+  expect(await updateJob({ ...input, alertConfig: { runbookUrl: "http://wiki.example.com" } } as never, context)).toMatchObject({ success: false, message: expect.stringContaining("Runbook link must be") });
   expect(mockSet).not.toHaveBeenCalled();
 });
 

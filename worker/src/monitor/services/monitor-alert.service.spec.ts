@@ -321,6 +321,25 @@ describe('MonitorAlertService', () => {
     ]);
   });
 
+  it('sends the runbook link with a failure and not with the recovery', async () => {
+    const alertConfig = monitor.alertConfig as { runbookUrl?: string };
+    alertConfig.runbookUrl = 'https://wiki.example.com/fix';
+    const { service, notificationService } = createService();
+    try {
+      await service.sendNotification('monitor-1', 'failure', 'Timeout');
+      await service.sendNotification('monitor-1', 'recovery', 'Recovered');
+    } finally {
+      delete alertConfig.runbookUrl;
+    }
+    expect(
+      notificationService.sendNotificationToMultipleProviders.mock.calls.map(
+        (call: unknown[]) =>
+          (call[1] as { metadata: { runbookUrl?: string } }).metadata
+            .runbookUrl,
+      ),
+    ).toEqual(['https://wiki.example.com/fix', undefined]);
+  });
+
   it('suppresses monitor notifications during a scheduled maintenance window', async () => {
     const { service, valuesMock, sreAlertTriageQueueService } =
       createService(true);

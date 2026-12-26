@@ -881,6 +881,11 @@ export function AlertSettings({
           <RunbookLinkField value={config.runbookUrl} onChange={(runbookUrl) => updateConfig({ runbookUrl })} />
         </div>
         )}
+
+        {/* A job's section can be hidden: a set link stays reachable, so a bad one can be fixed. */}
+        {!((config.enabled || context === "monitor") && !jobHasNoIncidentTrigger) && config.runbookUrl && (
+          <RunbookLinkField value={config.runbookUrl} onChange={(runbookUrl) => updateConfig({ runbookUrl })} />
+        )}
       </CardContent>
     </Card>
   );
