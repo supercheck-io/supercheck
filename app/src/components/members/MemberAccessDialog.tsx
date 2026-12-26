@@ -110,9 +110,9 @@ const allAccessLevels = [
     role: "org_admin",
     label: "Org Admin",
     fullLabel: "Organization Admin",
-    description: "Manages every project and all members. Can be on call.",
+    description: "Manages every project and member access. Can be on call.",
     fullDescription:
-      "Manages every project and all members. Can be on call.",
+      "Manages every project and member access. Can be on call.",
     icon: Crown,
     color: "text-purple-500",
     bgColor: "bg-purple-500/10",
@@ -417,7 +417,7 @@ export function MemberAccessDialog({
                       <level.icon className={cn("h-4 w-4", level.color)} />
                     </div>
                     <span className="font-medium text-sm">{level.label}</span>
-                    <span className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                    <span className="text-xs text-muted-foreground mt-0.5">
                       {level.description}
                     </span>
                   </button>

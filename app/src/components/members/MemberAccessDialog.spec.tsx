@@ -9,7 +9,7 @@ const ROLE_TEXTS = {
   viewer: "Sees all projects, changes nothing. Never on call.",
   editor: "Creates and edits in the projects you pick. Can be on call for them.",
   admin: "Runs the projects you pick and decides who is paged. Can be on call.",
-  orgAdmin: "Manages every project and all members. Can be on call.",
+  orgAdmin: "Manages every project and member access. Can be on call.",
 };
 
 const renderDialog = (actorRole?: string) =>

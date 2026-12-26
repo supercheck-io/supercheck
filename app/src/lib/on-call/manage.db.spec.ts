@@ -234,8 +234,8 @@ describe("who may do what", () => {
     const suffix = randomUUID();
     const future = new Date(Date.now() + 86_400_000);
     const past = new Date(Date.now() - 86_400_000);
-    const insert = (label: string, organizationId: string, status: string, expiresAt: Date) => client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id)
-      VALUES (${randomUUID()}, ${organizationId}, ${`${label}-${suffix}@example.test`}, 'project_editor', ${status}, ${expiresAt.toISOString()}::timestamptz, ${people.you})`;
+    const insert = (label: string, organizationId: string, status: string, expiresAt: Date, role = "project_editor") => client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id)
+      VALUES (${randomUUID()}, ${organizationId}, ${`${label}-${suffix}@example.test`}, ${role}, ${status}, ${expiresAt.toISOString()}::timestamptz, ${people.you})`;
     try {
       await Promise.all([
         insert("live", org, "pending", future),
@@ -245,8 +245,10 @@ describe("who may do what", () => {
         insert("canceled", org, "canceled", future),
         insert("accepted", org, "accepted", future),
         insert("other-org", otherOrg, "pending", future),
+        insert("viewer", org, "pending", future, "project_viewer"),
       ]);
       expect(ok(await listOnCallPeople(actor())).pendingInvitations).toBe(1);
+      expect(ok(await listOnCallPeople(actor("project_viewer")))).toMatchObject({ viewersNotOnCall: 0, pendingInvitations: 0 });
     } finally {
       await client`DELETE FROM invitation WHERE email LIKE ${`%${suffix}%`}`;
     }

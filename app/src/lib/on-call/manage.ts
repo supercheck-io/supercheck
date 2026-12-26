@@ -619,9 +619,9 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */
 export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{
   people: Array<Person & { inProject: boolean; emailOnly: boolean }>;
-  /** Organization viewers who cannot be on call, using the same eligibility rule as `listResponders`. */
+  /** Organization viewers who cannot be on call, using the same eligibility rule as `listResponders`. Both counts are 0 for people who may not see the members. */
   viewersNotOnCall: number;
-  /** Invitations still pending and not expired. */
+  /** Invitations still open, for a role that can be on call. */
   pendingInvitations: number;
 }>> {
   const refused = await gate(actor, "view");
@@ -632,7 +632,7 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
     db.select({ userId: member.userId }).from(member)
       .where(and(eq(member.organizationId, actor.organizationId), eq(member.role, "project_viewer"))),
     db.select({ n: count() }).from(invitation)
-      .where(and(eq(invitation.organizationId, actor.organizationId), eq(invitation.status, "pending"), gt(invitation.expiresAt, new Date()))),
+      .where(and(eq(invitation.organizationId, actor.organizationId), eq(invitation.status, "pending"), ne(invitation.role, "project_viewer"), gt(invitation.expiresAt, new Date()))),
   ]);
   const responderIds = new Set(responders.map((person) => person.id));
   const people = responders.map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })).filter((person) => all || person.inProject);
@@ -640,8 +640,8 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
   return {
     ok: true,
     people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })),
-    viewersNotOnCall: viewerRows.filter(({ userId }) => !responderIds.has(userId)).length,
-    pendingInvitations: pending!.n,
+    viewersNotOnCall: all ? viewerRows.filter(({ userId }) => !responderIds.has(userId)).length : 0,
+    pendingInvitations: all ? pending!.n : 0,
   };
 }
 
