@@ -72,6 +72,8 @@ beforeEach(() => {
     "/api/on-call/policies": { policies: [policy], severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: false },
   };
 });
+/** The number under a label in the page log summary. */
+const metric = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
 const show = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 const pick = async (label: string, option: string) => {
   fireEvent.keyDown(screen.getByRole("combobox", { name: label }), { key: "Enter" });
@@ -199,6 +201,23 @@ it("dates both ends of a shift: a weekly one starts and ends on the same weekday
 });
 
 describe("cover", () => {
+  it("asks before removing a cover from the list, keeps it without a request, and deletes on confirm", async () => {
+    const cover = { id: "cov-1", person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-13T08:00:00.000Z" };
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, covers: [cover], shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove cover by Sam" }));
+    let dialog = await screen.findByRole("alertdialog");
+    const callsBefore = fetchMock.mock.calls.length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent("DELETE")).toEqual([]);
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+    fireEvent.click(screen.getByRole("button", { name: "Remove cover by Sam" }));
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove cover" }));
+    await waitFor(() => expect(sent("DELETE")).toEqual([{ url: "/api/on-call/schedules/sch-1/covers/cov-1", body: undefined }]));
+  });
+
   it("reads the times in the schedule's zone, not the browser's", async () => {
     show(<CoverDialog schedule={schedule} onClose={jest.fn()} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -242,6 +261,26 @@ describe("policy form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove step 1" }));
     save();
     await waitFor(() => expect(sent("PATCH")[0]?.body.steps).toEqual([{ targetType: "user", targetId: "sam", waitMinutes: 10 }]));
+  });
+
+  it("removing a middle step keeps the waits shown on the other rows", async () => {
+    const threeSteps: Policy = {
+      ...policy,
+      steps: [
+        { targetType: "schedule", targetId: "sch-1", waitMinutes: 5, targetName: "Primary" },
+        { targetType: "user", targetId: "sam", waitMinutes: 30, targetName: "Sam" },
+        { targetType: "channel", targetId: "c-1", waitMinutes: 10, targetName: "Ops chat" },
+      ],
+    };
+    show(<PolicyForm policy={threeSteps} policies={[threeSteps]} onClose={jest.fn()} />);
+    expect(screen.getByLabelText("Minutes before step 2")).toHaveValue(5);
+    expect(screen.getByLabelText("Minutes before step 3")).toHaveValue(30);
+    expect(screen.getByLabelText("Minutes after the last step")).toHaveValue(10);
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 2" }));
+    expect(screen.getByLabelText("Minutes before step 2")).toHaveValue(30);
+    expect(screen.getByLabelText("Minutes after the last step")).toHaveValue(10);
+    save();
+    await waitFor(() => expect(sent("PATCH")[0]?.body.steps.map((step: { waitMinutes: number }) => step.waitMinutes)).toEqual([30, 10]));
   });
 
   it("an added step must have a target before it can be saved", async () => {
@@ -405,6 +444,7 @@ describe("incident paging", () => {
     answer(paging());
     card();
     expect(await screen.findByText(/^Paging Sam\. Priya in \d min\.$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About paging" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Escalate now" }));
     await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/sre/incidents/i-1/paging", body: { action: "escalate", position: 1 } }]));
   });
@@ -445,6 +485,35 @@ describe("incident paging", () => {
     expect(within(screen.getByRole("menuitem", { name: "You" })).queryByText("Email only")).toBeNull();
   });
 
+  it("explains paging with Escalate now only once a step has gone out, and shows no help to readers or after acknowledgement", async () => {
+    answer(paging());
+    const first = card();
+    fireEvent.click(await screen.findByRole("button", { name: "About paging" }));
+    let help = await screen.findByRole("dialog", { name: "About paging" });
+    expect(help).toHaveTextContent("Escalate now pages the next step without waiting.");
+    first.unmount();
+
+    answer(paging({ position: 0, pagedNow: null, pages: [] }));
+    const second = card();
+    fireEvent.click(await screen.findByRole("button", { name: "About paging" }));
+    help = await screen.findByRole("dialog", { name: "About paging" });
+    expect(help).not.toHaveTextContent("Escalate now");
+    expect(help).toHaveTextContent("The first step is still paged when it is due.");
+    second.unmount();
+
+    answer(paging());
+    const reader = card({ canUpdate: false });
+    await screen.findByRole("status");
+    expect(screen.queryByRole("button", { name: "About paging" })).toBeNull();
+    reader.unmount();
+
+    answer(paging());
+    const acknowledged = card({ needsSomeone: false });
+    await screen.findByTestId("incident-paging");
+    expect(screen.queryByRole("button", { name: "About paging" })).toBeNull();
+    acknowledged.unmount();
+  });
+
   it("says so when the next step is due, and when every step was tried", () => {
     expect(pagingText(paging({ next: { at: new Date(now - 1).toISOString(), type: "admins", name: null } as Paging["next"] }), now)).toBe("Paging Sam. Project admins now.");
     expect(pagingText(paging({ status: "exhausted", next: null }), now)).toBe("Every step was tried and nobody acknowledged.");
@@ -478,11 +547,38 @@ describe("calendar", () => {
     move("ArrowRight");
     await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/, Sam, covering for you$/));
     fireEvent.click(await screen.findByRole("button", { name: "Remove cover" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove cover" }));
     await waitFor(() => expect(sent("DELETE")).toEqual([{ url: "/api/on-call/schedules/sch-1/covers/c-9", body: undefined }]));
     move("ArrowRight");
     await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/, Nobody$/));
     move("Home");
     expect(document.activeElement).toHaveAccessibleName(/, Nobody$/);
+  });
+
+  it("asks before removing cover in the calendar", async () => {
+    calendar = shifts;
+    show(<ScheduleCalendar schedule={viewer} canCover currentUserId="me" />);
+    move("ArrowRight");
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/, Sam, covering for you$/));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove cover" }));
+    let dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent("DELETE")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Remove cover" }));
+    dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove cover" }));
+    await waitFor(() => expect(sent("DELETE")).toEqual([{ url: "/api/on-call/schedules/sch-1/covers/c-9", body: undefined }]));
+  });
+
+  it("names the whole cover when newer cover splits it in the calendar", async () => {
+    calendar = shifts;
+    const whole = { id: "c-9", person: sam, startsAt: at(1, 9), endsAt: at(20, 9) };
+    show(<ScheduleCalendar schedule={{ ...viewer, covers: [whole] }} canCover currentUserId="me" />);
+    move("ArrowRight");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove cover" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(shiftRange(whole));
   });
 
   it("moves by month and back to today, without actions in the past or for someone who cannot cover", async () => {
@@ -656,7 +752,7 @@ describe("page log details", () => {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
     expect(screen.getAllByText("Ops chat")).toHaveLength(2);
-    expect(screen.getByTitle("Half of the paged incidents were acknowledged faster than this")).toHaveTextContent("-");
+    expect(metric("Time to acknowledge")).toHaveTextContent("-");
   });
 
   it("formats quick acknowledgements and pages per person, and omits the breakdown without people", async () => {
@@ -671,9 +767,9 @@ describe("page log details", () => {
     const { unmount } = show(<PageLogPanel header={() => null} />);
     expect(await screen.findByText("<1 min")).toBeInTheDocument();
     expect(screen.getByText("Pages per person: You 3, Sam 5 (2 at night)")).toBeInTheDocument();
-    expect(screen.getByTitle("Paged incidents that someone acknowledged")).toHaveTextContent("4");
-    expect(screen.getByTitle("To people, not channels")).toHaveTextContent("8");
-    expect(screen.getByTitle("22:00 to 07:00 in the schedule's time zone")).toHaveTextContent("2");
+    expect(metric("Acknowledged")).toHaveTextContent("4");
+    expect(metric("Pages sent")).toHaveTextContent("8");
+    expect(metric("At night")).toHaveTextContent("2");
     unmount();
 
     replies["/api/on-call/pages?limit=200"] = { pages: [page()], stats: stats({ medianAcknowledgeMinutes: 2.6 }) };
@@ -690,5 +786,46 @@ describe("page log details", () => {
     replies["/api/on-call/pages?limit=200"] = { error: "Nope" };
     show(<PageLogPanel header={() => null} />);
     expect(await screen.findByText("The page log could not be loaded")).toBeInTheDocument();
+  });
+});
+
+describe("info icons", () => {
+  const open = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name }));
+    return screen.findByRole("dialog", { name });
+  };
+
+  it("explains how the parts of on-call fit together, with a link to the docs", async () => {
+    show(<OnCallTabs canConfigure canManage />);
+    const help = await open("About on-call");
+    expect(help).toHaveTextContent("Shared by every project in the organization.");
+    expect(within(help).getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "https://supercheck.io/docs/app/investigate/on-call");
+  });
+
+  it("explains when the next step of a policy is paged", async () => {
+    show(<PolicyForm policies={[]} onClose={jest.fn()} />);
+    const help = await open("About steps");
+    expect(help).toHaveTextContent("Step 1 is paged at once.");
+    expect(help).toHaveTextContent("The next step is paged only if nobody acknowledges in the time you set.");
+    expect(help).toHaveTextContent("If a step reaches nobody, the next one is paged right away.");
+  });
+
+  it("opens the paged severities help for someone who cannot configure", async () => {
+    show(<PoliciesPanel canConfigure={false} canManage={false} header={() => null} />);
+    const help = await open("About paged severities");
+    expect(help).toHaveTextContent("Paged severities");
+    expect(help).toHaveTextContent("An incident raised to a selected severity pages someone too.");
+  });
+
+  it("explains the numbers on the page log", async () => {
+    replies["/api/on-call/pages?limit=200"] = { pages: [page()], stats: { acknowledged: 1, medianAcknowledgeMinutes: 4, people: [] } };
+    show(<PageLogPanel header={() => null} />);
+    expect(await open("About these numbers")).toHaveTextContent("Half of the acknowledged incidents were acknowledged faster than this.");
+  });
+
+  it("explains rotation and cover on a schedule page", async () => {
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage />);
+    expect(await open("About schedules")).toHaveTextContent("Rotation and cover");
   });
 });

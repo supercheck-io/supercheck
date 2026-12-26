@@ -10,6 +10,7 @@ import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -44,6 +45,9 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const [wholeProject, setWholeProject] = useState(policy?.wholeProject ?? policies.every((other) => !other.wholeProject));
   const [serviceIds, setServiceIds] = useState<string[]>(policy?.services.map((service) => service.id) ?? []);
   const update = (index: number, change: Partial<StepRow>) => setSteps((list) => list.map((step, i) => (i === index ? { ...step, ...change } : step)));
+
+  // The wait shown on each row that stays is kept: the step before takes over the wait of the removed one.
+  const remove = (index: number) => setSteps((list) => list.map((step, i) => (i === index - 1 ? { ...step, wait: list[index]!.wait } : step)).filter((_, i) => i !== index));
 
   const groups = [
     { type: "schedule", label: "Schedules", items: schedules.data?.schedules ?? [] },
@@ -100,7 +104,19 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
             </div>
 
             <div className="space-y-2">
-              <h3 className="text-sm font-medium">Steps</h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-medium">Steps</h3>
+                <InfoPopover
+                  label="About steps"
+                  title="Steps"
+                  bullets={[
+                    "Step 1 is paged at once.",
+                    "The next step is paged only if nobody acknowledges in the time you set.",
+                    "If a step reaches nobody, the next one is paged right away.",
+                    "Acknowledging or resolving the incident, or lowering its severity, stops all paging.",
+                  ]}
+                />
+              </div>
               <ol className="divide-y rounded-md border">
                 {steps.map((step, index) => (
                   <li key={step.key} className="flex flex-wrap items-center gap-2 p-3 text-sm">
@@ -119,7 +135,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                         ))}
                       </SelectContent>
                     </Select>
-                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove step ${index + 1}`} disabled={steps.length === 1} onClick={() => setSteps((list) => list.filter((_, i) => i !== index))}><X className="h-4 w-4" /></Button>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove step ${index + 1}`} disabled={steps.length === 1} onClick={() => remove(index)}><X className="h-4 w-4" /></Button>
                     </div>
                   </li>
                 ))}

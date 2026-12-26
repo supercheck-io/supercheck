@@ -18475,6 +18475,7 @@ components:
             - fallback
             - shift
             - upcoming
+            - removed
             - test
         method:
           type: string

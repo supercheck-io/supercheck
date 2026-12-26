@@ -4,16 +4,50 @@ description: Page the right person when an incident needs someone, with schedule
 icon: PhoneCall
 ---
 
-On-call pages people when an open incident needs someone. A schedule says who is on call in turn. An escalation policy says who is paged first and who is next when nobody acknowledges.
+On-call pages people one step at a time, until someone acknowledges the incident. For example, with waits of 5 and 10 minutes:
 
-## Who can do what
+```mermaid
+%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":160}}}%%
+flowchart TB
+  Incident[An incident opens] --> First[Step 1: page the person on call]
+  First --> Ack{Acknowledged in 5 minutes?}
+  Ack -->|Yes| Stop[Paging stops]
+  Ack -->|No| Second[Step 2: page the next person]
+  Second --> Ack2{Acknowledged in 10 minutes?}
+  Ack2 -->|Yes| Stop
+  Ack2 -->|No| Admins[Repeat the steps, then email the project admins]
 
-| Who | Can |
-|---|---|
-| Organization owners and admins | Create, edit and delete schedules, and set the default severities to page people |
-| Project admins | Manage the project's escalation policies and choose the severities that page people in it |
-| Project editors and above | Add and remove cover on schedules the project uses |
-| Anyone who can work on incidents in at least one project | Be on a schedule |
+  classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
+  classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
+  classDef done fill:#166534,stroke:#4ade80,color:#fff
+  class Incident,First,Second,Admins action
+  class Ack,Ack2 decision
+  class Stop done
+```
+
+You need two things:
+
+| | Answers | Belongs to |
+|---|---|---|
+| **Schedule** | Who is on call right now? | The organization. Every project can use it. |
+| **Escalation policy** | Who is paged first, and who is next? | One project |
+
+## One schedule, many projects
+
+Create a schedule once and use it in the policy of every project that needs it. A project that needs different people uses a different schedule.
+
+```mermaid
+%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":40,"padding":12,"wrappingWidth":160}}}%%
+flowchart LR
+  Checkout[Checkout project policy] --> Primary[Primary schedule]
+  Website[Website project policy] --> Primary
+  Payments[Payments project policy] --> PaymentsTeam[Payments team schedule]
+
+  classDef project fill:#1d4ed8,stroke:#60a5fa,color:#fff
+  classDef schedule fill:#c2410c,stroke:#fdba74,color:#fff
+  class Checkout,Website,Payments project
+  class Primary,PaymentsTeam schedule
+```
 
 ## Set up on-call
 
@@ -21,62 +55,116 @@ On-call pages people when an open incident needs someone. A schedule says who is
 <Step>
 ### Create a schedule
 
-Open **Respond → On-call → Schedules** and select **New schedule**. Enter a name, choose **Every week** or **Every day**, set the handoff day (weekly only), time and time zone, and add the people in order. Anyone who can work on incidents in at least one project can be on call. Schedules belong to your organization, so every project can use the same schedule. Once an escalation policy uses a schedule, the person on call is told when their shift starts.
+Open **Respond → On-call → Schedules** and select **New schedule**. Choose **Every week** or **Every day**, set the handoff time, and add people in the order they take turns.
 </Step>
 <Step>
 ### Create an escalation policy
 
-Open **Escalation policies** and select **New policy**. Add 1 to 5 steps. Each step pages a schedule, a person or a notification channel. A channel step takes a chat, email or plain webhook channel, not a paging service. The first step pages at once. Each later step runs after the wait set on the previous step, from 1 to 1,440 minutes. The wait counts from when the page is sent. After the last step, choose how many times to repeat all steps (0 to 5, default 1), then Supercheck pages the project admins once.
+Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Paging-service webhooks cannot be a step.
+
+Set how long to wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next one is paged right away. After the last step, all steps repeat once. You can choose 0 to 5 repeats.
 </Step>
 <Step>
-### Link it and choose severities
+### Choose what it covers
 
-In **Used for**, pick **Whole project**, one or more services, or both. A service's own policy is used before the project's, and only incidents that open after linking are paged. On **Escalation policies**, use **Page for** to use the **Organization default** or **Choose for this project**. At least one severity must stay on. Organization owners and admins set the default under **Organization → On-call**; SEV1 and SEV2 are on at first. Adding a severity also pages open unacknowledged incidents of that severity from the last 2 days.
+In **Used for**, pick **Whole project**, one or more services, or both. A service's own policy is used before the project's. Only incidents that open after this are paged.
+</Step>
+<Step>
+### Choose the severities
+
+**Page for** says which severities page someone. Keep the **Organization default** (SEV1 and SEV2 at first), or select **Choose for this project**. Owners and admins change the default under **Organization → On-call**.
+
+When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too.
+</Step>
+<Step>
+### Send a test page
+
+Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. Channels are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
 ## Schedules and cover
 
-Schedules are shared by every project in your organization. The schedules list shows each schedule's **Used by** projects (or **Not used**), who is on call now, until when and who is next. Open a schedule to see its cover, a calendar and the next 30 days of shifts in your time zone. The calendar shows a month, or two weeks on a phone. Select a day for the exact times and to add or remove cover. A dashed bar means nobody is on call. A schedule used by any project's escalation policy cannot be deleted.
+Open a schedule to see who is on call now, a calendar and the next 30 days of shifts. A dashed bar in the calendar means nobody is on call.
 
-If someone on a schedule can no longer work on incidents in a project that uses it, the schedule is marked **Needs a change** and warns that they cannot work on incidents in that project; that project's pages go to the next person in their turn. Someone who can no longer work on incidents in any project is listed as unavailable. Edit the schedule to replace them.
+**Cover** puts someone else on call for a set time of up to a year, for example during a holiday. The rotation itself does not change.
 
-To put someone else on call instead of the rotation, select **Add cover** on the schedule. Pick the person and the **From** and **Until** times in the schedule's time zone. The end must be in the future and cover can last at most a year. Where covers overlap, the newest one wins. Select the **X** beside a cover to remove it. Owners and admins can change cover on any schedule and pick anyone who can work on incidents in at least one project; project editors and above can change cover on a schedule their project uses and pick people who can work on that project's incidents.
+| | Tue | Wed | Thu | Fri |
+|---|---|---|---|---|
+| Rotation | Sam | Sam | Sam | Sam |
+| Cover | | Priya | Priya | |
+| **On call** | **Sam** | **Priya** | **Priya** | **Sam** |
 
-## What happens when an incident opens
+To add it, select **Add cover** or a day in the calendar. Where covers overlap, the newest one counts.
 
-An incident is paged when it is open, unacknowledged, has a severity selected in **Page for**, and its service or project uses an escalation policy. Only incidents opened or reopened in the last 2 days start paging. Paging stops when someone acknowledges or resolves the incident. If a step's person or channel is deleted or cannot be paged, Supercheck moves to the next step. If someone on a schedule cannot work on incidents in a project, that project's pages go to the next person in that schedule's turn. Paging waits while the incident is inside a [maintenance window](/docs/app/monitor#maintenance-windows), or while every check behind it is paused or disabled.
-
-| Situation | Result |
+| You see | What it means |
 |---|---|
-| Someone acknowledges | Paging stops |
-| Nobody acknowledges | After the wait, the next step runs. After the last step, steps repeat as selected, then project admins are paged once |
+| **Used by** | The projects whose policies use this schedule. It cannot be deleted while a policy uses it. |
+| **Not used** | No policy uses it yet, so it pages nobody. |
+| **Needs a change** | Someone in the rotation cannot work on incidents in a project that uses it. That project's pages go to the next person. Edit the schedule to replace them. |
 
-### What the paged person sees and does
+Once a policy uses the schedule, people get an email, and an alert in the mobile app:
 
-A page goes to the person's email and to every phone where they are signed in to the [mobile app](#pages-on-your-phone). The email says *You are being paged for this incident. Acknowledge it to stop the next page.* It lists the incident number, title, severity, service and status, with a link to open the incident. When every step went unanswered, the message to project admins says so. Open the incident and select **Acknowledge** to stop further pages.
+- up to a day before their shift, and when it starts
+- when someone else gives them cover that starts more than a day from now
+- when someone else covers their shift, or removes their cover
+- when a change to the rotation takes them off the current shift
 
-Once an incident is paged, its page has a **Paging** card. It shows who is being paged now, who is next and when, and every page so far with its time, method and status. People who can update the incident can select **Escalate now** to move to the next step without waiting, once the first step has been sent, or **Pass to...** to page someone else now and start the current wait again. Both send a real page.
+Other changes to the rotation send no message, so tell your team.
 
-A shift-start message says *You are on call now* for the schedule and until when. Up to a day before a shift, a message says *You are on call soon* and when the shift starts and ends. Both arrive by email and in the mobile app.
+## When you are paged
+
+<Steps>
+<Step>
+### Open the incident
+
+Use the link in the page email, or tap the alert on your phone.
+</Step>
+<Step>
+### Select Acknowledge
+
+Paging stops.
+</Step>
+</Steps>
+
+The **Paging** card on the incident shows who was paged, who is next and when. If you cannot take it, anyone who can update the incident (project editors and above) can move it on:
+
+| Select | What happens |
+|---|---|
+| **Escalate now** | The next step is paged without waiting. |
+| **Pass to...** | The person you pick is paged, and the wait starts again. |
 
 ## Pages on your phone
 
-The Supercheck mobile app is not in the app stores yet. Once you are signed in to it:
+The Supercheck mobile app is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
 
-- A page rings like an alarm, also in quiet hours and for projects you turned off. It rings again every minute until someone acknowledges or the next step starts.
-- The rest of the team gets a normal alert.
-- When someone acknowledges, the page on your phone is replaced without a sound and says who has the incident.
-- **On-call** in the app shows your shifts, who is on call and a two-week calendar. Use **Hand over** to give your shift to someone and **Take over** to take theirs. Schedules and policies are edited on the web.
+- It rings like an alarm, also in quiet hours and for projects you turned off.
+- It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.
+- **On-call** in the app shows your shifts and a two-week calendar. Use **Hand over** to give your shift to someone, and **Take over** to take theirs.
 
-A phone can only wake you when Supercheck may send alerts and break through silent mode. The app warns you while you are on call and it cannot. An iPhone does not ring while its silent switch is on. A schedule on the web shows a warning when no phone can wake someone on it.
+Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift.
 
-## Test a policy
+## When nobody is paged
 
-Open an escalation policy, save any changes, and select **Send test page**. You can also select **Send test page** from the policy's row menu. Supercheck pages everyone the policy would page right now, by email and phone, marked as a test. Notification channels are skipped. A project can send up to 5 test pages in 10 minutes. If nobody would be paged, the test is refused.
+- The severity is not selected in **Page for**.
+- No escalation policy covers the service or the project.
+- The incident opened before the policy was set up.
+- The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging waits until that ends.
+- Someone already acknowledged or resolved the incident.
+- Someone lowered its severity. Raising it again does not restart paging.
+- The incident is more than 2 days old, and nobody raised its severity in the last 2 days.
 
 ## Page log
 
-**Page log** lists pages, tests and shift notices with the time, who received it, why, the incident, how it was sent and its status. *Sent* means the message left Supercheck, not that someone saw it. The last 30 days also show the median time to acknowledge, acknowledged incidents, pages sent and pages sent at night (22:00 to 07:00 in the schedule's time zone), and pages per person.
+**Page log** lists the newest 200 pages, tests and shift notices, with who got them and why. Entries are kept for 90 days. *Sent* means the message left Supercheck, not that someone read it. The top of the page shows the last 30 days: time to acknowledge, pages sent, and pages at night (22:00 to 07:00 in the schedule's time zone).
 
-Use `supercheck on-call` and `supercheck incident paging`, `escalate` and `pass` in the [CLI](/docs/cli/commands#on-call), or the on-call tools in [MCP](/docs/mcp/tools).
+## Who can do what
+
+| Who | Can |
+|---|---|
+| Organization owners and admins | Manage schedules and the default severities |
+| Project admins | Manage the project's escalation policies and severities |
+| Project editors and above | Add and remove cover on schedules the project uses |
+| Anyone who can work on incidents in at least one project | Be on a schedule |
+
+You can also use on-call from the [CLI](/docs/cli/commands#on-call) and with [MCP](/docs/mcp/tools).

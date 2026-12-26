@@ -17,4 +17,10 @@ ALTER TABLE "organization" ADD CONSTRAINT "organization_on_call_page_severities_
 -- Null now means the organization's default. 0115 gave every project this value without anyone choosing it.
 ALTER TABLE "notification_policies" ALTER COLUMN "page_severities" DROP DEFAULT;--> statement-breakpoint
 ALTER TABLE "notification_policies" ALTER COLUMN "page_severities" DROP NOT NULL;--> statement-breakpoint
-UPDATE "notification_policies" SET "page_severities" = NULL WHERE "page_severities" = '{sev1,sev2}';
+UPDATE "notification_policies" SET "page_severities" = NULL WHERE "page_severities" = '{sev1,sev2}';--> statement-breakpoint
+-- The table comes from 0115, which was never in a release, so it is empty or small.
+-- migration-safety: allow-destructive issue=#1631
+ALTER TABLE "on_call_deliveries" DROP CONSTRAINT "on_call_deliveries_kind_check";--> statement-breakpoint
+ALTER TABLE "on_call_deliveries" ADD COLUMN "shift_starts_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "on_call_deliveries_created_at_idx" ON "on_call_deliveries" USING btree ("created_at");--> statement-breakpoint
+ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_kind_check" CHECK ("on_call_deliveries"."kind" IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test'));

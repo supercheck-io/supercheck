@@ -13749,6 +13749,12 @@
           "notNull": true,
           "default": "now()"
         },
+        "shift_starts_at": {
+          "name": "shift_starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "shift_ends_at": {
           "name": "shift_ends_at",
           "type": "timestamp with time zone",
@@ -13810,6 +13816,21 @@
               "asc": true,
               "nulls": "last"
             },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_deliveries_created_at_idx": {
+          "name": "on_call_deliveries_created_at_idx",
+          "columns": [
             {
               "expression": "created_at",
               "isExpression": false,
@@ -13969,7 +13990,7 @@
       "checkConstraints": {
         "on_call_deliveries_kind_check": {
           "name": "on_call_deliveries_kind_check",
-          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'test')"
+          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test')"
         },
         "on_call_deliveries_method_check": {
           "name": "on_call_deliveries_method_check",

@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BellOff, ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { BellOff, ChevronLeft, Pencil, RefreshCw, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
+import { RemoveCover } from "@/components/on-call/remove-cover";
 import { personName, rotationText, shiftRange, shiftTime, usedByText } from "@/components/on-call/format";
 import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
@@ -15,7 +16,8 @@ import { ShiftPerson } from "@/components/on-call/schedules-panel";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useOnCallSave, useSchedule } from "@/hooks/use-on-call";
+import { InfoPopover } from "@/components/ui/info-popover";
+import { useOnCallSave, useSchedule, type Schedule } from "@/hooks/use-on-call";
 import { ACTION_ICON } from "@/lib/action-icons";
 import { NAV } from "@/lib/nav-areas";
 import { useSession } from "@/utils/auth-client";
@@ -27,6 +29,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
   const { save, pending } = useOnCallSave();
   const currentUserId = useSession().data?.user?.id;
   const [open, setOpen] = useState<"edit" | "cover" | "delete" | null>(null);
+  const [removing, setRemoving] = useState<Schedule["covers"][number] | null>(null);
   const close = () => setOpen(null);
 
   return (
@@ -38,6 +41,17 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
             icon={NAV.onCall.icon}
             tone={NAV.onCall.tone}
             description={rotationText(schedule)}
+            titleAdornment={
+              <InfoPopover
+                label="About schedules"
+                title="Rotation and cover"
+                items={[
+                  { icon: RefreshCw, title: "Rotation", description: "People take turns in order. The next person takes over at each handoff." },
+                  { icon: UserPlus, title: "Cover", description: "Someone else is on call for a set time. The rotation does not change. If covers overlap, the newest one counts." },
+                ]}
+                learnMoreHref="https://supercheck.io/docs/app/investigate/on-call#schedules-and-cover"
+              />
+            }
             actions={
               <>
                 <Button asChild variant="outline" size="icon" className="h-9 w-9"><Link href="/on-call" aria-label="Back to schedules"><ChevronLeft className="h-4 w-4" /></Link></Button>
@@ -97,7 +111,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
                 {schedule.covers.map((cover) => (
                   <li key={cover.id} className="flex items-center gap-2 px-4 py-2 text-sm">
                     <span className="min-w-0 flex-1"><span className="font-medium">{personName(cover.person, currentUserId)}</span> <span className="tabular-nums text-muted-foreground">{shiftRange(cover)}</span></span>
-                    {schedule.canCover && <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={pending} aria-label={`Remove cover by ${cover.person.name}`} onClick={() => void save("DELETE", `/api/on-call/schedules/${schedule.id}/covers/${cover.id}`, undefined, { success: "Cover removed" })}><X className="h-4 w-4" /></Button>}
+                    {schedule.canCover && <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={pending} aria-label={`Remove cover by ${cover.person.name}`} onClick={() => setRemoving(cover)}><X className="h-4 w-4" /></Button>}
                   </li>
                 ))}
               </ul>
@@ -123,6 +137,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
 
           {open === "edit" && <ScheduleForm schedule={schedule} onClose={close} />}
           {open === "cover" && <CoverDialog schedule={schedule} onClose={close} />}
+          {removing && <RemoveCover scheduleId={schedule.id} cover={removing} currentUserId={currentUserId} onClose={() => setRemoving(null)} />}
           {open === "delete" && (
             <ConfirmDelete
               title={`Delete “${schedule.name}”?`}

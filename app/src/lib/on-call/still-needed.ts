@@ -23,6 +23,11 @@ export const MAX_AGE_DAYS = 2;
 
 export const openedAt = sql.raw("coalesce(i.reopened_at, i.created_at)");
 
+/** Someone raised the severity in this time. An old incident that turns serious is news again. */
+export const raisedWithin = (interval: string) => sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
+        WHERE t.incident_id = i.id AND t.created_at > now() - ${interval}::interval AND t.event_data->>'state' = 'incident_updated'
+          AND t.event_data->'current'->>'severity' < t.event_data->'previous'->>'severity')`;
+
 /** FROM and WHERE for every incident that should page and has no run in this open period. */
 export const incidentsToPage = sql`
     FROM sre_incidents i
@@ -35,5 +40,5 @@ export const incidentsToPage = sql`
       AND ${notInPendingOrganization(sql`o.id`)}
       AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
       AND i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities))
-      AND ${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS})
+      AND (${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;

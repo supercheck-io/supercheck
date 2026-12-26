@@ -9,10 +9,9 @@ import { stepsText, testPageText, usedForText } from "@/components/on-call/forma
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { PolicyForm } from "@/components/on-call/policy-form";
-import { SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
+import { SeveritiesInfo, SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
 import { RowActionsMenu } from "@/components/status-pages/row-actions-menu";
 import { Button } from "@/components/ui/button";
-import { InfoPopover } from "@/components/ui/info-popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
@@ -39,7 +38,8 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
           />
         ) : (
           <>
-            <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-4 py-3" disabled={!canConfigure || pending}>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-4 py-3">
+            <fieldset className="contents" disabled={!canConfigure || pending}>
               <legend className="sr-only">Which severities page someone</legend>
               <span className="text-sm font-medium" aria-hidden>Page for</span>
               <RadioGroup
@@ -53,8 +53,10 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                 <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
               </RadioGroup>
               {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
-              <InfoPopover label="About paged severities" title="Paged severities" description="Owners and admins set the default under Organization, On-call. When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too." />
             </fieldset>
+            {/* Outside the fieldset, which would switch it off for people who may only read. */}
+            <SeveritiesInfo />
+            </div>
             <ul className="divide-y rounded-lg border">
               {list.map((policy) => (
                 <li key={policy.id} className="flex items-center gap-3 px-4 py-3">

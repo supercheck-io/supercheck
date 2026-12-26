@@ -6,6 +6,7 @@ import {
 } from "@/db/schema";
 import { OrganizationMembershipChangedError, requestOrganizationDeletion, soleMemberOrganizations } from "@/lib/deletion/organization";
 import { readOrgPendingOn } from "@/lib/deletion/org-state";
+import { leaveSchedules } from "@/lib/on-call/shift-changes";
 import { pruneAvatars } from "@/lib/user-avatar";
 import { db } from "@/utils/db";
 
@@ -136,6 +137,7 @@ export async function deleteUserAccount(input: {
 
       // 4. Delete user — CASCADE handles: session, account, member,
       //    project_members, invitation.inviterId
+      await leaveSchedules(tx, userId);
       await tx.delete(user).where(eq(user.id, userId));
 
       await input.audit(tx);

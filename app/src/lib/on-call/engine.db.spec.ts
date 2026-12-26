@@ -159,6 +159,38 @@ describe("which incidents page", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  it("skips an old incident unless its severity was raised within two days", async () => {
+    await policy([user(people.you)]);
+    await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '10 days' WHERE project_id = ${project}`;
+    const raised = async (incidentId: string, previous: string, current: string, ago: string) => {
+      const id = randomUUID();
+      await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, created_at)
+        VALUES (${id}, ${incidentId}, 'state_change', ${JSON.stringify({ state: "incident_updated", previous: { severity: previous }, current: { severity: current } })}::text::jsonb, 'user', now() - ${ago}::interval)`;
+    };
+
+    const old = await incident({ opened: "5 days" });
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await client`SELECT 1 FROM on_call_runs`).toHaveLength(0);
+
+    await raised(old, "sev3", "sev1", "1 minute");
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+    expect(await log(old)).toEqual(["page:0:you:sent"]);
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+
+    await client`DELETE FROM sre_incidents WHERE id = ${old}`;
+    mockSend.mockClear();
+    const lowered = await incident({ opened: "5 days" });
+    const stale = await incident({ opened: "5 days" });
+    await raised(lowered, "sev1", "sev3", "1 minute");
+    await raised(stale, "sev3", "sev1", "3 days");
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await client`SELECT 1 FROM on_call_runs`).toHaveLength(0);
+  });
+
   it("pages sev from the organization default with an existing policy row, and lets the project's own list win over it", async () => {
     await client`UPDATE organization SET on_call_page_severities = '{sev2,sev3}' WHERE id = ${org}`;
     await policy([user(people.you)]);
@@ -579,6 +611,15 @@ describe("sending", () => {
 });
 
 describe("health", () => {
+  it("does not count an old incident whose severity was raised a minute ago as behind", async () => {
+    await policy([user(people.you)]);
+    const id = await incident({ opened: "10 minutes" });
+    expect(await onCallIsBehind()).toBe(true);
+    await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, created_at)
+      VALUES (${randomUUID()}, ${id}, 'state_change', ${JSON.stringify({ state: "incident_updated", previous: { severity: "sev3" }, current: { severity: "sev1" } })}::text::jsonb, 'user', now() - interval '1 minute')`;
+    expect(await onCallIsBehind()).toBe(false);
+  });
+
   it("is behind when an incident, a page or a schedule waited too long, and fine otherwise", async () => {
     expect(await onCallIsBehind()).toBe(false);
     await policy([user(people.you)]);

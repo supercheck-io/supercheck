@@ -10,6 +10,7 @@ import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { DataTable } from "@/components/sre/data-table/data-table";
 import { Metric } from "@/components/sre/incidents/incident-ui";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { usePageLog, type Page } from "@/hooks/use-on-call";
 import { formatTimestamp } from "@/lib/date-utils";
@@ -32,7 +33,7 @@ export function PageStatus({ page }: { page: Page }) {
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";
 export const methodText = (page: Page) => METHOD[page.method] ?? page.method;
 
-const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", test: "Test" })[page.kind] ?? page.kind;
+const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" })[page.kind] ?? page.kind;
 
 const columns: ColumnDef<Page>[] = [
   { accessorKey: "at", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTimestamp(row.original.sentAt ?? row.original.at)}</span> },
@@ -63,12 +64,24 @@ export function PageLogPanel({ header }: Pick<PanelProps, "header">) {
         ) : (
           <>
             <section aria-labelledby="oc-stats" className="space-y-2">
-              <h2 id="oc-stats" className="text-sm font-semibold">Last 30 days</h2>
+              <div className="flex items-center gap-1.5">
+                <h2 id="oc-stats" className="text-sm font-semibold">Last 30 days</h2>
+                <InfoPopover
+                  label="About these numbers"
+                  title="Last 30 days"
+                  items={[
+                    { title: "Time to acknowledge", description: "Half of the acknowledged incidents were acknowledged faster than this." },
+                    { title: "Acknowledged", description: "Paged incidents that someone acknowledged." },
+                    { title: "Pages sent", description: "Pages to people. Channels are not counted." },
+                    { title: "At night", description: "Pages between 22:00 and 07:00 in the schedule's time zone, or in UTC when no schedule was used." },
+                  ]}
+                />
+              </div>
               <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <Metric label="Time to acknowledge" title="Half of the paged incidents were acknowledged faster than this">{stats.medianAcknowledgeMinutes === null ? "-" : stats.medianAcknowledgeMinutes < 1 ? "<1 min" : `${Math.round(stats.medianAcknowledgeMinutes)} min`}</Metric>
-                <Metric label="Acknowledged" title="Paged incidents that someone acknowledged">{stats.acknowledged}</Metric>
-                <Metric label="Pages sent" title="To people, not channels">{stats.people.reduce((sum, person) => sum + person.pages, 0)}</Metric>
-                <Metric label="At night" title="22:00 to 07:00 in the schedule's time zone">{stats.people.reduce((sum, person) => sum + person.nightPages, 0)}</Metric>
+                <Metric label="Time to acknowledge">{stats.medianAcknowledgeMinutes === null ? "-" : stats.medianAcknowledgeMinutes < 1 ? "<1 min" : `${Math.round(stats.medianAcknowledgeMinutes)} min`}</Metric>
+                <Metric label="Acknowledged">{stats.acknowledged}</Metric>
+                <Metric label="Pages sent">{stats.people.reduce((sum, person) => sum + person.pages, 0)}</Metric>
+                <Metric label="At night">{stats.people.reduce((sum, person) => sum + person.nightPages, 0)}</Metric>
               </dl>
               {stats.people.length > 0 && (
                 <p className="text-sm text-muted-foreground">

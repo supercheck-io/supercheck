@@ -13749,6 +13749,12 @@
           "notNull": true,
           "default": "now()"
         },
+        "shift_starts_at": {
+          "name": "shift_starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "shift_ends_at": {
           "name": "shift_ends_at",
           "type": "timestamp with time zone",
@@ -13761,18 +13767,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ring_at": {
+          "name": "ring_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "ring_at": {
-          "name": "ring_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -13788,6 +13794,22 @@
           ],
           "isUnique": false,
           "where": "status = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_deliveries_ring_idx": {
+          "name": "on_call_deliveries_ring_idx",
+          "columns": [
+            {
+              "expression": "ring_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "ring_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -13816,6 +13838,21 @@
               "asc": true,
               "nulls": "last"
             },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_deliveries_created_at_idx": {
+          "name": "on_call_deliveries_created_at_idx",
+          "columns": [
             {
               "expression": "created_at",
               "isExpression": false,
@@ -13884,22 +13921,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_deliveries_ring_idx": {
-          "name": "on_call_deliveries_ring_idx",
-          "columns": [
-            {
-              "expression": "ring_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "ring_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -13991,7 +14012,7 @@
       "checkConstraints": {
         "on_call_deliveries_kind_check": {
           "name": "on_call_deliveries_kind_check",
-          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'test')"
+          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test')"
         },
         "on_call_deliveries_method_check": {
           "name": "on_call_deliveries_method_check",
@@ -26396,185 +26417,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.lifecycle_emails": {
-      "name": "lifecycle_emails",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "claimed_at": {
-          "name": "claimed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "lifecycle_emails_organization_idx": {
-          "name": "lifecycle_emails_organization_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "lifecycle_emails_user_id_user_id_fk": {
-          "name": "lifecycle_emails_user_id_user_id_fk",
-          "tableFrom": "lifecycle_emails",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "lifecycle_emails_organization_id_organization_id_fk": {
-          "name": "lifecycle_emails_organization_id_organization_id_fk",
-          "tableFrom": "lifecycle_emails",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "lifecycle_emails_user_org_kind_key": {
-          "name": "lifecycle_emails_user_org_kind_key",
-          "nullsNotDistinct": true,
-          "columns": [
-            "user_id",
-            "organization_id",
-            "kind"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "lifecycle_emails_status_check": {
-          "name": "lifecycle_emails_status_check",
-          "value": "\"lifecycle_emails\".\"status\" IN ('claimed', 'sent', 'skipped', 'failed')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.setup_email_choices": {
-      "name": "setup_email_choices",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "allowed": {
-          "name": "allowed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "chosen_at": {
-          "name": "chosen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "setup_email_choices_user_id_user_id_fk": {
-          "name": "setup_email_choices_user_id_user_id_fk",
-          "tableFrom": "setup_email_choices",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.mobile_alerts": {
       "name": "mobile_alerts",
       "schema": "",
@@ -27131,6 +26973,185 @@
           "value": "quiet_start BETWEEN 0 AND 1439 AND quiet_end BETWEEN 0 AND 1439"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.lifecycle_emails": {
+      "name": "lifecycle_emails",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "lifecycle_emails_organization_idx": {
+          "name": "lifecycle_emails_organization_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "lifecycle_emails_user_id_user_id_fk": {
+          "name": "lifecycle_emails_user_id_user_id_fk",
+          "tableFrom": "lifecycle_emails",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "lifecycle_emails_organization_id_organization_id_fk": {
+          "name": "lifecycle_emails_organization_id_organization_id_fk",
+          "tableFrom": "lifecycle_emails",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "lifecycle_emails_user_org_kind_key": {
+          "name": "lifecycle_emails_user_org_kind_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "user_id",
+            "organization_id",
+            "kind"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "lifecycle_emails_status_check": {
+          "name": "lifecycle_emails_status_check",
+          "value": "\"lifecycle_emails\".\"status\" IN ('claimed', 'sent', 'skipped', 'failed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.setup_email_choices": {
+      "name": "setup_email_choices",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "allowed": {
+          "name": "allowed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chosen_at": {
+          "name": "chosen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "setup_email_choices_user_id_user_id_fk": {
+          "name": "setup_email_choices_user_id_user_id_fk",
+          "tableFrom": "setup_email_choices",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

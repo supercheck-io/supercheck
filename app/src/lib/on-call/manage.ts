@@ -25,6 +25,7 @@ import { loadRotation } from "./load-rotation";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
+import { watchShifts } from "./shift-changes";
 
 export type { OnCallActor };
 
@@ -323,12 +324,14 @@ export async function updateSchedule(actor: OnCallActor, id: string, input: unkn
       // Only new people: someone who has lost access since must not block an unrelated change, and is skipped when paging.
       const unknown = await unknownPerson(actor, null, next.memberIds.filter((userId) => !before.memberIds.includes(userId)), tx);
       if (unknown) return unknown;
+      const tellShifts = await watchShifts(tx, row, actor.userId, now);
       const timing = ["timezone", "rotation", "handoffTime", "handoffWeekday", "memberIds"].some((key) => key in parsed.data);
       const { memberIds, handoffWeekday: _weekday, ...fields } = next;
       const [updated] = await tx.update(onCallSchedules)
         .set({ ...fields, ...(timing ? { anchorDate: anchorFor(next, before.memberIds.length ? before : null, now), nextCheckAt: sql`now()` } : {}), updatedAt: now })
         .where(eq(onCallSchedules.id, id)).returning();
       if (parsed.data.memberIds) await setMembers(tx, id, memberIds);
+      if (timing) await tellShifts(now);
       return updated!;
     });
     if ("ok" in result) return result;
@@ -378,7 +381,9 @@ export async function addCover(actor: OnCallActor, scheduleId: string, input: un
     if (unknown) return unknown;
     const [upcoming] = await tx.select({ n: count() }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date())));
     if (upcoming!.n >= MAX_UPCOMING_COVERS) return fail("conflict", `A schedule can have at most ${MAX_UPCOMING_COVERS} upcoming covers`);
+    const tellShifts = await watchShifts(tx, row, actor.userId, new Date());
     await tx.insert(onCallOverrides).values({ scheduleId, ...parsed.data, createdByUserId: actor.userId });
+    await tellShifts(parsed.data.startsAt, parsed.data.endsAt);
     await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(eq(onCallSchedules.id, scheduleId));
     return row;
   });
@@ -392,8 +397,11 @@ export async function removeCover(actor: OnCallActor, scheduleId: string, coverI
   if (refused) return refused;
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
-    const removed = row ? await tx.delete(onCallOverrides).where(and(eq(onCallOverrides.id, coverId), eq(onCallOverrides.scheduleId, scheduleId))).returning({ id: onCallOverrides.id }) : [];
-    if (!row || !removed.length) return fail("not_found", "Cover not found");
+    if (!row) return fail("not_found", "Cover not found");
+    const tellShifts = await watchShifts(tx, row, actor.userId, new Date());
+    const [removed] = await tx.delete(onCallOverrides).where(and(eq(onCallOverrides.id, coverId), eq(onCallOverrides.scheduleId, scheduleId))).returning();
+    if (!removed) return fail("not_found", "Cover not found");
+    await tellShifts(removed.startsAt, removed.endsAt);
     await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(eq(onCallSchedules.id, scheduleId));
     return row;
   });
@@ -652,7 +660,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
   if (refused) return refused;
   const rows = Math.min(Math.max(limit, 1), 200);
   // A shift notice goes out once, however many projects use the schedule, and belongs in the log of each.
-  const sharedNotice = and(ne(onCallDeliveries.projectId, actor.project.id), inArray(onCallDeliveries.kind, ["shift", "upcoming"]), sql`${onCallDeliveries.scheduleId} IN (SELECT (step->>'targetId')::uuid
+  const sharedNotice = and(ne(onCallDeliveries.projectId, actor.project.id), inArray(onCallDeliveries.kind, ["shift", "upcoming", "removed"]), sql`${onCallDeliveries.scheduleId} IN (SELECT (step->>'targetId')::uuid
     FROM ${escalationPolicies}, jsonb_array_elements(${escalationPolicies.steps}) AS step WHERE ${escalationPolicies.projectId} = ${actor.project.id}::uuid AND step->>'targetType' = 'schedule')`);
   const organizationPages = eq(onCallDeliveries.organizationId, actor.organizationId);
   const [own, shared, [ack], people] = await Promise.all([
