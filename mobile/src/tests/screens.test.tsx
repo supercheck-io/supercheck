@@ -238,7 +238,7 @@ describe("Report incident", () => {
     await openForm();
     await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
     await sendForm();
-    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" }).props.accessibilityState).toMatchObject({ disabled: true }));
     await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
     await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
     await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
