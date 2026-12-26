@@ -29,16 +29,18 @@ function Card({ id, title, note, children }: { id: string; title: string; note?:
   );
 }
 
-/** Icon and words on the left, a badge or button on the right. Also on a phone: the words wrap, the page never scrolls sideways. */
+/** Icon and words on the left, a badge or button on the right, or below the words where those would get too narrow. */
 function Row({ icon: Icon, iconClass, href, title, note, children }: { icon?: LucideIcon; iconClass?: string; href?: string; title: string; note?: string; children?: React.ReactNode }) {
   return (
     <li className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
       {Icon && <Icon aria-hidden="true" className={cn("h-4 w-4 shrink-0", iconClass ?? "text-muted-foreground")} />}
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium [overflow-wrap:anywhere]">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</p>
-        {note && <p className="text-muted-foreground">{note}</p>}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-36 text-sm">
+          <p className="font-medium [overflow-wrap:anywhere]">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</p>
+          {note && <p className="text-muted-foreground [overflow-wrap:anywhere]">{note}</p>}
+        </div>
+        {children && <div className="shrink-0">{children}</div>}
       </div>
-      {children && <div className="shrink-0">{children}</div>}
     </li>
   );
 }

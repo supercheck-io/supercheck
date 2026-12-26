@@ -328,3 +328,33 @@ it("gives one uptime figure over all days, and no bar for a day without checks",
   expect(uptime!.days.slice(-4).map((entry) => entry.percent)).toEqual([null, 100, 90, null]);
   expect((await getProjectUptime(context(otherOrg), NOW))!.percent).toBeNull();
 });
+
+it("reads no large table from end to end in a database with many projects", async () => {
+  const mine = await Promise.all(Array.from({ length: 20 }, (_, index) => addMonitor(`site ${index}`, index ? {} : { status: "down" })));
+  await affects(await addIncident("Checkout is failing"), mine[0]!);
+  await addService("Checkout", mine.slice(0, 5));
+  await addSchedule("Primary", [me, sam]);
+  // Many small projects, so that ours is a small share of every table.
+  await client`INSERT INTO projects (id, organization_id, name) SELECT gen_random_uuid(), ${otherOrg.id}, 'p' || n FROM generate_series(1, 1000) n`;
+  await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, status, last_check_at) SELECT gen_random_uuid(), organization_id, id, 'm' || n, 'http_request', 'https://example.com', 'up', now() FROM projects, generate_series(1, 20) n WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status, resolved_at) SELECT gen_random_uuid(), organization_id, id, 1000 + row_number() OVER (), 'i' || n, 'sev2', 'resolved', now() FROM projects, generate_series(1, 30) n WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO sre_incident_resources (id, incident_id, resource_type, resource_id) SELECT gen_random_uuid(), id, 'monitor', gen_random_uuid() FROM sre_incidents WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO sre_services (id, organization_id, project_id, name) SELECT gen_random_uuid(), organization_id, id, 's' || n FROM projects, generate_series(1, 10) n WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO sre_service_resources (id, service_id, resource_type, resource_id) SELECT gen_random_uuid(), id, 'monitor', gen_random_uuid() FROM sre_services WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO jobs (id, organization_id, project_id, name) SELECT gen_random_uuid(), organization_id, id, 'j' || n FROM projects, generate_series(1, 5) n WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO runs (id, job_id, project_id, status, completed_at) SELECT gen_random_uuid(), id, project_id, 'failed', now() FROM jobs, generate_series(1, 10) n`;
+  await client`ANALYZE`;
+
+  const queries: Array<{ text: string; params: unknown[] }> = [];
+  const plain = mockDatabase;
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (text, params) => { queries.push({ text, params }); } } });
+  const home = await load().finally(() => { mockDatabase = plain; });
+  expect(home.line.kind).toBe("incident");
+
+  const plans = await Promise.all(queries.filter(({ text }) => /^\s*(select|with)/i.test(text)).map(async ({ text, params }) =>
+    (await client.unsafe(`EXPLAIN ${text}`, params as never[])).map((row) => row["QUERY PLAN"]).join("\n")));
+  const large = /Seq Scan on (monitors|sre_incidents|sre_incident_resources|sre_services|sre_service_resources|jobs|runs)\b/;
+  expect(plans.filter((plan) => large.test(plan))).toEqual([]);
+  // One screen, every 30 seconds: a query per monitor or per service would show here.
+  expect(queries.length).toBeLessThanOrEqual(35);
+});

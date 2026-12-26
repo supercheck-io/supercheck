@@ -48,10 +48,10 @@ describe("AppSidebar", () => {
     mockOpenCommandMenu.mockClear();
   });
 
-  it("puts Dashboard on top, then Check, Respond, Communicate, a More group, Settings and the Help menu", () => {
+  it("puts Command Center on top, then Check, Respond, Communicate, a More group, Settings and the Help menu", () => {
     render(<AppSidebar />);
     expect(groups()).toEqual(["ungrouped", "Check", "Respond", "Communicate", "More", "Settings"]);
-    expect(screen.getAllByTestId("group-ungrouped")[0].textContent).toBe("Dashboard");
+    expect(screen.getAllByTestId("group-ungrouped")[0].textContent).toBe("Command Center");
     expect(screen.getByTestId("group-Check").textContent).toBe("MonitorsTestsJobsRuns");
     expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsOn-callCopilot");
     expect(screen.getByTestId("group-Communicate").textContent).toBe("Status PagesNotifications");

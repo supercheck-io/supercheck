@@ -12,7 +12,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 - **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. On-call is available in the app, the `supercheck on-call` commands and MCP.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
-- **Next steps on the dashboard.** A new project now shows four steps on its dashboard: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
+- **Next steps for a new project.** The home page of a new project now shows four steps: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
 - **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.
 - **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule.
 - **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
@@ -21,6 +21,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Command Center.** The home page now answers one question first: does something need you right now? Its top line shows the worst open incident with who was paged and who is next, and you can acknowledge it there. Below are other open problems, your services with 30-day uptime, who is on call, status page reminders and what was fixed recently. It refreshes every 30 seconds and says so when it is not live. It replaces the dashboard and its charts: job trends are on **Runs**, minutes on **Subscription**, and requirements coverage is now on **Requirements**.
 - **Your first website in one form.** After sign-up you enter a website address and an alert email, and see the first result with its response time. If the check fails, the page says what it means and what you can do. This replaces the longer project setup, its **Setup guide** and the focus question. Setup you did not finish opens the new form with your address filled in, and finished projects stay as they are.
 - **Trial emails match your account.** The emails near the end of a trial now name the monitors and status pages affected, and no longer say anything is paused when you have not set any up.
 - **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.

@@ -35,7 +35,7 @@ export function FirstRunSkeleton() {
   );
 }
 
-function ErrorState({ message, onRetry, title = "Could not load setup", backHref, backLabel = "Go to the dashboard" }: { message: string; onRetry?: () => void; title?: string; backHref?: string; backLabel?: string }) {
+function ErrorState({ message, onRetry, title = "Could not load setup", backHref, backLabel = "Go to the Command Center" }: { message: string; onRetry?: () => void; title?: string; backHref?: string; backLabel?: string }) {
   return (
     <Alert variant="error" className="mx-auto max-w-lg" data-testid="setup-error">
       <p className="text-sm font-semibold">{title}</p>

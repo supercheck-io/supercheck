@@ -181,7 +181,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     if (isMobile && (event.target as HTMLElement).closest("a[href]")) setOpenMobile(false);
   };
   const { monitorsDown, openIncidents, activeRuns } = prefs.badges;
-  // Dashboard is the home page, not part of a group: it always sits in the top block, above every group.
+  // Command Center is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
     { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon, tone: NAV.dashboard.tone },
   ];

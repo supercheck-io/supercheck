@@ -41,7 +41,7 @@ export function openCommandMenu(): void {
   window.dispatchEvent(new Event(OPEN_COMMAND_MENU_EVENT));
 }
 
-/** Destinations in sidebar order: Dashboard (no heading), then Check, Respond, Communicate, More, Settings. */
+/** Destinations in sidebar order: Command Center (no heading), then Check, Respond, Communicate, More, Settings. */
 export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: NavId; url: string; gate?: Gate }> }> = [
   { heading: "", items: [{ id: "dashboard", url: "/" }] },
   {

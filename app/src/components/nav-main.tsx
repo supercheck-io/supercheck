@@ -74,7 +74,7 @@ const GROUP_TONE: Partial<Record<string, AreaTone>> = {
 
 const activeIcon = (tone?: NavTone) => (tone ? AREA_ACTIVE_ICON[tone] : undefined);
 
-/** True for the item's own page and its sub-pages ("/" matches the dashboard only). */
+/** True for the item's own page and its sub-pages ("/" matches the home page only). */
 export function isCurrentRoute(pathname: string, url: string): boolean {
   if (url === "/") return pathname === "/";
   return pathname === url || pathname.startsWith(`${url}/`);
@@ -132,7 +132,7 @@ export function NavMain({
 }: {
   groupLabel: string;
   items: MenuItem[];
-  /** Makes the whole group foldable. Off = a static group (Dashboard block, Settings, Docs). */
+  /** Makes the whole group foldable. Off = a static group (Command Center block, Settings, Docs). */
   collapsible?: boolean;
   /** Open state until the user toggles it. A group holding the current page always opens. */
   defaultOpen?: boolean;
@@ -271,7 +271,7 @@ export function NavMain({
   if (!collapsible) {
     return (
       <SidebarGroup>
-        {/* An unlabelled group (Dashboard, Settings footer, Docs) gets no empty 32px label row. */}
+        {/* An unlabelled group (Command Center, Settings footer, Docs) gets no empty 32px label row. */}
         {groupLabel ? <SidebarGroupLabel>{groupLabel}</SidebarGroupLabel> : null}
         {menu}
       </SidebarGroup>

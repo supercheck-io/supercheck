@@ -18,7 +18,7 @@ icon: Rocket
 flowchart LR
     A[Website address and alert email] --> B[First check runs]
     B --> C[Result and response time]
-    C --> D[Dashboard: four next steps]
+    C --> D[Command Center: four next steps]
     D --> E[Explore more]
 ```
 
@@ -39,7 +39,7 @@ flowchart LR
 </Step>
 </Steps>
 
-No website yet? Choose **I don't have a website to check yet** to go to the dashboard. **Add a website** there opens the form again while the project is empty.
+No website yet? Choose **I don't have a website to check yet** to go to the Command Center. **Add a website** there opens the form again while the project is empty.
 
 ## If the first check fails
 
@@ -52,9 +52,9 @@ No website yet? Choose **I don't have a website to check yet** to go to the dash
 
 Except when the address can't be found, the website stays watched and you get an email when it works.
 
-## Next steps on the dashboard
+## Next steps in the Command Center
 
-A new project shows **Next steps** on its dashboard. Each one ticks itself when it is really done.
+A new project shows **Next steps** in its Command Center. Each one ticks itself when it is really done. While something is broken they fold to one line, and they come back when it is fixed.
 
 | Step | Done when |
 |---|---|
@@ -65,14 +65,14 @@ A new project shows **Next steps** on its dashboard. Each one ticks itself when 
 
 You only see the steps your role and plan allow. **See the picture** shows again what happens when something breaks. **Explore more** links to tests, jobs, heartbeats, services, requirements, AI SRE and the command line.
 
-The steps go away when all are done. Projects already in use before do not get them.
+The steps go away when all are done. **Explore more** stays at the bottom of the page. Projects already in use before do not get them.
 
 ## FAQ
 
 <Accordions>
 <Accordion title="Who can run setup?" id="roles">
 
-Editors and above, while the project is empty. Everyone else goes to the dashboard. One person sets up a project at a time; a project admin can take over.
+Editors and above, while the project is empty. Everyone else goes to the Command Center. One person sets up a project at a time; a project admin can take over.
 
 </Accordion>
 <Accordion title="Do plan limits apply?" id="limits">
@@ -82,7 +82,7 @@ Yes, as when you create a monitor by hand.
 </Accordion>
 <Accordion title="Can I open setup again?" id="again">
 
-While the project is empty and setup is not finished. After that, the link opens the dashboard; use **Create** in the sidebar to add more.
+While the project is empty and setup is not finished. After that, the link opens the Command Center; use **Create** in the sidebar to add more.
 
 </Accordion>
 </Accordions>

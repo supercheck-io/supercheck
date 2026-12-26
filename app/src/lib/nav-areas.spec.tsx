@@ -18,7 +18,7 @@ describe("nav areas", () => {
     expect(NAV.copilot.tone).toBe("ai");
   });
 
-  it("colours the Dashboard like the test types and Connected apps like the MCP monitor", () => {
+  it("colours the Command Center like the test types and Connected apps like the MCP monitor", () => {
     expect(NAV.dashboard.tone).toBe(TYPE_TONE.test.browser);
     expect(NAV.connectedApps.tone).toBe(TYPE_TONE.monitor.mcp_server);
   });

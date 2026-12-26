@@ -161,7 +161,7 @@ describe("the form", () => {
     await start();
     await heading("Your site is up. We're watching it now.");
     expect(screen.getByRole("combobox", { name: "How did you hear about us?" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Go to your dashboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to your Command Center" }));
     expect(push).toHaveBeenCalledWith("/");
     expect(calls("PUT", "/api/me/heard-about")).toEqual([]);
   });
@@ -173,7 +173,7 @@ describe("the form", () => {
     fireEvent.keyDown(screen.getByRole("combobox", { name: "How did you hear about us?" }), { key: "Enter" });
     const [option] = await screen.findAllByRole("option");
     fireEvent.keyDown(option, { key: "Enter" });
-    fireEvent.click(await screen.findByRole("button", { name: "Go to your dashboard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Go to your Command Center" }));
     await waitFor(() => expect(calls("PUT", "/api/me/heard-about")).toEqual([{ heardAbout: expect.any(String) }]));
     expect(track).toHaveBeenCalledWith("heard_about_answered", { answer: expect.any(String) });
   });
