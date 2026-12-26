@@ -29,7 +29,7 @@ describe("MemberSeats", () => {
   it("tells Plus organizations what Pro offers", () => {
     render(<MemberSeats plan="plus" seats={{ current: 5, limit: 5 }} canManage onSaved={jest.fn()} />);
     // The upgrade hint lives in the Resource limits info popover (subscription tab).
-    expect(plusUpgradeHint(5)).toBe("Need more than 5 members? Pro includes 25, and extra members are $8 per member per month, up to 100 members.");
+    expect(plusUpgradeHint(5)).toBe("Need more than 5 members? Pro includes 10, and extra members are $8 per member per month, up to 100 members.");
     expect(screen.queryByText(/Need more than/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
