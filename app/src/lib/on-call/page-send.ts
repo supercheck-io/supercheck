@@ -17,7 +17,7 @@ import { db } from "@/utils/db";
 import type { Delivery } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
-import { groupOf, openPages, type Batch, type OpenPage } from "./page-group";
+import { groupOf, mayJoin, openPages, type Batch, type OpenPage } from "./page-group";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -59,14 +59,19 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   if (userId && !person) return "failed";
   if (person && delivery.kind === "page") {
     // Claimed a moment ago, but someone may have acknowledged or passed one on, or its step ended, meanwhile.
-    const open = await openPages(delivery, delivery.method === "push" ? groupOf(batch) : undefined, batch.pages.map((page) => page.id));
+    const open = await notHeld(await openPages(delivery, delivery.method === "push" ? groupOf(batch) : undefined, batch.pages), batch.pages);
     batch.pages = batch.pages.filter((page) => open.some((row) => row.id === page.id));
     const [first] = batch.pages;
     if (!first) return "cancelled";
     if (delivery.method === "push") {
       const phones = await phonesOf(delivery, person.id);
-      // Quiet only while another incident of the group rings: that one may have been answered since the claim.
-      if (batch.quiet && !open.some((row) => row.rings && !batch.pages.some((page) => page.id === row.id))) Object.assign(batch, { root: undefined, first: undefined, joined: false, quiet: false });
+      const joins = mayJoin(batch, open);
+      // What it joined was answered or held since the claim, or this one got worse: it sounds. It starts its own group when no other page of this one rings.
+      if (batch.joined && !joins) {
+        batch.joined = false;
+        if (!open.some((row) => row.rings && !batch.pages.some((page) => page.id === row.id))) Object.assign(batch, { root: undefined, first: undefined });
+      }
+      batch.quiet = joins && !open.some((row) => row.alarm);
       return (await pagePhones(delivery, phones, open, { tag: groupOf(batch), quiet: batch.quiet })) ? "sent" : "failed";
     }
     if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(waitingEmail(open, batch.joined)));
@@ -134,7 +139,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   return sent ? "sent" : "failed";
 }
 
-type Shown = Omit<OpenPage, "rings">;
+type Shown = Omit<OpenPage, "rings" | "soundedAs" | "alarm">;
 
 /** One notification for these pages, about the most severe one. False when no phone can get it. */
 async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, quiet = false, admins = false }: { tag: string; quiet?: boolean; admins?: boolean }): Promise<boolean> {
@@ -165,12 +170,18 @@ function waitingEmail(open: OpenPage[], more?: boolean) {
 /** The same page once more, for every incident of its group. Maintenance that began meanwhile, or checks switched off, keep an incident out of it. */
 export const ringAgain = (page: Delivery, root: string): Promise<void> => inTime(ring(page, root));
 
+/** Without the incidents that maintenance holds now. The pages being sent themselves were checked before. */
+async function notHeld(pages: OpenPage[], sending: Delivery[] = []): Promise<OpenPage[]> {
+  const now = new Date();
+  const open: OpenPage[] = [];
+  for (const row of pages) if (sending.some((page) => page.id === row.id) || !(await pagingHeld(row.incidentId, now))) open.push(row);
+  return open;
+}
+
 async function ring(page: Delivery, root: string): Promise<void> {
   const person = page.userId && (await pageablePerson(page.organizationId, page.projectId, page.userId));
   if (!person) return;
-  const now = new Date();
-  const open: OpenPage[] = [];
-  for (const row of await openPages(page, root)) if (!(await pagingHeld(row.incidentId, now))) open.push(row);
+  const open = await notHeld(await openPages(page, root));
   if (!open.some((row) => row.rings)) return;
   await pagePhones(page, await phonesOf(page, person.id), open, { tag: root });
 }

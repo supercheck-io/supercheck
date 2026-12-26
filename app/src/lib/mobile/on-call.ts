@@ -39,7 +39,7 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
         exists(db.select({ one: sql`1` }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, onCallSchedules.id), eq(onCallOverrides.userId, userId), gt(onCallOverrides.endsAt, now)))),
       )),
     // Every incident they were paged for that nobody has acknowledged, also after the page moved on.
-    db.selectDistinct({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
+    db.selectDistinct({ id: sreIncidents.id, runId: onCallRuns.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
       .from(onCallDeliveries)
       .innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
       .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))

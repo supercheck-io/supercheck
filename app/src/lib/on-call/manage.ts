@@ -24,7 +24,7 @@ import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
-import { otherIncidents } from "./page-group";
+import { otherIncidents, type OtherIncident } from "./page-group";
 import { onCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
@@ -712,7 +712,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
 
 export type IncidentPaging = {
   /** Open incidents the reader was paged for together with this one. */
-  others?: { id: string; number: number; title: string }[];
+  others?: OtherIncident[];
   status: string;
   /** Send this back to move on: it stops a second click from skipping a step. */
   position: number;
