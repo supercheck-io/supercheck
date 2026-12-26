@@ -122,7 +122,7 @@ async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail
   const [schedule] = delivery.scheduleId
     ? await db.select({ name: onCallSchedules.name }).from(onCallSchedules).where(eq(onCallSchedules.id, delivery.scheduleId)).limit(1)
     : [];
-  const rotation = delivery.scheduleId && (await loadRotation(delivery, delivery.scheduleId, now));
+  const rotation = delivery.scheduleId && (await loadRotation({ organizationId: delivery.organizationId, projectId: null }, delivery.scheduleId, now));
   if (!schedule || !rotation) return null;
   const at = (date: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: rotation.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(date);
   const name = safeText(schedule.name, 100);

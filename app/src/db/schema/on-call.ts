@@ -2,7 +2,8 @@
    ON-CALL SCHEMA
    -------------------------------
    Who is on call (schedules, members, cover) and how an unacknowledged incident is paged (escalation policies, one run
-   per open period of an incident, one delivery per person and step). Behind organization.on_call_enabled_at.
+   per open period of an incident, one delivery per person and step). Schedules belong to the
+   organization and every project can use them; policies, runs and deliveries belong to a project.
 =================================== */
 
 import { sql } from "drizzle-orm";
@@ -34,7 +35,6 @@ export const onCallSchedules = pgTable(
   {
     id: uuidPk(),
     organizationId: uuid("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
-    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 100 }).notNull(),
     timezone: varchar("timezone", { length: 64 }).notNull(),
     rotation: varchar("rotation", { length: 10 }).$type<OnCallRotation>().notNull(),
@@ -48,8 +48,7 @@ export const onCallSchedules = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => ({
-    projectNameUniqueIdx: uniqueIndex("on_call_schedules_project_name_unique_idx").on(table.projectId, table.name),
-    organizationIdIdx: index("on_call_schedules_organization_id_idx").on(table.organizationId),
+    organizationNameUniqueIdx: uniqueIndex("on_call_schedules_organization_name_unique_idx").on(table.organizationId, table.name),
     announcedUserIdIdx: index("on_call_schedules_announced_user_id_idx").on(table.announcedUserId),
     nextCheckAtIdx: index("on_call_schedules_next_check_at_idx").on(table.nextCheckAt),
     rotationCheck: check("on_call_schedules_rotation_check", sql`${table.rotation} IN ('daily', 'weekly')`),

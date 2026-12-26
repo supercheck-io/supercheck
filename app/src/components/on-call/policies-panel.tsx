@@ -9,27 +9,27 @@ import { stepsText, testPageText, usedForText } from "@/components/on-call/forma
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { PolicyForm } from "@/components/on-call/policy-form";
+import { SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
 import { RowActionsMenu } from "@/components/status-pages/row-actions-menu";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { InfoPopover } from "@/components/ui/info-popover";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
-
-const SEVERITIES = ["sev1", "sev2", "sev3", "sev4"];
 
 export function PoliciesPanel({ canConfigure, header }: PanelProps) {
   const policies = usePolicies();
   const { save, pending } = useOnCallSave();
   const [editing, setEditing] = useState<Policy | "new" | null>(null);
   const [deleting, setDeleting] = useState<Policy | null>(null);
+  const saveSeverities = (severities: string[] | null) => void save("PUT", "/api/on-call/settings", { severities }, { success: "Saved" });
   const create = canConfigure ? <Button type="button" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />New policy</Button> : undefined;
 
   return (
     <div className="space-y-4">
       {header(policies.data?.policies.length ? create : undefined)}
       <PanelState query={policies} what="Escalation policies">
-        {({ policies: list, severities }) => list.length === 0 ? (
+        {({ policies: list, severities, defaultSeverities, usesDefault }) => list.length === 0 ? (
           <DashboardEmptyState
             className="min-h-[420px]"
             title="No escalation policy yet"
@@ -41,22 +41,19 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
           <>
             <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-4 py-3" disabled={!canConfigure || pending}>
               <legend className="sr-only">Which severities page someone</legend>
-              <span className="flex items-center gap-1 text-sm font-medium" aria-hidden>Page for</span>
-              {SEVERITIES.map((severity) => {
-                const checked = severities.includes(severity);
-                return (
-                  <label key={severity} className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={checked}
-                      // The last one stays on: a project that pages for nothing should unlink the policy instead.
-                      disabled={!canConfigure || pending || (checked && severities.length === 1)}
-                      onCheckedChange={(on) => void save("PUT", "/api/on-call/settings", { severities: on === true ? [...severities, severity] : severities.filter((s) => s !== severity) }, { success: "Saved" })}
-                    />
-                    {severity.toUpperCase()}
-                  </label>
-                );
-              })}
-              <InfoPopover label="About paged severities" title="Paged severities" description="One setting for the whole project. When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too." />
+              <span className="text-sm font-medium" aria-hidden>Page for</span>
+              <RadioGroup
+                className="flex flex-wrap items-center gap-x-5 gap-y-2"
+                aria-label="Which severities page someone"
+                value={usesDefault ? "default" : "own"}
+                disabled={!canConfigure || pending}
+                onValueChange={(value) => saveSeverities(value === "default" ? null : severities)}
+              >
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="default" />Organization default: {severitiesText(defaultSeverities)}</label>
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
+              </RadioGroup>
+              {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
+              <InfoPopover label="About paged severities" title="Paged severities" description="Owners and admins set the default under Organization, On-call. When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too." />
             </fieldset>
             <ul className="divide-y rounded-lg border">
               {list.map((policy) => (

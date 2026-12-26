@@ -9,7 +9,7 @@ import { logAdminEvent } from '@/lib/audit-logger';
 import { OrganizationMembershipChangedError, requestOrganizationDeletion } from '@/lib/deletion/organization';
 import { isImpersonatedSession } from '@/lib/rbac/middleware';
 import { checkAdminRateLimit } from '@/lib/session-security';
-import { eq, count, sql } from 'drizzle-orm';
+import { eq, count } from 'drizzle-orm';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
@@ -87,42 +87,6 @@ export async function GET(
       { success: false, error: 'Failed to fetch organization' },
       { status: error instanceof Error && error.message === 'Admin privileges required' ? 403 : 500 }
     );
-  }
-}
-
-/** Switches the on-call beta for one organization. Off ends every page in progress; on covers only incidents opened after it. */
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const originError = requireSessionSameOrigin(request);
-  if (originError) return originError;
-  try {
-    await requireAdmin();
-    const admin = await getCurrentUser();
-    if (!admin) throw new Error('Authentication required');
-    if (await isImpersonatedSession()) {
-      return NextResponse.json({ success: false, error: 'Stop impersonating before changing organizations' }, { status: 403 });
-    }
-    const { id } = await params;
-    if (!isUuid(id)) return NextResponse.json({ success: false, error: 'Organization not found' }, { status: 404 });
-    const read = await readJsonBody(request);
-    if (read instanceof NextResponse) return read;
-    const onCall = (read.body as { onCall?: unknown } | null)?.onCall;
-    if (typeof onCall !== 'boolean') return NextResponse.json({ success: false, error: 'onCall must be true or false' }, { status: 400 });
-    const limit = await checkAdminRateLimit(admin.id, 'update_organization', 30, 10 * 60 * 1000);
-    if (!limit.allowed) return NextResponse.json({ success: false, error: 'Too many changes. Try again later.' }, { status: 429 });
-    // Keeps the first moment when it is already on.
-    const [updated] = await db
-      .update(organization)
-      .set({ onCallEnabledAt: onCall ? sql`coalesce(${organization.onCallEnabledAt}, now())` : null })
-      .where(eq(organization.id, id))
-      .returning({ onCallEnabledAt: organization.onCallEnabledAt });
-    if (!updated) return NextResponse.json({ success: false, error: 'Organization not found' }, { status: 404 });
-    await logAdminEvent(admin.id, onCall ? 'organization_on_call_enabled' : 'organization_on_call_disabled', undefined, 'organization', id);
-    return NextResponse.json({ success: true, data: updated });
-  } catch (error) {
-    const denied = adminDeniedResponse(error);
-    if (denied) return denied;
-    console.error('Admin PATCH organization error:', error);
-    return NextResponse.json({ success: false, error: 'Failed to update organization' }, { status: 500 });
   }
 }
 

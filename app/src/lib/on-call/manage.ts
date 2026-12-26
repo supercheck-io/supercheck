@@ -1,16 +1,17 @@
-/** Schedules, cover, escalation policies and the page log. Shared by the pages, the API and MCP: each call checks permission, the beta switch and the project itself. */
-import { and, asc, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
+/** Schedules, cover, escalation policies and the page log. Shared by the pages, the API and MCP: each call checks permission and scope itself.
+ * Schedules and the default severities belong to the organization; policies, their severities and the page log to a project. */
+import { and, asc, count, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
   escalationPolicies, notificationPolicies, notificationProviders, onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules,
-  organization, sreIncidents, sreServices, user, type EscalationStep,
+  member, organization, projectMembers, projects, sreIncidents, sreServices, user, type EscalationStep,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
+import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
 import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
@@ -19,8 +20,9 @@ import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
-import { pageablePeople, pageablePerson } from "./people";
+import { canRespond, listResponders, pageablePeople, pageablePerson } from "./people";
 import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { projectsUsing } from "./schedule-use";
 
 export type { OnCallActor };
 
@@ -75,7 +77,10 @@ const policyFields = {
 };
 export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
 export const policyUpdateSchema = z.strictObject(policyFields).partial();
-export const settingsSchema = z.strictObject({ severities: z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once") });
+const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
+/** Null goes back to the organization's default. */
+export const settingsSchema = z.strictObject({ severities: severities.nullable() });
+export const defaultSettingsSchema = z.strictObject({ severities });
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = Pick<typeof db, "select">;
@@ -88,8 +93,11 @@ export type ScheduleView = {
   id: string; name: string; timezone: string; rotation: "daily" | "weekly"; handoffTime: string; handoffWeekday: number | null;
   members: Person[];
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
-  /** Still listed or covering, but no longer able to work on the project's incidents. Someone else is on call in their turn. */
+  /** Still listed or covering, but no longer able to work on incidents in any project. Someone else is on call in their turn. */
   unavailable: Person[];
+  /** Projects with a policy that pages this schedule, of those the caller can see. `skipped` cannot work on that project's incidents, so its pages go to the next person. */
+  usedBy: Array<Person & { skipped: Person[] }>;
+  canCover: boolean;
   onCallNow: ShiftView | null;
   next: ShiftView | null;
   /** The next 30 days, on a single schedule only. */
@@ -103,15 +111,13 @@ export type PolicyView = {
   services: Array<{ id: string; name: string }>;
 };
 
-export async function onCallEnabled(organizationId: string): Promise<boolean> {
-  const [row] = await db.select({ at: organization.onCallEnabledAt }).from(organization).where(eq(organization.id, organizationId)).limit(1);
-  return Boolean(row?.at);
-}
+/** Schedules and the default severities reach every project, so only owners and admins change them. */
+export const canManageSchedules = (actor: OnCallActor) => checkPermissionWithContext("sre_incident", "configure", actor) && checkPermissionWithContext("organization", "update", actor);
 
-/** Reads need `view`; cover and moving a page on need `update`; schedules, policies and settings need `configure`. */
-async function gate(actor: OnCallActor, action: "view" | "update" | "configure", options: { paid?: boolean } = {}): Promise<Failure | null> {
+/** Reads need `view`; cover and moving a page on need `update`; policies and settings need `configure`. `organization`: owners and admins only. */
+async function gate(actor: OnCallActor, action: "view" | "update" | "configure", options: { paid?: boolean; organization?: boolean } = {}): Promise<Failure | null> {
   if (!checkPermissionWithContext("sre_incident", action, actor)) return fail("forbidden", "Insufficient permissions for on-call");
-  if (!(await onCallEnabled(actor.organizationId))) return fail("not_found", "On-call is not switched on for this organization");
+  if (options.organization && !canManageSchedules(actor)) return fail("forbidden", "Only organization owners and admins can change on-call schedules and the default severities");
   if (action === "view") return null;
   if (options.paid !== false) {
     const lapsed = await lapsedWriteBlock(actor.organizationId);
@@ -132,15 +138,37 @@ function audit(actor: OnCallActor, action: string, resource: string, resourceId:
 }
 
 const scopeOf = (actor: OnCallActor) => ({ organizationId: actor.organizationId, projectId: actor.project.id });
-const lockProject = (tx: Tx, actor: OnCallActor) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`on-call:${actor.project.id}`}))`);
+/** The whole organization: a policy of any project can use a schedule that is being deleted. */
+const lockOnCall = (tx: Tx, actor: OnCallActor) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`on-call:${actor.organizationId}`}))`);
 
-const scopedSchedule = (actor: OnCallActor, id: string) => and(eq(onCallSchedules.id, id), eq(onCallSchedules.organizationId, actor.organizationId), eq(onCallSchedules.projectId, actor.project.id));
+const scopedSchedule = (actor: OnCallActor, id: string) => and(eq(onCallSchedules.id, id), eq(onCallSchedules.organizationId, actor.organizationId));
 const scopedPolicy = (actor: OnCallActor, id: string) => and(eq(escalationPolicies.id, id), eq(escalationPolicies.organizationId, actor.organizationId), eq(escalationPolicies.projectId, actor.project.id));
 
-async function unknownPerson(actor: OnCallActor, ids: string[], executor: Executor) {
-  const allowed = new Set((await pageablePeople(actor.organizationId, actor.project.id, ids, executor)).map((person) => person.id));
-  return ids.some((id) => !allowed.has(id)) ? fail("invalid", "Everyone on call must be able to work on this project's incidents") : null;
+/** `projectId` null: anyone who can work on incidents in some project may be on a schedule. */
+async function unknownPerson(actor: OnCallActor, projectId: string | null, ids: string[], executor: Executor) {
+  const allowed = new Set((await pageablePeople(actor.organizationId, projectId, ids, executor)).map((person) => person.id));
+  return ids.some((id) => !allowed.has(id)) ? fail("invalid", projectId ? "Everyone paged must be able to work on this project's incidents" : "Everyone on call must be able to work on incidents in at least one project") : null;
 }
+
+const scheduleScope = (actor: OnCallActor) => ({ organizationId: actor.organizationId, projectId: null });
+
+/** Projects the caller may know about: all for owners, admins and organization-wide viewers, else their own. */
+async function visibleProjects(actor: OnCallActor): Promise<(id: string) => boolean> {
+  if (checkPermissionWithContext("organization", "update", actor)) return () => true;
+  const rows = await db.select({ role: member.role, projectId: projectMembers.projectId }).from(member)
+    .leftJoin(projectMembers, eq(projectMembers.userId, member.userId))
+    .where(and(eq(member.organizationId, actor.organizationId), eq(member.userId, actor.userId)));
+  if (rows.some((row) => [...ORG_WIDE_ROLES, "project_viewer"].includes(row.role))) return () => true;
+  const own = new Set([actor.project.id, ...rows.map((row) => row.projectId)]);
+  return (id) => own.has(id);
+}
+
+/** What `toScheduleView` needs to know about other tables, read once for a whole list. */
+async function scheduleContext(actor: OnCallActor, scheduleIds: string[]) {
+  const [uses, visible, responders] = await Promise.all([projectsUsing(actor.organizationId, scheduleIds), visibleProjects(actor), listResponders(actor.organizationId)]);
+  return { actor, uses, visible, responders: new Map(responders.map((person) => [person.id, person])) };
+}
+type ScheduleContext = Awaited<ReturnType<typeof scheduleContext>>;
 
 async function names(ids: Iterable<string>): Promise<Map<string, string>> {
   const list = [...new Set(ids)];
@@ -149,9 +177,12 @@ async function names(ids: Iterable<string>): Promise<Map<string, string>> {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-async function toScheduleView(row: ScheduleRow, detail: boolean, now = new Date()): Promise<ScheduleView> {
-  const rotation = (await loadRotation(row, row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
+async function toScheduleView(row: ScheduleRow, detail: boolean, context: ScheduleContext, now = new Date()): Promise<ScheduleView> {
+  const { actor, visible, responders } = context;
+  const uses = context.uses.filter((use) => use.scheduleId === row.id);
+  const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
   const covers = await db.select().from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, row.id), gt(onCallOverrides.endsAt, now))).orderBy(asc(onCallOverrides.startsAt));
+  const everyone = [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])];
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
   const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map((shift) => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override }));
@@ -161,20 +192,28 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, now = new Date(
     handoffWeekday: row.rotation === "weekly" ? new Date(`${row.anchorDate}T00:00:00Z`).getUTCDay() : null,
     members: rotation.memberIds.map(person),
     covers: covers.map((cover) => ({ id: cover.id, person: person(cover.userId), startsAt: cover.startsAt, endsAt: cover.endsAt })),
-    unavailable: [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])].filter((id) => rotation.unavailable?.has(id)).map(person),
+    unavailable: everyone.filter((id) => rotation.unavailable?.has(id)).map(person),
+    usedBy: uses.filter((use) => visible(use.id)).map((use) => ({
+      id: use.id, name: use.name,
+      skipped: everyone.filter((id) => { const found = responders.get(id); return found && !canRespond(found, use.id); }).map(person),
+    })),
+    canCover: checkPermissionWithContext("sre_incident", "update", actor) && (canManageSchedules(actor) || uses.some((use) => use.id === actor.project.id)),
     onCallNow: current,
     next: shifts[current ? 1 : 0] ?? null,
     ...(detail ? { shifts } : {}),
   };
 }
 
+const scheduleDetail = async (actor: OnCallActor, row: ScheduleRow) => toScheduleView(row, true, await scheduleContext(actor, [row.id]));
+
 export async function listSchedules(actor: OnCallActor): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const rows = await db.select().from(onCallSchedules).where(and(eq(onCallSchedules.organizationId, actor.organizationId), eq(onCallSchedules.projectId, actor.project.id))).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
+  const rows = await db.select().from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId)).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
+  const context = await scheduleContext(actor, rows.map((row) => row.id));
   const schedules: ScheduleView[] = [];
   // One at a time: a long list must not take the database connections that paging needs.
-  for (const row of rows) schedules.push(await toScheduleView(row, false));
+  for (const row of rows) schedules.push(await toScheduleView(row, false, context));
   return { ok: true, schedules };
 }
 
@@ -182,7 +221,7 @@ export async function getSchedule(actor: OnCallActor, id: string): Promise<OnCal
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const [row] = await db.select().from(onCallSchedules).where(scopedSchedule(actor, id)).limit(1);
-  return row ? { ok: true, schedule: await toScheduleView(row, true) } : fail("not_found", "Schedule not found");
+  return row ? { ok: true, schedule: await scheduleDetail(actor, row) } : fail("not_found", "Schedule not found");
 }
 
 /** Who is on call through a range of days. The past is worked out from today's rotation, so it can differ from who was really paged. */
@@ -191,7 +230,7 @@ export async function scheduleCalendar(actor: OnCallActor, id: string, range: un
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const rotation = await loadRotation(scopeOf(actor), id, parsed.data.from);
+  const rotation = await loadRotation(scheduleScope(actor), id, parsed.data.from);
   if (!rotation) return fail("not_found", "Schedule not found");
   const shifts = calendarShifts(rotation, parsed.data.from, parsed.data.to);
   const people = await names(shifts.flatMap((shift) => [...(shift.userId ? [shift.userId] : []), ...shift.coveringFor]));
@@ -209,7 +248,7 @@ async function saved<T extends object>(work: () => Promise<OnCallResult<T>>, wha
   try {
     return await work();
   } catch (error) {
-    if (isDuplicate(error)) return fail("conflict", `This project already has ${what} with that name`);
+    if (isDuplicate(error)) return fail("conflict", `${what} with that name already exists`);
     throw error;
   }
 }
@@ -226,37 +265,37 @@ const setMembers = async (tx: Tx, scheduleId: string, memberIds: string[]) => {
 export async function createSchedule(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = scheduleInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const refused = weekdayError(parsed.data) ?? dailyError(parsed.data.rotation, parsed.data.handoffWeekday) ?? (await gate(actor, "configure"));
+  const refused = weekdayError(parsed.data) ?? dailyError(parsed.data.rotation, parsed.data.handoffWeekday) ?? (await gate(actor, "configure", { organization: true }));
   if (refused) return refused;
   const { memberIds, handoffWeekday, ...fields } = parsed.data;
   return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
     const result = await db.transaction(async (tx) => {
-      await lockProject(tx, actor);
-      const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.projectId, actor.project.id));
-      if (total!.n >= MAX_SCHEDULES) return fail("conflict", `A project can have at most ${MAX_SCHEDULES} schedules`);
-      const unknown = await unknownPerson(actor, memberIds, tx);
+      await lockOnCall(tx, actor);
+      const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId));
+      if (total!.n >= MAX_SCHEDULES) return fail("conflict", `An organization can have at most ${MAX_SCHEDULES} schedules`);
+      const unknown = await unknownPerson(actor, null, memberIds, tx);
       if (unknown) return unknown;
-      const [row] = await tx.insert(onCallSchedules).values({ ...scopeOf(actor), ...fields, anchorDate: anchorFor({ ...fields, memberIds, handoffWeekday }, null, new Date()) }).returning();
+      const [row] = await tx.insert(onCallSchedules).values({ organizationId: actor.organizationId, ...fields, anchorDate: anchorFor({ ...fields, memberIds, handoffWeekday }, null, new Date()) }).returning();
       await setMembers(tx, row!.id, memberIds);
       return row!;
     });
     if ("ok" in result) return result;
     await audit(actor, "on_call_schedule_created", "on_call_schedule", result.id, { name: result.name });
-    return { ok: true, schedule: await toScheduleView(result, true) };
-  }, "a schedule");
+    return { ok: true, schedule: await scheduleDetail(actor, result) };
+  }, "A schedule");
 }
 
 export async function updateSchedule(actor: OnCallActor, id: string, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = scheduleUpdateSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const refused = await gate(actor, "configure");
+  const refused = await gate(actor, "configure", { organization: true });
   if (refused) return refused;
   return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
     const result = await db.transaction(async (tx) => {
       const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, id)).for("update");
       if (!row) return fail("not_found", "Schedule not found");
       const now = new Date();
-      const before = (await loadRotation(row, id, now, tx)) as Rotation;
+      const before = (await loadRotation(scheduleScope(actor), id, now, tx)) as Rotation;
       const storedWeekday = row.rotation === "weekly" ? new Date(`${row.anchorDate}T00:00:00Z`).getUTCDay() : null;
       const next = {
         name: parsed.data.name ?? row.name,
@@ -269,7 +308,7 @@ export async function updateSchedule(actor: OnCallActor, id: string, input: unkn
       const weekday = weekdayError(next) ?? dailyError(next.rotation, parsed.data.handoffWeekday);
       if (weekday) return weekday;
       // Only new people: someone who has lost access since must not block an unrelated change, and is skipped when paging.
-      const unknown = await unknownPerson(actor, next.memberIds.filter((userId) => !before.memberIds.includes(userId)), tx);
+      const unknown = await unknownPerson(actor, null, next.memberIds.filter((userId) => !before.memberIds.includes(userId)), tx);
       if (unknown) return unknown;
       const timing = ["timezone", "rotation", "handoffTime", "handoffWeekday", "memberIds"].some((key) => key in parsed.data);
       const { memberIds, handoffWeekday: _weekday, ...fields } = next;
@@ -281,21 +320,22 @@ export async function updateSchedule(actor: OnCallActor, id: string, input: unkn
     });
     if ("ok" in result) return result;
     await audit(actor, "on_call_schedule_updated", "on_call_schedule", id, { fields: Object.keys(parsed.data) });
-    return { ok: true, schedule: await toScheduleView(result, true) };
-  }, "a schedule");
+    return { ok: true, schedule: await scheduleDetail(actor, result) };
+  }, "A schedule");
 }
 
 export async function deleteSchedule(actor: OnCallActor, id: string): Promise<OnCallResult<object>> {
-  const refused = await gate(actor, "configure", { paid: false });
+  const refused = await gate(actor, "configure", { paid: false, organization: true });
   if (refused) return refused;
   const result = await db.transaction(async (tx) => {
     // Waits for a policy save that is adding this schedule, and makes a later one miss it.
-    await lockProject(tx, actor);
+    await lockOnCall(tx, actor);
     const [row] = await tx.select({ name: onCallSchedules.name }).from(onCallSchedules).where(scopedSchedule(actor, id)).for("update");
     if (!row) return fail("not_found", "Schedule not found");
-    const [used] = await tx.select({ name: escalationPolicies.name }).from(escalationPolicies)
-      .where(and(eq(escalationPolicies.projectId, actor.project.id), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "schedule", targetId: id }])}::text::jsonb`)).limit(1);
-    if (used) return fail("conflict", `The escalation policy "${used.name}" uses this schedule. Remove it there first.`);
+    // Any project's, also a deleted one: it can be restored.
+    const [used] = await tx.select({ name: escalationPolicies.name, project: projects.name, deleted: sql<boolean>`${projects.status} = 'deleted'` }).from(escalationPolicies).innerJoin(projects, eq(projects.id, escalationPolicies.projectId))
+      .where(and(eq(escalationPolicies.organizationId, actor.organizationId), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "schedule", targetId: id }])}::text::jsonb`)).orderBy(sql`${projects.status} = 'deleted'`).limit(1);
+    if (used) return fail("conflict", `The escalation policy "${used.name}" in ${used.deleted ? "the deleted project " : ""}"${used.project}" uses this schedule. ${used.deleted ? "Restore the project to change it, or wait until it is removed for good." : "Remove it there first."}`);
     await tx.delete(onCallSchedules).where(eq(onCallSchedules.id, id));
     return row;
   });
@@ -304,17 +344,24 @@ export async function deleteSchedule(actor: OnCallActor, id: string): Promise<On
   return { ok: true };
 }
 
+/** Owners and admins cover any schedule; others only one that pages their project. */
+async function coverRefused(actor: OnCallActor, scheduleId: string): Promise<Failure | null> {
+  if (canManageSchedules(actor)) return null;
+  const uses = await projectsUsing(actor.organizationId, [scheduleId]);
+  return uses.some((use) => use.id === actor.project.id) ? null : fail("forbidden", "Only organization owners and admins can change cover on a schedule this project does not use");
+}
+
 /** Someone else takes over for a while. The newest cover wins where two overlap. */
 export async function addCover(actor: OnCallActor, scheduleId: string, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = coverInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   if (parsed.data.endsAt <= new Date()) return fail("invalid", "Cover must end in the future");
-  const refused = await gate(actor, "update");
+  const refused = (await gate(actor, "update")) ?? (await coverRefused(actor, scheduleId));
   if (refused) return refused;
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
     if (!row) return fail("not_found", "Schedule not found");
-    const unknown = await unknownPerson(actor, [parsed.data.userId], tx);
+    const unknown = await unknownPerson(actor, null, [parsed.data.userId], tx);
     if (unknown) return unknown;
     const [upcoming] = await tx.select({ n: count() }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date())));
     if (upcoming!.n >= MAX_UPCOMING_COVERS) return fail("conflict", `A schedule can have at most ${MAX_UPCOMING_COVERS} upcoming covers`);
@@ -324,11 +371,11 @@ export async function addCover(actor: OnCallActor, scheduleId: string, input: un
   });
   if ("ok" in result) return result;
   await audit(actor, "on_call_cover_added", "on_call_schedule", scheduleId, { coverUserId: parsed.data.userId, startsAt: parsed.data.startsAt.toISOString(), endsAt: parsed.data.endsAt.toISOString() });
-  return { ok: true, schedule: await toScheduleView(result, true) };
+  return { ok: true, schedule: await scheduleDetail(actor, result) };
 }
 
 export async function removeCover(actor: OnCallActor, scheduleId: string, coverId: string): Promise<OnCallResult<{ schedule: ScheduleView }>> {
-  const refused = await gate(actor, "update", { paid: false });
+  const refused = (await gate(actor, "update", { paid: false })) ?? (await coverRefused(actor, scheduleId));
   if (refused) return refused;
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
@@ -339,7 +386,7 @@ export async function removeCover(actor: OnCallActor, scheduleId: string, coverI
   });
   if ("ok" in result) return result;
   await audit(actor, "on_call_cover_removed", "on_call_schedule", scheduleId, { coverId });
-  return { ok: true, schedule: await toScheduleView(result, true) };
+  return { ok: true, schedule: await scheduleDetail(actor, result) };
 }
 
 async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<PolicyView[]> {
@@ -347,7 +394,7 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   const ids = (type: EscalationStep["targetType"]) => [...new Set(rows.flatMap((row) => row.steps.filter((s) => s.targetType === type).map((s) => s.targetId)))];
   const [people, schedules, channels, services, project] = await Promise.all([
     names(ids("user")),
-    ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.projectId, actor.project.id))) : [],
+    ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.organizationId, actor.organizationId))) : [],
     ids("channel").length ? db.select({ id: notificationProviders.id, name: notificationProviders.name }).from(notificationProviders).where(and(inArray(notificationProviders.id, ids("channel")), eq(notificationProviders.projectId, actor.project.id))) : [],
     db.select({ id: sreServices.id, name: sreServices.name, policyId: sreServices.escalationPolicyId }).from(sreServices).where(and(eq(sreServices.projectId, actor.project.id), inArray(sreServices.escalationPolicyId, rows.map((row) => row.id)))).orderBy(asc(sreServices.name)),
     db.select({ policyId: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
@@ -360,14 +407,27 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   }));
 }
 
-export async function listPolicies(actor: OnCallActor): Promise<OnCallResult<{ policies: PolicyView[]; severities: string[] }>> {
+/** `severities` page people in this project: its own, or the organization's `defaultSeverities` while `usesDefault`. */
+export type OnCallSettings = { severities: string[]; defaultSeverities: string[]; usesDefault: boolean };
+
+async function readSettings(actor: OnCallActor): Promise<OnCallSettings> {
+  const [row] = await db.select({ defaultSeverities: organization.onCallPageSeverities, own: notificationPolicies.pageSeverities }).from(organization)
+    .leftJoin(notificationPolicies, eq(notificationPolicies.projectId, actor.project.id)).where(eq(organization.id, actor.organizationId)).limit(1);
+  return { severities: row!.own ?? row!.defaultSeverities, defaultSeverities: row!.defaultSeverities, usesDefault: !row!.own };
+}
+
+export async function getSettings(actor: OnCallActor): Promise<OnCallResult<OnCallSettings>> {
+  return (await gate(actor, "view")) ?? { ok: true, ...(await readSettings(actor)) };
+}
+
+export async function listPolicies(actor: OnCallActor): Promise<OnCallResult<{ policies: PolicyView[] } & OnCallSettings>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const [rows, [settings]] = await Promise.all([
+  const [rows, settings] = await Promise.all([
     db.select().from(escalationPolicies).where(and(eq(escalationPolicies.organizationId, actor.organizationId), eq(escalationPolicies.projectId, actor.project.id))).orderBy(asc(escalationPolicies.name)).limit(MAX_POLICIES),
-    db.select({ severities: notificationPolicies.pageSeverities }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
+    readSettings(actor),
   ]);
-  return { ok: true, policies: await toPolicyViews(actor, rows), severities: settings?.severities ?? ["sev1", "sev2"] };
+  return { ok: true, policies: await toPolicyViews(actor, rows), ...settings };
 }
 
 export async function getPolicy(actor: OnCallActor, id: string): Promise<OnCallResult<{ policy: PolicyView }>> {
@@ -378,16 +438,16 @@ export async function getPolicy(actor: OnCallActor, id: string): Promise<OnCallR
   return policy ? { ok: true, policy } : fail("not_found", "Escalation policy not found");
 }
 
-/** Each target must be of this project. `kept`: targets the policy already had, which may have been switched off since. */
+/** Schedules must be of this organization, people and channels of this project. `kept`: targets the policy already had, which may have been switched off since. */
 async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], kept: EscalationStep[] = []): Promise<Failure | null> {
   const fresh = steps.filter((s) => !kept.some((k) => k.targetType === s.targetType && k.targetId === s.targetId));
   const of = (type: EscalationStep["targetType"]) => [...new Set(fresh.filter((s) => s.targetType === type).map((s) => s.targetId))];
   const scheduleIds = of("schedule");
   if (scheduleIds.length) {
-    const found = await tx.select({ id: onCallSchedules.id }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, scheduleIds), eq(onCallSchedules.projectId, actor.project.id)));
-    if (found.length !== scheduleIds.length) return fail("invalid", "A schedule was not found in this project");
+    const found = await tx.select({ id: onCallSchedules.id }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, scheduleIds), eq(onCallSchedules.organizationId, actor.organizationId)));
+    if (found.length !== scheduleIds.length) return fail("invalid", "A schedule was not found in this organization");
   }
-  const unknown = await unknownPerson(actor, of("user"), tx);
+  const unknown = await unknownPerson(actor, actor.project.id, of("user"), tx);
   if (unknown) return unknown;
   const channelIds = of("channel");
   const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds, tx);
@@ -396,6 +456,12 @@ async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], k
     return fail("invalid", "A webhook with a preset or template cannot be an escalation step. Pick a chat, email or plain webhook channel.");
   }
   return null;
+}
+
+/** A schedule that was not used yet tells whoever is on call as soon as a policy pages it. */
+async function checkSchedules(tx: Tx, steps: EscalationStep[]) {
+  const ids = steps.filter((s) => s.targetType === "schedule").map((s) => s.targetId);
+  if (ids.length) await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(inArray(onCallSchedules.id, ids));
 }
 
 /** Links the policy to the project and to services. The moment is kept: incidents opened before it are not paged. */
@@ -425,7 +491,7 @@ class Refused extends Error {
 }
 const orRefuse = (failure: Failure | null) => { if (failure) throw new Refused(failure); };
 const refusable = async <T extends object>(work: () => Promise<OnCallResult<T>>): Promise<OnCallResult<T>> => {
-  try { return await saved(work, "an escalation policy"); } catch (error) { if (error instanceof Refused) return error.failure; throw error; }
+  try { return await saved(work, "An escalation policy"); } catch (error) { if (error instanceof Refused) return error.failure; throw error; }
 };
 
 export async function createPolicy(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ policy: PolicyView }>> {
@@ -436,11 +502,12 @@ export async function createPolicy(actor: OnCallActor, input: unknown): Promise<
   const { wholeProject, serviceIds, ...fields } = parsed.data;
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
-      await lockProject(tx, actor);
+      await lockOnCall(tx, actor);
       const [total] = await tx.select({ n: count() }).from(escalationPolicies).where(eq(escalationPolicies.projectId, actor.project.id));
       if (total!.n >= MAX_POLICIES) orRefuse(fail("conflict", `A project can have at most ${MAX_POLICIES} escalation policies`));
       orRefuse(await stepsError(actor, tx, fields.steps));
       const [created] = await tx.insert(escalationPolicies).values({ ...scopeOf(actor), ...fields }).returning();
+      await checkSchedules(tx, fields.steps);
       orRefuse(await link(tx, actor, created!.id, wholeProject, serviceIds));
       return created!;
     });
@@ -458,11 +525,12 @@ export async function updatePolicy(actor: OnCallActor, id: string, input: unknow
   const { wholeProject, serviceIds, ...fields } = parsed.data;
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
-      await lockProject(tx, actor);
+      await lockOnCall(tx, actor);
       const [before] = await tx.select().from(escalationPolicies).where(scopedPolicy(actor, id)).for("update");
       if (!before) throw new Refused(fail("not_found", "Escalation policy not found"));
       if (fields.steps) orRefuse(await stepsError(actor, tx, fields.steps, before.steps));
       const [updated] = await tx.update(escalationPolicies).set({ ...fields, updatedAt: new Date() }).where(eq(escalationPolicies.id, id)).returning();
+      if (fields.steps) await checkSchedules(tx, fields.steps);
       orRefuse(await link(tx, actor, id, wholeProject, serviceIds));
       return updated!;
     });
@@ -480,16 +548,28 @@ export async function deletePolicy(actor: OnCallActor, id: string): Promise<OnCa
   return { ok: true };
 }
 
-/** Which severities page. One setting for the project, whichever policy an incident uses. */
-export async function saveSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ severities: string[] }>> {
+/** Which severities page in this project, whichever policy an incident uses. Null: the organization's default. */
+export async function saveSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<OnCallSettings>> {
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "configure");
   if (refused) return refused;
-  const pageSeverities = [...parsed.data.severities].sort();
+  const pageSeverities = parsed.data.severities && [...parsed.data.severities].sort();
   await db.insert(notificationPolicies).values({ ...scopeOf(actor), pageSeverities }).onConflictDoUpdate({ target: notificationPolicies.projectId, set: { pageSeverities } });
-  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities });
-  return { ok: true, severities: pageSeverities };
+  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities ?? "organization default" });
+  return { ok: true, ...(await readSettings(actor)) };
+}
+
+/** Which severities page in every project that has not chosen its own. */
+export async function saveDefaultSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<OnCallSettings>> {
+  const parsed = defaultSettingsSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "configure", { organization: true });
+  if (refused) return refused;
+  const onCallPageSeverities = [...parsed.data.severities].sort();
+  await db.update(organization).set({ onCallPageSeverities }).where(eq(organization.id, actor.organizationId));
+  await audit(actor, "on_call_default_settings_updated", "organization", actor.organizationId, { severities: onCallPageSeverities });
+  return { ok: true, ...(await readSettings(actor)) };
 }
 
 /** Emails everyone the policy would page right now, marked as a test. Channels are tested on their own page. */
@@ -515,13 +595,12 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   return { ok: true, people: [...people.values()] };
 }
 
-/** People who can be put on call in this project. */
-export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Person[] }>> {
+/** People who can be put on a schedule. Only those `inProject` can be a policy step or be passed a page here. */
+export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean }> }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const members = await listAssignableUsers(actor.organizationId, actor.project.id);
-  const people = new Set((await pageablePeople(actor.organizationId, actor.project.id, members.map((member) => member.id))).map((person) => person.id));
-  return { ok: true, people: members.filter((member) => people.has(member.id)).map(({ id, name }) => ({ id, name })) };
+  const people = await listResponders(actor.organizationId);
+  return { ok: true, people: people.map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })) };
 }
 
 export type PageView = {
@@ -556,8 +635,11 @@ export type OnCallStats = { acknowledged: number; medianAcknowledgeMinutes: numb
 export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallResult<{ pages: PageView[]; stats: OnCallStats }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
+  // A shift notice goes out once, however many projects use the schedule, and belongs in the log of each.
+  const sharedNotice = sql`(${onCallDeliveries.kind} IN ('shift', 'upcoming') AND EXISTS (SELECT 1 FROM ${escalationPolicies} WHERE ${escalationPolicies.projectId} = ${actor.project.id}::uuid
+    AND ${escalationPolicies.steps} @> jsonb_build_array(jsonb_build_object('targetType', 'schedule', 'targetId', ${onCallDeliveries.scheduleId}::text))))`;
   const [list, [ack], people] = await Promise.all([
-    pages(and(eq(onCallDeliveries.projectId, actor.project.id), eq(onCallDeliveries.organizationId, actor.organizationId)), Math.min(Math.max(limit, 1), 200)),
+    pages(and(or(eq(onCallDeliveries.projectId, actor.project.id), sharedNotice), eq(onCallDeliveries.organizationId, actor.organizationId)), Math.min(Math.max(limit, 1), 200)),
     // Whatever way the run ended: an answer after the last step counts too. Only the current opening, since acknowledged_at is its own.
     db.execute<{ n: number; median: number | null }>(sql`
       SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM i.acknowledged_at - r.opened_at) / 60)::float AS median
@@ -638,7 +720,7 @@ export async function passTo(actor: OnCallActor, incidentId: string, userId: unk
   if (!parsed.success) return fail("invalid", "Pick a person");
   const refused = await gate(actor, "update", { paid: false });
   if (refused) return refused;
-  const unknown = await unknownPerson(actor, [parsed.data], db);
+  const unknown = await unknownPerson(actor, actor.project.id, [parsed.data], db);
   if (unknown) return unknown;
   const passed = await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data);
   if (!passed) return fail("conflict", NOT_PAGING);

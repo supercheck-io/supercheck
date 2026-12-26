@@ -10,11 +10,11 @@ import type { Rotation } from "./rotation";
 const PAST_COVER_MS = 8 * 86_400_000;
 
 /**
- * A schedule of this project with its members, its cover around and after `from`, and who of them cannot be paged any
- * more; null when it is gone. In a transaction the schedule is locked, so its times and its members are of one save.
+ * A schedule of the organization with its members, its cover around and after `from`, and who of them cannot be paged
+ * for `projectId`, or for any project when that is null; null when the schedule is gone. In a transaction the schedule is locked, so its times and its members are of one save.
  */
 export async function loadRotation(
-  scope: { organizationId: string; projectId: string },
+  scope: { organizationId: string; projectId: string | null },
   scheduleId: string,
   from: Date,
   executor: Pick<typeof db, "select"> = db,
@@ -22,7 +22,7 @@ export async function loadRotation(
   const query = executor
     .select()
     .from(onCallSchedules)
-    .where(and(eq(onCallSchedules.id, scheduleId), eq(onCallSchedules.organizationId, scope.organizationId), eq(onCallSchedules.projectId, scope.projectId)))
+    .where(and(eq(onCallSchedules.id, scheduleId), eq(onCallSchedules.organizationId, scope.organizationId)))
     .limit(1);
   const [schedule] = await (executor === db ? query : query.for("share"));
   if (!schedule) return null;

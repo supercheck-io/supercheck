@@ -69,8 +69,8 @@ export const organization = pgTable("organization", {
   usagePeriodStart: timestamp("usage_period_start", { withTimezone: true }),
   usagePeriodEnd: timestamp("usage_period_end", { withTimezone: true }),
 
-  // On-call beta, switched on by a super admin. Null = off; incidents opened before this time are never paged.
-  onCallEnabledAt: timestamp("on_call_enabled_at", { withTimezone: true }),
+  /** Severities that page people on call, for every project that has not chosen its own. */
+  onCallPageSeverities: text("on_call_page_severities").array().$type<Array<"sev1" | "sev2" | "sev3" | "sev4">>().notNull().default(sql`'{sev1,sev2}'`),
 
   // Pending deletion: set when an owner (or an admin) requests it; purged after deletionPurgeAfter unless cancelled.
   // Read-only for members while set. No foreign key on the requester: the user may be deleted before the purge.
@@ -84,6 +84,7 @@ export const organization = pgTable("organization", {
     index("organization_deletion_purge_after_idx").on(table.deletionPurgeAfter).where(sql`deletion_requested_at IS NOT NULL`),
     uniqueIndex("organization_polar_customer_id_idx").on(table.polarCustomerId).where(sql`polar_customer_id IS NOT NULL`),
     uniqueIndex("organization_subscription_id_idx").on(table.subscriptionId).where(sql`subscription_id IS NOT NULL`),
+    check("organization_on_call_page_severities_check", sql`${table.onCallPageSeverities} <@ '{sev1,sev2,sev3,sev4}'::text[] AND cardinality(${table.onCallPageSeverities}) > 0`),
     check("organization_playwright_minutes_used_required_check", sql`playwright_minutes_used IS NOT NULL`),
     check("organization_k6_vu_minutes_used_required_check", sql`k6_vu_minutes_used IS NOT NULL`),
     check("organization_ai_credits_used_required_check", sql`ai_credits_used IS NOT NULL`),

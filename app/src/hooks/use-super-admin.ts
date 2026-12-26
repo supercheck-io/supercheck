@@ -36,7 +36,6 @@ export interface AdminOrganization {
   createdAt: string;
   deletionRequestedAt?: string | null;
   deletionPurgeAfter?: string | null;
-  onCallEnabledAt?: string | null;
   _count?: {
     members: number;
     projects: number;

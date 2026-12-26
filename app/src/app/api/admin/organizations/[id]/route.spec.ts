@@ -1,9 +1,9 @@
 /** @jest-environment node */
 import { NextRequest } from "next/server";
-import { DELETE, PATCH } from "./route";
+import { DELETE } from "./route";
 import { db } from "@/utils/db";
 
-jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), update: jest.fn() } }));
+jest.mock("@/utils/db", () => ({ db: { select: jest.fn() } }));
 jest.mock("@/lib/admin", () => ({ requireAdmin: jest.fn() }));
 jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn(async () => ({ id: "admin" })) }));
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: jest.fn(async () => false) }));
@@ -15,8 +15,6 @@ jest.mock("@/lib/deletion/organization", () => {
   return { OrganizationMembershipChangedError, requestOrganizationDeletion: jest.fn() };
 });
 import { requestOrganizationDeletion } from "@/lib/deletion/organization";
-import { requireAdmin } from "@/lib/admin";
-import { AdminAccessDeniedError } from "@/lib/admin-errors";
 import { logAdminEvent } from "@/lib/audit-logger";
 
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
@@ -59,40 +57,5 @@ describe("admin organization DELETE", () => {
     jest.mocked(isImpersonatedSession).mockResolvedValueOnce(true);
     expect((await del()).status).toBe(403);
     expect(requestOrganizationDeletion).not.toHaveBeenCalled();
-  });
-});
-
-describe("admin organization PATCH (on-call beta)", () => {
-  const returning = jest.fn();
-  const patch = (body: unknown, id = ORG_ID, headers: Record<string, string> = { origin: "http://localhost" }) =>
-    PATCH(new NextRequest("http://localhost/x", { method: "PATCH", body: JSON.stringify(body), headers }), { params: Promise.resolve({ id }) });
-  beforeEach(() => {
-    jest.clearAllMocks();
-    returning.mockResolvedValue([{ onCallEnabledAt: new Date() }]);
-    jest.mocked(db.update).mockReturnValue({ set: () => ({ where: () => ({ returning }) }) } as never);
-  });
-
-  it("switches it on and off, and records who did", async () => {
-    expect((await patch({ onCall: true })).status).toBe(200);
-    expect(logAdminEvent).toHaveBeenLastCalledWith("admin", "organization_on_call_enabled", undefined, "organization", ORG_ID);
-    expect((await patch({ onCall: false })).status).toBe(200);
-    expect(logAdminEvent).toHaveBeenLastCalledWith("admin", "organization_on_call_disabled", undefined, "organization", ORG_ID);
-  });
-
-  it("refuses a non-admin, an impersonated session, another site and a bad body", async () => {
-    jest.mocked(requireAdmin).mockRejectedValueOnce(new AdminAccessDeniedError());
-    expect((await patch({ onCall: true })).status).toBe(403);
-    jest.mocked(isImpersonatedSession).mockResolvedValueOnce(true);
-    expect((await patch({ onCall: true })).status).toBe(403);
-    expect((await patch({ onCall: true }, ORG_ID, { origin: "https://evil.example" })).status).toBe(403);
-    expect((await patch({ onCall: "yes" })).status).toBe(400);
-    expect((await patch({ onCall: true }, "nope")).status).toBe(404);
-    expect(db.update).not.toHaveBeenCalled();
-  });
-
-  it("answers 404 for an organization that is gone", async () => {
-    returning.mockResolvedValue([]);
-    expect((await patch({ onCall: true })).status).toBe(404);
-    expect(logAdminEvent).not.toHaveBeenCalled();
   });
 });

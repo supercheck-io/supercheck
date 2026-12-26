@@ -8,7 +8,7 @@ import { notInPendingOrganization } from "@/lib/deletion/visibility";
  */
 export const stillNeeded = sql`(i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
   AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND r.status IN ('paging', 'exhausted')
-  AND o.on_call_enabled_at IS NOT NULL AND o.on_call_enabled_at <= r.opened_at AND ${notInPendingOrganization(sql`o.id`)}
+  AND ${notInPendingOrganization(sql`o.id`)}
   AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
 
 export const runStillNeeded = (runId: SQL) => sql`EXISTS (
@@ -29,8 +29,8 @@ export const incidentsToPage = sql`
     LEFT JOIN sre_services s ON s.id = i.primary_service_id AND s.project_id = i.project_id
     JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = i.project_id
     WHERE i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
-      AND o.on_call_enabled_at <= ${openedAt} AND ${notInPendingOrganization(sql`o.id`)}
+      AND ${notInPendingOrganization(sql`o.id`)}
       AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
-      AND i.severity = ANY(coalesce(np.page_severities, '{sev1,sev2}'))
+      AND i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities))
       AND ${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS})
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;

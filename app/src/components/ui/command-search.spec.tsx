@@ -11,8 +11,6 @@ const mockAdmin = { isAdmin: true, isOrgAdmin: true };
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockAdmin }));
 let mockMcpEnabled = true;
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMcpEnabled: mockMcpEnabled }) }));
-let mockOnCall = true;
-jest.mock("@/components/shell-bootstrap", () => ({ useShellBootstrap: () => ({ onCall: mockOnCall }) }));
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockSetOpenMobile = jest.fn();
@@ -52,7 +50,6 @@ describe("command palette", () => {
   beforeEach(() => {
     Object.assign(mockAdmin, { isAdmin: true, isOrgAdmin: true });
     mockMcpEnabled = true;
-    mockOnCall = true;
   });
 
   it("orders groups like the sidebar (Dashboard first, unlabelled), then Create like the /create page", () => {
@@ -105,11 +102,10 @@ describe("command palette", () => {
   it("hides gated entries from users who cannot use them", () => {
     Object.assign(mockAdmin, { isAdmin: false, isOrgAdmin: false });
     mockMcpEnabled = false;
-    mockOnCall = false;
     const groups = openPalette({});
     const titles = groups.flatMap((g) => g.items.map((i) => i.title));
     // A viewer: no create actions at all, content included.
-    for (const hidden of ["On-call", "Super Admin", "Organization", "Connected apps", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
+    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
       expect(titles).not.toContain(hidden);
     }
     // Settings keeps only Project setup, which every member can open.

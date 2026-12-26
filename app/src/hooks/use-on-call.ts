@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
-import type { CalendarShiftView, IncidentPaging, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
+import type { CalendarShiftView, IncidentPaging, OnCallSettings, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
@@ -46,9 +46,10 @@ function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchIn
 export const useSchedules = () => useOnCallQuery<{ schedules: Schedule[] }>("/api/on-call/schedules");
 export const useSchedule = (id: string) => useOnCallQuery<{ schedule: Schedule }>(`/api/on-call/schedules/${id}`);
 export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCallQuery<{ shifts: CalendarShift[] }>(`/api/on-call/schedules/${id}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
-export const usePolicies = () => useOnCallQuery<{ policies: Policy[]; severities: string[] }>("/api/on-call/policies");
+export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallSettings>("/api/on-call/policies");
+export const useOnCallSettings = () => useOnCallQuery<OnCallSettings>("/api/on-call/settings");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
-export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Person[] }>("/api/on-call/people", { enabled, refetchInterval: false });
+export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Array<Person & { inProject: boolean }> }>("/api/on-call/people", { enabled, refetchInterval: false });
 export const useIncidentPaging = (incidentId: string, options: { enabled: boolean; live: boolean }) =>
   useOnCallQuery<{ paging: Paging | null }>(`/api/sre/incidents/${incidentId}/paging`, { enabled: options.enabled, refetchInterval: options.live ? 10_000 : false });
 
@@ -79,7 +80,7 @@ export function useOnCallSave() {
     } finally {
       setPending(false);
       // Also after a failure: "already moved on" means this view is out of date.
-      void queryClient.invalidateQueries({ queryKey: [...ON_CALL_QUERY_KEY, projectId] });
+      void queryClient.invalidateQueries({ queryKey: ON_CALL_QUERY_KEY });
       if (options.incidentId) void queryClient.invalidateQueries({ queryKey: getSreIncidentTimelineQueryKey(projectId, options.incidentId) });
     }
   }

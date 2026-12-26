@@ -185,7 +185,6 @@ export default async function MainLayout({
     if (impersonation) {
       bootstrap.impersonation = { isImpersonating: impersonation.isImpersonating, impersonatedUser: impersonation.impersonatedUser };
     }
-    bootstrap.onCall = Boolean(org.onCallEnabledAt);
     bootstrap.preferences = preferences;
     bootstrap.setupSummary = setupSummary;
     if (needsSpendingCapRole) {

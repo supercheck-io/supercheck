@@ -19,13 +19,16 @@ const TABS = [
 ];
 
 export type PanelProps = {
+  /** Policies and severities of this project. */
   canConfigure: boolean;
+  /** Schedules, which every project shares. */
+  canManage: boolean;
   /** The page title row with the tabs; `action` is the panel's own create button. */
   header: (action?: ReactNode) => ReactNode;
 };
 
 /** The On-call page: schedules, escalation policies (?tab=policies) and the page log (?tab=log). */
-export function OnCallTabs({ canConfigure }: { canConfigure: boolean }) {
+export function OnCallTabs({ canConfigure, canManage }: Omit<PanelProps, "header">) {
   const router = useRouter();
   const pathname = usePathname();
   const requested = useSearchParams().get("tab");
@@ -43,8 +46,8 @@ export function OnCallTabs({ canConfigure }: { canConfigure: boolean }) {
   );
   return (
     <Tabs value={tab} onValueChange={select} activationMode="manual">
-      <TabsContent value="schedules" className="mt-0"><SchedulesPanel canConfigure={canConfigure} header={header} /></TabsContent>
-      <TabsContent value="policies" className="mt-0"><PoliciesPanel canConfigure={canConfigure} header={header} /></TabsContent>
+      <TabsContent value="schedules" className="mt-0"><SchedulesPanel canConfigure={canConfigure} canManage={canManage} header={header} /></TabsContent>
+      <TabsContent value="policies" className="mt-0"><PoliciesPanel canConfigure={canConfigure} canManage={canManage} header={header} /></TabsContent>
       <TabsContent value="log" className="mt-0"><PageLogPanel header={header} /></TabsContent>
     </Tabs>
   );
