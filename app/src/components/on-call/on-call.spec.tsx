@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PagingOffNotice } from "@/components/on-call/paging-off-notice";
 import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
-import { inMinutes, shiftRange } from "./format";
+import { inMinutes, shiftRange, stepsText } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { OnCallTabs } from "./on-call-tabs";
@@ -284,6 +284,32 @@ describe("policy form", () => {
     expect(screen.getByLabelText("Minutes after the last step")).toHaveValue(10);
     save();
     await waitFor(() => expect(sent("PATCH")[0]?.body.steps.map((step: { waitMinutes: number }) => step.waitMinutes)).toEqual([30, 10]));
+  });
+
+  it("keeps the next person in turn when another field is edited, and asks for the schedule before it", async () => {
+    const onCall = { targetType: "schedule" as const, targetId: "sch-1", waitMinutes: 5 };
+    const backup: Policy = { ...policy, steps: [{ ...onCall, targetName: "Primary" }, { ...onCall, next: true, targetName: "Primary" }] };
+    expect(stepsText(backup)).toBe("Primary, then the next person in Primary after 5 min");
+    show(<PolicyForm policy={backup} policies={[backup]} onClose={jest.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Who step 2 pages" })).toHaveTextContent("Next person in Primary");
+    expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Prod" } });
+    save();
+    await waitFor(() => expect(sent("PATCH")[0]?.body.steps).toEqual([onCall, { ...onCall, next: true }]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 1" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 1" }));
+    expect(screen.getByText("Page the schedule itself before the next person in it.")).toBeInTheDocument();
+  });
+
+  it("offers the next person in turn only after a step that pages the schedule", async () => {
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
+    await pick("Who step 2 pages", "Next person in Primary");
+    save();
+    await waitFor(() => expect(sent("PATCH")[0]?.body.steps[1]).toEqual({ targetType: "schedule", targetId: "sch-1", waitMinutes: 10, next: true }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Who step 1 pages" }), { key: "Enter" });
+    await screen.findByRole("option", { name: "Primary" });
+    expect(screen.queryByRole("option", { name: "Next person in Primary" })).toBeNull();
   });
 
   it("an added step must have a target before it can be saved", async () => {

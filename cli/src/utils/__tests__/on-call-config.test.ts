@@ -52,6 +52,18 @@ describe('on-call as config', () => {
     expect((await plan(parse(pulled))).map(({ action, type }) => `${action} ${type}`)).toEqual(['no-change onCallSchedule', 'no-change escalationPolicy'])
   })
 
+  it('keeps the next person in turn through a pull, and sees when it is taken out', async () => {
+    const steps = [policy.steps[0]!, { ...policy.steps[0]!, next: true as const }]
+    const original = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => ({ data: path === '/api/on-call/policies' ? { policies: [{ ...policy, steps }] } : path === '/api/on-call/schedules' ? { schedules: [schedule] } : [] }))
+    const definition = escalationPolicyToDefinition({ ...policy, steps })
+    expect(definition.steps).toEqual([{ targetType: 'schedule', targetId: PRIMARY, waitMinutes: 5 }, { targetType: 'schedule', targetId: PRIMARY, waitMinutes: 5, next: true }])
+    const actions = async (escalationPolicy: object) => (await plan(parse({ ...pulled, escalationPolicies: [escalationPolicy] }))).map(({ action, type }) => `${action} ${type}`)
+    expect(await actions(definition)).toEqual(['no-change onCallSchedule', 'no-change escalationPolicy'])
+    expect(await actions({ ...definition, steps: [0, 1].map(() => ({ targetType: 'schedule', targetId: PRIMARY, waitMinutes: 5 })) })).toEqual(['no-change onCallSchedule', 'update escalationPolicy'])
+    get.mockImplementation(original)
+  })
+
   it('leaves the weekday out of a daily schedule, which the server returns as null', () => {
     const daily = onCallScheduleToDefinition({ ...schedule, rotation: 'daily', handoffWeekday: null })
     expect(daily).not.toHaveProperty('handoffWeekday')

@@ -518,7 +518,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   });
 
   const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
-  tool("get_on_call", "Get on-call: each schedule with who is on call now, who is next, any cover and the projects that use it (schedules are shared by the organization), the project's escalation policies (steps, repeats, what they are used for), which severities page people, and who can be on call (inProject false: only through a schedule)." + UNTRUSTED, "sre_incident", {}, async () => {
+  tool("get_on_call", "Get on-call: each schedule with who is on call now, who is next, any cover and the projects that use it (schedules are shared by the organization), the project's escalation policies (steps, repeats, what they are used for; a step with next true pages the next person in turn of its schedule, not whoever is on call), which severities page people, and who can be on call (inProject false: only through a schedule)." + UNTRUSTED, "sre_incident", {}, async () => {
     const [schedules, policies, people] = await Promise.all([listSchedules(onCallActor), listPolicies(onCallActor), listOnCallPeople(onCallActor)]);
     if (!schedules.ok) throw new McpToolFailure(schedules.code, schedules.error);
     if (!policies.ok) throw new McpToolFailure(policies.code, policies.error);

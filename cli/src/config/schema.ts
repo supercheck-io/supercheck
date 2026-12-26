@@ -273,8 +273,9 @@ export const escalationPolicyDefinitionSchema = z.object({
   id: idSchema.optional(),
   name: z.string().trim().min(1).max(100),
   steps: z.array(z.discriminatedUnion('targetType', [
-    /** `targetId`: the UUID, or the name of a schedule or notification provider in this config. */
-    z.object({ targetType: z.enum(['schedule', 'channel']), targetId: z.string().trim().min(1), waitMinutes: z.number().int().min(1).max(1440) }).strict(),
+    /** `targetId`: the UUID, or the name of a schedule or notification provider in this config. `next`: the next person in turn, after a step that pages the same schedule. */
+    z.object({ targetType: z.literal('schedule'), targetId: z.string().trim().min(1), waitMinutes: z.number().int().min(1).max(1440), next: z.literal(true).optional() }).strict(),
+    z.object({ targetType: z.literal('channel'), targetId: z.string().trim().min(1), waitMinutes: z.number().int().min(1).max(1440) }).strict(),
     z.object({ targetType: z.literal('user'), targetId: idSchema, waitMinutes: z.number().int().min(1).max(1440) }).strict(),
   ])).min(1).max(5),
   /** How many more times all steps run when nobody acknowledges. */

@@ -24,9 +24,15 @@ export const rotationText = (schedule: Pick<Schedule, "rotation" | "handoffTime"
 export const personName = (person: { id: string; name: string } | null | undefined, currentUserId: string | undefined) =>
   person ? (person.id === currentUserId ? "You" : person.name) : null;
 
+export const nextPersonText = (scheduleName: string) => `next person in ${scheduleName}`;
+
 /** "Primary, then Sam after 5 min". */
 export const stepsText = (policy: Policy) =>
-  policy.steps.map((step, index) => `${index ? `then ${step.targetName ?? "someone removed"} after ${formatDuration(policy.steps[index - 1]!.waitMinutes)}` : (step.targetName ?? "Someone removed")}`).join(", ");
+  policy.steps.map((step, index) => {
+    if (!index) return step.targetName ?? "Someone removed";
+    const name = step.targetName ?? "someone removed";
+    return `then ${step.next ? `the ${nextPersonText(name)}` : name} after ${formatDuration(policy.steps[index - 1]!.waitMinutes)}`;
+  }).join(", ");
 
 export const usedForText = (policy: Policy) =>
   [...(policy.wholeProject ? ["Whole project"] : []), ...policy.services.map((service) => service.name)].join(", ");
