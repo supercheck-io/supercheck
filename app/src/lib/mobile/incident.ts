@@ -11,6 +11,7 @@ import {
   sreIncidents,
   sreIncidentTimelineEvents,
   sreInvestigationRecommendations,
+  sreInvestigationRuns,
   sreServices,
   user,
 } from "@/db/schema";
@@ -23,11 +24,13 @@ import { runCancelledSql } from "@/lib/run-status-filter";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
 import { listIncidentResources } from "@/lib/sre/incident-resources";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { describeTimelineEvent } from "@/lib/sre/incident-timeline-format";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { listOpenLinkedStatusPageIncidents } from "@/lib/status-page-incident-core";
+import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
 import { db } from "@/utils/db";
 
 const TIMELINE_LIMIT = 30;
@@ -103,6 +106,31 @@ async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date, 
   return failed ? getMobileRun(context, failed.id) : null;
 }
 
+/** The newest AI investigation since the incident last opened, so the app can wait for it or say that it failed. */
+async function latestInvestigation(scope: { organizationId: string; projectId: string }, incident: { id: string; reopenedAt: Date | null }) {
+  // A run whose process died would look busy for ever; the web page releases it on read too.
+  await failStaleSreInvestigationRunsForIncident({ ...scope, incidentId: incident.id }).catch(() => undefined);
+  const [run] = await db
+    .select({ id: sreInvestigationRuns.id, status: sreInvestigationRuns.status, completedAt: sreInvestigationRuns.completedAt, state: sreInvestigationRuns.agentStateSnapshot })
+    .from(sreInvestigationRuns)
+    .where(and(
+      eq(sreInvestigationRuns.incidentId, incident.id),
+      eq(sreInvestigationRuns.organizationId, scope.organizationId),
+      eq(sreInvestigationRuns.projectId, scope.projectId),
+      eq(sreInvestigationRuns.agentType, "investigation"),
+    ))
+    .orderBy(desc(sreInvestigationRuns.createdAt))
+    .limit(1);
+  if (!run || (run.status !== "running" && beforeReopen(incident, run))) return null;
+  return {
+    id: run.id,
+    status: run.status,
+    /** It ran out of steps, so its answer did not become the incident's root cause. */
+    partial: run.state?.stepLimitReached === true,
+    errorCode: typeof run.state?.errorCode === "string" ? run.state.errorCode : null,
+  };
+}
+
 /** Everything the app's incident screen shows, or null when the project has no such incident. */
 export async function getMobileIncident(context: AuthContext, incidentId: string) {
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
@@ -123,6 +151,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       rootCause: sreIncidents.rootCauseSummary,
       confidence: sreIncidents.confidenceScore,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
     })
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
@@ -132,7 +161,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
   if (!incident) return null;
 
   const canUpdate = checkPermissionWithContext("sre_incident", "update", context);
-  const [events, trigger, resources, suggestion, statusPageIncidents, people] = await Promise.all([
+  const [events, trigger, resources, suggestion, statusPageIncidents, people, investigation] = await Promise.all([
     newestIncidentTimelineEvents(incidentId),
     incidentTrigger(incidentId),
     listIncidentResources(scope, incidentId),
@@ -148,6 +177,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       .limit(1),
     checkPermissionWithContext("status_page", "view", context) ? listOpenLinkedStatusPageIncidents(scope, incidentId) : [],
     canUpdate ? listAssignableUsers(scope.organizationId, scope.projectId) : [],
+    checkPermissionWithContext("sre_investigation", "view", context) ? latestInvestigation(scope, incident) : null,
   ]);
   const recent = events.slice(-TIMELINE_LIMIT).reverse();
   const canViewMonitors = checkPermissionWithContext("monitor", "view", context);
@@ -168,6 +198,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       confidence: rootCause && incident.confidence != null ? Number(incident.confidence) : null,
       suggestedFix: suggestion[0]?.text ?? null,
     },
+    investigation,
     trigger: { monitor: monitor?.monitor ?? null, failure: monitor?.failure ?? null, run },
     resources,
     timeline: recent.map((event) => ({

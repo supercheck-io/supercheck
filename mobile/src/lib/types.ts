@@ -21,7 +21,7 @@ export type DeviceSettings = {
   projectLevels: Record<string, AlertLevel>;
   lastPushAt: string | null;
 };
-export type Permissions = { updateIncidents: boolean; updateMonitors: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
+export type Permissions = { updateIncidents: boolean; /** Missing from an older server. */ investigate?: boolean; updateMonitors: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
 export type Project = { id: string; name: string; organizationName: string; isDefault: boolean; can: Permissions };
 export type Me = { user: { id: string; name: string; email: string }; device: DeviceSettings; projects: Project[] };
 
@@ -84,6 +84,8 @@ export type IncidentDetail = {
     confidence: number | null;
     suggestedFix: string | null;
   };
+  /** The newest AI investigation. Null before the first one; missing from an older server. */
+  investigation?: { id: string; status: "running" | "completed" | "failed" | "aborted" | "timed_out"; partial: boolean; errorCode: string | null } | null;
   trigger: {
     monitor: { id: string; name: string; type: MonitorType; status: MonitorStatus; since: string | null; lastCheckAt: string | null } | null;
     failure: { at: string; location: string; message: string | null; testTitle: string | null; screenshotUrl: string | null } | null;

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { deviceForApp, requireMobileDevice } from "@/lib/mobile/device";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { getSelectableOrganizations, getSelectableProjects } from "@/lib/session";
+import { isSreInvestigationAgentEnabled } from "@/sre/lib/feature-gates";
 
 type AppContext = Parameters<typeof checkPermissionWithContext>[2];
 
@@ -10,6 +11,10 @@ type AppContext = Parameters<typeof checkPermissionWithContext>[2];
 function allowedActions(context: AppContext) {
   return {
     updateIncidents: checkPermissionWithContext("sre_incident", "update", context),
+    investigate:
+      isSreInvestigationAgentEnabled() &&
+      checkPermissionWithContext("sre_incident", "investigate", context) &&
+      checkPermissionWithContext("sre_investigation", "investigate", context),
     updateMonitors: checkPermissionWithContext("monitor", "update", context),
     runJobs: checkPermissionWithContext("job", "trigger", context),
     cancelRuns: checkPermissionWithContext("run", "cancel", context),

@@ -8,7 +8,7 @@ import type {
 } from "@/lib/types";
 
 const LIVE = 30_000;
-const NO_PERMISSIONS: Permissions = { updateIncidents: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
+const NO_PERMISSIONS: Permissions = { updateIncidents: false, investigate: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: ({ signal }) => api<Me>("/api/mobile/me", { signal }), staleTime: 60_000 });
 
@@ -42,7 +42,7 @@ function useProjectQuery<T>(key: QueryKey, path: string, options: { live?: boole
 }
 
 export const useHome = () => useProjectQuery<Home>(["home"], "/api/mobile/home", { live: true });
-export const useIncident = (id: string) => useProjectQuery<IncidentDetail>(["incident", id], `/api/mobile/incidents/${encodeURIComponent(id)}`, { live: true });
+export const useIncident = (id: string) => useProjectQuery<IncidentDetail>(["incident", id], `/api/mobile/incidents/${encodeURIComponent(id)}`, { live: (data) => (data?.investigation?.status === "running" ? 5_000 : LIVE) });
 
 type StoredIncident = Omit<IncidentRow, "number" | "displayStatus" | "assigneeName"> & { incidentNumber: number; statusLabel: string; severity: Severity };
 
@@ -227,6 +227,8 @@ export function useAcknowledgeAll() {
 export const useAcknowledge = (id: string) => useProjectMutation((_: void, projectId) => api(incidentPath(id, "acknowledge"), { method: "POST", projectId }));
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
+/** The web's own address, so its permissions, allowance and one-at-a-time rule hold here too. Resolves after the incident was read again. */
+export const useInvestigate = (id: string) => useProjectMutation((_: void, projectId) => api("/api/sre/investigate", { method: "POST", projectId, body: { incidentId: id } }));
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */
 export const RESOLVED_TEXT = "This incident is resolved.";
 export const useResolve = (id: string) =>

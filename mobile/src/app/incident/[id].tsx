@@ -4,8 +4,9 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useCheckAndWait } from "@/components/check-now";
-import { CircleCheck, Ellipsis, MessageSquare, RefreshCw, Sparkles, UserRound } from "@/components/icons";
+import { CircleCheck, Ellipsis, MessageSquare, RefreshCw, UserRound } from "@/components/icons";
 import { PagingCard } from "@/components/paging-card";
+import { InvestigationCard } from "@/components/investigation-card";
 import { Picture } from "@/components/picture";
 import { PostStatusSheet } from "@/components/post-status-sheet";
 import { MonitorRow, RunRow } from "@/components/rows";
@@ -90,17 +91,7 @@ export default function IncidentScreen() {
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
           {open && !incident.acknowledgedAt ? <PagingCard id={id} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
 
-          {incident.rootCause || incident.suggestedFix ? (
-            <View style={[styles.copilot, { borderColor: colors.border }]}>
-              <View style={styles.copilotHead}>
-                <Sparkles size={18} color={colors.ai} />
-                <Txt kind="strong" style={styles.fill}>Copilot</Txt>
-                {incident.confidence != null ? <Txt kind="badge" color="mutedText">{`${Math.round(incident.confidence * 100)}% confident`}</Txt> : null}
-              </View>
-              {incident.rootCause ? <Txt selectable>{incident.rootCause}</Txt> : null}
-              {incident.suggestedFix ? <Txt selectable><Txt kind="strong">Suggested fix: </Txt>{incident.suggestedFix}</Txt> : null}
-            </View>
-          ) : null}
+          <InvestigationCard query={query} data={data} canStart={open && can.investigate === true} />
           {incident.resolutionSummary ? (
             <>
               <Heading>What fixed it</Heading>
@@ -285,10 +276,7 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, minWidth: 0 },
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 12 },
-  copilot: { borderWidth: 1, borderRadius: 14, padding: 15, gap: 10, marginTop: 18 },
-  copilotHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   evidence: { gap: 12 },
   message: { borderRadius: 14, padding: 14, gap: 4 },
   event: { borderLeftWidth: 2, paddingLeft: 14, paddingBottom: 16, gap: 1 },
