@@ -371,6 +371,12 @@ describe("stopping", () => {
   });
 });
 
+async function ageRun(id: string, age: string) {
+  await client`UPDATE sre_incidents SET created_at = now() - ${age}::interval WHERE id = ${id}`;
+  await client`UPDATE on_call_runs SET opened_at = (SELECT created_at FROM sre_incidents WHERE id = ${id}),
+    next_step_at = now() - interval '10 minutes' WHERE incident_id = ${id}`;
+}
+
 describe("two apps and crashes", () => {
   it("sends each page once when several apps tick together", async () => {
     await policy([user(people.you), user(people.sam)]);
@@ -442,6 +448,7 @@ describe("two apps and crashes", () => {
     const id = await incident();
     mockSend.mockRejectedValue(new Error("mail server down"));
     await onCallTick();
+    await ageRun(id, "3 days");
     await client`UPDATE on_call_deliveries SET retry_at = now(), created_at = now() - interval '3 days', attempts = 9 WHERE status = 'pending'`;
     await onCallTick();
     expect(await log(id)).toContain("fallback:1:you:cancelled");
@@ -715,12 +722,6 @@ describe("maintenance", () => {
     await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
   }
 
-  async function ageRun(id: string, age: string) {
-    await client`UPDATE sre_incidents SET created_at = now() - ${age}::interval WHERE id = ${id}`;
-    await client`UPDATE on_call_runs SET opened_at = (SELECT created_at FROM sre_incidents WHERE id = ${id}),
-      next_step_at = now() - interval '10 minutes' WHERE incident_id = ${id}`;
-  }
-
   it.each([true, false])("cancels an old admin retry even on its second attempt (maintenance active: %s)", async (active) => {
     await policy([user(people.outsider)]);
     const id = await incident();
@@ -731,6 +732,7 @@ describe("maintenance", () => {
     await waitOver();
     await onCallTick();
     if (!active) await client`DELETE FROM maintenance_windows`;
+    await ageRun(id, "3 days");
     await client`UPDATE on_call_deliveries SET created_at = now() - interval '3 days', retry_at = now() WHERE status = 'pending'`;
     await onCallTick();
     expect(mockSend).toHaveBeenCalledTimes(1);
@@ -759,6 +761,18 @@ describe("maintenance", () => {
     expect(await onCallIsBehind()).toBe(true);
     await onCallTick();
     expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("retries a held first page a minute past two days, while the run may still page", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    mockSend.mockClear();
+    await ageRun(id, "2 days 1 minute");
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '2 days 30 seconds', retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(await log(id)).toContain("page:0:you:sent");
   });
 
   it("forgets the earlier hold when a handoff restarts a day-long wait", async () => {
