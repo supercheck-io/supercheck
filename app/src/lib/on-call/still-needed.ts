@@ -11,6 +11,7 @@ export const stillNeeded = sql`(i.status <> 'resolved' AND i.acknowledged_at IS 
   AND ${notInPendingOrganization(sql`o.id`)}
   AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
 
+/** `runId` must not name a column of `r`: inside, that is the run itself. */
 const runWhere = (runId: SQL, condition: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
   WHERE r.id = ${runId} AND ${condition})`;

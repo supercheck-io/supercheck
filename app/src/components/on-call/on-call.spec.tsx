@@ -19,6 +19,8 @@ import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-
 let mockPathname = "/on-call";
 let mockSearch = "";
 const mockReplace = jest.fn();
+const mockAcknowledge = jest.fn(async (_input: { incidentId: string }) => ({ success: true, message: "Incident acknowledged" }));
+jest.mock("@/actions/sre-incident-lifecycle", () => ({ acknowledgeSreIncident: (input: { incidentId: string }) => mockAcknowledge(input) }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1" }), useOpenedProjectId: () => "p-1" }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -438,7 +440,7 @@ describe("page log", () => {
 describe("incident paging", () => {
   const now = Date.now();
   const paging = (over: Partial<Paging> = {}): Paging => ({ status: "paging", position: 1, pagedNow: page(), next: { at: new Date(now + 4 * 60_000 + 5_000).toISOString(), type: "user", name: "Priya" } as Paging["next"], pages: [page()], ...over });
-  const card = (props: Partial<Parameters<typeof IncidentPagingCard>[0]> = {}) => show(<IncidentPagingCard incidentId="i-1" needsSomeone canUpdate {...props} />);
+  const card = (props: Partial<Parameters<typeof IncidentPagingCard>[0]> = {}) => show(<IncidentPagingCard incidentId="i-1" number={12} needsSomeone canUpdate {...props} />);
   const answer = (value: Paging | null) => { replies["/api/sre/incidents/i-1/paging"] = { paging: value }; };
 
   it("escalates from the step on screen", async () => {
@@ -462,10 +464,14 @@ describe("incident paging", () => {
     answer(paging({ others: [{ id: "i-2", number: 13, title: "Payments failing" }] }));
     const { unmount } = card();
     expect(await screen.findByRole("link", { name: "#13 Payments failing" })).toHaveAttribute("href", "/incidents/i-2");
+    // Beside the list, never without it: it answers for these incidents only.
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge all (2)" }));
+    await waitFor(() => expect(mockAcknowledge.mock.calls.map(([input]) => input.incidentId)).toEqual(["i-1", "i-2"]));
     unmount();
     card({ needsSomeone: false });
     await screen.findByTestId("incident-paging");
     expect(screen.queryByText("You were also paged for")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Acknowledge all/ })).toBeNull();
   });
 
   it("a reader sees who is paged without the actions", async () => {

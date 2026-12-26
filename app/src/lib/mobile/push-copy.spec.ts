@@ -90,6 +90,7 @@ it("hides names on a handled message and keeps on-call notices out of the incide
     { ...device, hideDetails: true },
     { id: "i", projectId: "p", title: "Checkout is down" },
     { text: "Sam has it", hidden: "Someone has it" },
+    "run-1",
   );
   expect(handled).toMatchObject({ title: "Incident update", body: "Someone has it", channelId: "quiet", priority: "high", interruptionLevel: "passive" });
   expect(JSON.stringify(handled)).not.toContain("Checkout");

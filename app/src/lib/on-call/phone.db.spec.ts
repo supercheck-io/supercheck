@@ -44,6 +44,16 @@ jest.mock("@/lib/mobile/push-client", () => ({
   getPushReceipts: (...args: unknown[]) => mockReceipts(...args),
 }));
 jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
+/** Runs once, after a push was claimed and before it is sent. */
+let mockAfterClaim: (() => Promise<unknown>) | undefined;
+jest.mock("./page-group", () => {
+  const actual = jest.requireActual("./page-group");
+  return { ...actual, openPages: async (page: { method: string }, ...rest: unknown[]) => {
+    const run = page.method === "push" ? mockAfterClaim : undefined;
+    if (run) { mockAfterClaim = undefined; await run(); }
+    return actual.openPages(page, ...rest);
+  } };
+});
 
 import type { PushMessage } from "@/lib/mobile/push-client";
 import { incidentPaging, pageLog, passTo, sendTestPage, type OnCallActor } from "@/lib/on-call/manage";
@@ -153,6 +163,7 @@ async function until(check: () => boolean | Promise<boolean>, timeout = 3000) {
 
 beforeEach(async () => {
   let ticket = 0;
+  mockAfterClaim = undefined;
   mockPush.mockReset().mockImplementation(async (messages: PushMessage[]) => messages.map(() => ({ ok: true, id: `t${++ticket}` })));
   mockReceipts.mockReset();
   mockMail.mockReset().mockResolvedValue({ success: true });
@@ -275,9 +286,12 @@ describe("one outage pages a person once", () => {
     expect(titles(rings())).toEqual(["First, and 1 more"]);
     const [done, left, title] = which === "the one that rang" ? [first, second, "Second"] : [second, first, "First"];
     await acknowledge(done);
+    // Not while the alarm sounds: a quiet message would end it for the one that is left.
     await tickAfter(5);
+    expect(quiet()).toEqual([]);
+    await tickAfter(26);
     expect(quiet()).toEqual([expect.objectContaining({ title, tag: rings()[0]!.tag, categoryId: "incident", data: expect.objectContaining({ targetId: left }) })]);
-    await tickAfter(50);
+    await tickAfter(20);
     expect(titles(rings())).toEqual(["First, and 1 more", title]);
     // Its own steps go on.
     await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE status = 'paging'`;
@@ -504,6 +518,147 @@ describe("one outage pages a person once", () => {
     await client`DELETE FROM maintenance_windows`;
     await tickAfter(61);
     expect(titles(rings()).at(-1)).toBe("Second");
+  });
+
+  it("pages again when an incident is passed away and back while the others are being sent", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const back = await incident({ title: "Back" });
+    await incident({ title: "Other" });
+    mockAfterClaim = () => passTo(you, back, people.sam);
+    mockPush.mockImplementationOnce(async (messages: PushMessage[]) => {
+      expect(await passTo({ ...you, userId: people.sam }, back, people.you)).toMatchObject({ ok: true });
+      return messages.map(() => ({ ok: true, id: "t0" }));
+    });
+    await onCallTick();
+    await tickAfter(1);
+    expect(titles(rings())).toEqual(["Other", "Back"]);
+    expect(await log(back)).toContain("page:0:you:push:sent");
+  });
+
+  it.each(["fails", "is held by maintenance", "is acknowledged"])("still rings for the group when the page that was to do it %s", async (why) => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(5);
+    if (why === "fails") mockPush.mockRejectedValueOnce(new Error("offline"));
+    else if (why === "is acknowledged") mockAfterClaim = () => acknowledge(second);
+    else await cover(second);
+    await tickAfter(41);
+    await tickAfter(5);
+    expect(titles(rings()).at(-1)).toBe("First");
+    expect(rings().length).toBeGreaterThan(1);
+  });
+
+  it("sounds after all when what it joined is acknowledged before it goes out", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    await incident({ title: "Second" });
+    await tickAfter(5);
+    mockAfterClaim = () => acknowledge(first);
+    await tickAfter(26);
+    expect(titles(rings())).toEqual(["First", "Second"]);
+  });
+
+  it("keeps the first page of a one-minute step when the app dies before it is sent", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 1), user(people.sam, 1)]);
+    const id = await incident();
+    let wake!: () => void;
+    mockAfterClaim = () => new Promise<void>((resolve) => { wake = resolve; });
+    const dead = onCallTick();
+    await until(async () => mockAfterClaim === undefined && (await log(id)).includes("page:0:you:email:sent"));
+    await tickAfter(75);
+    await tickAfter(80);
+    expect(rings()).toHaveLength(1);
+    expect(await log(id)).toContain("page:0:you:push:sent");
+    await tickAfter(16);
+    expect(await log(id)).toContain("page:1:sam:email:sent");
+    await acknowledge(id);
+    wake();
+    await dead;
+  });
+
+  it("does not let a page whose app died wait again and again for newer ones", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const id = await incident({ title: "Died" });
+    const wake: (() => void)[] = [];
+    mockAfterClaim = () => new Promise<void>((resolve) => { wake.push(resolve); });
+    const dead = onCallTick();
+    await until(async () => mockAfterClaim === undefined && (await log(id)).includes("page:0:you:email:sent"));
+    await pass(145);
+    await incident({ title: "Newer" });
+    mockAfterClaim = () => new Promise<void>((resolve) => { wake.push(resolve); });
+    const slow = onCallTick();
+    await until(() => mockAfterClaim === undefined);
+    await tickAfter(8);
+    expect(titles(rings())).toEqual(["Died"]);
+    for (const go of wake) go();
+    await Promise.all([dead, slow]);
+  });
+
+  it("moves on to the next person when the first page cannot go out for three minutes", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 1), user(people.sam, 1)]);
+    const id = await incident();
+    let wake!: () => void;
+    mockAfterClaim = () => new Promise<void>((resolve) => { wake = resolve; });
+    const stuck = onCallTick();
+    await until(async () => mockAfterClaim === undefined && (await log(id)).includes("page:0:you:email:sent"));
+    await client`UPDATE on_call_deliveries SET retry_at = now() + interval '1 hour'`;
+    await client`UPDATE on_call_runs SET next_step_at = now() - interval '181 seconds'`;
+    await onCallTick();
+    expect(await log(id)).toContain("page:1:sam:email:sent");
+    await acknowledge(id);
+    wake();
+    await stuck;
+  });
+
+  it("does not ring in maintenance for a page that was waiting to join", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(5);
+    await cover(second);
+    await acknowledge(first);
+    await tickAfter(31);
+    expect(titles(rings())).toEqual(["First"]);
+  });
+
+  it("does not list an incident that was opened again since", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const one = await incident({ title: "One" });
+    const two = await incident({ title: "Two" });
+    await onCallTick();
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${two}`;
+    const result = await incidentPaging(you, one);
+    expect(result.ok && result.paging!.others).toBeUndefined();
+  });
+
+  it("keeps the notification of a reopened incident apart from that of its old group", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const first = await incident({ title: "First" });
+    const second = await incident({ title: "Second" });
+    await onCallTick();
+    const old = rings()[0]!.tag;
+    await tickAfter(130);
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${first}`;
+    mockPush.mockClear();
+    await tickAfter(31);
+    const again = rings().find((message) => message.title === "First")!;
+    expect(again.tag).not.toBe(old);
+    await acknowledge(second);
+    await tickAfter(31);
+    expect(quiet().filter((message) => message.title === "Second").at(-1)).toMatchObject({ body: "You have it", tag: old });
   });
 
   it("sends the first email at once and the later ones as one list, without the acknowledged ones", async () => {
@@ -792,6 +947,10 @@ describe("sending on its own lanes", () => {
     const id = await incident();
     mockPush.mockRejectedValue(new Error("push service offline"));
     await onCallTick();
+    // The step waits for one retry.
+    await waitOver();
+    await onCallTick();
+    expect(await log(id)).not.toContain("page:1:sam:email:sent");
     mockPush.mockReset().mockResolvedValue([{ ok: true, id: "t" }]);
     await waitOver();
     await onCallTick();
