@@ -154,7 +154,7 @@ export function assertReferencesResolvable(
 }
 
 const UPGRADE_REQUIREMENTS = 'This Supercheck server does not support managing requirements through the API; upgrade the server or remove `requirements` from the config.'
-const ON_CALL_UNAVAILABLE = 'On-call is not switched on for this organization, or this Supercheck server does not have it. Contact support to turn it on, or remove `onCallSchedules` and `escalationPolicies` from the config.'
+const UPGRADE_ON_CALL = 'This Supercheck server does not support on-call. Upgrade the server or remove `onCallSchedules` and `escalationPolicies` from the config.'
 const MAX_TAGS_PER_RESOURCE = 10 // server limit for tests (api/tests/[id]/tags) and monitors (api/monitors/[id]/tags)
 const STATUS_PAGE_PROBE_ID = '00000000-0000-4000-8000-000000000000'
 const UPGRADE_MONITOR_TAGS = 'This Supercheck server does not support monitor tag assignment. Upgrade the server or remove `tags` from the monitors.'
@@ -222,7 +222,7 @@ export async function preflightDeploy(
       if (!(error instanceof ApiRequestError && (error.statusCode === 400 || error.statusCode === 404))) throw error
     }
   }
-  if (writes.some((c) => c.type === 'onCallSchedule' || c.type === 'escalationPolicy')) await probe('/api/on-call/schedules', ON_CALL_UNAVAILABLE)
+  if (writes.some((c) => c.type === 'onCallSchedule' || c.type === 'escalationPolicy')) await probe('/api/on-call/schedules', UPGRADE_ON_CALL)
   // Needs an existing monitor to probe; without one, the monitor tag step maps the same error right after the create.
   if (tagged.some((c) => c.type === 'monitor') && remoteMonitorIds[0]) await probe(`/api/monitors/${encodeURIComponent(remoteMonitorIds[0])}/tags`, UPGRADE_MONITOR_TAGS)
 }
@@ -336,7 +336,7 @@ async function applyChange(
     state: ReturnType<typeof managedState>
     deleteMissing?: boolean
   },
-): Promise<{ success: boolean; id?: string; error?: string; pingUrl?: string }> {
+): Promise<{ success: boolean; id?: string; error?: string; pingUrl?: string; schedulePermissionDenied?: boolean }> {
   try {
     const endpoint = getApiEndpoint(change.type)
 
@@ -455,6 +455,10 @@ async function applyChange(
         return { success: true }
     }
   } catch (err) {
+    if (change.type === 'onCallSchedule' && err instanceof ApiRequestError && err.statusCode === 403) {
+      const action = change.action === 'create' ? 'create' : 'update'
+      return { success: false, schedulePermissionDenied: true, error: `An organization owner or admin must ${action} schedule "${change.name}".` }
+    }
     const message = deployErrorMessage(err)
     const id = err instanceof CLIError && err.details && typeof err.details === 'object' && 'id' in err.details ? String(err.details.id) : undefined
     return { success: false, id, error: message }
@@ -515,7 +519,7 @@ export async function verifyDeployedTests(
 export const deployCommand = new Command('deploy')
   .description('Push local config resources to the Supercheck project')
   .option('--config <path>', 'Path to config file')
-  .option('--delete', 'Delete ALL remote resources absent from config (including resources created elsewhere), except ones this CLI version cannot represent', false)
+  .option('--delete', 'Prune remote resources absent from config, including ones created elsewhere. Keeps organization schedules and unsupported resources.', false)
   .option('--dry-run', 'Show what would change without applying')
   .option('--force', 'Skip confirmation prompt')
   .option('--no-delete', 'Do not delete remote resources missing from config')
@@ -648,8 +652,8 @@ export const deployCommand = new Command('deploy')
         const color = change.action === 'create' ? pc.green : change.action === 'update' ? pc.yellow : pc.red
 
         // Up to its result line: a stopped deploy that lost an ID or a one-time ping URL could not be repeated.
-        await finishWrite(async () => {
-          const result = await applyChange(client, change, { state, deleteMissing: options.delete === true })
+        const stop = await finishWrite(async () => {
+          const { schedulePermissionDenied, ...result } = await applyChange(client, change, { state, deleteMissing: options.delete === true })
           // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
           const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }
           delete recorded.pingUrl
@@ -665,8 +669,9 @@ export const deployCommand = new Command('deploy')
             logger.error(`  ${actionLabel} ${change.type}/${change.name} ✗ ${result.error}`)
             failed++
           }
+          return !result.success && !schedulePermissionDenied
         })
-        if (failed > 0) break
+        if (stop) break
       }
 
       logger.newline()

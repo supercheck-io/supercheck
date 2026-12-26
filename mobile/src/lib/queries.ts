@@ -121,9 +121,14 @@ export const useCalendar = (projectId: string, id: string, from: Date, to: Date)
   const range = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
   return useQuery({ queryKey: ["on-call", "calendar", id, range], queryFn: ({ signal }) => api<Calendar>(`${schedulePath(id)}/calendar?${range}`, { projectId, signal }), refetchInterval: LIVE });
 };
-/** Who can take a shift or a page in a project. */
+/** Who can take a shift or a page in a project. Owners and admins also get people who only work on other projects. */
 export const useOnCallPeople = (projectId: string | undefined) =>
-  useQuery({ queryKey: ["on-call", "people", projectId], queryFn: ({ signal }) => api<{ people: Person[] }>("/api/on-call/people", { projectId, signal }), enabled: Boolean(projectId) });
+  useQuery({
+    queryKey: ["on-call", "people", projectId],
+    queryFn: ({ signal }) => api<{ people: (Person & { inProject: boolean })[] }>("/api/on-call/people", { projectId, signal }),
+    select: ({ people }) => ({ people: people.filter((person) => person.inProject) }),
+    enabled: Boolean(projectId),
+  });
 
 /** For pulling down: reads everything about on-call again. */
 export function useRefreshOnCall() {

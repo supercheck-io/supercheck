@@ -5,6 +5,7 @@ const mockPost = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPatch = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPut = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockDelete = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
+const mockGetOutputFormat = jest.fn<() => string>()
 const mockOutput = jest.fn<(...args: unknown[]) => void>()
 const mockOutputDetail = jest.fn<(...args: unknown[]) => void>()
 const mockWarn = jest.fn<(...args: unknown[]) => void>()
@@ -12,16 +13,20 @@ const mockSuccess = jest.fn<(...args: unknown[]) => void>()
 const mockConfirm = jest.fn<(...args: unknown[]) => Promise<void>>()
 
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ get: mockGet, post: mockPost, patch: mockPatch, put: mockPut, delete: mockDelete }) }))
-jest.unstable_mockModule('../../output/formatter.js', () => ({ output: mockOutput, outputDetail: mockOutputDetail, getOutputFormat: () => 'json' }))
+jest.unstable_mockModule('../../output/formatter.js', () => ({ output: mockOutput, outputDetail: mockOutputDetail, getOutputFormat: mockGetOutputFormat }))
 jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { info: jest.fn(), success: mockSuccess, warn: mockWarn, error: jest.fn(), newline: jest.fn(), header: jest.fn() } }))
 jest.unstable_mockModule('../../utils/spinner.js', () => ({ withSpinner: async (_t: string, fn: () => Promise<unknown>) => fn() }))
 jest.unstable_mockModule('../../utils/prompt.js', () => ({ confirmPrompt: mockConfirm }))
 
+const { ApiRequestError } = await import('../../utils/errors.js')
 const { onCallCommand, parseStep } = await import('../on-call.js')
 const { incidentCommand } = await import('../incidents.js')
 
 type Cmd = typeof onCallCommand
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const usedBy = [{ id: id(7), name: 'Payments', skipped: [{ id: id(3), name: 'Priya' }] }, { id: id(8), name: 'Platform', skipped: [] }]
+const schedule = { id: id(1), name: 'Primary', onCallNow: null, next: null, usedBy, canCover: true }
+const settings = { severities: ['sev1'], defaultSeverities: ['sev1', 'sev2'], usesDefault: false }
 const reset = (command: Cmd) => { for (const option of command.options) command.setOptionValue(option.attributeName(), option.defaultValue); command.commands.forEach((child) => reset(child as Cmd)) }
 const run = (...args: string[]) => onCallCommand.parseAsync(['node', 'on-call', ...args])
 
@@ -30,11 +35,31 @@ describe('on-call CLI', () => {
     jest.resetAllMocks()
     reset(onCallCommand)
     reset(incidentCommand)
+    mockGetOutputFormat.mockReturnValue('json')
     mockGet.mockImplementation(async (path) => ({ data:
-      path === '/api/on-call/schedules' ? { schedules: [{ id: id(1), name: 'Primary', onCallNow: null, next: null }] }
-        : path === '/api/on-call/people' ? { people: [{ id: id(2), name: 'Sam' }, { id: id(3), name: 'Priya' }, { id: id(4), name: 'Alex' }, { id: id(5), name: 'alex' }] }
-          : path === '/api/on-call/policies' ? { policies: [{ id: id(6), name: 'Production', steps: [], services: [] }], severities: ['sev1'] }
-            : { paging: { status: 'paging', position: 2 } } }))
+      path === '/api/on-call/schedules' ? { schedules: [schedule] }
+        : path === `/api/on-call/schedules/${id(1)}` ? { schedule }
+          : path === '/api/on-call/people' ? { people: [{ id: id(2), name: 'Sam', inProject: true }, { id: id(3), name: 'Priya', inProject: false }, { id: id(4), name: 'Alex', inProject: true }, { id: id(5), name: 'alex', inProject: false }] }
+            : path === '/api/on-call/policies' ? { policies: [{ id: id(6), name: 'Production', steps: [], services: [] }] }
+              : path === '/api/on-call/settings' ? settings
+                : { paging: { status: 'paging', position: 2 } } }))
+  })
+
+  it('lists organization responders with their project access', async () => {
+    await run('people')
+    expect(mockOutput).toHaveBeenCalledWith(expect.arrayContaining([
+      { id: id(2), name: 'Sam', inProject: true },
+      { id: id(3), name: 'Priya', inProject: false },
+    ]), { columns: expect.arrayContaining([{ key: 'inProject', header: 'In project' }]) })
+  })
+
+  it.each(['table', 'json'])('shows the projects and skipped people in schedule list and get (%s)', async (format) => {
+    mockGetOutputFormat.mockReturnValue(format)
+    await run('schedule', 'list')
+    await run('schedule', 'get', id(1))
+    const expected = { ...schedule, usedBy: format === 'table' ? ['Payments (skipped: Priya)', 'Platform'] : usedBy }
+    expect(mockOutput).toHaveBeenCalledWith([expected], { columns: expect.arrayContaining([{ key: 'usedBy', header: 'Used by' }]) })
+    expect(mockOutputDetail).toHaveBeenCalledWith(expected)
   })
 
   it('creates a schedule with people by name, in the order given', async () => {
@@ -64,9 +89,9 @@ describe('on-call CLI', () => {
 
   it('adds cover in UTC and refuses an end before the start', async () => {
     mockPost.mockResolvedValueOnce({ data: { schedule: { id: id(1) } } })
-    await run('cover', 'add', 'Primary', '--person', 'Sam', '--from', '2099-01-01T09:00:00+01:00', '--until', '2099-01-02T09:00:00+01:00')
-    expect(mockPost).toHaveBeenCalledWith(`/api/on-call/schedules/${id(1)}/covers`, { userId: id(2), startsAt: '2099-01-01T08:00:00.000Z', endsAt: '2099-01-02T08:00:00.000Z' }, { retries: 0 })
-    await expect(run('cover', 'add', 'Primary', '--person', 'Sam', '--from', '2099-01-02T09:00:00Z', '--until', '2099-01-01T09:00:00Z')).rejects.toThrow('after')
+    await run('cover', 'add', 'Primary', '--person', 'Priya', '--from', '2099-01-01T09:00:00+01:00', '--until', '2099-01-02T09:00:00+01:00')
+    expect(mockPost).toHaveBeenCalledWith(`/api/on-call/schedules/${id(1)}/covers`, { userId: id(3), startsAt: '2099-01-01T08:00:00.000Z', endsAt: '2099-01-02T08:00:00.000Z' }, { retries: 0 })
+    await expect(run('cover', 'add', 'Primary', '--person', 'Priya', '--from', '2099-01-02T09:00:00Z', '--until', '2099-01-01T09:00:00Z')).rejects.toThrow('after')
   })
 
   it('reads steps, with a colon in the name', () => {
@@ -94,6 +119,18 @@ describe('on-call CLI', () => {
     expect(mockPatch).toHaveBeenLastCalledWith(`/api/on-call/policies/${id(6)}`, { wholeProject: false, serviceIds: [] })
   })
 
+  it('matches only project responders for policy steps and passing pages', async () => {
+    mockPost.mockResolvedValueOnce({ data: { policy: {} } })
+    await run('policy', 'create', '--name', 'Prod', '--step', 'person:Alex:5m')
+    expect(mockPost).toHaveBeenCalledWith('/api/on-call/policies', expect.objectContaining({
+      steps: [{ targetType: 'user', targetId: id(4), waitMinutes: 5 }],
+    }), { retries: 0 })
+    mockPost.mockClear()
+    await expect(run('policy', 'create', '--name', 'Prod', '--step', 'person:Priya:5m')).rejects.toThrow('"Priya" does not have access')
+    await expect(incidentCommand.parseAsync(['node', 'incident', 'pass', id(9), '--to', 'Priya'])).rejects.toThrow('"Priya" does not have access')
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
   it('asks before deleting', async () => {
     mockConfirm.mockRejectedValueOnce(new Error('cancelled'))
     await expect(run('policy', 'delete', 'Production')).rejects.toThrow('cancelled')
@@ -101,10 +138,39 @@ describe('on-call CLI', () => {
   })
 
   it('sets severities and refuses an unknown one', async () => {
-    mockPut.mockResolvedValueOnce({ data: { severities: ['sev1', 'sev3'] } })
+    mockPut.mockResolvedValueOnce({ data: { ...settings, severities: ['sev1', 'sev3'] } })
     await run('severities', 'SEV1,sev3')
     expect(mockPut).toHaveBeenCalledWith('/api/on-call/settings', { severities: ['sev1', 'sev3'] })
     await expect(run('severities', 'sev9')).rejects.toThrow('sev1')
+  })
+
+  it('shows the effective settings and whether the project inherits them', async () => {
+    await run('severities')
+    expect(mockGet).toHaveBeenCalledWith('/api/on-call/settings', undefined)
+    expect(mockOutputDetail).toHaveBeenCalledWith(settings)
+    expect(mockPut).not.toHaveBeenCalled()
+  })
+
+  it('resets the project to the organization default', async () => {
+    const inherited = { ...settings, severities: settings.defaultSeverities, usesDefault: true }
+    mockPut.mockResolvedValueOnce({ data: inherited })
+    await run('severities', '--default')
+    expect(mockPut).toHaveBeenCalledWith('/api/on-call/settings', { severities: null })
+    expect(mockOutputDetail).toHaveBeenCalledWith(inherited)
+  })
+
+  it('surfaces permission refusals when setting the organization default', async () => {
+    mockPut.mockRejectedValueOnce(new ApiRequestError('Only organization owners and admins can change the default severities', 403))
+    expect(mockOutputDetail).not.toHaveBeenCalled()
+    expect(mockSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [['sev1', '--default'], 'Use --default on its own'],
+  ])('refuses conflicting severity arguments %j without requests', async (args, message) => {
+    await expect(run('severities', ...args)).rejects.toThrow(message)
+    expect(mockPut).not.toHaveBeenCalled()
+    expect(mockGet).not.toHaveBeenCalled()
   })
 
   it('escalates from the step it just read, and only while someone is paged', async () => {

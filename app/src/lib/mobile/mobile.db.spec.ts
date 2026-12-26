@@ -257,7 +257,6 @@ async function addIncident(values: Partial<typeof schema.sreIncidents.$inferInse
 }
 
 async function addOnCallPolicy(targetUserId = owner) {
-  await mockDatabase.update(schema.organization).set({ onCallEnabledAt: new Date(Date.now() - 3_600_000) }).where(eq(schema.organization.id, org.id));
   const [policy] = await mockDatabase.insert(schema.escalationPolicies).values({
     organizationId: org.id, projectId: org.projectId, name: randomUUID(), repeatCount: 0,
     steps: [{ targetType: "user", targetId: targetUserId, waitMinutes: 5 }],

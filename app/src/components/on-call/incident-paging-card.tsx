@@ -5,7 +5,6 @@ import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
 
 import { inMinutes, personName } from "@/components/on-call/format";
 import { methodText, paged, PageStatus } from "@/components/on-call/page-log-panel";
-import { useShellBootstrap } from "@/components/shell-bootstrap";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
 import { Button } from "@/components/ui/button";
@@ -36,10 +35,9 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
   needsSomeone: boolean;
   canUpdate: boolean;
 }) {
-  const enabled = Boolean(useShellBootstrap()?.onCall);
   const currentUserId = useSession().data?.user?.id;
-  const { data } = useIncidentPaging(incidentId, { enabled, live: needsSomeone });
-  const paging = enabled ? data?.paging : null;
+  const { data } = useIncidentPaging(incidentId, { enabled: true, live: needsSomeone });
+  const paging = data?.paging;
   const live = needsSomeone && paging?.status === "paging";
   const people = useOnCallPeople(Boolean(live && canUpdate));
   const { save, pending } = useOnCallSave();
@@ -63,7 +61,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending || movingOn}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
-                  {(people.data?.people ?? []).map((person) => (
+                  {(people.data?.people ?? []).filter((person) => person.inProject).map((person) => (
                     <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}</DropdownMenuItem>
                   ))}
                   {!people.data && <DropdownMenuItem disabled>{people.error ? "People could not be loaded" : "Loading people..."}</DropdownMenuItem>}

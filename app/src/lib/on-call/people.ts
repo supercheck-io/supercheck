@@ -1,21 +1,45 @@
-import { and, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
-import { user, type onCallDeliveries } from "@/db/schema";
+import { member, projectMembers, projects, user, type onCallDeliveries } from "@/db/schema";
 import { usersWithPhone } from "@/lib/mobile/push-page";
-import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
+import { ORG_WIDE_ROLES, PROJECT_WRITE_ROLES } from "@/lib/sre/incident-lifecycle";
 import { db } from "@/utils/db";
 
 type Executor = Pick<typeof db, "select">;
+/** `projectIds` is null for owners and admins, who work on every project. */
+export type Responder = { id: string; name: string; email: string; projectIds: string[] | null };
 
-/** Those of `userIds` who can still act on this project's incidents and are not banned. */
-export async function pageablePeople(organizationId: string, projectId: string, userIds: string[], executor: Executor = db) {
-  if (!userIds.length) return [];
-  const members = await listAssignableUsers(organizationId, projectId, executor as typeof db, userIds);
-  if (!members.length) return [];
-  return executor
-    .select({ id: user.id, name: user.name, email: user.email })
-    .from(user)
-    .where(and(inArray(user.id, members.map((member) => member.id)), or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`)));
+/** One project, at least one of several, or null for any project of the organization. */
+export type ProjectScope = string | string[] | null;
+
+/** Whether they can be paged for it. */
+export const canRespond = ({ projectIds }: Responder, project: ProjectScope) =>
+  projectIds === null || (project === null ? projectIds.length > 0 : [project].flat().some((id) => projectIds.includes(id)));
+
+/** Everyone in the organization, or those of `userIds`, who can act on incidents somewhere and is not banned. Same roles as `listAssignableUsers`. */
+export async function listResponders(organizationId: string, userIds?: string[], executor: Executor = db): Promise<Responder[]> {
+  if (userIds && !userIds.length) return [];
+  const rows = await executor
+    .select({
+      id: user.id, name: user.name, email: user.email, role: member.role,
+      projectIds: sql<string[]>`coalesce(array_agg(${projects.id}::text) FILTER (WHERE ${projects.id} IS NOT NULL), '{}')`,
+    })
+    .from(member)
+    .innerJoin(user, eq(user.id, member.userId))
+    // lower-of-two: the organization role must also allow writes
+    .leftJoin(projectMembers, and(eq(projectMembers.userId, member.userId), inArray(projectMembers.role, PROJECT_WRITE_ROLES), inArray(member.role, PROJECT_WRITE_ROLES)))
+    .leftJoin(projects, and(eq(projects.id, projectMembers.projectId), eq(projects.organizationId, organizationId), sql`${projects.status} <> 'deleted'`))
+    .where(and(eq(member.organizationId, organizationId), userIds ? inArray(member.userId, userIds) : undefined, or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`)))
+    .groupBy(user.id, user.name, user.email, member.role)
+    .orderBy(asc(user.name));
+  return rows
+    .map(({ role, projectIds, ...person }) => ({ ...person, projectIds: ORG_WIDE_ROLES.includes(role) ? null : projectIds }))
+    .filter((person) => canRespond(person, null));
+}
+
+/** Those of `userIds` who can be paged for it. */
+export async function pageablePeople(organizationId: string, project: ProjectScope, userIds: string[], executor: Executor = db) {
+  return (await listResponders(organizationId, userIds, executor)).filter((person) => canRespond(person, project));
 }
 
 /** The person, when they can be paged for this project; else null. */

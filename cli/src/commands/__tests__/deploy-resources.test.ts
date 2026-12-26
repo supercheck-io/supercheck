@@ -22,17 +22,17 @@ const post = jest.fn(async (path: string, body?: unknown) => {
 })
 const put = jest.fn(async (path: string, body?: unknown) => { calls.push({ method: 'PUT', path, body }); return { data: {} } })
 const patch = jest.fn(async (path: string, body?: unknown) => { calls.push({ method: 'PATCH', path, body }); return { data: {} } })
-const del = jest.fn(async () => ({ data: {} }))
+const del = jest.fn<(path: string) => Promise<{ data: object }>>(async () => ({ data: {} }))
 const get = jest.fn(async (path: string) => ({ data: path === '/api/tags' ? [{ id: 'tag-smoke', name: 'smoke' }] : { components: [] } }))
 const record = jest.fn()
 
 let local: unknown[] = []
 let remote: unknown[] = []
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ post, put, patch, delete: del, get, getText: async () => ({ data: '' }) }) }))
-jest.unstable_mockModule('../../config/loader.js', () => ({ loadConfig: async () => ({ config: {} }) }))
+jest.unstable_mockModule('../../config/loader.js', () => ({ loadConfig: async () => ({ config: { onCallSchedules: local.some((item) => (item as { type: string }).type === 'onCallSchedule') ? [] : undefined } }) }))
 jest.unstable_mockModule('../../utils/resources.js', () => ({
   buildLocalResources: () => local,
-  fetchRemoteResources: async () => remote,
+  fetchRemoteResources: async (_client: unknown, kinds: { onCallSchedules?: boolean }) => remote.filter((item) => (item as { type: string }).type !== 'onCallSchedule' || kinds.onCallSchedules),
   getApiEndpoint: (type: string) => ({ requirement: '/api/requirements', statusPage: '/api/status-pages', monitor: '/api/monitors', test: '/api/tests', onCallSchedule: '/api/on-call/schedules', escalationPolicy: '/api/on-call/policies' })[type],
 }))
 jest.unstable_mockModule('../../utils/validation.js', () => ({
@@ -61,13 +61,16 @@ jest.unstable_mockModule('../../utils/managed.js', () => ({
 const { deployCommand, preflightDeploy } = await import('../deploy.js')
 const { ApiRequestError } = await import('../../utils/errors.js')
 const { OLD_SERVER_STATUS_PAGE_MESSAGE } = await import('../../utils/status-pages.js')
+const { diffCommand } = await import('../diff.js')
+const { setOutputFormat } = await import('../../output/formatter.js')
 const { logger } = await import('../../utils/logger.js')
 
 beforeEach(() => {
   calls.length = 0
   remote = []
   tagPostError = undefined
-  post.mockClear(); put.mockClear(); record.mockClear(); (logger.error as jest.Mock).mockClear()
+  jest.clearAllMocks()
+  setOutputFormat('table')
   deployCommand.setOptionValue('delete', false); deployCommand.setOptionValue('dryRun', false); deployCommand.setOptionValue('force', false)
 })
 
@@ -119,11 +122,71 @@ describe('deploy requirements and status pages', () => {
     expect(calls).toEqual([{ method: 'PATCH', path: `/api/on-call/schedules/${S1}`, body: schedule }])
   })
 
-  it('stops before any write while on-call is switched off', async () => {
+  it('stops before any write on a server without on-call', async () => {
     local = [{ type: 'tag', name: 'new', definition: { name: 'new' } }, { type: 'onCallSchedule', name: 'Primary', definition: schedule }]
     get.mockRejectedValueOnce(new ApiRequestError('Not found', 404))
-    await expect(deployCommand.parseAsync(['node', 'deploy', '--force'])).rejects.toThrow('On-call is not switched on')
+    await expect(deployCommand.parseAsync(['node', 'deploy', '--force'])).rejects.toThrow('does not support on-call')
     expect(calls).toEqual([])
+  })
+
+  it('deploys an unchanged schedule without a write or a capability probe', async () => {
+    local = [{ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } }]
+    remote = [{ id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule } }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    expect(calls).toEqual([])
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it.each(['create', 'update'])('reports a forbidden schedule %s and still reports other writes', async (action) => {
+    const denied = new ApiRequestError('Forbidden', 403)
+    local = [{ type: 'escalationPolicy', name: 'Production', definition: { ...policy, steps: [policy.steps[1]] } }]
+    if (action === 'create') {
+      local.push({ type: 'onCallSchedule', name: 'Primary', definition: schedule })
+      post.mockRejectedValueOnce(denied)
+    } else {
+      local.push({ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } })
+      remote = [{ id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule, handoffTime: '10:00' } }]
+      patch.mockRejectedValueOnce(denied)
+    }
+    setOutputFormat('json')
+    await expect(deployCommand.parseAsync(['node', 'deploy', '--force'])).rejects.toThrow('1 succeeded, 1 failed')
+    const [report] = jest.mocked(logger.output).mock.calls.at(-1)!
+    expect(JSON.parse(report)).toMatchObject({
+      status: 'partial', skipped: 0,
+      results: expect.arrayContaining([
+        expect.objectContaining({ name: 'Primary', action, success: false, error: `An organization owner or admin must ${action} schedule "Primary".` }),
+        expect.objectContaining({ name: 'Production', success: true }),
+      ]),
+    })
+  })
+
+  it('keeps every remote organization schedule, with one warning, and prunes project policies', async () => {
+    local = [{ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } }]
+    remote = [
+      { id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule } },
+      { id: M1, type: 'onCallSchedule', name: 'Other', raw: { ...schedule, name: 'Other' } },
+      { id: T1, type: 'escalationPolicy', name: 'Production', raw: policy },
+    ]
+    await deployCommand.parseAsync(['node', 'deploy', '--force', '--delete'])
+    expect(del.mock.calls).toEqual([[`/api/on-call/policies/${T1}`]])
+    expect(jest.mocked(logger.warn).mock.calls.filter(([message]) => message.includes('Keeping on-call schedules'))).toHaveLength(1)
+  })
+
+  it('omits shared schedules from the diff deletion plan', async () => {
+    local = [{ id: S1, type: 'onCallSchedule', name: 'Primary', definition: { id: S1, ...schedule } }]
+    remote = [
+      { id: S1, type: 'onCallSchedule', name: 'Primary', raw: { id: S1, ...schedule } },
+      { id: M1, type: 'onCallSchedule', name: 'Other', raw: { ...schedule, name: 'Other' } },
+      { id: T1, type: 'escalationPolicy', name: 'Production', raw: policy },
+    ]
+    setOutputFormat('json')
+    await diffCommand.parseAsync(['node', 'diff', '--delete'])
+    const [report] = jest.mocked(logger.output).mock.calls.at(-1)!
+    expect(JSON.parse(report).changes).toEqual([
+      expect.objectContaining({ type: 'onCallSchedule', action: 'no-change', name: 'Primary' }),
+      expect.objectContaining({ type: 'escalationPolicy', action: 'delete' }),
+    ])
+    expect(del).not.toHaveBeenCalled()
   })
 
   it('sends the agent type for an agent test instead of browser', async () => {

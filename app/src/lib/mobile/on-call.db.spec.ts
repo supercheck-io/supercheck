@@ -71,10 +71,9 @@ beforeEach(async () => {
   await client`TRUNCATE organization, "user", verification CASCADE`;
 });
 
-async function addOrg(name: string, enabled = true) {
+async function addOrg(name: string) {
   const id = randomUUID();
-  if (enabled) await client`INSERT INTO organization (id, name, slug, created_at, on_call_enabled_at) VALUES (${id}, ${name}, ${id}, now(), now() - interval '1 hour')`;
-  else await client`INSERT INTO organization (id, name, slug, created_at, on_call_enabled_at) VALUES (${id}, ${name}, ${id}, now(), NULL)`;
+  await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${id}, ${name}, ${id}, now())`;
   return id;
 }
 
@@ -94,13 +93,20 @@ async function addUser(name: string, orgId: string | null, orgRole: string | nul
   return id;
 }
 
-async function addSchedule(organizationId: string, projectId: string, name: string, memberIds: string[], anchorDate = new Date().toISOString().slice(0, 10)) {
+async function addSchedule(organizationId: string, name: string, memberIds: string[], anchorDate = new Date().toISOString().slice(0, 10)) {
   const id = randomUUID();
-  await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at)
-    VALUES (${id}, ${organizationId}, ${projectId}, ${name}, 'UTC', 'daily', '00:00', ${anchorDate}, now() + interval '1 day')`;
+  await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at)
+    VALUES (${id}, ${organizationId}, ${name}, 'UTC', 'daily', '00:00', ${anchorDate}, now() + interval '1 day')`;
   for (const [position, userId] of memberIds.entries()) {
     await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${id}, ${userId}, ${position})`;
   }
+  return id;
+}
+
+async function addPolicy(organizationId: string, projectId: string, scheduleId: string) {
+  const id = randomUUID();
+  await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count)
+    VALUES (${id}, ${organizationId}, ${projectId}, ${id}, ${JSON.stringify([{ targetType: "schedule", targetId: scheduleId, waitMinutes: 5 }])}::text::jsonb, 0)`;
   return id;
 }
 
@@ -158,8 +164,10 @@ describe("getMobileOnCall", () => {
     const priya = await addUser("Priya", org, "project_editor", { [two]: "project_editor" });
     const anchor = new Date().toISOString().slice(0, 10);
     const todayStart = new Date(Date.parse(`${anchor}T00:00:00.000Z`));
-    const alone = await addSchedule(org, one, "Alone", [me], anchor);
-    const joined = await addSchedule(org, two, "Joined", [me, sam, priya], anchor);
+    const alone = await addSchedule(org, "Alone", [me], anchor);
+    const joined = await addSchedule(org, "Joined", [me, sam, priya], anchor);
+    await addPolicy(org, one, alone);
+    await addPolicy(org, two, joined);
     // Maya covers Sam's day tomorrow, continuing today's shift; the day after is Priya.
     await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at, created_by_user_id)
       VALUES (${randomUUID()}, ${joined}, ${me}, ${iso(new Date(todayStart.getTime() + DAY))}::timestamptz, ${iso(new Date(todayStart.getTime() + 2 * DAY))}::timestamptz, ${sam})`;
@@ -191,9 +199,12 @@ describe("getMobileOnCall", () => {
     const otherProject = await addProject(otherOrg, "Theirs");
     const me = await addUser("Maya", org, "project_editor", { [mineProject]: "project_editor" });
     // Leftover rows on a project and an organization the person cannot reach any more.
-    const accessible = await addSchedule(org, mineProject, "Mine", [me]);
-    const lostSchedule = await addSchedule(org, lostProject, "Lost", [me]);
-    const otherSchedule = await addSchedule(otherOrg, otherProject, "Theirs", [me]);
+    const accessible = await addSchedule(org, "Mine", [me]);
+    const lostSchedule = await addSchedule(org, "Lost", [me]);
+    const otherSchedule = await addSchedule(otherOrg, "Theirs", [me]);
+    await addPolicy(org, mineProject, accessible);
+    await addPolicy(org, lostProject, lostSchedule);
+    await addPolicy(otherOrg, otherProject, otherSchedule);
     const accessibleIncident = await addWaiting(org, mineProject, me, "Accessible incident");
     const lostIncident = await addWaiting(org, lostProject, me, "Lost incident");
     const otherIncident = await addWaiting(otherOrg, otherProject, me, "Other org incident");
@@ -206,13 +217,49 @@ describe("getMobileOnCall", () => {
     expect(await client`SELECT 1 FROM on_call_deliveries WHERE user_id = ${me}`).toHaveLength(3);
   });
 
-  it("returns nothing while on-call is switched off for the organization", async () => {
-    const org = await addOrg("Acme", false);
+  it("does not return a schedule no escalation policy uses", async () => {
+    const org = await addOrg("Acme");
     const project = await addProject(org, "P");
     const me = await addUser("Maya", org, "org_owner", { [project]: "project_admin" });
-    await addSchedule(org, project, "S", [me]);
-    await addWaiting(org, project, me, "Waiting");
-    expect(await getMobileOnCall(me)).toEqual({ waiting: [], schedules: [] });
+    await addSchedule(org, "Unused", [me]);
+    expect((await getMobileOnCall(me)).schedules).toEqual([]);
+  });
+
+  it("returns a schedule used by two projects once", async () => {
+    const org = await addOrg("Acme");
+    const one = await addProject(org, "One");
+    const two = await addProject(org, "Two");
+    const me = await addUser("Maya", org, "org_owner", { [one]: "project_admin", [two]: "project_admin" });
+    const shared = await addSchedule(org, "Shared", [me]);
+    await addPolicy(org, one, shared);
+    await addPolicy(org, two, shared);
+    const result = await getMobileOnCall(me);
+    expect(result.schedules).toHaveLength(1);
+    expect(result.schedules[0]).toMatchObject({ id: shared, project: { id: one, name: "One" }, canCover: true });
+  });
+
+  it("opens a schedule through a project where the person can update incidents", async () => {
+    const org = await addOrg("Acme");
+    const viewerProject = await addProject(org, "Alpha");
+    const editorProject = await addProject(org, "Beta");
+    const me = await addUser("Maya", org, "project_editor", { [viewerProject]: "project_viewer", [editorProject]: "project_editor" });
+    const shared = await addSchedule(org, "Shared", [me]);
+    await addPolicy(org, viewerProject, shared);
+    await addPolicy(org, editorProject, shared);
+    const result = await getMobileOnCall(me);
+    expect(result.schedules).toHaveLength(1);
+    expect(result.schedules[0]).toMatchObject({ id: shared, project: { id: editorProject, name: "Beta" }, canCover: true });
+  });
+
+  it("returns no shifts and no cover for a viewer in the only using project", async () => {
+    const org = await addOrg("Acme");
+    const project = await addProject(org, "P");
+    const me = await addUser("Maya", org, "project_viewer", { [project]: "project_viewer" });
+    const schedule = await addSchedule(org, "Solo", [me]);
+    await addPolicy(org, project, schedule);
+    const result = await getMobileOnCall(me);
+    expect(result.schedules).toHaveLength(1);
+    expect(result.schedules[0]).toMatchObject({ id: schedule, project: { id: project, name: "P" }, canCover: false, mine: [] });
   });
 });
 

@@ -18,6 +18,7 @@ import { unsupportedField } from '../utils/unsupported.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { compactLocationConfig } from '../utils/location-config.js'
+import type { SupercheckConfig } from '../config/schema.js'
 import { escalationPolicyToDefinition, fetchAllPages, fetchEscalationPolicies, fetchOnCallSchedules, fetchRemoteRequirements, fetchStatusPagesWithComponents, onCallScheduleToDefinition, type RemoteEscalationPolicy, type RemoteOnCallSchedule, type RemoteRequirement } from '../utils/resources.js'
 import { statusPageToDefinition } from '../utils/status-pages.js'
 import { detectPackageManager, ensurePackageJson, installDependencies } from '../utils/package-manager.js'
@@ -310,15 +311,15 @@ async function fetchStatusPages(client: ApiClient): Promise<RemoteStatusPage[]> 
   }
 }
 
-/** Nothing while the beta is off, or for a role that cannot see incidents, unless the config declares on-call. */
-async function fetchOnCall(client: ApiClient, configured: boolean): Promise<{ schedules: RemoteOnCallSchedule[]; policies: RemoteEscalationPolicy[] }> {
+/** Nothing on a server without on-call, or for a role that cannot see incidents, unless the config declares on-call. */
+async function fetchOnCall(client: ApiClient, config?: SupercheckConfig): Promise<{ schedules: RemoteOnCallSchedule[]; policies: RemoteEscalationPolicy[] }> {
   try {
     const [schedules, policies] = await Promise.all([fetchOnCallSchedules(client), fetchEscalationPolicies(client)])
     return { schedules, policies }
   } catch (err) {
     if (!(err instanceof ApiRequestError && (err.statusCode === 404 || err.statusCode === 403))) throw err
-    // Treating it as "no on-call" would drop the configured schedules and policies from the rewritten config.
-    if (configured) throw new CLIError('On-call could not be read, but supercheck.config.ts declares it. Check that on-call is switched on for this organization and your role can see incidents, or use --tests-only. No files were written.', ExitCode.ApiError)
+    // Treating it as "no on-call" could drop the configured policies from the rewritten config.
+    if (config?.onCallSchedules?.length || config?.escalationPolicies?.length) throw new CLIError('On-call could not be read, but supercheck.config.ts declares it. Check that the server is up to date and your role can see incidents, or use --tests-only. No files were written.', ExitCode.ApiError)
     return { schedules: [], policies: [] }
   }
 }
@@ -1021,7 +1022,7 @@ export const pullCommand = new Command('pull')
           options.testsOnly ? Promise.resolve([]) : fetchNotificationProviders(client),
           options.testsOnly ? Promise.resolve([]) : fetchStatusPages(client),
           options.testsOnly ? Promise.resolve([]) : fetchRequirements(client, existing?.config?.requirements !== undefined),
-          options.testsOnly ? Promise.resolve({ schedules: [], policies: [] }) : fetchOnCall(client, Boolean(existing?.config?.onCallSchedules?.length || existing?.config?.escalationPolicies?.length)),
+          options.testsOnly ? Promise.resolve({ schedules: [], policies: [] }) : fetchOnCall(client, existing?.config),
         ])
         return results as [RemoteContext, RemoteTest[], RemoteMonitor[], RemoteJob[], RemoteVariable[], RemoteTag[], RemoteNotificationProvider[], RemoteStatusPage[], RemoteRequirement[], Awaited<ReturnType<typeof fetchOnCall>>]
       },
@@ -1030,8 +1031,21 @@ export const pullCommand = new Command('pull')
 
     const managedPaths = new Map<string, string>()
     const obsoletePaths = new Map<string, string>()
+    const configuredSchedules = existing?.config.onCallSchedules ?? []
+    const scheduleIds = new Set(onCall.policies.flatMap((policy) => policy.steps.filter((step) => step.targetType === 'schedule').map((step) => step.targetId)))
+    let localSchedules = configuredSchedules
     if (existing) {
       const state = managedState(client, context, existing.configPath)
+      const managedSchedules = state.apply(configuredSchedules.map((schedule) => ({
+        type: 'onCallSchedule', id: schedule.id, name: schedule.name, definition: schedule,
+      })))
+      const remoteIds = new Set(onCall.schedules.map((schedule) => schedule.id))
+      localSchedules = configuredSchedules.filter((_, index) => {
+        const id = managedSchedules[index]?.id
+        if (!id || !remoteIds.has(id)) return true
+        scheduleIds.add(id)
+        return false
+      })
       for (const file of discoverFiles(cwd, testPatterns(existing.config))) {
         const name = file.relativePath.replace(/^_supercheck_\//, '')
         try {
@@ -1044,6 +1058,7 @@ export const pullCommand = new Command('pull')
         }
       }
     }
+    onCall.schedules = onCall.schedules.filter((schedule) => scheduleIds.has(schedule.id))
     for (const test of tests) {
       if (managedPaths.has(test.id)) continue
       const type = mapTestType(test.type)
@@ -1368,7 +1383,10 @@ export const pullCommand = new Command('pull')
         notificationProviders: notificationProviderDefs,
         statusPages: statusPageDefs,
         requirements: requirementDefs,
-        onCallSchedules: onCall.schedules.map(onCallScheduleToDefinition),
+        onCallSchedules: [
+          ...onCall.schedules.map(onCallScheduleToDefinition),
+          ...localSchedules,
+        ],
         escalationPolicies: onCall.policies.map(escalationPolicyToDefinition),
         tests: existing?.config.tests,
       })

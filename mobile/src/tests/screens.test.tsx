@@ -471,10 +471,11 @@ describe("On-call on the phone", () => {
     const data = scheduleData();
     serve(ALL, {
       "/api/mobile/on-call": { waiting: [], schedules: [data] },
-      "/api/on-call/people": { people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }] },
+      "/api/on-call/people": { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }, { id: "out", name: "Out", inProject: false }] },
     });
     await show(<OnCallScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Hand over" }));
+    expect(screen.queryByRole("button", { name: "Out" })).toBeNull();
     await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Hand over to Sam" }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -494,7 +495,7 @@ describe("On-call on the phone", () => {
     serve(ALL, {
       "/api/on-call/schedules/s1": { schedule },
       "/api/on-call/schedules/s1/calendar*": calendar,
-      "/api/on-call/people": { people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }] },
+      "/api/on-call/people": { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }] },
     });
     await show(<ScheduleScreen />);
     const dayLabel = new RegExp(tomorrow.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }));
@@ -575,7 +576,7 @@ describe("On-call on the phone", () => {
     const paging: { paging: Paging } = {
       paging: { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: nextAt, type: "schedule", name: "Sam" } },
     };
-    const people = { people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }] };
+    const people = { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }, { id: "out", name: "Out", inProject: false }] };
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paging, "/api/on-call/people": people });
     const view = await show(<IncidentScreen />);
     expect(await screen.findByText(/Alerting you\. Sam is next in \d+ min\./)).toBeTruthy();
@@ -587,6 +588,7 @@ describe("On-call on the phone", () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paging, "/api/on-call/people": people });
     const second = await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(screen.queryByRole("button", { name: "Out" })).toBeNull();
     await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/paging", body: { action: "pass", userId: "sam" } }]));
     await second.unmount();

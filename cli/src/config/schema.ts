@@ -248,7 +248,7 @@ export const requirementDefinitionSchema = z.object({
   tests: z.array(z.string()).max(100).optional(),
 }).strict()
 
-// --- On-call (beta) ---
+// --- On-call ---
 
 const idSchema = z.string().guid().toLowerCase()
 const allDifferent = (ids: string[]) => new Set(ids).size === ids.length

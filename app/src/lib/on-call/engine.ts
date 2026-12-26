@@ -6,7 +6,7 @@
  */
 import { and, desc, eq, gt, gte, ne, sql, type SQL } from "drizzle-orm";
 
-import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -17,9 +17,10 @@ import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
-import { messagesTo, pageablePerson } from "./people";
+import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
+import { projectsUsing } from "./schedule-use";
 import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stepStillRuns, stillNeeded } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
@@ -169,17 +170,23 @@ async function takeStep(skip: string[]): Promise<boolean> {
 async function announceShift(): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [schedule] = await tx
-      .select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId, projectId: onCallSchedules.projectId, announced: onCallSchedules.announcedUserId })
+      .select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId, announced: onCallSchedules.announcedUserId })
       .from(onCallSchedules)
       .innerJoin(organization, eq(organization.id, onCallSchedules.organizationId))
-      .innerJoin(projects, and(eq(projects.id, onCallSchedules.projectId), ne(projects.status, "deleted")))
-      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, notInPendingOrganization(organization.id)))
+      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, notInPendingOrganization(organization.id)))
       .orderBy(onCallSchedules.nextCheckAt)
       .limit(1)
       .for("update", { of: onCallSchedules, skipLocked: true });
     if (!schedule) return false;
     const now = new Date();
-    const rotation = await loadRotation(schedule, schedule.id, now, tx);
+    const usedBy = await projectsUsing(schedule.organizationId, [schedule.id], tx);
+    // Being on call means nothing until a policy pages the schedule. Whoever it is then is told.
+    if (!usedBy.length) {
+      await tx.update(onCallSchedules).set({ announcedUserId: null, nextCheckAt: sql`now() + interval '1 hour'` }).where(eq(onCallSchedules.id, schedule.id));
+      return true;
+    }
+    // Who is really paged: people without access to any of these projects are passed over.
+    const rotation = await loadRotation({ organizationId: schedule.organizationId, projectId: usedBy.map((project) => project.id) }, schedule.id, now, tx);
     const shift = rotation && onCallAt(rotation, now);
     // Someone else just handed them this shift: they must hear it, whatever they were told before.
     const [handedOver] = shift?.coverId
@@ -196,7 +203,10 @@ async function announceShift(): Promise<boolean> {
         if (other && (!since || other.at > since)) since = other.at;
       }
       const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;
-      if (!told) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: schedule.projectId, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
+      if (told) return;
+      const [person] = await listResponders(schedule.organizationId, [userId], tx);
+      const project = person && usedBy.find((p) => canRespond(person, p.id));
+      if (project) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
     };
     if (shift && shift.userId !== schedule.announced) await tell("shift", shift.userId, shift.endsAt, 1, handedOver?.at);
     const next = rotation && shiftsBetween(rotation, shift?.endsAt ?? now, new Date(now.getTime() + DAY_MS)).find((s) => s.userId !== shift?.userId);
@@ -208,12 +218,12 @@ async function announceShift(): Promise<boolean> {
   });
 }
 
-/** Drops messages nobody needs any more: acknowledged, resolved, reopened, the beta switched off, or the project deleted. */
+/** Drops messages nobody needs any more: acknowledged, resolved, reopened, or the project deleted. */
 async function cancelStale() {
   await db.execute(sql`
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
-      AND (org.on_call_enabled_at IS NULL OR NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)})
+      AND (NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)})
         OR (d.method = 'push' AND d.kind = 'page' AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = d.run_id AND ${stepStillRuns})))`);
 }
 
@@ -380,10 +390,9 @@ let stopping = false;
 
 /** One pass: open, end and advance runs, announce shifts, then send. `beforeSending`: from here on another pass may start. */
 export async function onCallTick(beforeSending?: () => void): Promise<void> {
-  const [enabled] = await db.execute(sql`SELECT 1 FROM organization WHERE on_call_enabled_at IS NOT NULL LIMIT 1`);
   const errors: unknown[] = [];
   const guarded = async (work: () => Promise<unknown>) => { try { return await work(); } catch (error) { errors.push(error); return false; } };
-  if (enabled) await guarded(openRuns);
+  await guarded(openRuns);
   await guarded(endRuns);
   const taken: string[] = [];
   // A run that keeps failing is skipped for the rest of the tick, so it cannot block the others.

@@ -33,7 +33,6 @@ export async function GET(request: NextRequest) {
         createdAt: organization.createdAt,
         deletionRequestedAt: organization.deletionRequestedAt,
         deletionPurgeAfter: organization.deletionPurgeAfter,
-        onCallEnabledAt: organization.onCallEnabledAt,
         metadata: organization.metadata,
       })
       .from(organization)

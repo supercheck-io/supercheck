@@ -10,7 +10,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
-- **On-call (beta).** Schedules with a calendar, cover and escalation policies page a schedule, person or notification channel in order when an unacknowledged incident needs someone, with a paging card on the incident and a page log. It also adds `supercheck on-call` commands and MCP on-call tools. On-call is a beta that Supercheck switches on for your organization; contact support to enable it.
+- **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. On-call is available in the app, the `supercheck on-call` commands and MCP.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can opt out of setup reminders and tips.
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
 - **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.

@@ -1,9 +1,10 @@
 /** On-call as the app shows it: one person, over all their projects. */
-import { and, desc, eq, exists, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules, organization, projects, sreIncidents } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { listSchedules, type ShiftView } from "@/lib/on-call/manage";
+import { projectsUsing } from "@/lib/on-call/schedule-use";
 import { runStillNeeded } from "@/lib/on-call/still-needed";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
 import { db } from "@/utils/db";
@@ -30,9 +31,9 @@ export function myShifts(shifts: ShiftView[], userId: string, now = new Date()):
 
 export async function getMobileOnCall(userId: string, now = new Date()) {
   const [onSchedules, asked] = await Promise.all([
-    db.selectDistinct({ projectId: onCallSchedules.projectId })
+    db.select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId })
       .from(onCallSchedules)
-      .innerJoin(organization, and(eq(organization.id, onCallSchedules.organizationId), isNotNull(organization.onCallEnabledAt), notInPendingOrganization(organization.id)))
+      .innerJoin(organization, and(eq(organization.id, onCallSchedules.organizationId), notInPendingOrganization(organization.id)))
       .where(or(
         exists(db.select({ one: sql`1` }).from(onCallScheduleMembers).where(and(eq(onCallScheduleMembers.scheduleId, onCallSchedules.id), eq(onCallScheduleMembers.userId, userId)))),
         exists(db.select({ one: sql`1` }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, onCallSchedules.id), eq(onCallOverrides.userId, userId), gt(onCallOverrides.endsAt, now)))),
@@ -48,25 +49,34 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
       .limit(50),
   ]);
 
+  // A schedule pages nobody until a policy of some project uses it.
+  const organizationIds = [...new Set(onSchedules.map((row) => row.organizationId))];
+  const uses = await Promise.all(organizationIds.map((id) => projectsUsing(id, onSchedules.filter((row) => row.organizationId === id).map((row) => row.id))));
+
   // Someone may have left a project they were on call for, so access is checked again for each.
-  const projectIds = [...new Set([...onSchedules.map((row) => row.projectId), ...asked.map((row) => row.project.id)])];
+  const projectIds = [...new Set([...uses.flat().map((row) => row.id), ...asked.map((row) => row.project.id)])];
   const contexts = new Map(
     (await Promise.all(projectIds.map((id) => resolveProjectPermissionContext(userId, id, { requireMembership: true }))))
       .flatMap((context) => (context && !context.orgPendingDeletion && checkPermissionWithContext("sre_incident", "view", context) ? [[context.project.id, context] as const] : [])),
   );
-  const names = new Map((contexts.size ? await db.select({ id: projects.id, name: projects.name }).from(projects).where(inArray(projects.id, [...contexts.keys()])) : []).map((row) => [row.id, row.name]));
 
-  const schedules = await Promise.all(onSchedules.map(async ({ projectId }) => {
-    const context = contexts.get(projectId);
-    if (!context) return [];
-    const result = await listSchedules(context, true);
-    if (!result.ok) return [];
-    return result.schedules.map(({ id, name, timezone, onCallNow, next, shifts }) => ({
-      id, name, timezone, onCallNow, next,
-      project: { id: projectId, name: names.get(projectId) ?? "" },
-      canCover: checkPermissionWithContext("sre_incident", "update", context),
-      mine: myShifts(shifts ?? [], userId, now),
-    }));
+  const schedules = await Promise.all(uses.map(async (rows) => {
+    const mine = [...new Set(rows.map((row) => row.id))].flatMap((id) => contexts.get(id) ?? []);
+    const result = mine[0] && (await listSchedules(mine[0], true));
+    if (!result?.ok) return [];
+    return result.schedules.flatMap(({ id, name, timezone, onCallNow, next, shifts, usedBy }) => {
+      // The phone opens a schedule through one project: one where they can also change cover, when there is one.
+      const through = mine.filter((context) => usedBy.some((project) => project.id === context.project.id));
+      const context = through.find((c) => checkPermissionWithContext("sre_incident", "update", c)) ?? through[0];
+      if (!context) return [];
+      const paged = usedBy.some((project) => !project.skipped.some((person) => person.id === userId));
+      return [{
+        id, name, timezone, onCallNow, next,
+        project: { id: context.project.id, name: usedBy.find((project) => project.id === context.project.id)!.name },
+        canCover: checkPermissionWithContext("sre_incident", "update", context),
+        mine: paged ? myShifts(shifts ?? [], userId, now) : [],
+      }];
+    });
   }));
   return { waiting: asked.filter((row) => contexts.has(row.project.id)).map(({ createdAt: _createdAt, ...row }) => row), schedules: schedules.flat() };
 }

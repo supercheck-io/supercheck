@@ -59,8 +59,6 @@ export interface OrganizationWithRole {
   hasSubscribed?: boolean;
   /** Set when the organization is pending deletion (read-only). */
   deletionRequestedAt?: Date | null;
-  /** Set while the on-call beta is on. */
-  onCallEnabledAt?: Date | null;
 }
 
 export interface ProjectWithRole {
@@ -250,7 +248,6 @@ async function loadUserOrganizations(
         subscriptionEndsAt: organization.subscriptionEndsAt,
         subscriptionId: organization.subscriptionId,
         deletionRequestedAt: organization.deletionRequestedAt,
-        onCallEnabledAt: organization.onCallEnabledAt,
       })
       .from(organization)
       .innerJoin(member, eq(member.organizationId, organization.id))
@@ -271,7 +268,6 @@ async function loadUserOrganizations(
       subscriptionEndsAt: org.subscriptionEndsAt,
       hasSubscribed: !!org.subscriptionId,
       deletionRequestedAt: org.deletionRequestedAt,
-      onCallEnabledAt: org.onCallEnabledAt,
     }));
   } catch (error) {
     // DYNAMIC_SERVER_USAGE errors are expected during Next.js static generation

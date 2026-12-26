@@ -158,7 +158,7 @@ beforeEach(async () => {
   mockProvider.mockReset().mockResolvedValue(true);
   await client`TRUNCATE TABLE on_call_deliveries, on_call_runs, on_call_schedules, escalation_policies, notification_policies, sre_incidents,
     maintenance_windows, sre_alert_events, sre_incident_alerts, mobile_alerts, mobile_deliveries, mobile_devices, session CASCADE`;
-  await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour', deletion_requested_at = NULL WHERE id = ${org}`;
+  await client`UPDATE organization SET deletion_requested_at = NULL WHERE id = ${org}`;
   await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
   await client`UPDATE "user" SET banned = false, ban_expires = NULL`;
 });
@@ -525,11 +525,13 @@ describe("shift notices and tests", () => {
   async function schedule(memberIds: string[]) {
     const id = randomUUID();
     const today = new Date().toISOString().slice(0, 10);
-    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date)
-      VALUES (${id}, ${org}, ${project}, ${id}, 'UTC', 'daily', '00:00', ${today})`;
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date)
+      VALUES (${id}, ${org}, ${id}, 'UTC', 'daily', '00:00', ${today})`;
     for (const [position, userId] of memberIds.entries()) {
       await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${id}, ${userId}, ${position})`;
     }
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count)
+      VALUES (${randomUUID()}, ${org}, ${project}, ${id}, ${JSON.stringify([{ targetType: "schedule", targetId: id, waitMinutes: 5 }])}::text::jsonb, 0)`;
     return id;
   }
 

@@ -6,9 +6,14 @@ icon: PhoneCall
 
 On-call pages people when an open incident needs someone. A schedule says who is on call in turn. An escalation policy says who is paged first and who is next when nobody acknowledges.
 
-<Callout type="info">
-On-call is a beta that Supercheck switches on for your organization. Contact support to turn it on. Until then, **On-call** is not in the sidebar and the on-call API returns 404.
-</Callout>
+## Who can do what
+
+| Who | Can |
+|---|---|
+| Organization owners and admins | Create, edit and delete schedules, and set the default severities to page people |
+| Project admins | Manage the project's escalation policies and choose the severities that page people in it |
+| Project editors and above | Add and remove cover on schedules the project uses |
+| Anyone who can work on incidents in at least one project | Be on a schedule |
 
 ## Set up on-call
 
@@ -16,7 +21,7 @@ On-call is a beta that Supercheck switches on for your organization. Contact sup
 <Step>
 ### Create a schedule
 
-Open **Respond → On-call → Schedules** and select **New schedule**. Enter a name, choose **Every week** or **Every day**, set the handoff day (weekly only), time and time zone, and add the people in order. Anyone who can work on this project's incidents can be on call. The person on call is told when their shift starts.
+Open **Respond → On-call → Schedules** and select **New schedule**. Enter a name, choose **Every week** or **Every day**, set the handoff day (weekly only), time and time zone, and add the people in order. Anyone who can work on incidents in at least one project can be on call. Schedules belong to your organization, so every project can use the same schedule. Once an escalation policy uses a schedule, the person on call is told when their shift starts.
 </Step>
 <Step>
 ### Create an escalation policy
@@ -26,21 +31,21 @@ Open **Escalation policies** and select **New policy**. Add 1 to 5 steps. Each s
 <Step>
 ### Link it and choose severities
 
-In **Used for**, pick **Whole project**, one or more services, or both. A service's own policy is used before the project's, and only incidents that open after linking are paged. On **Escalation policies**, use **Page for** to choose which severities page people. SEV1 and SEV2 are on by default and at least one severity must stay on.
+In **Used for**, pick **Whole project**, one or more services, or both. A service's own policy is used before the project's, and only incidents that open after linking are paged. On **Escalation policies**, use **Page for** to use the **Organization default** or **Choose for this project**. At least one severity must stay on. Organization owners and admins set the default under **Organization → On-call**; SEV1 and SEV2 are on at first. Adding a severity also pages open unacknowledged incidents of that severity from the last 2 days.
 </Step>
 </Steps>
 
 ## Schedules and cover
 
-The schedules list shows who is on call now, until when and who is next. Open a schedule to see its cover, a calendar and the next 30 days of shifts in your time zone. The calendar shows a month, or two weeks on a phone. Select a day for the exact times and to add or remove cover. A dashed bar means nobody is on call. A schedule used by an escalation policy cannot be deleted.
+Schedules are shared by every project in your organization. The schedules list shows each schedule's **Used by** projects (or **Not used**), who is on call now, until when and who is next. Open a schedule to see its cover, a calendar and the next 30 days of shifts in your time zone. The calendar shows a month, or two weeks on a phone. Select a day for the exact times and to add or remove cover. A dashed bar means nobody is on call. A schedule used by any project's escalation policy cannot be deleted.
 
-If someone on a schedule can no longer work on this project's incidents, the schedule is marked **Needs a change** and the next person in the order takes their turn. Edit the schedule to replace them.
+If someone on a schedule can no longer work on incidents in a project that uses it, the schedule is marked **Needs a change** and warns that they cannot work on incidents in that project; that project's pages go to the next person in their turn. Someone who can no longer work on incidents in any project is listed as unavailable. Edit the schedule to replace them.
 
-To put someone else on call instead of the rotation, select **Add cover** on the schedule. Pick the person and the **From** and **Until** times in the schedule's time zone. The end must be in the future and cover can last at most a year. Where covers overlap, the newest one wins. Select the **X** beside a cover to remove it.
+To put someone else on call instead of the rotation, select **Add cover** on the schedule. Pick the person and the **From** and **Until** times in the schedule's time zone. The end must be in the future and cover can last at most a year. Where covers overlap, the newest one wins. Select the **X** beside a cover to remove it. Owners and admins can change cover on any schedule and pick anyone who can work on incidents in at least one project; project editors and above can change cover on a schedule their project uses and pick people who can work on that project's incidents.
 
 ## What happens when an incident opens
 
-An incident is paged when it is open, unacknowledged, has a severity selected in **Page for**, and its service or project uses an escalation policy. Only incidents opened or reopened in the last 2 days start paging. Paging stops when someone acknowledges or resolves the incident. If a step's person or channel is deleted or cannot be paged, Supercheck moves to the next step. If someone in a schedule loses access to the project, the next person in that schedule takes their turn. Paging waits while the incident is inside a [maintenance window](/docs/app/monitor#maintenance-windows), or while every check behind it is paused or disabled.
+An incident is paged when it is open, unacknowledged, has a severity selected in **Page for**, and its service or project uses an escalation policy. Only incidents opened or reopened in the last 2 days start paging. Paging stops when someone acknowledges or resolves the incident. If a step's person or channel is deleted or cannot be paged, Supercheck moves to the next step. If someone on a schedule cannot work on incidents in a project, that project's pages go to the next person in that schedule's turn. Paging waits while the incident is inside a [maintenance window](/docs/app/monitor#maintenance-windows), or while every check behind it is paused or disabled.
 
 | Situation | Result |
 |---|---|
@@ -74,4 +79,4 @@ Open an escalation policy, save any changes, and select **Send test page**. You 
 
 **Page log** lists pages, tests and shift notices with the time, who received it, why, the incident, how it was sent and its status. *Sent* means the message left Supercheck, not that someone saw it. The last 30 days also show the median time to acknowledge, acknowledged incidents, pages sent and pages sent at night (22:00 to 07:00 in the schedule's time zone), and pages per person.
 
-Use `supercheck on-call` and `supercheck incident paging`, `escalate` and `pass` in the [CLI](/docs/cli/commands#on-call-beta), or the on-call tools in [MCP](/docs/mcp/tools).
+Use `supercheck on-call` and `supercheck incident paging`, `escalate` and `pass` in the [CLI](/docs/cli/commands#on-call), or the on-call tools in [MCP](/docs/mcp/tools).

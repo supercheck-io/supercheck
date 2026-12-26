@@ -588,11 +588,12 @@ export const notificationPolicies = pgTable(
     autoInvestigateOnOpen: boolean("auto_investigate_on_open").notNull().default(false),
     /** When auto-investigate was last switched on; incidents opened before it are never auto-run. */
     autoInvestigateEnabledAt: timestamp("auto_investigate_enabled_at", { withTimezone: true }),
-    /** On-call: who is paged for this project's incidents, and for which severities. Null = nobody is paged. */
+    /** On-call: who is paged for this project's incidents. Null = nobody is paged. */
     escalationPolicyId: uuid("escalation_policy_id").references((): AnyPgColumn => escalationPolicies.id, { onDelete: "set null" }),
     /** When paging was last switched on; incidents opened before it are never paged. */
     escalationPolicySince: timestamp("escalation_policy_since", { withTimezone: true }),
-    pageSeverities: text("page_severities").array().$type<SreSeverity[]>().notNull().default(sql`'{sev1,sev2}'`),
+    /** Null = the organization's default. */
+    pageSeverities: text("page_severities").array().$type<SreSeverity[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

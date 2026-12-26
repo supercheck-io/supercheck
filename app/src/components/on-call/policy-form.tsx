@@ -6,6 +6,7 @@ import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 
 import { getSreServices } from "@/actions/sre-services";
 import { testPageText } from "@/components/on-call/format";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
@@ -46,7 +47,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
   const groups = [
     { type: "schedule", label: "Schedules", items: schedules.data?.schedules ?? [] },
-    { type: "user", label: "People", items: people.data?.people ?? [] },
+    { type: "user", label: "People", items: (people.data?.people ?? []).filter((person) => person.inProject) },
     { type: "channel", label: "Channels", items: (channels.providers ?? []).filter((channel) => channel.isEnabled !== false && !isPagingWebhook(channel.type, { ...channel.config })) },
   ].map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
   const known = new Set(groups.flatMap((group) => group.items.map((item) => item.value)));
@@ -68,6 +69,8 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   };
   const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })), repeatCount: policy.repeatCount, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
   const changed = JSON.stringify(values) !== JSON.stringify(saved);
+  const [initial] = useState(() => JSON.stringify(values));
+  const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This policy", onClose);
   const blocker = !values.name ? "Add a name." : steps.some((step) => !step.target) ? "Pick who each step pages." : steps.some((step) => !validWait(step.wait)) ? "Waits must be 1 to 1440 minutes." : null;
 
   const submit = async (event: React.FormEvent) => {
@@ -83,7 +86,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   );
 
   return (
-    <FormSheet open onOpenChange={(open) => !open && !pending && onClose()}>
+    <FormSheet open onOpenChange={(open) => !open && !pending && close()}>
       <FormSheetContent>
         <FormSheetHeader>
           <FormSheetTitle>{policy ? "Edit escalation policy" : "New escalation policy"}</FormSheetTitle>
@@ -162,10 +165,11 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
           </FormSheetBody>
           <FormSheetFooter>
             {blocker && <p id="ep-blocker" className="mr-auto text-xs text-muted-foreground">{blocker}</p>}
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={close} disabled={pending}>Cancel</Button>
             <Button type="submit" disabled={pending || Boolean(blocker)} aria-describedby={blocker ? "ep-blocker" : undefined}>{pending && <Loader2 className="h-4 w-4 animate-spin" />}{policy ? "Save changes" : "Create policy"}</Button>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );

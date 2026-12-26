@@ -101,16 +101,14 @@ FROM seed_roles r JOIN "user" u ON u.email = r.email
 JOIN projects p ON p.organization_id = (SELECT id FROM seed_org)
 WHERE r.role LIKE 'project_%';
 
--- On-call: the beta switch, one weekly schedule and a policy that is not linked, so nothing pages.
-UPDATE organization SET on_call_enabled_at = now() WHERE id = (SELECT id FROM seed_org);
-INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date)
-SELECT uuidv7(), p.organization_id, p.id, 'Primary', 'UTC', 'weekly', '09:00', '2026-01-05'
-FROM projects p WHERE p.organization_id = (SELECT id FROM seed_org) ORDER BY p.created_at LIMIT 1;
+-- On-call: one weekly schedule and a policy that is not linked, so nothing pages.
+INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date)
+SELECT uuidv7(), id, 'Primary', 'UTC', 'weekly', '09:00', '2026-01-05' FROM seed_org;
 INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position)
 SELECT uuidv7(), s.id, u.id, CASE u.email WHEN 'reviewer@example.com' THEN 0 WHEN 'project-admin@example.com' THEN 1 ELSE 2 END
 FROM on_call_schedules s JOIN "user" u ON u.email IN ('reviewer@example.com', 'project-admin@example.com', 'editor@example.com');
 INSERT INTO escalation_policies (id, organization_id, project_id, name, steps)
-SELECT uuidv7(), s.organization_id, s.project_id, 'Production', jsonb_build_array(
+SELECT uuidv7(), s.organization_id, (SELECT p.id FROM projects p WHERE p.organization_id = s.organization_id ORDER BY p.created_at LIMIT 1), 'Production', jsonb_build_array(
   jsonb_build_object('targetType', 'schedule', 'targetId', s.id, 'waitMinutes', 5),
   jsonb_build_object('targetType', 'user', 'targetId', u.id, 'waitMinutes', 10))
 FROM on_call_schedules s JOIN "user" u ON u.email = 'project-admin@example.com';

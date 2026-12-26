@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 
 let resources: Record<string, unknown> = {}
 let requirementsError: Error | undefined
+let onCallError: Error | undefined
 const confirm = jest.fn<(...args: unknown[]) => Promise<void>>()
 const install = jest.fn<(...args: unknown[]) => Promise<void>>(async () => undefined)
 const messages: string[] = []
@@ -20,7 +21,10 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
 let existingConfig: unknown = null
 jest.unstable_mockModule('../../config/loader.js', () => ({ tryLoadConfig: async () => existingConfig }))
 jest.unstable_mockModule('../../utils/resources.js', () => ({
-  fetchOnCallSchedules: async () => resources['/api/on-call/schedules'] ?? [],
+  fetchOnCallSchedules: async () => {
+    if (onCallError) throw onCallError
+    return resources['/api/on-call/schedules'] ?? []
+  },
   fetchEscalationPolicies: async () => resources['/api/on-call/policies'] ?? [],
   onCallScheduleToDefinition: (item: unknown) => item,
   escalationPolicyToDefinition: (item: unknown) => item,
@@ -41,6 +45,7 @@ jest.unstable_mockModule('../../utils/package-manager.js', () => ({
 jest.unstable_mockModule('../../utils/logger.js', () => ({
   logger: { info: log, warn: log, success: log, error: log, header: log, debug: jest.fn(), newline: jest.fn() },
 }))
+const { ApiRequestError } = await import('../../utils/errors.js')
 const { pullCommand } = await import('../pull.js')
 const { setRevealSecrets } = await import('../../utils/redact.js')
 const remoteTest = { id: '019a0000-0000-7000-8000-000000000001', title: 'Homepage', type: 'browser', script: '// @title Homepage\n' }
@@ -56,6 +61,8 @@ beforeEach(() => {
   resources = { '/api/monitors': [{ id: 'monitor', name: 'Website', type: 'website' }],
     '/api/notification-providers': [{ id: 'provider', name: 'Discord', type: 'discord', config: {} }] }
   messages.length = 0
+  onCallError = undefined
+  existingConfig = null
   confirm.mockReset().mockRejectedValue(new Error('ABORTED'))
   install.mockClear()
   for (const option of ['force', 'testsOnly', 'configOnly', 'dryRun']) pullCommand.setOptionValue(option, false)
@@ -96,7 +103,6 @@ describe('pull output and local file effects', () => {
   })
 
   it('refuses to pull when the config declares requirements but the server has no requirements API', async () => {
-    const { ApiRequestError } = await import('../../utils/errors.js')
     const configPath = resolve(cwd, 'supercheck.config.ts')
     writeFileSync(configPath, 'keep me')
     existingConfig = { config: { project: { organization: 'org', project: 'project' }, requirements: [{ title: 'Login' }] }, configPath }
@@ -161,7 +167,7 @@ describe('pull output and local file effects', () => {
 
   it('strips terminal control sequences from on-call names in the dry-run preview', async () => {
     resources['/api/on-call/schedules'] = [{ id: '019a0000-0000-7000-8000-000000000021', name: 'Primary\x1b[31m\x1b]52;c;ZGF0YQ==\x07', timezone: 'UTC', rotation: 'weekly', handoffTime: '09:00', handoffWeekday: 1, members: [] }]
-    resources['/api/on-call/policies'] = [{ id: '019a0000-0000-7000-8000-000000000022', name: 'Prod\x07', wholeProject: true, services: [], steps: [] }]
+    resources['/api/on-call/policies'] = [{ id: '019a0000-0000-7000-8000-000000000022', name: 'Prod\x07', wholeProject: true, services: [], steps: [{ targetType: 'schedule', targetId: '019a0000-0000-7000-8000-000000000021' }] }]
     await pull('--dry-run')
     expect(output()).toContain('On-call schedules (1):')
     expect(output()).toContain('Primary')
@@ -169,6 +175,48 @@ describe('pull output and local file effects', () => {
       const code = char.codePointAt(0) ?? 0
       return (code < 0x20 && code !== 0x09 && code !== 0x0a) || (code >= 0x7f && code <= 0x9f)
     })).toBe(false)
+  })
+
+  it('writes schedules used by project policies and retains configured schedules', async () => {
+    const primary = { id: '019a0000-0000-7000-8000-000000000021', name: 'Primary', timezone: 'UTC', rotation: 'daily', handoffTime: '09:00' }
+    const configured = { id: '019a0000-0000-7000-8000-000000000023', name: 'Configured spare' }
+    const tracked = { name: 'Previously deployed' }
+    const trackedId = '019a0000-0000-7000-8000-000000000025'
+    writeFileSync(resolve(cwd, 'supercheck.state.json'), JSON.stringify({
+      version: 1, targets: { 'https://app.supercheck.io|org|project': { 'onCallSchedule:Previously deployed': trackedId } },
+    }))
+    const local = { name: 'Local draft' }
+    const configPath = resolve(cwd, 'supercheck.config.ts')
+    existingConfig = { configPath, config: { project: { organization: 'org', project: 'project' }, onCallSchedules: [configured, tracked, local] } }
+    resources['/api/on-call/schedules'] = [
+      primary, { ...primary, ...configured }, { ...primary, id: trackedId, name: tracked.name }, { ...primary, id: '019a0000-0000-7000-8000-000000000024', name: 'Other project schedule' },
+    ]
+    resources['/api/on-call/policies'] = [{
+      id: '019a0000-0000-7000-8000-000000000022', name: 'Production',
+      steps: [{ targetType: 'schedule', targetId: primary.id, waitMinutes: 5 }],
+    }]
+    await pull('--config-only', '--force')
+    const text = readFileSync(configPath, 'utf8')
+    expect(text).toContain('Primary')
+    expect(text).toContain('Configured spare')
+    expect(text).toContain(trackedId)
+    expect(text.match(/Previously deployed/g)).toHaveLength(1)
+    expect(text).toContain('Local draft')
+    expect(text).not.toContain('Other project schedule')
+  })
+
+  it.each([403, 404])('refuses to rewrite on-call config when on-call answers %s', async (status) => {
+    const configPath = resolve(cwd, 'supercheck.config.ts')
+    existingConfig = { configPath, config: { project: { organization: 'org', project: 'project' }, escalationPolicies: [{ name: 'Production' }] } }
+    onCallError = new ApiRequestError('Not available', status)
+    await expect(pull('--config-only', '--force')).rejects.toThrow('On-call could not be read')
+    expect(existsSync(configPath)).toBe(false)
+  })
+
+  it.each([403, 404])('pulls other resources when on-call answers %s and is not in the config', async (status) => {
+    onCallError = new ApiRequestError('Not available', status)
+    await pull('--config-only', '--force')
+    expect(readFileSync(resolve(cwd, 'supercheck.config.ts'), 'utf8')).toContain('Website')
   })
 
   it('discloses dependency installation before confirmation', async () => {

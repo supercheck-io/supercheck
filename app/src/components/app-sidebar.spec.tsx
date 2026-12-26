@@ -38,7 +38,6 @@ jest.mock("@/components/nav-main", () => ({
 }));
 
 import { AppSidebar } from "./app-sidebar";
-import { ShellBootstrapProvider } from "./shell-bootstrap";
 
 const groups = () => screen.getAllByTestId(/^group-/).map((g) => g.getAttribute("data-testid")!.slice(6));
 
@@ -54,15 +53,10 @@ describe("AppSidebar", () => {
     expect(groups()).toEqual(["ungrouped", "Check", "Respond", "Communicate", "More", "Settings"]);
     expect(screen.getAllByTestId("group-ungrouped")[0].textContent).toBe("Dashboard");
     expect(screen.getByTestId("group-Check").textContent).toBe("MonitorsTestsJobsRuns");
-    expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsCopilot");
+    expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsOn-callCopilot");
     expect(screen.getByTestId("group-Communicate").textContent).toBe("Status PagesNotifications");
     expect(screen.getByTestId("group-More").textContent).toBe("ServicesRequirementsVariables");
     expect(screen.getAllByTestId("help-menu")).toHaveLength(1);
-  });
-
-  it("lists On-call only while the organization has the beta", () => {
-    render(<ShellBootstrapProvider value={{ userId: "u-1", readAt: 0, onCall: true }}><AppSidebar /></ShellBootstrapProvider>);
-    expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsOn-callCopilot");
   });
 
   it("has one Create menu (gated by the given capabilities) and no per-group Create entries", () => {

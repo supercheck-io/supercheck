@@ -52,7 +52,7 @@ beforeAll(async () => {
   });
   client = postgres(url.toString(), { max: 10, onnotice: () => {} });
   mockDatabase = drizzle(client);
-  await client`INSERT INTO organization (id, name, slug, created_at, on_call_enabled_at) VALUES (${org}, 'o', ${org}, now(), now())`;
+  await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
   await client`INSERT INTO projects (id, organization_id, name) VALUES (${project}, ${org}, 'p')`;
   for (const [id, name] of [[owner, "owner"], [outsider, "outsider"]] as const) {
     await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${id}, ${name}, ${`${name}@example.test`}, true, now(), now())`;
@@ -60,7 +60,7 @@ beforeAll(async () => {
   await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${owner}, 'org_owner', now())`;
   await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status) VALUES (${incident}, ${org}, ${project}, 7, 'Checkout is down', 'sev1', 'triggered')`;
   await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count) SELECT ${run}, ${org}, ${project}, id, created_at, ${JSON.stringify([{ targetType: "user", targetId: owner, waitMinutes: 5 }])}::text::jsonb, 0 FROM sre_incidents WHERE id = ${incident}`;
-  await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${schedule}, ${org}, ${project}, 'Primary', 'Europe/Berlin', 'weekly', '09:00', '2026-12-21')`;
+  await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${schedule}, ${org}, 'Primary', 'Europe/Berlin', 'weekly', '09:00', '2026-12-21')`;
   await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${channel}, ${org}, ${project}, 'ops', 'slack', ${JSON.stringify({ webhookUrl: "https://hooks.slack.test/x" })}::text::jsonb, true)`;
 }, 120_000);
 beforeEach(() => {

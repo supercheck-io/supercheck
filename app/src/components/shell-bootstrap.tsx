@@ -15,8 +15,6 @@ export interface ShellBootstrap {
   userId: string;
   /** When the server read these values (ms since epoch); hooks treat them as fresh from then. */
   readAt: number;
-  /** The active organization has the on-call beta. */
-  onCall?: boolean;
   adminStatus?: { isAdmin: boolean; isOrgAdmin: boolean };
   impersonation?: ImpersonationStatus;
   preferences?: UserPreferencesDto;

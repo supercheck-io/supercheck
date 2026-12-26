@@ -59,8 +59,8 @@ type LifecycleResult<T extends object = object> =
 
 type IncidentRef = { id: string; incidentNumber: number; title: string };
 
-const ORG_WIDE_ROLES = ["org_owner", "org_admin"];
-const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
+export const ORG_WIDE_ROLES = ["org_owner", "org_admin"];
+export const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
 
 /**
  * Users who may be given an incident: org owners/admins (all projects) and

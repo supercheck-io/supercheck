@@ -61,10 +61,10 @@ User docs: `docs/content/docs/mcp/` (`tools.mdx`, `security.mdx`, `connect.mdx`)
 - Tokens come from the Better Auth OAuth provider; OAuth HTTP endpoints outside the supported flow are denied (`isOAuthEndpointDenied`) and pruned from discovery metadata.
 - `resolveMcpCallContext` re-checks the user on every call: banned or inactive owners are rejected (`isCredentialOwnerActive`), not only at connect time.
 
-## On-call (beta)
+## On-call
 
-- On-call tools are `get_on_call` and `get_incident_paging` (read tools in `app/src/lib/mcp/tools.ts`) and `escalate_incident`, `pass_incident_page` and `add_on_call_cover` (incident-write tools in `app/src/lib/mcp/sre-tools.ts`, `mcp:incidents:write`, destructive and `openWorld` because they page real people). While on-call is off they answer `not_found`.
-- The beta is `organization.on_call_enabled_at`, set in Super Admin (`app/src/app/api/admin/organizations/[id]/route.ts`). The tools call `app/src/lib/on-call/manage.ts`; the engine is `app/src/lib/on-call/engine.ts` (`page-send.ts`, `rotation.ts`), schema `app/src/db/schema/on-call.ts`, routes `/api/on-call/*` and `/api/sre/incidents/[id]/paging`.
+- On-call tools are `get_on_call` and `get_incident_paging` (read tools in `app/src/lib/mcp/tools.ts`) and `escalate_incident`, `pass_incident_page` and `add_on_call_cover` (incident-write tools in `app/src/lib/mcp/sre-tools.ts`, `mcp:incidents:write`, destructive and `openWorld` because they page real people). `get_on_call` returns the organization's shared schedules with `usedBy` projects, the project's escalation policies and severities, and people with `inProject`.
+- Schedules belong to the organization (`on_call_schedules` has no project) and every project can use one; `app/src/lib/on-call/schedule-use.ts` finds the projects whose escalation policies page a schedule. `organization.on_call_page_severities` is the default and `notification_policies.page_severities` null means the default. Schedule writes and default severities go through `canManageSchedules` in `app/src/lib/on-call/manage.ts` (organization owners and admins); project admins manage policies and their project's severities, and editors and above add or remove cover on schedules their project uses. The tools call `app/src/lib/on-call/manage.ts`; the engine is `app/src/lib/on-call/engine.ts` (`page-send.ts`, `rotation.ts`), schema `app/src/db/schema/on-call.ts`, routes `/api/on-call/*` and `/api/sre/incidents/[id]/paging`.
 - The escalation engine (`engine.ts`, 15 s tick, Postgres only) writes one `on_call_deliveries` row per page. A service or project with no escalation policy opens no run, so existing notification behavior stays.
 
 ## Verify

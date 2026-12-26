@@ -7,7 +7,7 @@ import { BellOff, ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
-import { personName, rotationText, shiftRange, shiftTime } from "@/components/on-call/format";
+import { personName, rotationText, shiftRange, shiftTime, usedByText } from "@/components/on-call/format";
 import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
@@ -21,7 +21,7 @@ import { NAV } from "@/lib/nav-areas";
 import { useSession } from "@/utils/auth-client";
 
 /** One schedule: who is on call now, the order, cover, and the next 30 days. */
-export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; canConfigure: boolean; canCover: boolean }) {
+export function ScheduleDetail({ id, canManage }: { id: string; canManage: boolean }) {
   const router = useRouter();
   const query = useSchedule(id);
   const { save, pending } = useOnCallSave();
@@ -41,9 +41,9 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
             actions={
               <>
                 <Button asChild variant="outline" size="icon" className="h-9 w-9"><Link href="/on-call" aria-label="Back to schedules"><ChevronLeft className="h-4 w-4" /></Link></Button>
-                {canConfigure && <Button type="button" variant="outline" onClick={() => setOpen("delete")}><Trash2 className={`h-4 w-4 ${ACTION_ICON.delete}`} />Delete</Button>}
-                {canConfigure && <Button type="button" variant="outline" onClick={() => setOpen("edit")}><Pencil className={`h-4 w-4 ${ACTION_ICON.edit}`} />Edit</Button>}
-                {canCover && <Button type="button" onClick={() => setOpen("cover")}><UserPlus className="h-4 w-4" />Add cover</Button>}
+                {canManage && <Button type="button" variant="outline" onClick={() => setOpen("delete")}><Trash2 className={`h-4 w-4 ${ACTION_ICON.delete}`} />Delete</Button>}
+                {canManage && <Button type="button" variant="outline" onClick={() => setOpen("edit")}><Pencil className={`h-4 w-4 ${ACTION_ICON.edit}`} />Edit</Button>}
+                {schedule.canCover && <Button type="button" onClick={() => setOpen("cover")}><UserPlus className="h-4 w-4" />Add cover</Button>}
               </>
             }
           />
@@ -59,7 +59,7 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
             {schedule.unavailable.length > 0 && (
               <Alert variant="warning" className="mt-3">
                 <TriangleAlert className="h-4 w-4" />
-                <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on this project&apos;s incidents. Someone else is paged in their turn. {canConfigure ? "Edit the schedule to replace them." : "Ask a project admin to change the schedule."}</AlertDescription>
+                <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on incidents in any project. Someone else is paged in their turn. {canManage ? "Edit the schedule to replace them." : "Ask an organization admin to change the schedule."}</AlertDescription>
               </Alert>
             )}
             {schedule.noPhone.length > 0 && (
@@ -68,9 +68,20 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
                 <AlertDescription>No phone can wake {schedule.noPhone.map((member) => personName(member, currentUserId)?.replace(/^You$/, "you")).join(", ")} at night, so pages go by email only. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
               </Alert>
             )}
+            {schedule.usedBy.filter((project) => project.skipped.length > 0).map((project) => (
+              <Alert key={project.id} variant="warning" className="mt-3">
+                <TriangleAlert className="h-4 w-4" />
+                <AlertDescription>
+                  {schedule.members.every((member) => [...project.skipped, ...schedule.unavailable].some((away) => away.id === member.id))
+                    ? `Nobody in this rotation can work on incidents in ${project.name}. Add someone who can, or its pages skip this schedule.`
+                    : `${project.skipped.map((member) => personName(member, currentUserId)).join(", ")} cannot work on incidents in ${project.name}. In their turn, its pages go to the next person.`}
+                </AlertDescription>
+              </Alert>
+            ))}
             {schedule.members.length > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">Order: {schedule.members.map((member) => personName(member, currentUserId)).join(", then ")}</p>
             )}
+            <p className="mt-1 text-sm text-muted-foreground">{usedByText(schedule) ? `Used by: ${usedByText(schedule)}` : "Not used by an escalation policy yet, so it pages nobody."}</p>
           </section>
 
           {schedule.covers.length > 0 && (
@@ -80,14 +91,14 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
                 {schedule.covers.map((cover) => (
                   <li key={cover.id} className="flex items-center gap-2 px-4 py-2 text-sm">
                     <span className="min-w-0 flex-1"><span className="font-medium">{personName(cover.person, currentUserId)}</span> <span className="tabular-nums text-muted-foreground">{shiftRange(cover)}</span></span>
-                    {canCover && <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={pending} aria-label={`Remove cover by ${cover.person.name}`} onClick={() => void save("DELETE", `/api/on-call/schedules/${schedule.id}/covers/${cover.id}`, undefined, { success: "Cover removed" })}><X className="h-4 w-4" /></Button>}
+                    {schedule.canCover && <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={pending} aria-label={`Remove cover by ${cover.person.name}`} onClick={() => void save("DELETE", `/api/on-call/schedules/${schedule.id}/covers/${cover.id}`, undefined, { success: "Cover removed" })}><X className="h-4 w-4" /></Button>}
                   </li>
                 ))}
               </ul>
             </section>
           )}
 
-          <ScheduleCalendar schedule={schedule} canCover={canCover} currentUserId={currentUserId} />
+          <ScheduleCalendar schedule={schedule} canCover={schedule.canCover} currentUserId={currentUserId} />
 
           <section aria-labelledby="oc-shifts" className="space-y-2">
             <h2 id="oc-shifts" className="text-sm font-semibold">Upcoming shifts</h2>

@@ -32,7 +32,8 @@ const org = randomUUID();
 const project = randomUUID();
 const otherProject = randomUUID();
 const people = { you: randomUUID(), sam: randomUUID(), priya: randomUUID(), outsider: randomUUID() };
-const nameOf = (id: string | null) => Object.entries(people).find(([, value]) => value === id)?.[0] ?? id;
+const otherDev = randomUUID();
+const nameOf = (id: string | null) => Object.entries({ ...people, otherDev }).find(([, value]) => value === id)?.[0] ?? id;
 const MINUTE = 60_000;
 let number = 0;
 
@@ -59,6 +60,9 @@ beforeAll(async () => {
     await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${people[name]}, ${name === "you" ? "org_owner" : "project_editor"}, now())`;
     await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${people[name]}, ${name === "you" ? "project_admin" : "project_editor"}, now())`;
   }
+  await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${otherDev}, 'otherDev', 'otherDev@example.test', true, now(), now())`;
+  await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${otherDev}, 'project_editor', now())`;
+  await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherProject}, ${otherDev}, 'project_editor', now())`;
 });
 
 afterAll(async () => {
@@ -72,18 +76,18 @@ afterAll(async () => {
 type Step = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
 const user = (id: string, waitMinutes = 5): Step => ({ targetType: "user", targetId: id, waitMinutes });
 
-async function policy(steps: Step[], repeatCount = 0) {
+async function policy(steps: Step[], repeatCount = 0, targetProject = project) {
   const id = randomUUID();
-  await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count) VALUES (${id}, ${org}, ${project}, ${id}, ${JSON.stringify(steps)}::text::jsonb, ${repeatCount})`;
-  await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org}, ${project}, ${id}, now() - interval '1 hour')`;
+  await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count) VALUES (${id}, ${org}, ${targetProject}, ${id}, ${JSON.stringify(steps)}::text::jsonb, ${repeatCount})`;
+  await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org}, ${targetProject}, ${id}, now() - interval '1 hour')`;
   return id;
 }
 
-async function incident(extra: { severity?: string; opened?: string; service?: string } = {}) {
+async function incident(extra: { severity?: string; opened?: string; service?: string; projectId?: string } = {}) {
   const id = randomUUID();
   number += 1;
   await client`INSERT INTO sre_incidents (id, incident_number, organization_id, project_id, title, severity, status, primary_service_id, created_at)
-    VALUES (${id}, ${number}, ${org}, ${project}, 't', ${extra.severity ?? "sev1"}, 'triggered', ${extra.service ?? null}, now() - ${extra.opened ?? "1 second"}::interval)`;
+    VALUES (${id}, ${number}, ${org}, ${extra.projectId ?? project}, 't', ${extra.severity ?? "sev1"}, 'triggered', ${extra.service ?? null}, now() - ${extra.opened ?? "1 second"}::interval)`;
   return id;
 }
 
@@ -105,8 +109,8 @@ beforeEach(async () => {
   mockNotify.mockClear();
   jest.mocked(reportProblem).mockClear();
   for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "sre_services", "escalation_policies", "on_call_schedules", "maintenance_windows", "sre_alert_events"]) await client.unsafe(`DELETE FROM ${table}`);
-  await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour', deletion_requested_at = NULL WHERE id = ${org}`;
-  await client`UPDATE projects SET status = 'active' WHERE id IN (${project}, ${otherProject})`;
+  await client`UPDATE organization SET deletion_requested_at = NULL, on_call_page_severities = '{sev1,sev2}' WHERE id = ${org}`;
+  await client`UPDATE projects SET status = 'active' WHERE organization_id = ${org}`;
   await client`UPDATE "user" SET banned = false, ban_expires = NULL`;
 });
 
@@ -121,9 +125,7 @@ describe("which incidents page", () => {
   });
 
   it.each([
-    ["the beta is off", async () => { await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`; }],
     ["the organization is being deleted", async () => { await client`UPDATE organization SET deletion_requested_at = now() WHERE id = ${org}`; }],
-    ["the beta was switched on after it opened", async () => { await client`UPDATE organization SET on_call_enabled_at = now() WHERE id = ${org}`; }],
     ["the policy was linked after it opened", async () => { await client`UPDATE notification_policies SET escalation_policy_since = now()`; }],
     ["no policy is linked", async () => { await client`UPDATE notification_policies SET escalation_policy_id = NULL`; }],
     ["it is acknowledged", async () => { await client`UPDATE sre_incidents SET acknowledged_at = now()`; }],
@@ -156,6 +158,30 @@ describe("which incidents page", () => {
     await onCallTick();
     expect(mockSend).not.toHaveBeenCalled();
   });
+
+  it("pages sev from the organization default with an existing policy row, and lets the project's own list win over it", async () => {
+    await client`UPDATE organization SET on_call_page_severities = '{sev2,sev3}' WHERE id = ${org}`;
+    await policy([user(people.you)]);
+    const [existing] = await client`SELECT page_severities FROM notification_policies WHERE project_id = ${project}`;
+    expect(existing!.page_severities).toBeNull();
+    const defaultOnly = await incident({ severity: "sev3" });
+    const notInDefault = await incident({ severity: "sev1" });
+    await onCallTick();
+    expect(await run(defaultOnly)).toMatchObject({ status: "paging" });
+    expect(await run(notInDefault)).toBeUndefined();
+
+    await client`DELETE FROM on_call_deliveries`;
+    await client`DELETE FROM on_call_runs`;
+    await client`DELETE FROM sre_incidents`;
+    await client`UPDATE notification_policies SET page_severities = '{sev1}' WHERE project_id = ${project}`;
+    const [own] = await client`SELECT page_severities FROM notification_policies WHERE project_id = ${project}`;
+    expect(own!.page_severities).toEqual(["sev1"]);
+    const projectOnly = await incident({ severity: "sev1" });
+    const orgOnly = await incident({ severity: "sev3" });
+    await onCallTick();
+    expect(await run(projectOnly)).toMatchObject({ status: "paging" });
+    expect(await run(orgOnly)).toBeUndefined();
+  });
 });
 
 describe("escalation", () => {
@@ -175,11 +201,26 @@ describe("escalation", () => {
 
   it("goes to the next step at once when nobody is on call, and says so", async () => {
     const schedule = randomUUID();
-    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${schedule}, ${org}, ${project}, 'empty', 'UTC', 'weekly', '09:00', '2026-01-05')`;
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${schedule}, ${org}, 'empty', 'UTC', 'weekly', '09:00', '2026-01-05')`;
     await policy([{ targetType: "schedule", targetId: schedule, waitMinutes: 30 }, user(people.sam)]);
     const id = await incident();
     await onCallTick();
     expect(await log(id)).toEqual(["page:0:null:nobody", "page:1:sam:sent"]);
+  });
+
+  it("pages the on-call person only in the project that can page them, and the next person in the other", async () => {
+    const schedule = randomUUID();
+    const anchor = new Date().toISOString().slice(0, 10);
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, 'shared', 'UTC', 'daily', '00:00', ${anchor}, now() + interval '1 day')`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.sam}, 0), (${randomUUID()}, ${schedule}, ${otherDev}, 1)`;
+    const step: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5 };
+    await policy([step]);
+    await policy([step], 0, otherProject);
+    const mine = await incident();
+    const theirs = await incident({ projectId: otherProject });
+    await onCallTick();
+    expect(await log(mine)).toEqual(["page:0:sam:sent"]);
+    expect(await log(theirs)).toEqual(["page:0:otherDev:sent"]);
   });
 
   it.each([
@@ -200,9 +241,25 @@ describe("escalation", () => {
     expect(await log(id)).toEqual(["page:0:outsider:nobody", "page:1:outsider:nobody", "fallback:12:you:sent"]);
   });
 
+  it("pages the next person when cover cannot work in the project, and the cover in a project they can", async () => {
+    const schedule = randomUUID();
+    const anchor = new Date().toISOString().slice(0, 10);
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, 'covered access', 'UTC', 'daily', '00:00', ${anchor}, now() + interval '1 day')`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.sam}, 0), (${randomUUID()}, ${schedule}, ${people.priya}, 1)`;
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${otherDev}, now() - interval '1 hour', now() + interval '1 hour')`;
+    const step: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5 };
+    await policy([step]);
+    await policy([step], 0, otherProject);
+    const mine = await incident();
+    const theirs = await incident({ projectId: otherProject });
+    await onCallTick();
+    expect(await log(mine)).toEqual(["page:0:priya:sent"]);
+    expect(await log(theirs)).toEqual(["page:0:otherDev:sent"]);
+  });
+
   it("asks the schedule who is on call, with cover", async () => {
     const schedule = randomUUID();
-    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, ${project}, 's', 'UTC', 'weekly', '09:00', '2026-01-05', now() + interval '1 day')`;
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, 's', 'UTC', 'weekly', '09:00', '2026-01-05', now() + interval '1 day')`;
     await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.sam}, 0)`;
     await policy([{ targetType: "schedule", targetId: schedule, waitMinutes: 5 }]);
     await incident();
@@ -229,7 +286,6 @@ describe("stopping", () => {
     ["acknowledged", "acknowledged", async (id: string) => { await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.you} WHERE id = ${id}`; }],
     ["resolved", "resolved", async (id: string) => { await client`UPDATE sre_incidents SET status = 'resolved', resolved_at = now() WHERE id = ${id}`; }],
     ["lowered in severity", "stopped", async (id: string) => { await client`UPDATE sre_incidents SET renotify_stopped_at = now() WHERE id = ${id}`; }],
-    ["in an organization whose beta was switched off", "stopped", async () => { await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`; }],
     ["in a deleted project", "stopped", async () => { await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`; }],
   ])("pages nobody else once %s", async (_, status, change) => {
     await policy([user(people.you), user(people.sam)]);
@@ -474,7 +530,7 @@ describe("sending", () => {
   it("does not let many incidents in one organization hold up another", async () => {
     const other = randomUUID();
     const theirs = randomUUID();
-    await client`INSERT INTO organization (id, name, slug, created_at, on_call_enabled_at) VALUES (${other}, 'o2', ${other}, now(), now() - interval '1 hour')`;
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${other}, 'o2', ${other}, now())`;
     await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${theirs}, ${other}, 'p', ${theirs})`;
     await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, user_id, method, retry_at) SELECT uuidv7(), ${org}, ${project}, 'test', ${people.you}, 'email', now() - interval '1 minute' FROM generate_series(1, 30)`;
     await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, user_id, method) VALUES (${randomUUID()}, ${other}, ${theirs}, 'test', ${people.you}, 'email')`;
@@ -485,20 +541,6 @@ describe("sending", () => {
     await client`DELETE FROM organization WHERE id = ${other}`;
     expect(mockSend).toHaveBeenCalledTimes(31);
     expect(turn).toBeLessThan(10);
-  });
-
-  it("does not bring back a stopped page when the beta is switched off and on again", async () => {
-    await policy([user(people.you)]);
-    const id = await incident();
-    mockSend.mockRejectedValueOnce(new Error("down"));
-    await onCallTick();
-    await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`;
-    await onCallTick();
-    await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour' WHERE id = ${org}`;
-    await waitOver();
-    await onCallTick();
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(await run(id)).toMatchObject({ status: "stopped" });
   });
 
   it("moves on when the person paged is deleted before the page is sent", async () => {
@@ -536,20 +578,6 @@ describe("sending", () => {
   });
 });
 
-describe("switching off and stopping", () => {
-  it("does not send an old message to the admins after the beta was off for a moment", async () => {
-    await policy([user(people.outsider)]);
-    const id = await incident();
-    mockSend.mockRejectedValueOnce(new Error("down"));
-    await onCallTick();
-    expect(await run(id)).toMatchObject({ status: "exhausted" });
-    await client`UPDATE organization SET on_call_enabled_at = now() WHERE id = ${org}`;
-    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
-    await onCallTick();
-    expect(mockSend).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("health", () => {
   it("is behind when an incident, a page or a schedule waited too long, and fine otherwise", async () => {
     expect(await onCallIsBehind()).toBe(false);
@@ -563,12 +591,12 @@ describe("health", () => {
     await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${id}`;
     await onCallTick();
     expect(await onCallIsBehind()).toBe(false);
-    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${randomUUID()}, ${org}, ${project}, 's', 'UTC', 'daily', '09:00', '2026-01-01', now() - interval '10 minutes')`;
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${randomUUID()}, ${org}, 's', 'UTC', 'daily', '09:00', '2026-01-01', now() - interval '10 minutes')`;
     expect(await onCallIsBehind()).toBe(true);
+    // Schedules belong to the organization, so deleting a project does not clear it.
     await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`;
-    expect(await onCallIsBehind()).toBe(false);
-    await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
-    await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`;
+    expect(await onCallIsBehind()).toBe(true);
+    await client`DELETE FROM on_call_schedules`;
     expect(await onCallIsBehind()).toBe(false);
   });
 });
@@ -771,12 +799,17 @@ describe("the project's own reminders", () => {
 });
 
 describe("shift notices", () => {
-  /** A daily rotation that changed `hoursAgo` hours ago, to the first of `members`. */
-  async function schedule(members: string[], hoursAgo = 1) {
+  /** A daily rotation that changed `hoursAgo` hours ago, to the first of `members`. `used` lists the projects whose policy pages it. */
+  async function schedule(members: string[], hoursAgo = 1, used: string[] = [project]) {
     const id = randomUUID();
     const change = new Date(Date.now() - hoursAgo * 60 * MINUTE).toISOString();
-    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${id}, ${org}, ${project}, ${id}, 'UTC', 'daily', ${change.slice(11, 16)}, ${change.slice(0, 10)})`;
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${id}, ${org}, ${id}, 'UTC', 'daily', ${change.slice(11, 16)}, ${change.slice(0, 10)})`;
     for (const [position, member] of members.entries()) await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${id}, ${member}, ${position})`;
+    for (const targetProject of used) {
+      const policyId = randomUUID();
+      await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policyId}, ${org}, ${targetProject}, ${policyId}, ${JSON.stringify([{ targetType: "schedule", targetId: id, waitMinutes: 5 }])}::text::jsonb)`;
+      await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org}, ${targetProject}, ${policyId}, now() - interval '1 hour')`;
+    }
     return id;
   }
   const again = async () => { await client`UPDATE on_call_schedules SET next_check_at = now()`; await onCallTick(); };
@@ -790,6 +823,40 @@ describe("shift notices", () => {
     expect(mockSend.mock.calls[0]![0]).toMatchObject({ scheduleId: id });
     const [row] = await client`SELECT next_check_at > now() AS later FROM on_call_schedules`;
     expect(row!.later).toBe(true);
+  });
+
+  it("sends no notice while no policy uses the schedule, then one per shift even when two projects use it", async () => {
+    const id = await schedule([people.sam], 1, []);
+    await onCallTick();
+    expect(told()).toEqual([]);
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift'`).toHaveLength(0);
+    for (const targetProject of [project, otherProject]) {
+      const policyId = randomUUID();
+      await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policyId}, ${org}, ${targetProject}, ${policyId}, ${JSON.stringify([{ targetType: "schedule", targetId: id, waitMinutes: 5 }])}::text::jsonb)`;
+      await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org}, ${targetProject}, ${policyId}, now() - interval '1 hour')`;
+    }
+    await again();
+    expect(told()).toEqual(["shift:sam"]);
+    await again();
+    expect(told()).toEqual(["shift:sam"]);
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift'`).toHaveLength(1);
+  });
+
+  it("tells the person the second project pages when it starts using the schedule mid-shift, once per shift", async () => {
+    const id = await schedule([otherDev, people.sam], 1, [project]);
+    await onCallTick();
+    expect(told()).toEqual(["shift:sam"]);
+    const policyId = randomUUID();
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policyId}, ${org}, ${otherProject}, ${policyId}, ${JSON.stringify([{ targetType: "schedule", targetId: id, waitMinutes: 5 }])}::text::jsonb)`;
+    await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org}, ${otherProject}, ${policyId}, now() - interval '1 hour')`;
+    await again();
+    const shifts = await client`SELECT user_id, project_id FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift'`;
+    expect(shifts).toHaveLength(2);
+    expect(shifts.find((row) => row.user_id === otherDev)).toMatchObject({ project_id: otherProject });
+    expect(shifts.find((row) => row.user_id === people.sam)).toMatchObject({ project_id: project });
+    await again();
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${otherDev}`).toHaveLength(1);
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${people.sam}`).toHaveLength(1);
   });
 
   it("tells the next person once, the day before", async () => {

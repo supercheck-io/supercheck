@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, X } from "lucide-react";
 
 import { weekdayOptions } from "@/components/on-call/format";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { localTimeZone, TimeZonePicker } from "@/components/shared/time-zone-picker";
 import { Button } from "@/components/ui/button";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
@@ -32,6 +33,8 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
   });
 
   const values = { name: name.trim(), rotation, handoffTime: time, handoffWeekday: rotation === "weekly" ? Number(weekday) : null, timezone, memberIds: members.map((member) => member.id) };
+  const [initial] = useState(() => JSON.stringify(values));
+  const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This schedule", onClose);
   const blocker = !values.name ? "Add a name." : !time ? "Pick the time the shift changes." : members.length === 0 ? "Add at least one person." : null;
 
   const submit = async (event: React.FormEvent) => {
@@ -48,7 +51,7 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
   };
 
   return (
-    <FormSheet open onOpenChange={(open) => !open && !pending && onClose()}>
+    <FormSheet open onOpenChange={(open) => !open && !pending && close()}>
       <FormSheetContent>
         <FormSheetHeader>
           <FormSheetTitle>{schedule ? "Edit schedule" : "New schedule"}</FormSheetTitle>
@@ -109,18 +112,19 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
                 <SelectTrigger id="oc-add-person" className="w-full"><SelectValue placeholder={people.isLoading ? "Loading people..." : people.error ? "People could not be loaded" : others.length ? "Add a person" : "Everyone is on the list"} /></SelectTrigger>
                 <SelectContent>{others.map((person) => <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>)}</SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">Anyone who can work on this project&apos;s incidents can be on call.</p>
+              <p className="text-xs text-muted-foreground">Anyone who can work on incidents in at least one project can be on call.</p>
             </div>
           </FormSheetBody>
           <FormSheetFooter>
             {blocker && <p id="oc-blocker" className="mr-auto text-xs text-muted-foreground">{blocker}</p>}
-            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={close} disabled={pending}>Cancel</Button>
             <Button type="submit" disabled={pending || Boolean(blocker)} aria-describedby={blocker ? "oc-blocker" : undefined}>
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
               {schedule ? "Save changes" : "Create schedule"}
             </Button>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );
