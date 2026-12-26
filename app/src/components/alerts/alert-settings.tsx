@@ -39,7 +39,6 @@ import {
   type NotificationProviderType,
   type NotificationProviderConfig,
   type AlertConfig,
-  type AlertType,
   type MonitorType,
 } from "@/db/schema";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
@@ -72,9 +71,9 @@ interface NotificationProvider {
   name?: string;
   type: NotificationProviderType;
   config: NotificationProviderConfig;
+  isEnabled?: boolean;
+  configUnavailable?: boolean;
 }
-
-const levelOf = (type: AlertType) => alertSeverity(type).toUpperCase();
 
 const defaultConfig: AlertConfig = {
   enabled: false,
@@ -106,6 +105,7 @@ export function AlertSettings({
     useAppConfig();
   const [providers, setProviders] = useState<NotificationProvider[]>([]);
   const [loading, setLoading] = useState(true);
+  const [providersFailed, setProvidersFailed] = useState(false);
   const [isProviderDialogOpen, setIsProviderDialogOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8; // 4 columns * 2 rows
@@ -147,10 +147,12 @@ export function AlertSettings({
         } else {
           console.error("Failed to fetch notification providers");
           setProviders([]);
+          setProvidersFailed(true);
         }
       } catch (error) {
         console.error("Error loading notification providers:", error);
         setProviders([]);
+        setProvidersFailed(true);
       } finally {
         setLoading(false);
       }
@@ -306,11 +308,13 @@ export function AlertSettings({
     context === "monitor"
       ? incidentsEnabled(config)
       : config.incidentEnabled !== false;
-  const triggers = incidentTriggers(config, context, monitorType === "website" && sslCheckEnabled);
+  const triggers = incidentTriggers(config, context, monitorType === "website" && sslCheckEnabled, chosen);
   const autoSeverities = [...new Set(triggers.map(({ severity }) => severity))];
-  const autoHelp = context === "job"
-    ? `${levelOf("job_failed")} for failures and ${levelOf("job_timeout")} for timeouts`
-    : `${levelOf("monitor_failure")} for failures${monitorType === "website" && sslCheckEnabled ? ` and ${levelOf("ssl_expiring")} for an SSL certificate that is about to expire` : ""}`;
+  // A timeout counts as a failure while its own alert is off.
+  const failures = context === "job" && !config.alertOnTimeout ? "failures, timeouts included" : "failures";
+  const autoHelp = triggers
+    .map(({ type, severity }) => `${severity.toUpperCase()} for ${type === "job_timeout" ? "timeouts" : type === "ssl_expiring" ? "an SSL certificate that is about to expire" : failures}`)
+    .join(" and ") || `${alertSeverity("monitor_failure").toUpperCase()} for failures`;
   const worksWithoutChannel = context === "monitor" && channelsOptional(config);
   const warningKinds = context === "monitor" && monitorType ? warningKindsForMonitorType(monitorType, { aiEndpoint, agentTest }) : [];
   // A heartbeat counts one missed run as one failure, so thresholds do not apply.
@@ -319,7 +323,9 @@ export function AlertSettings({
   const pagingLine = (
     <PagingLine
       incidentsOn={incidentsOn}
-      severities={triggers.length > 0 && config.incidentSeverity ? [config.incidentSeverity] : autoSeverities}
+      triggers={triggers}
+      severity={config.incidentSeverity}
+      channels={!config.enabled || !config.notificationProviders?.length ? "ready" : loading ? "loading" : providersFailed ? "failed" : "ready"}
       context={context}
       sourceId={sourceId}
       canConfigure={canConfigureOnCall(normalizedRole)}

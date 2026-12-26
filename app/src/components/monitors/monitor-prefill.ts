@@ -36,8 +36,8 @@ export function draftForHandoff<T extends { target?: unknown }>(draft: T | undef
   return handoffUrl && draft.target !== handoffUrl ? undefined : draft;
 }
 
-/** AI Endpoint and HTTP monitors share the stored type, so a draft only carries over to the same UI type. */
-export function draftForUiType<T extends { preset?: unknown }>(draft: T | undefined, wantsAiEndpoint: boolean): T | undefined {
+/** A draft only carries over to the same UI type. AI Endpoint and HTTP monitors share the stored type. */
+export function draftForUiType<T extends { type?: unknown; preset?: unknown }>(draft: T | undefined, uiType: string): T | undefined {
   if (!draft) return undefined;
-  return (draft.preset === "ai_endpoint") === wantsAiEndpoint ? draft : undefined;
+  return (draft.preset === "ai_endpoint" ? "ai_endpoint" : draft.type) === uiType ? draft : undefined;
 }
