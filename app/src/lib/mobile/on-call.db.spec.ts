@@ -217,6 +217,21 @@ describe("getMobileOnCall", () => {
     expect(await client`SELECT 1 FROM on_call_deliveries WHERE user_id = ${me}`).toHaveLength(3);
   });
 
+  it("keeps a paged incident in the list while a hold outlasts two days, until paging really stops", async () => {
+    const org = await addOrg("Acme");
+    const project = await addProject(org, "Mine");
+    const me = await addUser("Maya", org, "project_editor", { [project]: "project_editor" });
+    const id = await addWaiting(org, project, me, "Held incident");
+    await client`UPDATE sre_incidents SET created_at = now() - interval '3 days' WHERE id = ${id}`;
+    await client`UPDATE on_call_runs SET opened_at = (SELECT created_at FROM sre_incidents WHERE id = ${id}) WHERE incident_id = ${id}`;
+    await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, actor_type, event_data)
+      SELECT gen_random_uuid(), r.incident_id, 'notification', 'system', jsonb_build_object('state', 'paging_held', 'runId', r.id, 'position', r.position)
+      FROM on_call_runs r WHERE r.incident_id = ${id}`;
+    expect((await getMobileOnCall(me)).waiting.map((incident) => incident.id)).toEqual([id]);
+    await client`UPDATE on_call_runs SET status = 'stopped' WHERE incident_id = ${id}`;
+    expect((await getMobileOnCall(me)).waiting).toEqual([]);
+  });
+
   it("does not return a schedule no escalation policy uses", async () => {
     const org = await addOrg("Acme");
     const project = await addProject(org, "P");

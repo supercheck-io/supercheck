@@ -21,7 +21,7 @@ import { canRespond, listResponders, messagesTo, pageablePerson } from "./people
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { projectsUsing } from "./schedule-use";
-import { incidentsToPage, MAX_AGE_DAYS, openedAt, raisedWithin, runFresh, runOpen, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
+import { incidentsToPage, MAX_AGE_DAYS, openedAt, runFresh, runOpen, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -337,9 +337,9 @@ async function runHeld(runId: string): Promise<boolean> {
 async function mayGo(page: Delivery, batch: Batch): Promise<boolean> {
   if (!page.runId) return true;
   const mine = and(eq(onCallDeliveries.id, page.id), eq(onCallDeliveries.status, "pending"));
-  // Retries end within minutes, so one this old was held. It still goes out when the severity rose recently.
+  // Retries end within minutes, so one this old was held. It still goes out while its run may page.
   if (Date.now() - page.createdAt.getTime() >= MAX_AGE_DAYS * DAY_MS) {
-    const [recent] = await db.execute(sql`SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${page.runId}::uuid AND ${raisedWithin(`${MAX_AGE_DAYS} days`)}`);
+    const [recent] = await db.execute(sql`SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${page.runId}::uuid AND ${runFresh}`);
     if (!recent) {
       await db.update(onCallDeliveries).set({ status: "cancelled" }).where(mine);
       return false;

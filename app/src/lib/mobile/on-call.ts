@@ -5,7 +5,7 @@ import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, o
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { listSchedules, type ShiftView } from "@/lib/on-call/manage";
 import { projectsUsing } from "@/lib/on-call/schedule-use";
-import { runStillNeeded } from "@/lib/on-call/still-needed";
+import { runOpen } from "@/lib/on-call/still-needed";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
 import { db } from "@/utils/db";
 
@@ -44,7 +44,7 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
       .innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
       .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
       .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
-      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), runStillNeeded(sql`${onCallRuns.id}`)))
+      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), runOpen(sql`${onCallRuns.id}`)))
       .orderBy(desc(sreIncidents.createdAt))
       .limit(50),
   ]);
