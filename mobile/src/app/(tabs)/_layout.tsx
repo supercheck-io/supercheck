@@ -35,7 +35,10 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const home = useHome().data;
   const ask = useAskForAlerts();
-  const noOnCall = useOnCall().data?.off;
+  const onCall = useOnCall().data;
+  const { preferences } = useSession();
+  // Until the server answers, what it said last time.
+  const noOnCall = onCall ? onCall.off : preferences.noOnCall;
   // Five is the most Home lists; more than that is "5+".
   const open = home?.incidents?.open.length ?? 0;
   const down = home?.monitors?.counts.down ?? 0;

@@ -26,7 +26,7 @@ import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDe
 
 const mockParams: { id: string; projectId?: string } = { id: "i1" };
 const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
 const mockUseEffect = useEffect;
 const mockPermission = jest.fn();
@@ -720,6 +720,43 @@ describe("On-call on the phone", () => {
     serve(ALL, { "/api/mobile/me": undefined });
     await show(<OnCallScreen />);
     expect(await screen.findByText("This could not be loaded")).toBeTruthy();
+  });
+
+  it("never shows a schedule as another project answered it", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false } } });
+    const open = () => render(<QueryClientProvider client={client}><ToastProvider><ScheduleScreen /></ToastProvider></QueryClientProvider>);
+    const first = await open();
+    await screen.findByRole("button", { name: "Remove cover" });
+    await first.unmount();
+
+    mockParams.projectId = "p2";
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    await open();
+    expect(screen.queryByRole("button", { name: "Remove cover" })).toBeNull();
+    expect(screen.queryByText("Sam, cover")).toBeNull();
+  });
+
+  it("asks for on-call once when pulled down", async () => {
+    serve(ALL, {});
+    await show(<OnCallScreen />);
+    await screen.findByText("No on-call schedule yet");
+    fetchMock.mockClear();
+    const [list] = screen.container.queryAll((node) => Boolean(node.props.refreshControl));
+    await act(async () => list!.props.refreshControl.props.onRefresh());
+    const asked = fetchMock.mock.calls.map(([url]) => String(url).replace("https://app.supercheck.io", ""));
+    expect(asked.filter((path) => path === "/api/mobile/on-call")).toHaveLength(1);
+    expect(asked).toContain("/api/on-call/schedules");
+  });
+
+  it("says there is no project instead of loading runs for ever", async () => {
+    serve(ALL, { "/api/mobile/me": { user: { id: "me" }, device: {}, projects: [] } });
+    await show(<RunsScreen />);
+    expect(await screen.findByText("No project yet")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
   });
 
   it("warns nobody about on-call on a server that has none", async () => {

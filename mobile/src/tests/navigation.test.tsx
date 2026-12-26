@@ -9,7 +9,7 @@ import RootLayout, { unstable_settings } from "@/app/_layout";
 import RunsScreen from "@/app/runs";
 import SettingsScreen from "@/app/settings";
 import { queryClient } from "@/lib/query-client";
-import { startSession } from "@/lib/session";
+import { getPreferences, setPreferences, startSession } from "@/lib/session";
 
 let mockLast: unknown;
 let mockTap: (response: unknown) => void;
@@ -73,6 +73,7 @@ beforeEach(() => {
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity, refetchInterval: false } });
   startSession({ cookie: { name: "a", value: "b" }, deviceId: "d" });
+  setPreferences({ noOnCall: false });
   (globalThis.fetch as unknown as jest.Mock).mockImplementation(async (url: string) => {
     const path = url.replace("https://app.supercheck.io", "");
     const body = missing.includes(path) ? undefined : (answers[path] ?? {});
@@ -163,4 +164,28 @@ it("has no On-call tab on a server without on-call, and a link there still expla
   await testRouter.navigate("/on-call");
   expect(view.getPathname()).toBe("/on-call");
   expect(await screen.findByText("On-call is not available")).toBeTruthy();
+});
+
+it("remembers that the server has no on-call, so the next start does not show the tab first", async () => {
+  missing = ["/api/mobile/on-call"];
+  const first = await start();
+  await waitFor(() => expect(getPreferences().noOnCall).toBe(true));
+  await first.unmount();
+
+  queryClient.clear();
+  (globalThis.fetch as unknown as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+  await start();
+  expect(await screen.findByRole("button", { name: /^Home, tab, / })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^On-call, tab, / })).toBeNull();
+});
+
+it("stops reading the schedules behind another tab", async () => {
+  await start("/on-call");
+  await screen.findByText("No on-call schedule yet");
+  const watching = () => queryClient.getQueryCache().find({ queryKey: ["on-call", "schedules", PROJECT] })!.getObserversCount();
+  expect(watching()).toBe(1);
+  await openTab("Home");
+  expect(watching()).toBe(0);
+  await openTab("On-call");
+  expect(watching()).toBe(1);
 });

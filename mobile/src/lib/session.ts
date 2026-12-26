@@ -5,13 +5,13 @@ import { deleteSecure, readSecure, writeSecure } from "@/lib/secure-store";
 export type Session = { cookie: { name: string; value: string }; deviceId: string };
 
 /** What this phone remembers besides the session. Alert settings live on the server. */
-export type Preferences = { projectId: string | null; confirmIdentity: boolean; askedForAlerts: boolean };
+export type Preferences = { projectId: string | null; confirmIdentity: boolean; askedForAlerts: boolean; noOnCall: boolean };
 
 type State = { session: Session | null; preferences: Preferences; endedByServer: boolean };
 
 const SESSION_KEY = "supercheck.session";
 const PREFERENCES_KEY = "supercheck.preferences";
-const DEFAULTS: Preferences = { projectId: null, confirmIdentity: false, askedForAlerts: false };
+const DEFAULTS: Preferences = { projectId: null, confirmIdentity: false, askedForAlerts: false, noOnCall: false };
 
 let state: State = {
   session: readSecure<Session>(SESSION_KEY),

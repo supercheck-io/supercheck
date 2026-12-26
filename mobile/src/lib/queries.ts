@@ -117,30 +117,37 @@ export function useOnCall() {
   return useQuery({
     queryKey: ["on-call"],
     // A server that does not know the address has no on-call. After an answer, a 404 is a fault: someone may be waiting.
-    queryFn: ({ signal }) => api<OnCall>("/api/mobile/on-call", { signal }).catch((error: unknown): OnCall => {
-      const before = client.getQueryData<OnCall>(["on-call"]);
-      if (error instanceof ApiError && error.status === 404 && (!before || before.off)) return { off: true, waiting: [], schedules: [] };
-      throw error;
-    }),
+    queryFn: async ({ signal }) => {
+      const answer = await api<OnCall>("/api/mobile/on-call", { signal }).catch((error: unknown): OnCall => {
+        const before = client.getQueryData<OnCall>(["on-call"]);
+        if (error instanceof ApiError && error.status === 404 && (!before || before.off)) return { off: true, waiting: [], schedules: [] };
+        throw error;
+      });
+      // The next start draws the right tabs before the server answers.
+      if (getPreferences().noOnCall !== Boolean(answer.off)) setPreferences({ noOnCall: Boolean(answer.off) });
+      return answer;
+    },
     refetchInterval: LIVE,
   });
 }
 
 /** Every schedule of the project's organization, also those this person is not on. */
-export const useSchedules = (projectId: string | undefined, enabled: boolean) =>
+export const useSchedules = (projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
   useQuery({
     queryKey: ["on-call", "schedules", projectId],
     queryFn: ({ signal }) => api<{ schedules: Pick<OnCallSchedule, "id" | "name" | "onCallNow">[] }>("/api/on-call/schedules", { projectId, signal }),
     enabled: Boolean(projectId) && enabled,
+    // No polling behind another tab; coming back reads it again.
+    subscribed: onScreen,
     refetchInterval: LIVE,
   });
 
 const schedulePath = (id: string) => `/api/on-call/schedules/${encodeURIComponent(id)}`;
 export const useSchedule = (projectId: string, id: string) =>
-  useQuery({ queryKey: ["on-call", "schedule", id], queryFn: ({ signal }) => api<{ schedule: ScheduleDetail }>(schedulePath(id), { projectId, signal }), refetchInterval: LIVE });
+  useQuery({ queryKey: ["on-call", "schedule", id, projectId], queryFn: ({ signal }) => api<{ schedule: ScheduleDetail }>(schedulePath(id), { projectId, signal }), refetchInterval: LIVE });
 export const useCalendar = (projectId: string, id: string, from: Date, to: Date) => {
   const range = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-  return useQuery({ queryKey: ["on-call", "calendar", id, range], queryFn: ({ signal }) => api<Calendar>(`${schedulePath(id)}/calendar?${range}`, { projectId, signal }), refetchInterval: LIVE });
+  return useQuery({ queryKey: ["on-call", "calendar", id, projectId, range], queryFn: ({ signal }) => api<Calendar>(`${schedulePath(id)}/calendar?${range}`, { projectId, signal }), refetchInterval: LIVE });
 };
 /** Who can take a shift or a page in a project. Owners and admins also get people who only work on other projects. */
 export const useOnCallPeople = (projectId: string | undefined) =>
@@ -151,10 +158,10 @@ export const useOnCallPeople = (projectId: string | undefined) =>
     enabled: Boolean(projectId),
   });
 
-/** For pulling down: reads everything about on-call again. */
-export function useRefreshOnCall() {
+/** For pulling down: reads everything about on-call again, or only one part of it. */
+export function useRefreshOnCall(...part: string[]) {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: ["on-call"] });
+  return () => client.invalidateQueries({ queryKey: ["on-call", ...part] });
 }
 
 /** Adds or removes cover on a schedule of any project. Everything about on-call is read again afterwards, also after a failure. */

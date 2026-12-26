@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -24,12 +24,14 @@ export default function OnCallScreen() {
   const acknowledge = useAcknowledgeAll();
   const toast = useToast();
   const { me, projectId } = useProject();
-  const refresh = useRefreshOnCall();
+  // Pulling down reads the first query itself; asking for it here too would start it twice.
+  const refresh = useRefreshOnCall("schedules");
+  const focused = useIsFocused();
   const phone = usePhone();
   const now = useNow(30_000);
   const [handing, setHanding] = useState<Turn | null>(null);
   const data = query.data;
-  const all = useSchedules(projectId, Boolean(data && !data.off));
+  const all = useSchedules(projectId, Boolean(data && !data.off), focused);
   const userId = me.data?.user.id;
   const device = me.data?.device;
   const problem = phone && device ? pageProblem(phone, device) : null;
