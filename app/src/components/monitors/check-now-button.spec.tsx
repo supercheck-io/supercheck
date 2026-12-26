@@ -149,3 +149,22 @@ it("does nothing when the monitor cannot be checked", async () => {
   await click();
   expect(global.fetch).not.toHaveBeenCalled();
 });
+
+it("starts nothing when the page is left before the newest result was read", async () => {
+  let read!: (value: unknown) => void;
+  (global.fetch as jest.Mock).mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
+  const { unmount } = show();
+  await click();
+  unmount();
+  await act(async () => read({ ok: true, json: async () => ({ data: [] }) }));
+  expect(posts()).toHaveLength(0);
+});
+
+it("frees the button after two minutes even when a request hangs", async () => {
+  (global.fetch as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+  show();
+  await click();
+  await wait(120_000);
+  expect(button()).toHaveAccessibleName("Check now");
+  expect(posts()).toHaveLength(0);
+});

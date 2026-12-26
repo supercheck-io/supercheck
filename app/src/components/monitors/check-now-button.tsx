@@ -28,12 +28,10 @@ export function CheckNowButton({ monitorId, disabledReason, onResult }: { monito
   const reasonId = useId();
   // Bumped when a wait ends or the button goes away, so late answers are ignored.
   const run = useRef(0);
-  const poller = useRef<number | undefined>(undefined);
   const deadline = useRef<number | undefined>(undefined);
 
   const stop = () => {
     run.current += 1;
-    window.clearInterval(poller.current);
     window.clearTimeout(deadline.current);
   };
   useEffect(() => stop, []);
@@ -47,26 +45,30 @@ export function CheckNowButton({ monitorId, disabledReason, onResult }: { monito
       setBusy(false);
       onResult();
     };
+    // From the click, so a request that hangs cannot keep the button busy either.
+    deadline.current = window.setTimeout(() => {
+      finish();
+      toast.info("The check is taking longer than usual. The result will appear here.");
+    }, GIVE_UP_MS);
     try {
       // Read from the server, not the screen or the browser clock: either can let an older check end the wait.
       const before = await newestResultAt(monitorId);
+      if (current !== run.current) return;
       const response = await fetch(`/api/monitors/${monitorId}/check`, { method: "POST" });
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null;
         throw new Error(body?.error || "Could not start the check");
       }
-      if (current !== run.current) return;
-      poller.current = window.setInterval(async () => {
+      while (current === run.current) {
+        await new Promise((resolve) => window.setTimeout(resolve, ASK_AGAIN_MS));
+        if (current !== run.current) return;
         // One failed read does not end the wait.
         const at = await newestResultAt(monitorId).catch(() => before);
         if (current === run.current && at > before) finish();
-      }, ASK_AGAIN_MS);
-      deadline.current = window.setTimeout(() => {
-        finish();
-        toast.info("The check is taking longer than usual. The result will appear here.");
-      }, GIVE_UP_MS);
+      }
     } catch (error) {
       if (current !== run.current) return;
+      stop();
       setBusy(false);
       toast.error((error as Error).message);
     }
