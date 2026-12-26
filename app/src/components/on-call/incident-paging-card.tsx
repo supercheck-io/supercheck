@@ -19,6 +19,7 @@ const SHOWN = 5;
 
 /** "Paging Sam. Priya in 4 min". */
 export function pagingText(paging: Paging, now: number, currentUserId?: string): string {
+  if (paging.status === "stopped" && paging.pages[0]?.reason) return `Paging stopped. ${paging.pages[0].reason}`;
   if (paging.status === "exhausted") return "Every step was tried and nobody acknowledged.";
   if (paging.status !== "paging" || !paging.next) return "Paging has stopped.";
   if (paging.position === 0 && !paging.pagedNow) return "Nobody has been paged yet.";

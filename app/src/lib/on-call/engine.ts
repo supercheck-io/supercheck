@@ -10,7 +10,6 @@ import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organiz
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { reportProblem } from "@/lib/sentry-lazy";
-import { noteHeldForMaintenance } from "@/lib/sre/incident-maintenance";
 import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
@@ -21,7 +20,7 @@ import { canRespond, listResponders, messagesTo, pageablePerson } from "./people
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { projectsUsing } from "./schedule-use";
-import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stepStillRuns, stillNeeded } from "./still-needed";
+import { incidentsToPage, MAX_AGE_DAYS, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -69,11 +68,11 @@ async function endRuns() {
 }
 
 /** Waits for an acknowledge in flight, and makes a later one wait for this transaction: one of them comes first. */
-async function lockIfNeeded(tx: Tx, runId: string): Promise<boolean> {
-  const rows = await tx.execute(sql`
-    SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
+async function lockIfNeeded(tx: Tx, runId: string) {
+  const [row] = await tx.execute<{ held: boolean; fresh: boolean }>(sql`
+    SELECT ${stepHeld} AS held, ${runFresh} AS fresh FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
     WHERE r.id = ${runId}::uuid AND ${stillNeeded} FOR SHARE OF i`);
-  return rows.length > 0;
+  return row;
 }
 
 type Target = { userId?: string | null; channelId?: string; scheduleId?: string; reachable: boolean };
@@ -122,16 +121,25 @@ async function takeStep(skip: string[]): Promise<boolean> {
       .for("update", { skipLocked: true });
     if (!due) return false;
     skip.push(due.id);
-    if (!(await lockIfNeeded(tx, due.id))) return true;
+    const state = await lockIfNeeded(tx, due.id);
+    if (!state) return true;
     const now = new Date();
     const held = await pagingHeld(due.incidentId, now, tx);
     if (held) {
-      if (held === "maintenance") await noteHeldForMaintenance(due.incidentId, now, tx);
+      if (!state.held) await note(tx, due.incidentId, { state: "paging_held", runId: due.id, position: due.position });
       await tx.update(onCallRuns).set({ nextStepAt: sql`now() + interval '1 minute'` }).where(eq(onCallRuns.id, due.id));
       return true;
     }
 
     const ids = { organizationId: due.organizationId, projectId: due.projectId, runId: due.id };
+    if (state.held && !state.fresh) {
+      await tx.update(onCallRuns).set({ status: "stopped", endedAt: sql`now()` }).where(eq(onCallRuns.id, due.id));
+      await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), eq(onCallDeliveries.status, "pending")));
+      // A cancelled page without a step explains the stop even when no message ever went out.
+      await tx.insert(onCallDeliveries).values({ ...ids, kind: "page", method: "email", status: "cancelled" });
+      await note(tx, due.incidentId, { state: "hold_expired" });
+      return true;
+    }
     const last = due.steps.length * (due.repeatCount + 1);
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
       const step = due.steps[position % due.steps.length]!;
@@ -318,8 +326,13 @@ async function runHeld(runId: string): Promise<boolean> {
 }
 
 async function deliver(delivery: Delivery): Promise<void> {
+  // Retries end within minutes, so one this old was held.
+  if (delivery.runId && Date.now() - delivery.createdAt.getTime() >= MAX_AGE_DAYS * DAY_MS) {
+    await db.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "pending")));
+    return;
+  }
   // Nothing pages after the message to the admins, so that one is tried for as long as the incident is news.
-  const lastResort = delivery.kind === "fallback" && Date.now() - delivery.createdAt.getTime() < MAX_AGE_DAYS * DAY_MS;
+  const lastResort = delivery.kind === "fallback";
   let outcome: Awaited<ReturnType<typeof sendDelivery>> = "failed";
   let retry = lastResort || delivery.attempts < MAX_ATTEMPTS;
   let unreachable = false;
@@ -414,7 +427,8 @@ async function lockRun(tx: Tx, scope: OnCallScope, incidentId: string, extra?: S
   const [run] = await tx.select().from(onCallRuns)
     .where(and(eq(onCallRuns.incidentId, incidentId), eq(onCallRuns.organizationId, scope.organizationId), eq(onCallRuns.projectId, scope.projectId), eq(onCallRuns.status, "paging"), extra))
     .for("update");
-  return run && (await lockIfNeeded(tx, run.id)) ? run : undefined;
+  const state = run && await lockIfNeeded(tx, run.id);
+  return state && (!state.held || state.fresh) ? run : undefined;
 }
 
 /** Moves on to the next step now. `position` is the one the caller saw, so a second click or the timer cannot skip a step. Not before the first step went out. */

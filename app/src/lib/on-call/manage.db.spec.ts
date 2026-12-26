@@ -425,6 +425,21 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   expect(log.stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: expect.any(Number), people: [{ name: "sam", pages: 1 }, { name: "you", pages: 1 }] });
 });
 
+it("explains an expired hold in both page histories without counting a send", async () => {
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  await client`UPDATE on_call_runs SET status = 'stopped', ended_at = now() WHERE incident_id = ${id}`;
+  await client`UPDATE on_call_deliveries SET status = 'cancelled', position = NULL, sent_at = NULL, user_id = NULL`;
+  const entry = { reason: "Checks were paused or in maintenance for too long.", status: "cancelled", step: null, method: null };
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ status: "stopped", pages: [entry] });
+  expect(ok(await pageLog(actor()))).toMatchObject({ pages: [entry], stats: { people: [] } });
+  await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${id}`;
+  const reopened = ok(await incidentPaging(actor(), id)).paging!;
+  expect(reopened.pages[0]).toMatchObject({ method: null, status: "cancelled" });
+  expect(reopened.pages[0]).not.toHaveProperty("reason");
+});
+
 it("does not repeat the outcome of earlier pages once the incident is reopened", async () => {
   ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
   const id = await incident();

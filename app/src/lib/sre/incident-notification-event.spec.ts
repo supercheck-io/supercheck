@@ -89,6 +89,8 @@ describe("on-call events", () => {
     [{ state: "failed", retrying: true, assigneeUserId: "u1" }, "Page to Sam could not be sent", "Supercheck keeps trying.", true],
     [{ state: "escalated_now" }, "Moved to the next escalation step", null, false],
     [{ state: "passed", assigneeUserId: "u1" }, "Page passed to Sam", null, false],
+    [{ state: "paging_held" }, "Paging paused", "Checks are paused or in maintenance.", false],
+    [{ state: "hold_expired" }, "Paging stopped", "Checks were paused or in maintenance for too long.", false],
     [{ state: "exhausted", emailed: 2 }, "Nobody acknowledged the pages", "Every step was tried. Emailing 2 project admins.", true],
     [{ state: "exhausted", emailed: 0 }, "Nobody acknowledged the pages", "Every step was tried, and no project admin could be emailed.", true],
   ])("%j", (data, title, body, warning) => {

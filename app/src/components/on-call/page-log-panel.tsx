@@ -27,13 +27,14 @@ const STATUS: Record<string, { label: string; tone: TableBadgeTone }> = {
 const METHOD: Record<string, string> = { email: "Email", chat: "Channel", push: "Phone" };
 
 export function PageStatus({ page }: { page: Page }) {
+  if (page.reason) return <TableBadge tone="neutral" compact>Paging stopped</TableBadge>;
   const status = STATUS[page.status] ?? { label: page.status, tone: "neutral" as const };
   return <TableBadge tone={status.tone} compact>{status.label}</TableBadge>;
 }
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";
-export const methodText = (page: Page) => METHOD[page.method] ?? page.method;
+export const methodText = (page: Page) => page.method === null ? "-" : METHOD[page.method] ?? page.method;
 
-const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" })[page.kind] ?? page.kind;
+const reason = (page: Page) => page.reason ?? ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" })[page.kind] ?? page.kind;
 
 const columns: ColumnDef<Page>[] = [
   { accessorKey: "at", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTimestamp(row.original.sentAt ?? row.original.at)}</span> },

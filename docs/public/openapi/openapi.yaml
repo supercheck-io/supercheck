@@ -18478,11 +18478,15 @@ components:
             - removed
             - test
         method:
-          type: string
+          description: Null when paging stopped without sending a message.
+          type:
+            - string
+            - "null"
           enum:
             - email
             - push
             - chat
+            - null
         status:
           type: string
           enum:
@@ -18503,7 +18507,10 @@ components:
           type:
             - integer
             - "null"
-          description: 1 is the first step. Null for a test or shift notice.
+          description: 1 is the first step. Null when no step was taken.
+        reason:
+          type: string
+          description: Why paging stopped. No message was sent for this entry.
         person:
           anyOf:
             - $ref: "#/components/schemas/OnCallPerson"

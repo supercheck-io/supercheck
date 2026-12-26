@@ -45,6 +45,19 @@ describe('on-call CLI', () => {
                 : { paging: { status: 'paging', position: 2 } } }))
   })
 
+  it('explains a cancelled hold without claiming an email went out', async () => {
+    const reason = 'Checks were paused or in maintenance for too long.'
+    mockGet.mockResolvedValue({ data: { pages: [
+      { method: null, status: 'cancelled', incident: { number: 7, title: 'Down' }, reason },
+      { method: 'push', kind: 'test' },
+    ] } })
+    await run('log')
+    expect(mockOutput).toHaveBeenCalledWith([
+      expect.objectContaining({ method: null, about: `#7 Down. Paging stopped. ${reason}` }),
+      expect.objectContaining({ method: 'push', about: 'test' }),
+    ], expect.anything())
+  })
+
   it('lists organization responders with their project access', async () => {
     await run('people')
     expect(mockOutput).toHaveBeenCalledWith(expect.arrayContaining([

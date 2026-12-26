@@ -149,7 +149,7 @@ Before your first shift, open **Settings** in the app and select **Test the on-c
 - The severity is not selected in **Page for**.
 - No escalation policy covers the service or the project.
 - The incident opened before the policy was set up.
-- The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging waits until that ends.
+- The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging resumes only if the incident opened, reopened or rose in severity in the last two days.
 - Someone already acknowledged or resolved the incident.
 - Someone lowered its severity. Raising it again does not restart paging.
 - The incident is more than 2 days old, and nobody raised its severity in the last 2 days.
