@@ -38,5 +38,8 @@ describe("billing reconciliation visibility", () => {
     const fine = { ...status, pendingReceipts: 0, parkedReceipts: 0, requiresAttention: false };
     expect([status, { ...status, pendingEvents: 9 }, { ...status, parkedReceiptsKey: "b" }, fine, status, status].map(isNewReconciliationProblem))
       .toEqual([true, false, true, false, true, false]);
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 24 * 3600_000);
+    expect([status, status].map(isNewReconciliationProblem)).toEqual([true, false]);
+    now.mockRestore();
   });
 });

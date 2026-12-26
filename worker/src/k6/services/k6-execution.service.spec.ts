@@ -697,6 +697,15 @@ describe('K6ExecutionService', () => {
         },
         undefined,
       ],
+      [
+        'a run whose cut output has only early progress lines',
+        {
+          exitCode: 0,
+          stdoutTruncated: true,
+          stdout: 'running (00m03.0s), 5/20 VUs, 1 complete',
+        },
+        undefined,
+      ],
       ['a passed run without evidence', { exitCode: 0 }, undefined],
       ['a crashed container', { exitCode: 137 }, undefined],
       [

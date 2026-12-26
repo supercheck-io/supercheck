@@ -1293,8 +1293,8 @@ export class K6ExecutionService {
 
       const timedOut = containerResult.timedOut;
 
-      // The live stream may have dropped lines; the saved output has them.
-      if (allocation.value() === undefined)
+      // The live stream may have dropped lines; the saved output has them, unless it was cut too.
+      if (allocation.value() === undefined && !containerResult.stdoutTruncated)
         allocation.write(`\n${containerResult.stdout}\n`);
       // Loading the script and setup() use one virtual user. Without this evidence the usage stays unknown.
       const stoppedBeforeLoad =

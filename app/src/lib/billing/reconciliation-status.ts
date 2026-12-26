@@ -33,11 +33,16 @@ export async function getBillingReconciliationStatus() {
 
 // shortcut: kept per app process, so each replica and each restart reports once; store it if that gets noisy.
 let lastProblem = "";
+let lastReportedAt = 0;
 
-/** True the first time a problem is seen, and again when it changes: the check runs every 5 minutes, and each error log is an alert. */
+/**
+ * True the first time a problem is seen, when it changes, and once a day while it stays open, in case an alert got
+ * lost: the check runs every 5 minutes, and each error log is an alert.
+ */
 export function isNewReconciliationProblem(status: Awaited<ReturnType<typeof getBillingReconciliationStatus>>): boolean {
   const problem = status.requiresAttention ? `${status.parkedEventsKey}:${status.parkedReceiptsKey}:${status.overdue}` : "";
-  const isNew = problem !== "" && problem !== lastProblem;
+  const isNew = problem !== "" && (problem !== lastProblem || Date.now() - lastReportedAt >= 24 * 3600_000);
   lastProblem = problem;
+  if (isNew) lastReportedAt = Date.now();
   return isNew;
 }

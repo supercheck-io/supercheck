@@ -593,5 +593,7 @@ export function isBackgroundRedis(
   parentSampled: boolean | undefined,
   attributes: Record<string, unknown> | undefined,
 ): boolean {
-  return parentSampled === undefined && attributes?.["db.system"] === "redis";
+  // ioredis 5.11 and newer report the newer attribute name.
+  const system = attributes?.["db.system.name"] ?? attributes?.["db.system"];
+  return parentSampled === undefined && system === "redis";
 }

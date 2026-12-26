@@ -361,8 +361,9 @@ describe('worker tracing options', () => {
     expect(sampler(ctx('POST /jobs'))).toBe(0.5);
     expect(sampler(ctx('GET /health/ready'))).toBe(0);
     expect(sampler(ctx('GET /queue-alerting/metrics'))).toBe(0);
-    const redis = { ...ctx('hget'), attributes: { 'db.system': 'redis' } };
+    const redis = { ...ctx('hget'), attributes: { 'db.system.name': 'redis' } };
     expect(sampler(redis)).toBe(0);
+    expect(sampler({ ...redis, attributes: { 'db.system': 'redis' } })).toBe(0);
     expect(sampler({ ...redis, parentSampled: true })).toBe(0.5);
     expect(opts.tracePropagationTargets).toEqual([]);
     (opts.integrations as (d: { name: string }[]) => unknown)([]);
