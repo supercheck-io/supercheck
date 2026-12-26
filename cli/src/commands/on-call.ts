@@ -1,7 +1,7 @@
 import { Command, Option } from 'commander'
 import { z } from 'zod'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
-import { output, outputDetail } from '../output/formatter.js'
+import { getOutputFormat, output, outputDetail } from '../output/formatter.js'
 import { logger } from '../utils/logger.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -12,8 +12,11 @@ import { parseDuration, parseInstant } from './maintenance.js'
 
 type Named = { id: string; name: string }
 type Shift = { person: Named; startsAt: string; endsAt: string; cover: boolean }
-type Schedule = Named & { timezone: string; onCallNow: Shift | null; next: Shift | null } & Record<string, unknown>
+type Person = Named & { inProject: boolean }
+type ScheduleUse = Named & { skipped: Named[] }
+type Schedule = Named & { timezone: string; onCallNow: Shift | null; next: Shift | null; usedBy: ScheduleUse[]; canCover: boolean } & Record<string, unknown>
 type Policy = Named & { wholeProject: boolean; services: Named[]; steps: Array<{ targetName: string | null; waitMinutes: number }> } & Record<string, unknown>
+type Settings = { severities: string[]; defaultSeverities: string[]; usesDefault: boolean }
 type Page = { sentAt: string | null; at: string; person: Named | null; channel: Named | null; kind: string; method: string; status: string; incident: { number: number; title: string } | null }
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
@@ -24,16 +27,24 @@ const api = () => createAuthenticatedClient()
 const get = async <T>(message: string, path: string, query?: Record<string, string>) => (await withSpinner(message, () => withRouteCheck(() => api().get<T>(path, query)))).data
 const send = async <T>(message: string, call: () => Promise<{ data: T }>) => (await withSpinner(message, () => withRouteCheck(call))).data
 
+const scheduleUseLabel = ({ name, skipped }: ScheduleUse) =>
+  skipped.length ? `${name} (skipped: ${skipped.map((person) => person.name).join(', ')})` : name
+
 const lists = {
   schedule: async () => (await get<{ schedules: Schedule[] }>('Fetching schedules', '/api/on-call/schedules')).schedules as Named[],
   policy: async () => (await get<{ policies: Policy[] }>('Fetching escalation policies', '/api/on-call/policies')).policies as Named[],
-  person: async () => (await get<{ people: Named[] }>('Fetching people', '/api/on-call/people')).people,
+  person: async () => (await get<{ people: Person[] }>('Fetching people', '/api/on-call/people')).people,
 }
 
 /** A UUID as it is, or the one item with that exact name. */
-export async function resolveOnCall(kind: keyof typeof lists, value: string): Promise<string> {
+export async function resolveOnCall(kind: keyof typeof lists, value: string, { inProject = false } = {}): Promise<string> {
   if (isUuid(value)) return value
-  const matches = (await lists[kind]()).filter((item) => item.name.toLowerCase() === value.trim().toLowerCase())
+  const named = (item: Named) => item.name.toLowerCase() === value.trim().toLowerCase()
+  const allMatches = (await lists[kind]()).filter(named)
+  const matches = inProject ? allMatches.filter((item) => 'inProject' in item && item.inProject === true) : allMatches
+  if (inProject && !matches.length && allMatches.length) {
+    throw new CLIError(`"${value}" does not have access to work on incidents in this project.`, ExitCode.ConfigError)
+  }
   if (matches.length === 1) return matches[0]!.id
   throw new CLIError(`${matches.length ? `More than one ${kind} is named` : `No ${kind} named`} "${value}". Pass the UUID.`, ExitCode.ConfigError)
 }
@@ -48,7 +59,7 @@ const schedulePath = (id: string) => `/api/on-call/schedules/${id}`
 const policyPath = (id: string) => `/api/on-call/policies/${id}`
 const nothingToChange = () => new CLIError('Pass at least one field to change.', ExitCode.ConfigError)
 
-export const onCallCommand = new Command('on-call').description('Who gets paged: schedules, cover and escalation policies (beta)')
+export const onCallCommand = new Command('on-call').description('Who gets paged: schedules, cover and escalation policies')
 
 onCallCommand.command('now').description('Show who is on call now and who is next').action(async () => {
   const { schedules } = await get<{ schedules: Schedule[] }>('Fetching schedules', '/api/on-call/schedules')
@@ -57,8 +68,8 @@ onCallCommand.command('now').description('Show who is on call now and who is nex
   })
 })
 
-onCallCommand.command('people').description('List the people who can be on call in this project').action(async () => {
-  output(await lists.person(), { columns: [{ key: 'name', header: 'Name' }, { key: 'id', header: 'ID' }] })
+onCallCommand.command('people').description('List organization responders and show who can work on this project').action(async () => {
+  output(await lists.person(), { columns: [{ key: 'name', header: 'Name' }, { key: 'inProject', header: 'In project' }, { key: 'id', header: 'ID' }] })
 })
 
 onCallCommand.command('log')
@@ -73,7 +84,7 @@ onCallCommand.command('log')
     })
   })
 
-const scheduleCommand = onCallCommand.command('schedule').description('Schedules: who is on call and when the next person takes over')
+const scheduleCommand = onCallCommand.command('schedule').description('Organization schedules: who is on call and when the next person takes over')
 
 type ScheduleOptions = { name?: string; person: string[]; rotation?: 'daily' | 'weekly'; day?: string; time?: string; timezone?: string }
 async function scheduleBody(options: ScheduleOptions) {
@@ -93,10 +104,13 @@ async function scheduleBody(options: ScheduleOptions) {
 }
 
 scheduleCommand.command('list').description('List schedules').action(async () => {
-  output((await get<{ schedules: Schedule[] }>('Fetching schedules', '/api/on-call/schedules')).schedules, { columns: [{ key: 'name', header: 'Name' }, { key: 'rotation', header: 'Changes' }, { key: 'timezone', header: 'Time zone' }, { key: 'id', header: 'ID' }] })
+  const { schedules } = await get<{ schedules: Schedule[] }>('Fetching schedules', '/api/on-call/schedules')
+  const rows = getOutputFormat() === 'table' ? schedules.map((schedule) => ({ ...schedule, usedBy: schedule.usedBy.map(scheduleUseLabel) })) : schedules
+  output<Record<string, unknown>>(rows, { columns: [{ key: 'name', header: 'Name' }, { key: 'rotation', header: 'Changes' }, { key: 'timezone', header: 'Time zone' }, { key: 'usedBy', header: 'Used by' }, { key: 'id', header: 'ID' }] })
 })
 scheduleCommand.command('get <schedule>').description('Show a schedule with its cover and the next 30 days of shifts').action(async (value: string) => {
-  outputDetail((await get<{ schedule: Schedule }>('Fetching schedule', schedulePath(await resolveOnCall('schedule', value)))).schedule)
+  const { schedule } = await get<{ schedule: Schedule }>('Fetching schedule', schedulePath(await resolveOnCall('schedule', value)))
+  outputDetail(getOutputFormat() === 'table' ? { ...schedule, usedBy: schedule.usedBy.map(scheduleUseLabel) } : schedule)
 })
 scheduleCommand.command('create')
   .description('Create a schedule')
@@ -183,7 +197,7 @@ async function policyBody(options: PolicyOptions) {
   const repeatCount = options.repeat === undefined ? undefined : Number(options.repeat)
   if (repeatCount !== undefined && !(Number.isInteger(repeatCount) && repeatCount >= 0 && repeatCount <= 5)) throw new CLIError('--repeat must be a whole number from 0 to 5.', ExitCode.ConfigError)
   const resolved = []
-  for (const { type, target, waitMinutes } of steps) resolved.push({ targetType: type === 'person' ? 'user' : type, targetId: type === 'channel' ? target : await resolveOnCall(type, target), waitMinutes })
+  for (const { type, target, waitMinutes } of steps) resolved.push({ targetType: type === 'person' ? 'user' : type, targetId: type === 'channel' ? target : await resolveOnCall(type, target, { inProject: type === 'person' }), waitMinutes })
   return {
     ...(options.name !== undefined ? { name: options.name } : {}),
     ...(resolved.length ? { steps: resolved } : {}),
@@ -254,11 +268,14 @@ policyCommand.command('test <policy>').description('Send a real test page to eve
 
 onCallCommand.command('severities [severities]')
   .description('Show which severities page people, or set them, for example sev1,sev2')
-  .action(async (value?: string) => {
-    if (value === undefined) return outputDetail({ severities: (await get<{ severities: string[] }>('Fetching severities', '/api/on-call/policies')).severities })
-    const severities = [...new Set(value.split(',').map((severity) => severity.trim().toLowerCase()))]
-    if (severities.some((severity) => !SEVERITIES.includes(severity))) throw new CLIError('Use sev1, sev2, sev3 or sev4, separated by commas.', ExitCode.ConfigError)
-    const data = await send('Saving severities', () => api().put<{ severities: string[] }>('/api/on-call/settings', { severities }))
+  .option('--default', 'Use the organization default for this project')
+  .action(async (value: string | undefined, options: { default?: boolean }) => {
+    if (options.default && value !== undefined) throw new CLIError('Use --default on its own, without a severity list.', ExitCode.ConfigError)
+    const path = '/api/on-call/settings'
+    if (value === undefined && !options.default) return outputDetail(await get<Settings>('Fetching severities', path))
+    const severities = value === undefined ? null : [...new Set(value.split(',').map((severity) => severity.trim().toLowerCase()))]
+    if (severities?.some((severity) => !SEVERITIES.includes(severity))) throw new CLIError('Use sev1, sev2, sev3 or sev4, separated by commas.', ExitCode.ConfigError)
+    const data = await send('Saving severities', () => api().put<Settings>(path, { severities }))
     logger.success('Saved')
-    outputDetail({ severities: data.severities })
+    outputDetail(data)
   })

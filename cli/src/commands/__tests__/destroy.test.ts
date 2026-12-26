@@ -37,6 +37,7 @@ jest.unstable_mockModule('../../utils/logger.js', () => ({
 }))
 
 const { destroyCommand, DELETE_ORDER } = await import('../destroy.js')
+const { logger } = await import('../../utils/logger.js')
 const { ApiRequestError } = await import('../../utils/errors.js')
 
 beforeEach(() => {
@@ -44,6 +45,7 @@ beforeEach(() => {
   managed = []
   events.length = 0
   del.mockClear()
+  jest.mocked(logger.warn).mockClear()
   fetchRequirements.mockReset()
   fetchRequirements.mockResolvedValue([{ id: MANAGED_REQ, title: 'Login' }, { id: DASHBOARD_REQ, title: 'Made in the dashboard' }])
   destroyCommand.setOptionValue('dryRun', false)
@@ -84,16 +86,25 @@ describe('destroy requirements', () => {
   })
 })
 
-it('deletes the on-call schedules and policies of the config, policies first', async () => {
+it('keeps managed organization schedules and deletes managed policies', async () => {
   managed = [{ type: 'onCallSchedule', id: SCHEDULE }, { type: 'escalationPolicy', id: POLICY }]
   config = { project: {} }
   await destroyCommand.parseAsync(['node', 'destroy', '--force'])
-  expect(deleted).toEqual([`/api/on-call/policies/${POLICY}`, `/api/on-call/schedules/${SCHEDULE}`])
+  expect(deleted).toEqual([`/api/on-call/policies/${POLICY}`])
+  expect(logger.warn).toHaveBeenCalledWith('Keeping on-call schedules because they are shared across the organization.')
+})
+
+it('reports a schedule-only config once and makes no deletes', async () => {
+  managed = [{ type: 'onCallSchedule', id: SCHEDULE }, { type: 'onCallSchedule', id: DASHBOARD_REQ }]
+  config = { project: {} }
+  await destroyCommand.parseAsync(['node', 'destroy', '--force'])
+  expect(deleted).toEqual([])
+  expect(logger.warn).toHaveBeenCalledTimes(1)
 })
 
 describe('destroy delete order', () => {
   it.each([
-    ['escalationPolicy', 'onCallSchedule'], ['escalationPolicy', 'notificationProvider'],
+    ['escalationPolicy', 'notificationProvider'],
     ['statusPage', 'monitor'], ['requirement', 'test'], ['job', 'test'], ['monitor', 'test'],
     ['job', 'notificationProvider'], ['monitor', 'notificationProvider'],
     ['test', 'tag'], ['monitor', 'tag'], ['requirement', 'tag'],

@@ -50,7 +50,7 @@ export const changeSummary = ({ action, type, id, name, details, notes }: Resour
  *
  * - Resources with an `id` in local config are matched against remote by `type:id`.
  * - Resources without an `id` in local config are treated as new (create).
- * - Remote resources whose `id` does not appear in any local resource are candidates for deletion.
+ * - Remote resources whose `id` does not appear in any local resource are candidates for deletion, except organization schedules.
  */
 export function reconcile(
   local: LocalResource[],
@@ -127,7 +127,11 @@ export function reconcile(
   }
 
   // Detect deletes — remote resources NOT in local config
-  const candidates = remote.filter((r) => !localByKey.has(`${r.type}:${r.id}`))
+  const absent = remote.filter((r) => !localByKey.has(`${r.type}:${r.id}`))
+  if (options.deleteMissing && absent.some((r) => r.type === 'onCallSchedule')) {
+    logger.warn('Keeping on-call schedules because they are shared across the organization.')
+  }
+  const candidates = absent.filter((r) => r.type !== 'onCallSchedule')
   // pull leaves an unsupported resource out of the config (it would not load), so its absence is not a request to delete it.
   const kept = new Map<RemoteResource, string>()
   for (const r of candidates) {
