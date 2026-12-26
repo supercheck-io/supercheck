@@ -197,7 +197,7 @@ describe("a batch that does not go to plan", () => {
     await openInvite({ onSubmit: jest.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
     type("a@x.com b@x.com");
     await send();
-    expect(screen.getAllByText("No answer from the server. Check the Members list before you send it again.")).toHaveLength(1);
+    expect(screen.getAllByText("No clear answer from the server. Check the Members list before you send it again.")).toHaveLength(1);
     // The second one was never sent, so it can be.
     expect(box().value).toBe("b@x.com");
   });

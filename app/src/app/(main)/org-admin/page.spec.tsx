@@ -336,5 +336,13 @@ it("sends the organization the invite dialog was opened for, and re-reads the li
   await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).rejects.toThrow("Failed to fetch");
   expect(mockInvalidateMembers).toHaveBeenCalled();
   expect(seatReads()).toBe(2);
+
+  // A 500 can come after the invitation was saved; a 503 cannot.
+  mockInvalidateMembers.mockClear();
+  mockFetch.mockResolvedValueOnce({ status: 500, headers: new Headers(), json: async () => ({ error: "Failed to send invitation" }) });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).rejects.toThrow("Failed to send invitation");
+  expect(mockInvalidateMembers).toHaveBeenCalled();
+  mockFetch.mockResolvedValueOnce({ status: 503, headers: new Headers(), json: async () => ({ error: "Busy." }) });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toMatchObject({ error: "Busy.", status: 503 });
   invalidate.mockRestore();
 });

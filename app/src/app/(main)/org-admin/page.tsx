@@ -1317,8 +1317,10 @@ function OrgAdminDashboardContent() {
                   }),
                 });
                 data = await response.json();
+                // It can fail after the invitation was saved. A 503 is a refusal before that.
+                if (response.status >= 500 && response.status !== 503) throw new Error(data.error || "Failed to send invitation");
               } catch (error) {
-                // The invitation may exist even though no answer came back.
+                // The invitation may exist even though no clear answer came back.
                 invalidateMembers();
                 invalidateStats();
                 refreshSeats();

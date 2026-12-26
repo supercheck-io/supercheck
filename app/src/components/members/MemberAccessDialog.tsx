@@ -384,8 +384,8 @@ export function MemberAccessDialog({
       } catch (error) {
         console.error("Error inviting member:", error);
         // The server may have created it, so it is not offered for another send.
-        done.push({ email, state: "unknown", message: "No answer from the server. Check the Members list before you send it again." });
-        if (email !== emails.at(-1)) stopped = "The server could not be reached, so the rest was not sent.";
+        done.push({ email, state: "unknown", message: "No clear answer from the server. Check the Members list before you send it again." });
+        if (email !== emails.at(-1)) stopped = "The server had a problem, so the rest was not sent.";
       }
     }
     if (gone.current) return;
