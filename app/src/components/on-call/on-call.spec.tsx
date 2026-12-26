@@ -35,7 +35,7 @@ jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.su
 const me = { id: "me", name: "Maya" };
 const sam = { id: "sam", name: "Sam" };
 const schedule: Schedule = {
-  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], noPhone: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], usedByOthers: false, canCover: true,
+  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], noPhone: [], quietPhone: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], usedByOthers: false, canCover: true,
   onCallNow: { person: me, startsAt: "2099-01-05T08:00:00.000Z", endsAt: "2099-01-12T08:00:00.000Z", cover: false },
   next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
 };

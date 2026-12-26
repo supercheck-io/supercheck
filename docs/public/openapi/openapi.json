@@ -25771,12 +25771,17 @@
           "inProject": {
             "type": "boolean",
             "description": "Whether this person can work on the active project's incidents."
+          },
+          "emailOnly": {
+            "type": "boolean",
+            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always false on servers without the mobile app."
           }
         },
         "required": [
           "id",
           "name",
-          "inProject"
+          "inProject",
+          "emailOnly"
         ]
       },
       "OnCallShift": {
@@ -25856,7 +25861,14 @@
             "items": {
               "$ref": "#/components/schemas/OnCallPerson"
             },
-            "description": "People in the schedule or on cover without a phone that can wake them. They are paged by email only, or quietly."
+            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only."
+          },
+          "quietPhone": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnCallPerson"
+            },
+            "description": "People in the schedule or on cover whose phone can still mute a page in silent mode or Do Not Disturb."
           },
           "covers": {
             "type": "array",
@@ -25960,6 +25972,7 @@
           "members",
           "unavailable",
           "noPhone",
+          "quietPhone",
           "covers",
           "onCallNow",
           "next",

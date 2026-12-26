@@ -464,7 +464,12 @@ it("lists people on call whose phone cannot wake them", async () => {
   await addPhone(people.you, { criticalAllowed: true });
   expect(ok(await getSchedule(actor(), schedule.id)).schedule.noPhone.map((person) => person.name)).toEqual(["sam"]);
   await client`UPDATE mobile_devices SET critical_allowed = false`;
-  expect(ok(await getSchedule(actor(), schedule.id)).schedule.noPhone.map((person) => person.name).sort()).toEqual(["sam", "you"]);
+  const quiet = ok(await getSchedule(actor(), schedule.id)).schedule;
+  expect(quiet.noPhone.map((person) => person.name)).toEqual(["sam"]);
+  expect(quiet.quietPhone.map((person) => person.name)).toEqual(["you"]);
+  const listed = ok(await listOnCallPeople(actor())).people;
+  expect(listed.find((person) => person.name === "you")?.emailOnly).toBe(false);
+  expect(listed.find((person) => person.name === "sam")?.emailOnly).toBe(true);
 });
 
 describe("calendar", () => {

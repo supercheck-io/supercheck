@@ -97,8 +97,10 @@ export type ScheduleView = {
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
   /** Still listed or covering, but no longer able to work on incidents in any project. Someone else is on call in their turn. */
   unavailable: Person[];
-  /** On the schedule without a phone that can wake them, so an email is all they get at night. Empty where there is no mobile app. */
+  /** On the schedule without the app on a phone, so an email is all they get. Empty where there is no mobile app. */
   noPhone: Person[];
+  /** Those with the app on a phone that silent mode or Do Not Disturb can still mute. */
+  quietPhone: Person[];
   /** Projects with a policy that pages this schedule, of those the caller can see. `skipped` cannot work on that project's incidents, so its pages go to the next person. */
   usedBy: Array<Person & { skipped: Person[] }>;
   /** Projects the caller cannot see use it too. */
@@ -189,7 +191,7 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
   const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
   const covers = await db.select().from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, row.id), gt(onCallOverrides.endsAt, now))).orderBy(asc(onCallOverrides.startsAt));
   const everyone = [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])];
-  const awake = isMobileAppEnabled() ? await usersWithPhone(everyone, { wakes: true }) : new Set(everyone);
+  const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
   const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map((shift) => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override }));
@@ -200,7 +202,8 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
     members: rotation.memberIds.map(person),
     covers: covers.map((cover) => ({ id: cover.id, person: person(cover.userId), startsAt: cover.startsAt, endsAt: cover.endsAt })),
     unavailable: everyone.filter((id) => rotation.unavailable?.has(id)).map(person),
-    noPhone: everyone.filter((id) => !awake.has(id) && !rotation.unavailable?.has(id)).map(person),
+    noPhone: everyone.filter((id) => !phones.has(id) && !rotation.unavailable?.has(id)).map(person),
+    quietPhone: everyone.filter((id) => phones.has(id) && !awake.has(id) && !rotation.unavailable?.has(id)).map(person),
     usedBy: uses.filter((use) => visible(use.id)).map((use) => ({
       id: use.id, name: use.name,
       skipped: everyone.filter((id) => { const found = responders.get(id); return found && !canRespond(found, use.id); }).map(person),
@@ -606,12 +609,13 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
 }
 
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */
-export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean }> }>> {
+export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean; emailOnly: boolean }> }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const all = canManageSchedules(actor);
-  const people = (await listResponders(actor.organizationId)).map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) }));
-  return { ok: true, people: people.filter((person) => all || person.inProject) };
+  const people = (await listResponders(actor.organizationId)).map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })).filter((person) => all || person.inProject);
+  const phones = await usersWithPhone(people.map((person) => person.id));
+  return { ok: true, people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })) };
 }
 
 export type PageView = {
