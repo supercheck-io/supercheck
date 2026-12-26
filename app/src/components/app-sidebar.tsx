@@ -176,7 +176,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   }, [isAdmin, isOrgAdmin, isAdminStatusLoaded, superAdminNeedsTwoFactor]);
 
   // On mobile the sidebar is a sheet: close it when a link inside is followed, so the new page is not hidden under it.
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state } = useSidebar();
   const closeOnNavigate = (event: React.MouseEvent) => {
     if (isMobile && (event.target as HTMLElement).closest("a[href]")) setOpenMobile(false);
   };
@@ -219,7 +219,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
         {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
         <SidebarHelpMenu />
         <SidebarFooter>
-          <ImpersonationCard />
+          <ImpersonationCard collapsed={state === "collapsed"} />
         </SidebarFooter>
         <SidebarRail />
       </div>

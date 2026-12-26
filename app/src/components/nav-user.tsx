@@ -15,7 +15,7 @@ import { UserAvatar } from "@/components/ui/user-cell";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Moon, Sun, User, UserCog, UserRoundPen, Monitor } from "lucide-react";
+import { Moon, Sun, User, UserCog, Monitor } from "lucide-react";
 import { AccountDialog } from "@/components/account/account-dialog";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 import { useAppConfig } from "@/hooks/use-app-config";

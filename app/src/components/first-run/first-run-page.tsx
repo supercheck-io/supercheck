@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAccessPaused } from "@/components/subscription-guard";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { savePreferences, updateProjectSetup, USER_PREFERENCES_QUERY_KEY, useProjectSetup, useUserPreferences } from "@/hooks/use-project-setup";
@@ -88,7 +89,7 @@ export function FirstRunPage() {
   // Sign-up provisions the default project asynchronously, so a fresh account can land here before it exists:
   // ask again a few times instead of showing the skeleton for good.
   // Not gated on projectLoading: each refresh toggles it, which would restart the effect and reset the count.
-  const noProject = !projectParam && !currentProject;
+  const noProject = !currentProject;
   const [gaveUp, setGaveUp] = useState(false);
   // Read inside the interval without restarting it: a tick during a load waits, so an older empty answer cannot race a newer one.
   const loadingNow = useRef(projectLoading);
@@ -187,6 +188,8 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
   const asksSetupEmails = isNew && isCreator && isFetched && !configError && !isSelfHosted;
   useSignupOnce("creator", isNew && isCreator);
 
+  // Without access the server refuses the monitor only after the alert email is saved; the notice above says why.
+  const paused = useAccessPaused() !== null;
   const lockToken = useMemo(() => crypto.randomUUID(), []);
   const [site, setSite] = useState<WatchedSite | null>(null);
   const lock = useSetupLock(projectId, site === null, setup.state.lock, lockToken);
@@ -250,7 +253,7 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
           initialEmail={session.data?.user?.email}
           everyMinutes={everyMinutes}
           asksSetupEmails={asksSetupEmails}
-          disabled={lock.readOnly || lock.reclaimWaitSeconds > 0}
+          disabled={paused || lock.readOnly || lock.reclaimWaitSeconds > 0}
           onSkip={skip}
           onSubmit={async (values) => {
             const made = await startWatching({ projectId, ...values, lockToken, holdLock: lock.heartbeat, saveChoice: () => saveChoice(values.setupEmails) });

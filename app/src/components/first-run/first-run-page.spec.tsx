@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { SetupResponse } from "@/lib/setup/types";
+import { AccessPausedProvider } from "@/components/subscription-guard";
 import { FirstRunPage } from "./first-run-page";
 import { MemberWelcome } from "./member-welcome";
 
@@ -279,6 +280,23 @@ describe("an address that can't be used saves nothing", () => {
     expect(calls("POST", "/api/monitors").filter(Boolean)).toHaveLength(1);
   });
 
+  it("does not take a failed read of the monitors for someone else's setup", async () => {
+    let reads = 0;
+    answers["GET /setup"] = () => ok({ ...setup, projectEmpty: reads++ === 0 });
+    answers["GET /api/monitors"] = { status: 500, body: {} };
+    await start();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read this project. Try again.");
+    expect(push).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it("is off while the organization has no access, except for leaving", async () => {
+    renderPage(<AccessPausedProvider value="trial"><FirstRunPage /></AccessPausedProvider>);
+    await heading("What should we watch?");
+    expect(screen.getByRole("button", { name: "Start checking" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "I don't have a website to check yet" })).toBeEnabled();
+  });
+
   it("goes to the dashboard when someone else filled the project meanwhile", async () => {
     let reads = 0;
     answers["GET /setup"] = () => ok({ ...setup, projectEmpty: reads++ === 0 });
@@ -338,7 +356,7 @@ describe("a first check that fails keeps the monitor", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
     await heading("Your site is up. We're watching it now.");
-    expect(calls("PATCH", `/api/monitors/${MONITOR_ID}`)).toEqual([{ name: "shop.example website", target: "https://shop.example/", config: { enableSslCheck: true } }]);
+    expect(calls("PATCH", `/api/monitors/${MONITOR_ID}`)).toEqual([{ name: "shop.example website", target: "https://shop.example/", config: { enableSslCheck: true }, alertConfig: { alertOnSslExpiration: true } }]);
     expect(calls("POST", "/api/monitors").filter(Boolean)).toHaveLength(1);
   });
 
@@ -519,7 +537,8 @@ describe("picking the project", () => {
     await waitFor(() => expect(switchProject).toHaveBeenCalledTimes(2));
   });
 
-  it("asks again for the project of a fresh account, then stops and explains", () => {
+  it.each(["", `project=${PROJECT_ID}`])("asks again for the project of a fresh account, then stops and explains (%s)", (query) => {
+    search = query;
     jest.useFakeTimers();
     try {
       // Like the real context: a refresh sets loading, then clears it.

@@ -116,6 +116,7 @@ export async function startWatching(opts: {
   if (!setup.projectEmpty) {
     // The answer to an earlier try can get lost after the monitor was made.
     const list = await call(projectId, "/api/monitors?limit=100");
+    if (!list.ok) throw new FieldError(reason(list, "Could not read this project. Try again."));
     const own = asRows(list.data).find((row) => row.type === "website" && row.target === url);
     if (!own) return null;
     await finishSetup(projectId, opts.lockToken, setup, { id: own.id, url });
@@ -155,7 +156,12 @@ export async function startWatching(opts: {
 /** Points the same monitor at another address. */
 export async function changeAddress(projectId: string, site: WatchedSite, url: string): Promise<WatchedSite> {
   await checkAddress(projectId, url);
-  const res = await call(projectId, `/api/monitors/${site.id}`, "PATCH", { name: monitorName(url), target: url, config: siteConfig(url) });
+  const res = await call(projectId, `/api/monitors/${site.id}`, "PATCH", {
+    name: monitorName(url),
+    target: url,
+    config: siteConfig(url),
+    alertConfig: { alertOnSslExpiration: siteConfig(url).enableSslCheck },
+  });
   if (!res.ok) throw new FieldError(reason(res, "Could not change the address. Try again."));
   return { ...site, url };
 }

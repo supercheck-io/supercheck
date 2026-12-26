@@ -47,6 +47,12 @@ describe("AccessPausedNotice", () => {
     expect(screen.getByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
   });
 
+  it("shows on the first setup form", () => {
+    pathname = "/setup";
+    renderNotice("trial");
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
   it("sends everyone else to an owner, because only owners can subscribe", () => {
     renderNotice("trial", false);
     expect(screen.getByRole("status")).toHaveTextContent("Ask an organization owner to choose a plan.");

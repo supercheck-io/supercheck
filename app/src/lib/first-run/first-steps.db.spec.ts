@@ -90,6 +90,14 @@ describe("which projects get next steps", () => {
     expect(await getFirstSteps(context())).toEqual({ visible: false, canStart: false, monitor: null });
   });
 
+  it("never adds them to a project in use whose older setup was left half done", async () => {
+    await setState("in_progress");
+    await client`UPDATE project_setup_state SET current_step = 'monitors'`;
+    expect((await getFirstSteps(context())).visible).toBe(true);
+    await addMonitor("old");
+    expect((await getFirstSteps(context())).visible).toBe(false);
+  });
+
   it("never adds them to a project in use that has no setup at all", async () => {
     await addMonitor("old");
     expect((await getFirstSteps(context())).visible).toBe(false);
@@ -165,6 +173,35 @@ describe("ticks", () => {
     expect(steps.team).toEqual({ done: true, used: 2, limit: 5 });
     await client`UPDATE status_pages SET status = 'published'`;
     expect(await ticks()).toEqual([true, true, true, true]);
+  });
+
+  it("offers only a draft page that shows nothing but the watched site", async () => {
+    const id = await addMonitor("site");
+    const other = await addMonitor("internal");
+    await setState("completed", id);
+    const page = uuidv7();
+    await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (${page}, ${orgA}, ${projA}, 's', 'team-page', 'draft')`;
+    const draftId = async () => (await getFirstSteps(context())).statusPage?.draftId;
+    const component = async (monitorId?: string) => {
+      const c = uuidv7();
+      await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (${c}, ${page}, 'c')`;
+      if (monitorId) await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${c}, ${monitorId})`;
+      return c;
+    };
+    expect(await draftId()).toBe(page);
+    await component(id);
+    expect(await draftId()).toBe(page);
+    const internal = await component(other);
+    expect(await draftId()).toBeNull();
+    await client`DELETE FROM status_page_components WHERE id = ${internal}`;
+    await component();
+    expect(await draftId()).toBeNull();
+  });
+
+  it("do not count an invitation that nobody accepted yet", async () => {
+    await setState("in_progress");
+    await client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id) VALUES (${uuidv7()}, ${orgA}, 'new@example.com', 'project_viewer', 'pending', now() + interval '1 day', ${u1})`;
+    expect((await getFirstSteps(context())).team).toEqual({ done: false, used: 2, limit: 5 });
   });
 
   it("tests the channel the first monitor alerts, and shows its address", async () => {
