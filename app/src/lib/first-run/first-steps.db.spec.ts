@@ -15,8 +15,11 @@ jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn() }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkMonitorLimit: jest.fn(), checkTeamMemberLimit: jest.fn() }));
 
+jest.mock("@/lib/on-call/plan", () => ({ hasOnCall: jest.fn() }));
+
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { encryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
+import { hasOnCall } from "@/lib/on-call/plan";
 import { checkPermissionWithContext, type ProjectPermissionContext } from "@/lib/rbac/middleware";
 import { getFirstSteps } from "./first-steps";
 
@@ -70,8 +73,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   allow();
+  jest.mocked(hasOnCall).mockResolvedValue(true);
   jest.mocked(checkTeamMemberLimit).mockResolvedValue({ allowed: true, limit: 5, currentCount: 1, remaining: 4 } as never);
-  for (const table of ["monitor_results", "monitors", "alert_history", "audit_logs", "status_pages", "notification_providers", "escalation_policies", "project_setup_state"]) await client`DELETE FROM ${client(table)}`;
+  for (const table of ["monitor_results", "monitors", "alert_history", "audit_logs", "status_pages", "notification_providers", "notification_policies", "escalation_policies", "project_setup_state"]) await client`DELETE FROM ${client(table)}`;
   await client`DELETE FROM member WHERE user_id = ${u2}`;
 });
 
@@ -117,6 +121,15 @@ describe("which projects get next steps", () => {
     const steps = await getFirstSteps(context());
     expect(steps.visible).toBe(true);
     expect(steps).not.toHaveProperty("onCall");
+    allow();
+    jest.mocked(hasOnCall).mockResolvedValue(false);
+    expect(await getFirstSteps(context())).not.toHaveProperty("onCall");
+  });
+
+  it("says when the reader cannot make a schedule", async () => {
+    expect((await getFirstSteps(context())).onCall).toEqual({ done: false, canSetUp: true });
+    allow(["organization:update"]);
+    expect((await getFirstSteps(context())).onCall).toEqual({ done: false, canSetUp: false });
   });
 });
 
@@ -166,7 +179,18 @@ describe("ticks", () => {
     await setState("in_progress");
     const policy = uuidv7();
     await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policy}, ${orgA}, ${projA}, 'mine', '[{}]')`;
+    const use = () => client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${uuidv7()}, ${orgA}, ${projA}, ${policy}, now())`;
+    await use();
+    expect((await getFirstSteps(context())).onCall?.done).toBe(false);
+    await client`DELETE FROM notification_policies`;
     await audit("on_call_test_page_sent", { resourceId: policy });
+    // Tested, but no incident would use it.
+    expect((await getFirstSteps(context())).onCall?.done).toBe(false);
+    const service = uuidv7();
+    await client`INSERT INTO sre_services (id, organization_id, project_id, name, escalation_policy_id, escalation_policy_since) VALUES (${service}, ${orgA}, ${projA}, 'api', ${policy}, now())`;
+    expect((await getFirstSteps(context())).onCall?.done).toBe(true);
+    await client`DELETE FROM sre_services`;
+    await use();
     await audit("notification_provider_test_sent", { success: true, metadata: { projectId: projA } });
     await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${uuidv7()}, ${orgA}, ${u2}, 'project_viewer', now())`;
     const draft = uuidv7();

@@ -659,7 +659,7 @@ describe("calendar", () => {
 describe("on-call tabs", () => {
   it("shows schedules by default, ignores an unknown tab and switches with the query", async () => {
     mockSearch = "tab=unexpected";
-    show(<OnCallTabs canConfigure canManage />);
+    show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Schedules" })).toHaveAttribute("data-state", "active");
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Escalation policies" }), { button: 0 });
@@ -668,20 +668,104 @@ describe("on-call tabs", () => {
 
   it("opens the requested tab, hides configuration for readers, and returns to schedules", async () => {
     mockSearch = "tab=policies";
-    show(<OnCallTabs canConfigure={false} canManage={false} />);
+    show(<OnCallTabs canConfigure={false} canManage={false} paging projectName="Storefront" />);
     expect(await screen.findByText("Production")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Escalation policies" })).toHaveAttribute("data-state", "active");
     expect(screen.queryByRole("button", { name: "New policy" })).toBeNull();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Schedules" }), { button: 0 });
-    expect(mockReplace).toHaveBeenCalledWith("/on-call", { scroll: false });
+    expect(mockReplace).toHaveBeenCalledWith("/on-call?tab=schedules", { scroll: false });
   });
 
   it("opens the page log tab", async () => {
     mockSearch = "tab=log";
     replies["/api/on-call/pages?limit=200"] = { pages: [], stats: { acknowledged: 0, medianAcknowledgeMinutes: null, people: [] } };
-    show(<OnCallTabs canConfigure canManage />);
+    show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     expect(await screen.findByText("No pages yet")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Page log" })).toHaveAttribute("data-state", "active");
+  });
+});
+
+describe("setting up on-call", () => {
+  const onCall = { targetType: "schedule" as const, targetId: "sch-1", waitMinutes: 5, targetName: "Primary" };
+  const made: Policy = { ...policy, repeatCount: 0, steps: [onCall, { ...onCall, next: true }] };
+  const nothing = () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [] };
+  };
+  const tabs = (over: Partial<React.ComponentProps<typeof OnCallTabs>> = {}) => show(<OnCallTabs canConfigure canManage paging projectName="Storefront" {...over} />);
+  const intro = "One person is woken. Everyone else sleeps.";
+
+  it("explains on-call first, and says what will happen while the form is filled in", async () => {
+    nothing();
+    tabs();
+    await screen.findByText(intro);
+    for (const word of ["This is a schedule.", "This is an escalation policy.", "This is called acknowledging."]) expect(screen.getByText(new RegExp(word))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Advanced settings" })).toHaveAttribute("href", "/on-call?tab=schedules");
+    fireEvent.click(screen.getByRole("button", { name: "Set up on-call" }));
+    const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
+    expect(preview).toHaveTextContent("You are paged at once. If nobody answers in 5 min, every project admin gets an email. Add a second person to have a backup.");
+    await pick("1. People who take turns", "Sam");
+    expect(preview).toHaveTextContent("If nobody answers in 5 min, Sam is paged too. After 5 min more, every project admin gets an email.");
+    expect(screen.getByText(/^First turn, until/)).toBeInTheDocument();
+    expect(screen.getByText(/^Next turn, from/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("3. If nobody answers in"), { target: { value: "0" } });
+    expect(screen.getByRole("button", { name: "Save and test" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("3. If nobody answers in"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/on-call?setup=1", { scroll: false }));
+    expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: { rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, timezone: expect.any(String), memberIds: ["me", "sam"], waitMinutes: 10 } }]);
+  });
+
+  it("keeps the form open when saving fails", async () => {
+    nothing();
+    replies["POST /api/on-call/setup"] = { error: "This project already has an escalation policy." };
+    tabs();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    await screen.findByText("If Storefront breaks now");
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("This project already has an escalation policy."));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByText("Who should we wake?")).toBeInTheDocument();
+  });
+
+  it("offers no form without the permission, which it explains, or without on-call in the plan", async () => {
+    nothing();
+    const { unmount } = tabs({ canManage: false });
+    expect(await screen.findByText("An organization owner or admin can set up on-call.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up on-call" })).toBeNull();
+    unmount();
+    tabs({ paging: false });
+    await screen.findByText(intro);
+    expect(screen.queryByRole("button", { name: "Set up on-call" })).toBeNull();
+  });
+
+  it("never replaces what exists: a schedule or a policy keeps the normal page, also from the dashboard", async () => {
+    mockSearch = "setup=1";
+    const { unmount } = tabs();
+    expect(await screen.findByRole("link", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.queryByText("Schedule made")).toBeNull();
+    unmount();
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [] };
+    tabs();
+    expect(await screen.findByRole("link", { name: "Set up a policy" })).toBeInTheDocument();
+    expect(screen.queryByText(intro)).toBeNull();
+  });
+
+  it("sends the test page, then says who is on call and who is paged after them", async () => {
+    mockSearch = "setup=1";
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [made] };
+    replies["/api/on-call/schedules"] = { schedules: [{ ...schedule, noPhone: [me] }] };
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    tabs();
+    expect(await screen.findByText("You and Sam take turns, one week each.")).toBeInTheDocument();
+    expect(screen.getByText("Used for all of Storefront.")).toBeInTheDocument();
+    expect(screen.getByText("Only email can reach you so far")).toBeInTheDocument();
+    expect(sent("POST")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Send test page" }));
+    expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();
+    expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin, by email"]));
+    expect(screen.getByRole("link", { name: "Back to next steps" })).toHaveAttribute("href", "/");
   });
 });
 
@@ -857,7 +941,7 @@ describe("info icons", () => {
   };
 
   it("explains how the parts of on-call fit together, with a link to the docs", async () => {
-    show(<OnCallTabs canConfigure canManage />);
+    show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     const help = await open("About on-call");
     expect(help).toHaveTextContent("Shared by every project in the organization.");
     expect(within(help).getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "https://supercheck.io/docs/app/investigate/on-call");

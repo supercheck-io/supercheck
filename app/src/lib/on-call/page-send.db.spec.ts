@@ -172,7 +172,7 @@ describe("shift notices", () => {
 
   it("marks a test as a test", async () => {
     await send({ kind: "test", userId: owner });
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] Test page", text: expect.stringContaining("This is a test") });
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] Test page: on-call works", text: expect.stringMatching(/Nothing is broken, and there is nothing to\s+acknowledge/) });
   });
 
   it("tells someone their shift was removed, naming the schedule and time, and cancels when they are on call or the time is over", async () => {

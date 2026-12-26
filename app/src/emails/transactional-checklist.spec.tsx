@@ -50,7 +50,7 @@ const templates: Array<[string, React.ReactElement]> = [
   ["on-call-ended", <OnCallEndingEmail key="21" organizationName="Acme" endsAt={null} schedules={[{ title: "Primary", value: "Sam, Priya" }]} plansUrl="https://app.io/subscribe" />],
   ["on-call-notice", <OnCallNoticeEmail key="17" title="You are on call now" message="You are on call for Primary until Monday." url="https://app.io/on-call" fields={[{ title: "Schedule", value: "Primary" }]} />],
   ["on-call-several", <OnCallNoticeEmail key="19" title="2 incidents need someone now" message="Open each one to acknowledge it." url="https://app.io/incidents" incidents={[{ url: "https://app.io/incidents/a", text: "#1 [SEV1] A" }, { url: "https://app.io/incidents/b", text: "#2 [SEV2] B" }]} more={3} />],
-  ["on-call-test-page", <OnCallNoticeEmail key="18" title="Test page" message="This is a test." url="https://app.io/on-call" />],
+  ["on-call-test-page", <OnCallNoticeEmail key="18" title="Test page: on-call works" message="This is a test. Nothing is broken." url="https://app.io/on-call" />],
   [
     "monitor-alert",
     <MonitorAlertEmail key="13" title="Monitor Down - API" message="API is down" type="failure" footer="" fields={[{ title: "Time", value: "Mon, 23 Nov 2026 10:15:00 UTC" }]} resourceUrl="https://app.io/notification-monitor/m" resourceLabel="Open monitor" incidentsUrl="https://app.io/incidents" manageUrl="https://app.io/notifications" />,

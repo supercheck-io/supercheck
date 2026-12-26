@@ -6,6 +6,7 @@ import { countSeatsInUse } from "@/lib/billing/member-seats";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
+import { hasOnCall } from "@/lib/on-call/plan";
 import { checkPermissionWithContext, type ProjectPermissionContext } from "@/lib/rbac/middleware";
 import { getSetupState, isProjectEmpty } from "@/lib/setup/setup-state";
 import { db } from "@/utils/db";
@@ -86,7 +87,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
 
   const canAlert = can("notification", "update");
   const canInvite = can("invitation", "create");
-  const canPage = can("sre_incident", "configure");
+  const canPage = can("sre_incident", "configure") && (await hasOnCall(o));
   const canPublish = can("status_page", "create") && can("status_page", "update");
 
   const [watched, [ticks], seats] = await Promise.all([
@@ -97,7 +98,8 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
            AND a.details->'metadata'->>'projectId' = ${p} AND a.details->>'success' = 'true')
          OR EXISTS (SELECT 1 FROM alert_history h WHERE h.project_id = ${p} AND h.status = 'sent')) AS alert,
         EXISTS (SELECT 1 FROM audit_logs a JOIN escalation_policies e ON e.id::text = a.details->>'resourceId'
-          WHERE a.action = 'on_call_test_page_sent' AND a.organization_id = ${o} AND e.organization_id = ${o} AND e.project_id = ${p}) AS on_call,
+          WHERE a.action = 'on_call_test_page_sent' AND a.organization_id = ${o} AND e.organization_id = ${o} AND e.project_id = ${p}
+            AND (EXISTS (SELECT 1 FROM notification_policies n WHERE n.project_id = ${p} AND n.escalation_policy_id = e.id) OR EXISTS (SELECT 1 FROM sre_services s WHERE s.project_id = ${p} AND s.escalation_policy_id = e.id))) AS on_call,
         EXISTS (SELECT 1 FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'published') AS published,
         (SELECT count(*) > 1 FROM member WHERE organization_id = ${o}) AS joined`),
     canInvite
@@ -114,7 +116,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
     monitor: can("monitor", "view") ? (watched?.monitor ?? null) : null,
     ...(canAlert ? { alert: { done: ticks.alert, ...(await loadAlertChannel(o, p, watched?.providerIds ?? [])) } } : {}),
     ...(seats ? { team: { done: ticks.joined, ...seats } } : {}),
-    ...(canPage ? { onCall: { done: ticks.on_call } } : {}),
+    ...(canPage ? { onCall: { done: ticks.on_call, canSetUp: can("organization", "update") } } : {}),
     ...(canPublish ? { statusPage: { done: ticks.published } } : {}),
   };
 }
