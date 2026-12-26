@@ -18,7 +18,7 @@ jest.mock("@/utils/db", () => ({
 const deleteScheduledMonitor = jest.fn(async () => true);
 const scheduleMonitor = jest.fn(async () => "sched-new");
 jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: (...args: []) => deleteScheduledMonitor(...args), scheduleMonitor: (...args: []) => scheduleMonitor(...args) }));
-import { endExpiredTrials, restoreTrialSuspensions, suspendLapsedOrganizations } from "@/lib/execution/trial-lifecycle";
+import { endExpiredTrials, reconcilePaidTrialSuspensions, restoreTrialSuspensions, suspendLapsedOrganizations } from "@/lib/execution/trial-lifecycle";
 import { freeMonitorErrorResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
 import { withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
 import { subscriptionService } from "@/lib/services/subscription-service";
@@ -208,6 +208,95 @@ it("restores a deleted project within the Free plan", async () => {
   expect(running).toHaveLength(3);
   for (const monitor of running) expect(monitor).toMatchObject({ frequencyMinutes: 5, config: regions(["eu"]) });
   expect((await pagesOf(id))[0]).toMatchObject({ status: "published", customDomainVerified: false });
+});
+
+/** Marks the organization's project deleted a day ago, as the delete does to its rows. */
+async function deleteProjectOf(id: string, publishedPageIds: string[] = []) {
+  const [project] = await mockDatabase.update(schema.projects)
+    .set({ status: "deleted", deletedAt: new Date(Date.now() - DAY), purgeAfter: new Date(Date.now() + DAY) }).where(eq(schema.projects.organizationId, id)).returning();
+  await mockDatabase.insert(schema.deletionJobs).values({
+    scope: "project", targetId: project.id, organizationId: id, cursor: { archivedPages: publishedPageIds.map((pageId) => ({ id: pageId, status: "published" })) },
+  } as never);
+  return () => restoreProjectRows({ projectId: project.id, actorUserId: randomUUID() });
+}
+
+it("keeps the oldest of a restored project running, and an upgrade brings back what did not fit", async () => {
+  const stopped = { status: "paused" as const, updatedAt: new Date() };
+  // Inserted newest first, so the order of the rows does not help.
+  const ages = [1, 2, 3, 4, 5].map((days) => ({ ...stopped, createdAt: new Date(Date.now() - days * DAY) }));
+  const id = await seed(proEnded, ages, [{ status: "archived", createdAt: new Date(Date.now() - DAY) }, { status: "archived", createdAt: new Date(Date.now() - 2 * DAY) }]);
+  const pages = await pagesOf(id);
+  const restore = await deleteProjectOf(id, [pages[1].id, pages[0].id]);
+  expect((await restore()).skipped).toEqual({ monitors: 2, statusPages: 1 });
+  expect((await monitorsOf(id)).map((monitor) => monitor.status)).toEqual(["pending", "pending", "pending", "paused", "paused"]);
+  expect((await pagesOf(id)).map((page) => page.status)).toEqual(["published", "archived"]);
+  await upgrade(id);
+  expect(await restoreTrialSuspensions(id)).toEqual({ monitorsResumed: 2, statusPagesRestored: 1 });
+});
+
+it("does not lose what Free paused when the organization upgrades while its project is deleted", async () => {
+  const id = await seed(proEnded, [{}, {}, {}, {}], [{}, {}]);
+  await suspendLapsedOrganizations();
+  const restore = await deleteProjectOf(id);
+  await upgrade(id);
+  expect(await restoreTrialSuspensions(id)).toEqual({ monitorsResumed: 0, statusPagesRestored: 0 });
+  await restore();
+  // The next lifecycle run finds the records that were kept.
+  await reconcilePaidTrialSuspensions();
+  expect((await monitorsOf(id))[3].status).toBe("pending");
+  expect((await pagesOf(id))[1].status).toBe("published");
+  expect(await mockDatabase.select().from(schema.trialSuspensions).where(eq(schema.trialSuspensions.organizationId, id))).toEqual([]);
+});
+
+it("restores nothing when the subscription ended after the restore was decided", async () => {
+  const id = await seed(proEnded, [{}, {}, {}, {}]);
+  await suspendLapsedOrganizations();
+  await upgrade(id);
+  let cancel!: () => void;
+  const ready = new Promise<void>((resolve) => { cancel = resolve; });
+  let locked!: () => void;
+  const started = new Promise<void>((resolve) => { locked = resolve; });
+  const cancelling = client.begin(async (tx) => {
+    await tx`UPDATE organization SET subscription_status = 'none' WHERE id = ${id}`;
+    locked();
+    await ready;
+  });
+  await started;
+  const restoring = restoreTrialSuspensions(id);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  cancel();
+  await cancelling;
+  expect(await restoring).toEqual({ monitorsResumed: 0, statusPagesRestored: 0 });
+  expect((await monitorsOf(id))[3].status).toBe("paused");
+  await upgrade(id);
+  expect(await restoreTrialSuspensions(id)).toMatchObject({ monitorsResumed: 1 });
+});
+
+it("does not overwrite an edit the owner saves while the plan end is applied", async () => {
+  const id = await seed(proEnded, [{ frequencyMinutes: 1 }], [{}, {}]);
+  const [monitor] = await monitorsOf(id);
+  const [, second] = await pagesOf(id);
+  let save!: () => void;
+  const ready = new Promise<void>((resolve) => { save = resolve; });
+  let locked!: () => void;
+  const started = new Promise<void>((resolve) => { locked = resolve; });
+  const editing = client.begin(async (tx) => {
+    await tx`UPDATE monitors SET frequency_minutes = 30 WHERE id = ${monitor.id}`;
+    await tx`UPDATE status_pages SET status = 'draft' WHERE id = ${second.id}`;
+    locked();
+    await ready;
+  });
+  await started;
+  const ending = suspendLapsedOrganizations();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  save();
+  await editing;
+  await ending;
+  expect((await monitorsOf(id))[0].frequencyMinutes).toBe(30);
+  await upgrade(id);
+  await restoreTrialSuspensions(id);
+  expect((await monitorsOf(id))[0].frequencyMinutes).toBe(30);
+  expect((await pagesOf(id))[1].status).toBe("draft");
 });
 
 it("is Free only with no subscription in force and no active trial", async () => {

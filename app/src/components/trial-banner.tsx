@@ -60,8 +60,8 @@ export function TrialBanner({
     >
       <span className="flex items-center gap-2">
         <Clock className={`h-4 w-4 shrink-0 ${endingSoon ? "text-warning" : ""}`} aria-hidden="true" />
-        {trialBannerMessage(trial)} After that, the Free plan keeps {catalog.free.limits.maxMonitors} monitors
-        and {catalog.free.limits.maxStatusPages} status page running.
+        {trialBannerMessage(trial)} After that, the Free plan keeps up to {catalog.free.limits.maxMonitors} uptime
+        monitors and {catalog.free.limits.maxStatusPages} status page running. Browser monitors, tests and jobs stop.
       </span>
       <Link
         href="/subscribe"

@@ -121,6 +121,7 @@ it("pauses an expired trial once, and restoreTrialSuspensions brings it back", a
   // Idempotent: a second run (the sweep fires every 15 minutes) changes nothing.
   expect(await endExpiredTrials()).toEqual({ organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 });
 
+  await mockDatabase.update(schema.organization).set({ polarCustomerId: `cus-${randomUUID()}`, subscriptionStatus: "active", subscriptionPlan: "plus" }).where(eq(schema.organization.id, expired.org.id));
   expect(await restoreTrialSuspensions(expired.org.id)).toEqual({ monitorsResumed: 1, statusPagesRestored: 1 });
   expect(await pageStatus(expired.page.id)).toBe("published");
   expect(await monitorStatus(expired.monitor.id)).toBe("pending");

@@ -293,6 +293,8 @@ describe("endExpiredTrials", () => {
   });
 });
 
+const paidOrg = { id: "org", polarCustomerId: "cus", subscriptionPlan: "plus", subscriptionStatus: "active", subscriptionEndsAt: null };
+
 describe("restoreTrialSuspensions", () => {
   function buildRestore(
     rows: Array<{ resourceType: string; resourceId: string }>,
@@ -306,7 +308,8 @@ describe("restoreTrialSuspensions", () => {
     ];
     const deletes: unknown[] = [];
     const tx = {
-      select: jest.fn(() => chain(rows)),
+      // The organization row, locked and checked first; then its suspension records.
+      select: jest.fn(() => chain(rows)).mockImplementationOnce(() => chain([paidOrg]) as never),
       update: jest.fn(() => ({
         set: jest.fn((values: Record<string, unknown>) => {
           sets.push(values);
@@ -413,7 +416,7 @@ describe("restoreTrialSuspensions", () => {
     }));
     await restoreTrialSuspensions("org", database);
     expect(deleted).toHaveLength(1);
-    expect(deleted[0].sql).toBe(`"trial_suspensions"."id" in ($1, $2)`);
+    expect(deleted[0].sql).toContain(`"trial_suspensions"."id" in ($1, $2)`);
     expect(deleted[0].params).toEqual(["s1", "s2"]);
   });
 
@@ -445,7 +448,7 @@ describe("reconcilePaidTrialSuspensions", () => {
   function buildReconcile(candidates: Array<Record<string, unknown>>) {
     const restoredRows = [{ resourceType: "monitor", resourceId: "m1" }];
     const tx = {
-      select: jest.fn(() => chain(restoredRows)),
+      select: jest.fn(() => chain(restoredRows)).mockImplementationOnce(() => chain([paidOrg]) as never),
       update: jest.fn(() => ({ set: jest.fn(() => chain([{ id: "m1" }])) })),
       delete: jest.fn(() => chain(undefined)),
     };

@@ -302,7 +302,8 @@ export async function suspendLapsedOrganizations(
 
 /**
  * Brings back what the trial end paused or archived once the organization
- * subscribes. A resource the user changed since is left as they set it.
+ * subscribes. A resource the user changed since is left as they set it. Does nothing unless the
+ * organization has paid access now: a cancellation may have arrived after the caller looked.
  */
 export async function restoreTrialSuspensions(
   organizationId: string,
@@ -310,6 +311,8 @@ export async function restoreTrialSuspensions(
 ): Promise<{ monitorsResumed: number; statusPagesRestored: number }> {
   const resumedIds: string[] = [];
   const result = await database.transaction(async (tx) => {
+    const [org] = await tx.select().from(organization).where(eq(organization.id, organizationId)).for("update");
+    if (!org || !hasPaidAccess(org, new Date())) return { monitorsResumed: 0, statusPagesRestored: 0 };
     const rows = await tx
       .select()
       .from(trialSuspensions)
@@ -357,11 +360,18 @@ export async function restoreTrialSuspensions(
     const unslowed = rows.some((row) => row.previousSettings)
       ? await restoreFreePlanChanges(tx, rows, (await getFreeLimits(tx)).minCheckIntervalMinutes)
       : [];
-    // Only the rows read here: a suspension committed meanwhile must survive for the next restore.
+    // Only the rows read here: a suspension committed meanwhile must survive for the next restore. So must one whose
+    // project is deleted but can still come back: the paid reconcile restores it after the project is restored.
     if (rows.length)
       await tx
         .delete(trialSuspensions)
-        .where(inArray(trialSuspensions.id, rows.map((row) => row.id)));
+        .where(
+          and(
+            inArray(trialSuspensions.id, rows.map((row) => row.id)),
+            sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${trialSuspensions.resourceType} = 'monitor' AND ${monitors.id} = ${trialSuspensions.resourceId} AND NOT ${notInDeletedProject(monitors.projectId)})`,
+            sql`NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${trialSuspensions.resourceType} = 'status_page' AND ${statusPages.id} = ${trialSuspensions.resourceId} AND NOT ${notInDeletedProject(statusPages.projectId)})`,
+          ),
+        );
 
     resumedIds.push(...new Set([...resumed.map((row) => row.id), ...unslowed]));
     return {

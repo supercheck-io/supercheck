@@ -74,7 +74,7 @@ describe("TrialBanner", () => {
   it("explains what the Free plan keeps after the trial", () => {
     renderBanner(trial(9));
     expect(screen.getByRole("status")).toHaveTextContent(
-      `After that, the Free plan keeps ${catalog.free.limits.maxMonitors} monitors and ${catalog.free.limits.maxStatusPages} status page running`,
+      `After that, the Free plan keeps up to ${catalog.free.limits.maxMonitors} uptime monitors and ${catalog.free.limits.maxStatusPages} status page running. Browser monitors, tests and jobs stop.`,
     );
   });
 

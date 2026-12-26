@@ -81,7 +81,7 @@ export function exceedsFreePlan(limits: { maxMonitors: number; minCheckIntervalM
 export async function slowMonitorsToFree(tx: Writer, organizationId: string, monitorIds: string[], minMinutes: number) {
   if (!monitorIds.length) return [];
   const rows = await tx.select().from(monitors).where(and(
-    eq(monitors.organizationId, organizationId), inArray(monitors.id, monitorIds), or(tooFrequent(minMinutes), tooManyLocations)));
+    eq(monitors.organizationId, organizationId), inArray(monitors.id, monitorIds), or(tooFrequent(minMinutes), tooManyLocations))).for("update");
   const changed = [];
   for (const row of rows) {
     const locations = (row.config as MonitorConfig | null)?.locationConfig?.locations;
@@ -120,21 +120,22 @@ export async function detachCustomDomains(tx: Writer, organizationId: string, pa
 /**
  * Brings one organization within the Free plan: the oldest uptime monitors and the oldest published status page keep
  * running (slowed where needed), the rest is paused or archived and recorded in trial_suspensions, so upgrading
- * restores it. The caller holds the organization row lock. Idempotent.
+ * restores it. The caller holds the organization row lock. Idempotent. The rows are locked while they are read, so an
+ * edit by the owner at the same moment is either seen here or waits, and is never overwritten from an older copy.
  */
 export async function applyFreePlan(tx: Writer, organizationId: string, now: Date) {
   const limits = await getFreeLimits(tx);
   const active = await tx.select({
     id: monitors.id, status: monitors.status, scheduledJobId: monitors.scheduledJobId,
     eligible: sql<boolean>`(NOT ${isBrowserMonitor} AND ${notInDeletedProject(monitors.projectId)})`,
-  }).from(monitors).where(activeMonitor(organizationId)).orderBy(asc(monitors.createdAt), asc(monitors.id));
+  }).from(monitors).where(activeMonitor(organizationId)).orderBy(asc(monitors.createdAt), asc(monitors.id)).for("update");
   const kept = active.filter((row) => row.eligible).slice(0, limits.maxMonitors);
   const keptIds = new Set(kept.map((row) => row.id));
   const running = active.filter((row) => !keptIds.has(row.id));
 
   const pages = await tx.select({
     id: statusPages.id, eligible: sql<boolean>`${notInDeletedProject(statusPages.projectId)}`,
-  }).from(statusPages).where(livePage(organizationId)).orderBy(asc(statusPages.createdAt), asc(statusPages.id));
+  }).from(statusPages).where(livePage(organizationId)).orderBy(asc(statusPages.createdAt), asc(statusPages.id)).for("update");
   const keptPages = pages.filter((page) => page.eligible).slice(0, limits.maxStatusPages);
   const published = pages.filter((page) => !keptPages.includes(page));
 

@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, gte, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { deletionJobs, jobs, monitors, organization, projects, runs, statusPages } from "@/db/schema";
+import { deletionJobs, jobs, monitors, organization, projects, runs, statusPages, trialSuspensions } from "@/db/schema";
 import { detachCustomDomains, slowMonitorsToFree } from "@/lib/billing/free-plan";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { countPlanMonitors } from "@/lib/middleware/plan-enforcement";
@@ -145,6 +145,9 @@ async function capRestoredChildren(tx: RestoreTx, organizationId: string, monito
   const overflow = { monitors: new Set<string>(), pages: new Set<string>() };
   if (!isPolarEnabled() || (monitorIds.length === 0 && publishedPageIds.length === 0)) return overflow;
   const plan = await subscriptionService.getOrganizationPlan(organizationId);
+  // Oldest first, so what does not fit is the newest.
+  if (monitorIds.length) monitorIds = (await tx.select({ id: monitors.id }).from(monitors).where(inArray(monitors.id, monitorIds)).orderBy(asc(monitors.createdAt), asc(monitors.id))).map((row) => row.id);
+  if (publishedPageIds.length) publishedPageIds = (await tx.select({ id: statusPages.id }).from(statusPages).where(inArray(statusPages.id, publishedPageIds)).orderBy(asc(statusPages.createdAt), asc(statusPages.id))).map((row) => row.id);
   if (plan.plan === "free" && monitorIds.length) {
     const browser = await tx.update(monitors).set({ status: "paused" }).where(and(inArray(monitors.id, monitorIds), eq(monitors.type, "synthetic_test"))).returning({ id: monitors.id });
     browser.forEach(({ id }) => overflow.monitors.add(id));
@@ -165,6 +168,12 @@ async function capRestoredChildren(tx: RestoreTx, organizationId: string, monito
     ids.forEach((id) => overflow.pages.add(id));
   }
   if (plan.plan === "free") {
+    // Recorded like the plan end itself, so an upgrade brings back what did not fit.
+    const suspended = [
+      ...[...overflow.monitors].map((resourceId) => ({ organizationId, resourceType: "monitor" as const, resourceId, previousStatus: "pending" })),
+      ...[...overflow.pages].map((resourceId) => ({ organizationId, resourceType: "status_page" as const, resourceId, previousStatus: "published" })),
+    ];
+    if (suspended.length) await tx.insert(trialSuspensions).values(suspended).onConflictDoNothing();
     await slowMonitorsToFree(tx, organizationId, monitorIds.filter((id) => !overflow.monitors.has(id)), plan.minCheckIntervalMinutes);
     await detachCustomDomains(tx, organizationId, publishedPageIds.filter((id) => !overflow.pages.has(id)));
   }
