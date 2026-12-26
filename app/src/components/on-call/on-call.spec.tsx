@@ -7,7 +7,7 @@ import { inMinutes, shiftRange } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { OnCallTabs } from "./on-call-tabs";
-import { PageLogPanel } from "./page-log-panel";
+import { methodText, PageLogPanel } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
 import { PolicyForm } from "./policy-form";
 import { ScheduleCalendar } from "./schedule-calendar";
@@ -753,6 +753,23 @@ describe("page log details", () => {
     }
     expect(screen.getAllByText("Ops chat")).toHaveLength(2);
     expect(metric("Time to acknowledge")).toHaveTextContent("-");
+  });
+
+  it("shows no method or old stop reason after reopening", () => {
+    const marker = page({ status: "cancelled", step: null, method: null, person: null, sentAt: null });
+    expect(methodText(marker)).toBe("-");
+    expect(pagingText({ status: "stopped", position: 0, pagedNow: null, next: null, pages: [marker] }, Date.now())).toBe("Paging has stopped.");
+  });
+
+  it("explains a hold that ended paging in the log and on the incident", async () => {
+    const reason = "Checks were paused or in maintenance for too long.";
+    const pages = [page({ status: "cancelled", step: null, method: null, reason, person: null, sentAt: null })];
+    replies["/api/on-call/pages?limit=200"] = { pages, stats: stats() };
+    show(<PageLogPanel header={() => null} />);
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByText("Paging stopped")).toBeInTheDocument();
+    expect(screen.queryByText("Email")).not.toBeInTheDocument();
+    expect(pagingText({ status: "stopped", position: 0, pagedNow: null, next: null, pages }, Date.now())).toBe(`Paging stopped. ${reason}`);
   });
 
   it("formats quick acknowledgements and pages per person, and omits the breakdown without people", async () => {

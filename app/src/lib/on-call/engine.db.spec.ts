@@ -91,6 +91,12 @@ async function incident(extra: { severity?: string; opened?: string; service?: s
   return id;
 }
 
+const raised = async (incidentId: string, previous: string, current: string, ago: string) => {
+  const id = randomUUID();
+  await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, created_at)
+    VALUES (${id}, ${incidentId}, 'state_change', ${JSON.stringify({ state: "incident_updated", previous: { severity: previous }, current: { severity: current } })}::text::jsonb, 'user', now() - ${ago}::interval)`;
+};
+
 const run = async (id: string) => (await client`SELECT * FROM on_call_runs WHERE incident_id = ${id} ORDER BY opened_at DESC LIMIT 1`)[0];
 const log = async (id: string) =>
   (await client`SELECT d.position, d.user_id, d.method, d.kind, d.status, d.attempts FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE r.incident_id = ${id} ORDER BY d.created_at, d.id`)
@@ -162,12 +168,6 @@ describe("which incidents page", () => {
   it("skips an old incident unless its severity was raised within two days", async () => {
     await policy([user(people.you)]);
     await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '10 days' WHERE project_id = ${project}`;
-    const raised = async (incidentId: string, previous: string, current: string, ago: string) => {
-      const id = randomUUID();
-      await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, created_at)
-        VALUES (${id}, ${incidentId}, 'state_change', ${JSON.stringify({ state: "incident_updated", previous: { severity: previous }, current: { severity: current } })}::text::jsonb, 'user', now() - ${ago}::interval)`;
-    };
-
     const old = await incident({ opened: "5 days" });
     await onCallTick();
     expect(mockSend).not.toHaveBeenCalled();
@@ -371,6 +371,12 @@ describe("stopping", () => {
   });
 });
 
+async function ageRun(id: string, age: string) {
+  await client`UPDATE sre_incidents SET created_at = now() - ${age}::interval WHERE id = ${id}`;
+  await client`UPDATE on_call_runs SET opened_at = (SELECT created_at FROM sre_incidents WHERE id = ${id}),
+    next_step_at = now() - interval '10 minutes' WHERE incident_id = ${id}`;
+}
+
 describe("two apps and crashes", () => {
   it("sends each page once when several apps tick together", async () => {
     await policy([user(people.you), user(people.sam)]);
@@ -442,9 +448,10 @@ describe("two apps and crashes", () => {
     const id = await incident();
     mockSend.mockRejectedValue(new Error("mail server down"));
     await onCallTick();
+    await ageRun(id, "3 days");
     await client`UPDATE on_call_deliveries SET retry_at = now(), created_at = now() - interval '3 days', attempts = 9 WHERE status = 'pending'`;
     await onCallTick();
-    expect(await log(id)).toContain("fallback:1:you:failed");
+    expect(await log(id)).toContain("fallback:1:you:cancelled");
   });
 
   it("moves on when both people of a step could not be reached at the same moment", async () => {
@@ -714,6 +721,160 @@ describe("maintenance", () => {
       VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
     await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
   }
+
+  it.each([true, false])("cancels an old admin retry even on its second attempt (maintenance active: %s)", async (active) => {
+    await policy([user(people.outsider)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "exhausted" });
+    await failing(id, true);
+    await waitOver();
+    await onCallTick();
+    if (!active) await client`DELETE FROM maintenance_windows`;
+    await ageRun(id, "3 days");
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '3 days', retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(await log(id)).toContain("fallback:1:you:cancelled");
+  });
+
+  it("still sends an old admin retry when the severity rose recently", async () => {
+    await policy([user(people.outsider)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    await raised(id, "sev2", "sev1", "1 hour");
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '3 days', retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(await log(id)).toContain("fallback:1:you:sent");
+  });
+
+  it("allows a first page when the hold check falls a minute past two days", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    await onCallTick();
+    await ageRun(id, "2 days 1 minute");
+    await client`DELETE FROM maintenance_windows`;
+    expect(await onCallIsBehind()).toBe(true);
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("retries a held first page a minute past two days, while the run may still page", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    mockSend.mockClear();
+    await ageRun(id, "2 days 1 minute");
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '2 days 30 seconds', retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(await log(id)).toContain("page:0:you:sent");
+  });
+
+  it("forgets the earlier hold when a handoff restarts a day-long wait", async () => {
+    await policy([user(people.you, 1440), user(people.sam)]);
+    const id = await incident();
+    await onCallTick();
+    await failing(id, true);
+    await waitOver();
+    await onCallTick();
+    await ageRun(id, "47 hours");
+    expect(await passRun({ organizationId: org, projectId: project, userId: people.you }, id, people.priya)).toBe(true);
+    await onCallTick();
+    await client`DELETE FROM maintenance_windows`;
+    await ageRun(id, "71 hours");
+    await onCallTick();
+    expect(sentTo()).toEqual(["you", "priya", "sam"]);
+  });
+
+  it("stops a paused first page released after two days and leaves the incident open", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, false);
+    await client`UPDATE monitors SET status = 'paused'`;
+    await onCallTick();
+    await ageRun(id, "2 days 2 minutes");
+    await client`UPDATE monitors SET status = 'down'`;
+    // The timer still has to stop it, so a timer that hangs shows.
+    expect(await onCallIsBehind()).toBe(true);
+    await onCallTick();
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await run(id)).toMatchObject({ status: "stopped", position: 0, ended_at: expect.anything() });
+    expect(await log(id)).toEqual(["page:null:null:cancelled"]);
+    expect((await notes(id)).map((n) => n.state)).toEqual(["paging_held", "hold_expired"]);
+    expect((await client`SELECT status, acknowledged_at FROM sre_incidents WHERE id = ${id}`)[0]).toEqual({ status: "triggered", acknowledged_at: null });
+    expect(await onCallIsBehind()).toBe(false);
+  });
+
+  it("cancels future retries and skips the admin fallback after a long maintenance hold", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    mockSend.mockClear();
+    await failing(id, true);
+    await waitOver();
+    await onCallTick();
+    await ageRun(id, "3 weeks");
+    await onCallTick();
+    // Held, so nothing is late, and the message waits: a raised severity could still bring it back.
+    expect(await log(id)).toEqual(["page:0:you:pending"]);
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '10 minutes'`;
+    expect(await onCallIsBehind()).toBe(false);
+    await client`UPDATE on_call_deliveries SET retry_at = now() + interval '1 hour'`;
+    await client`UPDATE on_call_runs SET next_step_at = now()`;
+    await client`DELETE FROM maintenance_windows`;
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await run(id)).toMatchObject({ status: "stopped", position: 1 });
+    expect(await log(id)).toEqual(["page:0:you:cancelled", "page:null:null:cancelled"]);
+  });
+
+  it("resumes the next step when maintenance ends just inside two days", async () => {
+    await policy([user(people.you), user(people.sam, 1440), user(people.priya)]);
+    const id = await incident();
+    await onCallTick();
+    await failing(id, true);
+    await waitOver();
+    await onCallTick();
+    await ageRun(id, "47 hours");
+    await client`DELETE FROM maintenance_windows`;
+    await onCallTick();
+    expect(sentTo()).toEqual(["you", "sam"]);
+    await ageRun(id, "71 hours");
+    await onCallTick();
+    expect(sentTo()).toEqual(["you", "sam", "priya"]);
+  });
+
+  it("releases an old held page when severity rose recently", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    await onCallTick();
+    await ageRun(id, "3 weeks");
+    await raised(id, "sev3", "sev1", "1 minute");
+    await client`DELETE FROM maintenance_windows`;
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("continues an uninterrupted repeat after two day-long waits", async () => {
+    await policy([user(people.you, 1440), user(people.sam, 1440)], 1);
+    const id = await incident();
+    await onCallTick();
+    await waitOver();
+    await onCallTick();
+    await ageRun(id, "49 hours");
+    expect(await onCallIsBehind()).toBe(true);
+    await onCallTick();
+    expect(sentTo()).toEqual(["you", "sam", "you"]);
+    expect(await run(id)).toMatchObject({ status: "paging", position: 3 });
+  });
 
   it("holds the page while every failing monitor is covered, and pages after it", async () => {
     await policy([user(people.you)]);

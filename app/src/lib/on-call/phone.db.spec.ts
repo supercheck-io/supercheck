@@ -463,6 +463,30 @@ describe("passing the page on", () => {
   });
 });
 
+it("keeps a phone's page while a hold lasts past two days, and clears it once the page is stopped", async () => {
+  await addPhone(people.you);
+  await policy([user(people.you), user(people.sam)]);
+  const id = await incident();
+  await onCallTick();
+  const [monitor, event] = [randomUUID(), randomUUID()];
+  await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'paused')`;
+  await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
+  await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, 'trigger')`;
+  await waitOver();
+  await onCallTick();
+  await client`UPDATE sre_incidents SET created_at = now() - interval '3 days' WHERE id = ${id}`;
+  await client`UPDATE on_call_runs SET opened_at = (SELECT created_at FROM sre_incidents WHERE id = ${id}) WHERE incident_id = ${id}`;
+  await onCallTick();
+  expect(quiet()).toHaveLength(0);
+  expect((await deliveries(id)).find((row) => row.method === "push")!.ring_at).not.toBeNull();
+
+  await client`UPDATE monitors SET status = 'down' WHERE id = ${monitor}`;
+  await waitOver();
+  await onCallTick();
+  expect((await run(id)).status).toBe("stopped");
+  expect(quiet()).toHaveLength(1);
+});
+
 describe("passing on and back", () => {
   const actor = (userId: string): OnCallActor => ({ userId, organizationId: org, orgPendingDeletion: false, project: { id: project, userRole: "project_editor" } });
 
@@ -477,6 +501,20 @@ describe("passing on and back", () => {
     mockPush.mockClear();
     await onCallTick();
     expect(rings()).toEqual([]);
+  });
+
+  it("rings the person who gets the page back, even days after their first push was dropped", async () => {
+    const token = await addPhone(people.you);
+    await policy([user(people.you, 1440)]);
+    const id = await incident();
+    mockPush.mockRejectedValueOnce(new Error("push service offline"));
+    await onCallTick();
+    expect(await passTo(actor(people.you), id, people.sam)).toMatchObject({ ok: true });
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '3 days' WHERE method = 'push'`;
+    mockPush.mockClear();
+    expect(await passTo(actor(people.sam), id, people.you)).toMatchObject({ ok: true });
+    await onCallTick();
+    expect(rings().map((message) => message.to)).toEqual([token]);
   });
 
   it("starts a first push again when the page comes back before it ever went out", async () => {
