@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
-import { BellRing, CalendarClock, ChevronDown, CircleCheck } from "@/components/icons";
+import { BellRing, CalendarClock, ChevronDown, CircleCheck, Settings } from "@/components/icons";
 import { PostStatusSheet } from "@/components/post-status-sheet";
 import { ProjectSheet } from "@/components/project-sheet";
 import { IncidentRow, MonitorRow, RunRow } from "@/components/rows";
@@ -80,7 +80,10 @@ export default function HomeScreen() {
         <Txt kind="heading" numberOfLines={1} style={styles.projectName}>{project?.name ?? "Supercheck"}</Txt>
         <ChevronDown size={18} color={colors.mutedText} />
       </Pressable>
-      <IconButton label="Alerts" icon={BellRing} onPress={() => router.push("/alerts")} />
+      <View style={styles.headerButtons}>
+        <IconButton label="Alerts" icon={BellRing} onPress={() => router.push("/alerts")} />
+        <IconButton label="Settings" icon={Settings} onPress={() => router.push("/settings")} />
+      </View>
     </View>
   );
   if (me.data && !project) {
@@ -202,6 +205,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 18, paddingRight: 8, minHeight: 52 },
+  headerButtons: { flexDirection: "row" },
   project: { flexDirection: "row", alignItems: "center", gap: 9, flexShrink: 1, minHeight: TOUCH },
   projectName: { flexShrink: 1 },
   logo: { width: 26, height: 26 },

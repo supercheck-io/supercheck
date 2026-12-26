@@ -9,7 +9,7 @@ import HomeScreen, { verdict } from "@/app/(tabs)/index";
 import OnCallScreen from "@/app/on-call";
 import ScheduleScreen from "@/app/schedule/[id]";
 import IncidentScreen from "@/app/incident/[id]";
-import SettingsScreen from "@/app/(tabs)/settings";
+import SettingsScreen from "@/app/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
 import AlertsScreen from "@/app/alerts";
 import AllowAlertsScreen from "@/app/allow-alerts";
@@ -156,6 +156,15 @@ describe("Home", () => {
     await show(<HomeScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: /This phone does not get alerts/ }));
     expect(mockRouter.navigate).toHaveBeenCalledWith("/settings");
+  });
+
+  it("opens Alerts and Settings from the top right", async () => {
+    serve(ALL, {});
+    await show(<HomeScreen />);
+    for (const [name, path] of [["Alerts", "/alerts"], ["Settings", "/settings"]] as const) {
+      await fireEvent.press(await screen.findByRole("button", { name }));
+      expect(mockRouter.push).toHaveBeenLastCalledWith(path);
+    }
   });
 
   it("offers a retry when it cannot be loaded", async () => {

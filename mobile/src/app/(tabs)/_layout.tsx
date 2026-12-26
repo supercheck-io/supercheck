@@ -2,7 +2,7 @@ import { Redirect, Tabs } from "expo-router";
 import { useEffect, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ClipboardList, Globe, House, Settings, Siren } from "@/components/icons";
+import { ClipboardList, Globe, House, Siren } from "@/components/icons";
 import type { Icon } from "@/components/ui";
 import { getAlertPermission } from "@/lib/notifications";
 import { useHome } from "@/lib/queries";
@@ -13,7 +13,7 @@ const icon = (TabIcon: Icon) =>
   function TabBarIcon({ color }: { color: unknown }) {
     return <TabIcon size={23} color={color as string} />;
   };
-const TABS = { index: icon(House), incidents: icon(Siren), monitors: icon(Globe), runs: icon(ClipboardList), settings: icon(Settings) };
+const TABS = { index: icon(House), incidents: icon(Siren), monitors: icon(Globe), runs: icon(ClipboardList) };
 
 /** Asks once for permission to alert, right after signing in: an app that cannot alert is of little use. */
 function useAskForAlerts() {
@@ -57,7 +57,6 @@ export default function TabLayout() {
       <Tabs.Screen name="incidents" options={{ title: "Incidents", tabBarIcon: TABS.incidents, tabBarBadge: open ? (open >= 5 ? "5+" : open) : undefined }} />
       <Tabs.Screen name="monitors" options={{ title: "Monitors", tabBarIcon: TABS.monitors, tabBarBadge: down ? (down > 99 ? "99+" : down) : undefined }} />
       <Tabs.Screen name="runs" options={{ title: "Runs", tabBarIcon: TABS.runs }} />
-      <Tabs.Screen name="settings" options={{ title: "Settings", tabBarIcon: TABS.settings }} />
     </Tabs>
   );
 }

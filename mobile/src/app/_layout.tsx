@@ -99,6 +99,7 @@ function Navigation() {
         <Stack.Screen name="on-call" options={{ title: "On-call" }} />
         <Stack.Screen name="schedule/[id]" options={{ title: "Schedule" }} />
         <Stack.Screen name="alerts" options={{ title: "Alerts" }} />
+        <Stack.Screen name="settings" options={{ title: "Settings" }} />
         <Stack.Screen name="allow-alerts" options={{ headerShown: false, presentation: "modal" }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>

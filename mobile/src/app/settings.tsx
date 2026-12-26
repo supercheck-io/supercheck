@@ -76,7 +76,7 @@ export default function SettingsScreen() {
   const fixable = phone !== null && (phone.permission !== "granted" || (Platform.OS === "android" && device?.breakThrough && !phone.urgent));
 
   return (
-    <Screen top title="Settings" query={me}>
+    <Screen query={me}>
       {device && me.data ? (
         <>
           <List>
