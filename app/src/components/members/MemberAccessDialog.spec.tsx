@@ -195,10 +195,11 @@ describe("a batch that does not go to plan", () => {
   it("does not call a lost answer a failure or offer the address again", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     await openInvite({ onSubmit: jest.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
-    type("a@x.com");
+    type("a@x.com b@x.com");
     await send();
-    expect(screen.getByText("No answer from the server. Check the Members list before you send it again.")).toBeTruthy();
-    expect(box().value).toBe("");
+    expect(screen.getAllByText("No answer from the server. Check the Members list before you send it again.")).toHaveLength(1);
+    // The second one was never sent, so it can be.
+    expect(box().value).toBe("b@x.com");
   });
 
   it("keeps the unsent addresses and the reason through a close, and opens empty after a full send", async () => {
