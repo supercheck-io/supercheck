@@ -22,7 +22,7 @@ jest.mock("@/lib/rbac/middleware", () => {
 
 import { onCallTick, stopOnCallTimer } from "./engine";
 import { incidentPaging, whoIsPagedFor, type OnCallActor } from "./manage";
-import { whoIsPaged } from "./who-is-paged";
+import { whoIsPaged, whyNotPaged } from "./who-is-paged";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `whopaged_${randomUUID().replaceAll("-", "")}`;
@@ -205,6 +205,8 @@ describe("why nobody was paged", () => {
     ["no policy covers it, acknowledged later", async () => forService(await policy("Service", [["user", sam]])), {}, acknowledge("5 minutes"), { reason: "no_policy" }],
     ["its severity is not paged, resolved later", watched, { severity: "sev3" }, resolve("5 minutes"), { reason: "severity_not_paged", severity: "sev3" }],
     ["the settings changed after it was acknowledged", async () => watched(["sev2", "sev3"]), { severity: "sev3" }, acknowledge("5 minutes"), { reason: "acknowledged" }],
+    ["the policy came after it was resolved", async () => { await watched(); await client`UPDATE notification_policies SET escalation_policy_since = now()`; }, {}, resolve("5 minutes"), { reason: "resolved" }],
+    ["its severity was lowered later, to one that is not paged", async () => watched(["sev1"]), { severity: "sev1" }, lower("5 minutes"), { reason: "severity_lowered" }],
     ["the settings changed after it was acknowledged at once", async () => watched(["sev1"]), {}, acknowledge("5 seconds"), { reason: "acknowledged" }],
   ];
 
@@ -245,6 +247,23 @@ describe("why nobody was paged", () => {
     expect(await why(id)).toMatchObject({ paging: null, notPaged: { reason: "acknowledged" } });
   });
 
+  it("says why nobody was paged again after it was reopened", async () => {
+    await watched();
+    const id = await open();
+    await tick();
+    await client`UPDATE sre_incidents SET reopened_at = now(), severity = 'sev3' WHERE id = ${id}`;
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: { pages: [{ status: "sent" }] }, notPaged: { reason: "severity_not_paged", severity: "sev3", reopened: true } });
+  });
+
+  it("says nothing when a run started after the caller looked for one", async () => {
+    await watched();
+    const id = await open();
+    await tick();
+    await acknowledge("5 seconds")(id);
+    expect(await whyNotPaged(id)).toBeNull();
+  });
+
   it("says that no step reached anyone, but not when one did", async () => {
     await forProject(await policy("Production", [["user", left], ["channel", off]]));
     const id = await open();
@@ -253,6 +272,11 @@ describe("why nobody was paged", () => {
     expect(await why(id)).toMatchObject({ paging: { status: "exhausted" }, notPaged: { reason: "nobody_reachable", policy: { name: "Production" } } });
     await client`DELETE FROM escalation_policies`;
     expect(await why(id)).toMatchObject({ notPaged: { reason: "nobody_reachable", policy: null } });
+    // Someone was paged by hand, and that page is deleted by now.
+    const passed = randomUUID();
+    await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, actor_type, event_data) VALUES (${passed}, ${id}, 'notification', 'user', '{"kind":"on_call","state":"passed"}'::jsonb)`;
+    expect(await why(id)).toMatchObject({ notPaged: null });
+    await client`DELETE FROM sre_incident_timeline_events WHERE id = ${passed}`;
     // The first page is deleted by now, so what became of it is not known.
     await client`DELETE FROM on_call_deliveries WHERE position = 0`;
     expect(await why(id)).toMatchObject({ notPaged: null });

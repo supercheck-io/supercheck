@@ -65,7 +65,12 @@ export function pagingText({ status, position, pagedNow, next }: Paging, userId:
 }
 
 /** Why nobody was paged, in the words of the incident page on the web. */
-export function notPagedText({ reason, severity, policy }: NotPaged): string {
+export function notPagedText(why: NotPaged): string {
+  const text = whyText(why);
+  return why.reopened ? text.replace("Nobody was", "After it was reopened, nobody was") : text;
+}
+
+function whyText({ reason, severity, policy }: NotPaged): string {
   switch (reason) {
     case "no_policy": return "Nobody was paged. No escalation policy covers this incident.";
     case "opened_before_policy": return `Nobody was paged. It opened before the policy ${policy?.name} covered it.`;

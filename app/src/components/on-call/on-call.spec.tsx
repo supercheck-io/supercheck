@@ -458,6 +458,12 @@ describe("incident paging", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Paging has stopped.");
   });
 
+  it("says that nobody was paged again after it was reopened", async () => {
+    answer(paging({ status: "acknowledged" }), { reason: "severity_not_paged", severity: "sev3", reopened: true });
+    card();
+    expect(await screen.findByTestId("not-paged")).toHaveTextContent("After it was reopened, nobody was paged. SEV3 incidents don't page anyone in this project.");
+  });
+
   it("a reader sees who is paged without the actions", async () => {
     answer(paging());
     card({ canUpdate: false });

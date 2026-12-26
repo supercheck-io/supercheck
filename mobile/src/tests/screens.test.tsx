@@ -679,6 +679,7 @@ describe("On-call on the phone", () => {
     [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project."],
     [{ reason: "opened_before_policy", policy: { name: "Production" } }, "Nobody was paged. It opened before the policy Production covered it."],
     [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered."],
+    [{ reason: "resolved", reopened: true }, "After it was reopened, nobody was paged before the incident was resolved."],
     [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days."],
   ])("says why nobody was paged: %j", async (notPaged, text) => {
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging: null, notPaged } });

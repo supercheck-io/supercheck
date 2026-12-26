@@ -26234,6 +26234,10 @@
             ],
             "description": "With `severity_not_paged`."
           },
+          "reopened": {
+            "type": "boolean",
+            "description": "True when the incident was reopened and nobody was paged since. Someone may have been paged before."
+          },
           "policy": {
             "anyOf": [
               {

@@ -58,7 +58,7 @@ function NotPagedLine({ why, canConfigure }: { why: NotPaged; canConfigure: bool
   const lead = !waiting(why) && why.reason !== "nobody_reachable";
   return (
     <p className="break-words text-sm text-muted-foreground" data-testid="not-paged">
-      {lead && <span className="font-medium text-foreground">Nobody was paged{text.startsWith("before") ? " " : ". "}</span>}
+      {lead && <span className="font-medium text-foreground">{why.reopened ? "After it was reopened, nobody" : "Nobody"} was paged{text.startsWith("before") ? " " : ". "}</span>}
       {text}
       {fix && canConfigure && <> <Link href="/on-call?tab=policies" className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{fix}</Link></>}
     </p>
