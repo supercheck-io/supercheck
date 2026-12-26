@@ -240,7 +240,10 @@ describe("Report incident", () => {
     await sendForm();
     await waitFor(() => expect(sent).toHaveLength(1));
     await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
     expect(screen.getByLabelText("Title").props.value).toBe("Cards refused");
+    expect(screen.getByRole("radio", { name: "Medium" }).props.accessibilityState).toEqual({ checked: true });
     await act(async () => respond({ ok: false, status: 429, text: async () => JSON.stringify({ error: "Too many incidents declared. Try again shortly." }) }));
     expect(await screen.findByText("Too many incidents declared. Try again shortly.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));

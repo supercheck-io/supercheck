@@ -69,9 +69,12 @@ export function ReportIncident() {
   const discard = () => {
     setOpen(false);
     setDraft(null);
+    setPicking(null);
     report.reset();
   };
   const change = (part: Partial<Draft>) => {
+    // The form must keep showing what was sent.
+    if (report.isPending) return;
     setDraft((kept) => kept && { ...kept, ...part });
     setPicking(null);
   };
@@ -132,8 +135,8 @@ export function ReportIncident() {
               <Segments label="Severity" options={SEVERITIES} value={draft.severity} onChange={(severity) => change({ severity })} />
             </View>
             <List>
-              <Row first title="Project" detail={project?.name ?? "Choose a project"} onPress={allowed.length > 1 || !project ? () => setPicking("project") : undefined} />
-              <Row title="Service (optional)" detail={draft.service?.name ?? "None"} onPress={() => setPicking("service")} />
+              <Row first title="Project" detail={project?.name ?? "Choose a project"} disabled={report.isPending} onPress={allowed.length > 1 || !project ? () => setPicking("project") : undefined} />
+              <Row title="Service (optional)" detail={draft.service?.name ?? "None"} disabled={report.isPending} onPress={() => setPicking("service")} />
             </List>
             <Field label="Note (optional)" value={draft.note} onChangeText={(note) => change({ note })} multiline maxLength={4000} editable={!report.isPending} />
             <Txt accessibilityLiveRegion="polite">
