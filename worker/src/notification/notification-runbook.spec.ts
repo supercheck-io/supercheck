@@ -65,7 +65,7 @@ const webhook = { url: 'https://api.example.com/hook' };
 describe('Open runbook in worker alerts', () => {
   it('links it in each chat channel, escaped for that channel', async () => {
     const s = await send('slack', slack);
-    expect(s.attachments[0].fields.at(-1).value).toBe(
+    expect(s.attachments[1].text).toBe(
       `<${encoded.replace('&', '&amp;')}|Open runbook>`,
     );
     const d = await send('discord', discord);

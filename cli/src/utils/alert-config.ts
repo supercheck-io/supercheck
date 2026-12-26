@@ -14,6 +14,8 @@ export function normalizeAlertConfig(alert: Record<string, unknown>, monitorType
 
   // Remove empty/default values
   if (normalized.customMessage === '' || normalized.customMessage === null) delete normalized.customMessage
+  // The server trims the link before it stores it.
+  if (typeof normalized.runbookUrl === 'string') normalized.runbookUrl = normalized.runbookUrl.trim()
   if (normalized.runbookUrl === '' || normalized.runbookUrl === null) delete normalized.runbookUrl
   if (normalized.failureThreshold === monitorAlertDefaults(monitorType).failureThreshold) delete normalized.failureThreshold
   if (normalized.recoveryThreshold === 1) delete normalized.recoveryThreshold

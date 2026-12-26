@@ -366,13 +366,12 @@ export async function sendToProvider(
             title: escapeSlack(heading),
             title_link: message.url,
             text: escapeSlack(message.body),
-            fields: [
-              ...message.fields.map((field) => ({ title: escapeSlack(field.title), value: escapeSlack(field.value), short: true })),
-              ...runbooks.map((link) => ({ title: "Runbook", value: `<${escapeSlack(encodeForChatLink(link.url))}|${escapeSlack(link.label).replace(/\|/g, "/")}>`, short: false })),
-            ],
+            fields: message.fields.map((field) => ({ title: escapeSlack(field.title), value: escapeSlack(field.value), short: true })),
             footer: "Supercheck",
             ts: Math.floor(Date.now() / 1000),
           },
+          // On its own, so that link markup is on here and stays off for text people typed.
+          ...(runbooks.length ? [{ color, text: runbooks.map((link) => `<${escapeSlack(encodeForChatLink(link.url))}|${escapeSlack(link.label).replace(/\|/g, "/")}>`).join("\n"), mrkdwn_in: ["text"] }] : []),
         ],
       });
       return true;

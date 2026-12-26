@@ -1220,25 +1220,24 @@ export class NotificationService implements OnApplicationShutdown {
               {
                 color: formatted.color,
                 text: escapeSlack(formatted.message),
-                fields: [
-                  ...formatted.fields.map((f) => ({
-                    ...f,
-                    title: escapeSlack(f.title),
-                    value: escapeSlack(f.value),
-                  })),
-                  ...(formatted.runbookUrl
-                    ? [
-                        {
-                          title: 'Runbook',
-                          value: `<${escapeSlack(encodeForChatLink(formatted.runbookUrl))}|Open runbook>`,
-                          short: false,
-                        },
-                      ]
-                    : []),
-                ],
+                fields: formatted.fields.map((f) => ({
+                  ...f,
+                  title: escapeSlack(f.title),
+                  value: escapeSlack(f.value),
+                })),
                 footer: escapeSlack(formatted.footer),
                 ts: formatted.timestamp,
               },
+              // On its own, so that link markup is on here and stays off for text people typed.
+              ...(formatted.runbookUrl
+                ? [
+                    {
+                      color: formatted.color,
+                      text: `<${escapeSlack(encodeForChatLink(formatted.runbookUrl))}|Open runbook>`,
+                      mrkdwn_in: ['text'],
+                    },
+                  ]
+                : []),
             ],
           }),
         },

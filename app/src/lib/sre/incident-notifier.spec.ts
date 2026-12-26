@@ -360,7 +360,7 @@ describe("chat payloads", () => {
   it("links each check's runbook on every chat channel, escaped for that channel", async () => {
     mockRunbooks.mockResolvedValue(links);
     const slack = await send(channel.slack);
-    expect(slack.attachments[0].fields.at(-2)).toEqual({ title: "Runbook", value: "<https://wiki.example.com/a_%28b%29?x=1&amp;y=2%7Cz|Open runbook: Orders &lt;!channel&gt;>", short: false });
+    expect(slack.attachments[1]).toMatchObject({ text: "<https://wiki.example.com/a_%28b%29?x=1&amp;y=2%7Cz|Open runbook: Orders &lt;!channel&gt;>\n<https://wiki.example.com/c|Open runbook: Checkout>", mrkdwn_in: ["text"] });
     fetchPublicEndpoint.mockClear();
     const teams = await send(channel.teams);
     expect(teams.attachments[0].content.actions.slice(1)).toEqual(links.map((link) => ({ type: "Action.OpenUrl", title: `Open runbook: ${link.name}`, url: link.url })));

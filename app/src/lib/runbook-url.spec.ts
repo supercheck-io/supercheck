@@ -24,5 +24,8 @@ it("encodes what would end a chat link, and names the check only among several",
 
 it("refuses invisible characters and an address too long once escaped for chat", () => {
   expect(parseRunbookUrl("https://example.com/\u202Egpj")).toBeNull();
+  // Half a character: the database refuses to store it.
+  expect(parseRunbookUrl("https://example.com/\uD800")).toBeNull();
+  expect(parseRunbookUrl("https://example.com/😀")).toBe("https://example.com/😀");
   expect(parseRunbookUrl(`https://example.com/${"(".repeat(200)}`)).toBeNull();
 });

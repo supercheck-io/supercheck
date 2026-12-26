@@ -30,7 +30,7 @@ export function runbookUrlProblem(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined
   const value = typeof raw === 'string' ? raw.trim() : undefined
   if (value === '') return undefined
-  if (value && value.replace(/[()|]/g, '%00').length <= 500 && /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}]+$/iu.test(value)) {
+  if (value && value.replace(/[()|]/g, '%00').length <= 500 && /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}\p{Cs}]+$/iu.test(value)) {
     try {
       const url = new URL(value)
       if (!url.username && !url.password) return undefined

@@ -6,7 +6,7 @@ export const MAX_RUNBOOK_LINKS = 5;
 export type RunbookLink = { name: string; url: string };
 
 // Spaces, controls and the characters that break out of chat link syntax are never valid unencoded in a URL.
-const HTTPS_URL = /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}]+$/iu;
+const HTTPS_URL = /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}\p{Cs}]+$/iu;
 
 /** The trimmed address, undefined for none (absent, null or empty), null when it is not allowed. */
 export function parseRunbookUrl(raw: unknown): string | undefined | null {

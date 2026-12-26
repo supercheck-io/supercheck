@@ -1,5 +1,5 @@
 /** The same rule as app/src/lib/runbook-url.ts, applied again before a stored link is sent. */
-const HTTPS_URL = /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}]+$/iu;
+const HTTPS_URL = /^https:\/\/[^\s<>"\\\p{Cc}\p{Cf}\p{Cs}]+$/iu;
 
 export function safeRunbookUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;

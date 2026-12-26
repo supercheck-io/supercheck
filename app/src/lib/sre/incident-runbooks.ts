@@ -5,15 +5,23 @@ import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { MAX_RUNBOOK_LINKS, safeRunbookUrl, type RunbookLink } from "@/lib/runbook-url";
 import { db } from "@/utils/db";
 
+const LOOKUP_MS = 3_000;
+
 /**
  * The runbook link of each monitor and job whose alert is on the incident, one per address.
- * `view` leaves out the kinds the reader may not see. Never throws: a lookup must not stop a page.
+ * `view` leaves out the kinds the reader may not see. Never throws and gives up after a few seconds: a lookup must not stop or delay a page.
  */
 export async function listIncidentRunbooks(
   scope: { organizationId: string; projectId: string },
   incidentId: string,
   view: { monitor: boolean; job: boolean } = { monitor: true, job: true },
 ): Promise<RunbookLink[]> {
+  let timer: NodeJS.Timeout | undefined;
+  const tooSlow = new Promise<RunbookLink[]>((resolve) => { timer = setTimeout(resolve, LOOKUP_MS, []); });
+  return Promise.race([readRunbooks(scope, incidentId, view), tooSlow]).finally(() => clearTimeout(timer));
+}
+
+async function readRunbooks(scope: { organizationId: string; projectId: string }, incidentId: string, view: { monitor: boolean; job: boolean }): Promise<RunbookLink[]> {
   try {
     const rows = await db
       .select({

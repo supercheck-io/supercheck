@@ -25,6 +25,11 @@ describe('alert flags keep values that differ from the server default', () => {
 })
 
 describe('runbook link in config as code', () => {
+  it('ignores spaces around the link, which the server trims', () => {
+    const stored = { enabled: true, runbookUrl: 'https://wiki.example.com/fix' }
+    expect(normalizeLocalAlertConfig({ enabled: true, runbookUrl: ' https://wiki.example.com/fix ' }, stored, 'monitor', 'http_request')).toEqual(normalizeAlertConfig(stored, 'http_request'))
+  })
+
   const stored = { enabled: true, runbookUrl: 'https://wiki.example.com/fix' }
   it('keeps the stored link when the config omits it, for monitors and jobs', () => {
     for (const type of ['monitor', 'job']) {

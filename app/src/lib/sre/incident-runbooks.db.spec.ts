@@ -89,3 +89,12 @@ it("gives nothing to another organization or project, and never throws", async (
   expect(await listIncidentRunbooks({ organizationId: org, projectId: otherProject }, incident)).toEqual([]);
   expect(await listIncidentRunbooks(scope, "not-a-uuid")).toEqual([]);
 });
+
+it("gives up on a slow database, so a page is not late", async () => {
+  await client.begin(async (tx) => {
+    await tx`LOCK TABLE sre_incident_alerts IN ACCESS EXCLUSIVE MODE`;
+    const started = Date.now();
+    expect(await listIncidentRunbooks(scope, incident)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(6_000);
+  });
+}, 20_000);
