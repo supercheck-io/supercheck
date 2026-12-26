@@ -205,7 +205,7 @@ export function CreatePageContent({
     capabilities.canScheduleMaintenance
       ? {
           icon: (
-            <CalendarClock size={20} className={AREA_TEXT[NAV.incidents.tone]} />
+            <CalendarClock size={20} className={AREA_TEXT[NAV.monitors.tone]} />
           ),
           title: "Schedule maintenance",
           description: "Mute alerts for planned work",

@@ -98,7 +98,7 @@ export const CREATE_ACTIONS: CreateAction[] = [
   },
   {
     id: "respond-maintenance", group: "respond", title: "Schedule maintenance", url: "/monitors?tab=maintenance&new=1", icon: CalendarClock,
-    text: AREA_TEXT[NAV.incidents.tone], force: "", gate: "maintenance",
+    text: AREA_TEXT[NAV.monitors.tone], force: "", gate: "maintenance",
   },
 
   test("browser", "Browser Test", Chrome),

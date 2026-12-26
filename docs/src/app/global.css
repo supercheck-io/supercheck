@@ -39,7 +39,6 @@
   --type-aqua: oklch(0.6 0.11 205);
   --type-rose: oklch(0.6 0.21 357);
   --organization: oklch(0.52 0.1 80);
-  --superadmin: oklch(0.59 0.235 350);
   --statuspage: var(--success);
 }
 
@@ -73,7 +72,6 @@
   --type-aqua: oklch(0.79 0.13 205);
   --type-rose: oklch(0.74 0.16 358);
   --organization: oklch(0.78 0.11 85);
-  --superadmin: oklch(0.72 0.2 350);
 }
 
 @theme inline {
@@ -103,7 +101,6 @@
   --color-type-aqua: var(--type-aqua);
   --color-type-rose: var(--type-rose);
   --color-organization: var(--organization);
-  --color-superadmin: var(--superadmin);
   --color-statuspage: var(--statuspage);
   --color-success: var(--success);
   --color-warning: var(--warning);

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { COMMAND_NAV_SECTIONS } from "@/components/ui/command-search";
+import { CREATE_ACTIONS } from "./create-actions";
 import { AREA_TEXT, GROUP_ACTIVE_ICON, NAV } from "./nav-areas";
 
 describe("nav areas", () => {
@@ -19,6 +20,11 @@ describe("nav areas", () => {
       expect(GROUP_ACTIVE_ICON[group]).toBe(`[&[data-active=true]>svg]:${AREA_TEXT[tone as keyof typeof AREA_TEXT]}`);
     }
     expect(Object.keys(GROUP_ACTIVE_ICON)).toEqual(Object.keys(groups));
+  });
+
+  it("gives a create action the colour of the page it opens", () => {
+    const page = { "respond-incident": NAV.incidents, "respond-maintenance": NAV.monitors, "sre-service": NAV.services, "sre-integration": NAV.integrations, "sre-private-agent": NAV.privateAgents };
+    for (const [id, { tone }] of Object.entries(page)) expect([id, CREATE_ACTIONS.find((action) => action.id === id)?.text]).toEqual([id, AREA_TEXT[tone]]);
   });
 
   it("leaves the sidebar no colour per item", () => {

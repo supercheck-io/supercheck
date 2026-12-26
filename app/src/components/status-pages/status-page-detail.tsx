@@ -52,6 +52,8 @@ import { toOverviewMonitor } from "./overview-monitor";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { StatusPageMonitor } from "@/hooks/use-status-pages";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { AREA_TEXT, NAV } from "@/lib/nav-areas";
+import { cn } from "@/lib/utils";
 
 // At phone width only the name and status fit without scrolling sideways.
 const mobileMonitorColumns = statusPageColumns.filter((column) =>
@@ -316,7 +318,7 @@ export function StatusPageDetail({
             )}
             {publicStatusPageUrl ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground mt-3 min-w-0">
-                <Tally4 className="h-4 w-4 flex-shrink-0 !text-success" />
+                <Tally4 className={cn("h-4 w-4 flex-shrink-0", AREA_TEXT[NAV.statusPages.tone])} />
                 <span className="min-w-0 truncate font-mono text-xs sm:text-sm">
                   {publicStatusPageUrl}
                 </span>
