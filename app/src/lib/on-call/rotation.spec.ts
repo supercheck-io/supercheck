@@ -173,6 +173,15 @@ describe("people who can no longer be paged", () => {
     expect(onCallAt({ ...r, unavailable: new Set(["priya", "sam"]) }, at("2026-12-26T00:00:00Z"))).toMatchObject({ userId: "you" });
   });
 
+  it("gives an unavailable cover's time to the next person with the shift edges at the cover's edges", () => {
+    const cover = { userId: "priya", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") };
+    const r = { ...without("priya"), overrides: [cover] };
+    expect(onCallAt(r, new Date(cover.startsAt.getTime() - 1))).toMatchObject({ userId: "you", override: false, startsAt: at("2026-12-21T08:00:00Z"), endsAt: cover.startsAt });
+    expect(onCallAt(r, cover.startsAt)).toMatchObject({ userId: "sam", override: false, startsAt: cover.startsAt, endsAt: cover.endsAt });
+    expect(onCallAt(r, new Date(cover.endsAt.getTime() - 1))).toMatchObject({ userId: "sam", override: false, startsAt: cover.startsAt, endsAt: cover.endsAt });
+    expect(onCallAt(r, cover.endsAt)).toMatchObject({ userId: "you", override: false, startsAt: cover.endsAt, endsAt: at("2026-12-28T08:00:00Z") });
+  });
+
   it("names nobody when everyone is gone", () => {
     const cover = [{ userId: "priya", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") }];
     expect(onCallAt(without("you", "sam", "priya"), at("2026-12-26T00:00:00Z"))).toBeNull();

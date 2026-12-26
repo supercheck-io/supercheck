@@ -68,6 +68,12 @@ it("moves a page on, passes it to a person, and refuses anything else", async ()
   expect((await moveOn(request("POST", { action: "escalate" }), params({ id: ID }))).status).toBe(400);
 });
 
+it("refuses a CLI token caller changing the organization's default severities", async () => {
+  mockAuth.mockResolvedValue({ success: true, context: { ...context, isCliAuth: true } });
+  expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }), params({}))).status).toBe(403);
+  expect(manage.saveDefaultSettings).not.toHaveBeenCalled();
+});
+
 it("saves the default severities, refuses cross-origin requests and passes a 403 through", async () => {
   expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }), params({}))).status).toBe(200);
   expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "configure" }]);

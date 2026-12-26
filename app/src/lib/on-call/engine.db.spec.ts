@@ -240,6 +240,22 @@ describe("escalation", () => {
     expect(await log(id)).toEqual(["page:0:outsider:nobody", "page:1:outsider:nobody", "fallback:12:you:sent"]);
   });
 
+  it("pages the next person when cover cannot work in the project, and the cover in a project they can", async () => {
+    const schedule = randomUUID();
+    const anchor = new Date().toISOString().slice(0, 10);
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, 'covered access', 'UTC', 'daily', '00:00', ${anchor}, now() + interval '1 day')`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.sam}, 0), (${randomUUID()}, ${schedule}, ${people.priya}, 1)`;
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${otherDev}, now() - interval '1 hour', now() + interval '1 hour')`;
+    const step: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5 };
+    await policy([step]);
+    await policy([step], 0, otherProject);
+    const mine = await incident();
+    const theirs = await incident({ projectId: otherProject });
+    await onCallTick();
+    expect(await log(mine)).toEqual(["page:0:priya:sent"]);
+    expect(await log(theirs)).toEqual(["page:0:otherDev:sent"]);
+  });
+
   it("asks the schedule who is on call, with cover", async () => {
     const schedule = randomUUID();
     await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, 's', 'UTC', 'weekly', '09:00', '2026-01-05', now() + interval '1 day')`;
@@ -823,6 +839,23 @@ describe("shift notices", () => {
     await again();
     expect(told()).toEqual(["shift:sam"]);
     expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift'`).toHaveLength(1);
+  });
+
+  it("tells the person the second project pages when it starts using the schedule mid-shift, once per shift", async () => {
+    const id = await schedule([otherDev, people.sam], 1, [project]);
+    await onCallTick();
+    expect(told()).toEqual(["shift:sam"]);
+    const policyId = randomUUID();
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policyId}, ${org}, ${otherProject}, ${policyId}, ${JSON.stringify([{ targetType: "schedule", targetId: id, waitMinutes: 5 }])}::text::jsonb)`;
+    await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org}, ${otherProject}, ${policyId}, now() - interval '1 hour')`;
+    await again();
+    const shifts = await client`SELECT user_id, project_id FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift'`;
+    expect(shifts).toHaveLength(2);
+    expect(shifts.find((row) => row.user_id === otherDev)).toMatchObject({ project_id: otherProject });
+    expect(shifts.find((row) => row.user_id === people.sam)).toMatchObject({ project_id: project });
+    await again();
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${otherDev}`).toHaveLength(1);
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${people.sam}`).toHaveLength(1);
   });
 
   it("tells the next person once, the day before", async () => {

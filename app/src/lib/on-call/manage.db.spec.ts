@@ -46,6 +46,7 @@ const otherProject = randomUUID();
 const otherOrg = randomUUID();
 const foreignProject = randomUUID();
 const people = { you: randomUUID(), sam: randomUUID(), viewer: randomUUID() };
+const otherOnly = randomUUID();
 const stranger = randomUUID();
 const service = randomUUID();
 const chat = randomUUID();
@@ -83,6 +84,9 @@ beforeAll(async () => {
     await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${id}, ${role}, now())`;
   }
   await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherProject}, ${people.you}, 'project_editor', now())`;
+  await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${otherOnly}, 'other', 'other@example.test', true, now(), now())`;
+  await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${otherOnly}, 'project_editor', now())`;
+  await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherProject}, ${otherOnly}, 'project_editor', now())`;
   await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${stranger}, 'stranger', 'stranger@example.test', true, now(), now())`;
   await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherOrg}, ${stranger}, 'org_admin', now())`;
   await client`INSERT INTO sre_services (id, organization_id, project_id, name) VALUES (${service}, ${org}, ${project}, 'api')`;
@@ -183,6 +187,17 @@ describe("who may do what", () => {
     expect(await addCover(actor("project_viewer"), schedule.id, { userId: people.sam, startsAt: new Date(), endsAt: new Date(Date.now() + 1000_000) })).toMatchObject({ code: "forbidden" });
   });
 
+  it("lists only people who can work on the project's incidents to an editor or viewer, and other projects' people to an admin", async () => {
+    for (const role of ["project_editor", "project_viewer"]) {
+      const listed = ok(await listOnCallPeople(actor(role))).people;
+      expect(listed.map((person) => person.id).sort()).toEqual([people.you, people.sam].sort());
+      expect(listed.every((person) => person.inProject)).toBe(true);
+    }
+    const admin = ok(await listOnCallPeople(actor("org_admin"))).people;
+    expect(admin.find((person) => person.id === otherOnly)).toMatchObject({ id: otherOnly, inProject: false });
+    expect(admin.map((person) => person.id)).not.toContain(stranger);
+  });
+
   it("needs a plan to add, not to delete", async () => {
     const { schedule } = ok(await createSchedule(actor(), weekly));
     mockSubscribed.mockRejectedValue(new (SubscriptionAccessDeniedError as unknown as new (m: string) => Error)("no plan"));
@@ -221,6 +236,19 @@ describe("organization schedules", () => {
     });
   });
 
+  it("hides projects the caller cannot see from a schedule and flags that others use it", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Shared with others" }));
+    ok(await createPolicyIn(project, { name: "P1", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    ok(await createPolicyIn(otherProject, { name: "P2", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    const hidden = ok(await getSchedule(actor("project_editor", project, org, people.sam), schedule.id)).schedule;
+    expect(hidden.usedBy.map((use) => use.id)).toEqual([project]);
+    expect(hidden.usedByOthers).toBe(true);
+    expect(JSON.stringify(hidden)).not.toContain(otherProject);
+    const admin = ok(await getSchedule(actor("org_admin"), schedule.id)).schedule;
+    expect(admin.usedBy.map((use) => use.id).sort()).toEqual([project, otherProject].sort());
+    expect(admin.usedByOthers).toBe(false);
+  });
+
   it("refuses to delete a schedule while a policy of another project uses it, naming that project", async () => {
     const { schedule } = ok(await createSchedule(actor(), weekly));
     const { policy } = ok(await createPolicyIn(otherProject, { name: "P2", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
@@ -237,6 +265,14 @@ describe("organization schedules", () => {
     expect(await addCover(actor("project_editor"), unused.id, cover)).toMatchObject({ code: "forbidden" });
     expect(ok(await addCover(actor("project_editor"), used.id, cover)).schedule.onCallNow).toMatchObject({ person: { name: "sam" }, cover: true });
     expect(await addCover(actor("project_editor", otherProject), used.id, cover)).toMatchObject({ code: "forbidden" });
+  });
+
+  it("refuses an editor a cover who cannot work on the project, and lets an admin add them", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    ok(await createPolicyIn(project, { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    const cover = { userId: otherOnly, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() };
+    expect(await addCover(actor("project_editor"), schedule.id, cover)).toMatchObject({ code: "invalid", error: "Everyone paged must be able to work on this project's incidents" });
+    expect(ok(await addCover(actor("org_admin"), schedule.id, cover)).schedule.onCallNow).toMatchObject({ person: { id: otherOnly }, cover: true });
   });
 
   it("never reaches people or schedules of another organization", async () => {

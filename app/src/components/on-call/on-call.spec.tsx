@@ -115,6 +115,13 @@ describe("schedules", () => {
     for (const name of ["Add cover", "Edit", "Delete"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
+  it("says nobody in the rotation can work on a project's incidents when every member is skipped", async () => {
+    const blocked = { ...schedule, usedBy: [{ id: "p-2", name: "Website", skipped: [me, sam] }] };
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...blocked, shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage={false} />);
+    expect(await screen.findByText(/Nobody in this rotation can work on incidents in Website\./)).toBeInTheDocument();
+  });
+
   it("asks before it drops unsaved changes, and only then", async () => {
     const onClose = jest.fn();
     show(<ScheduleForm schedule={schedule} onClose={onClose} />);
