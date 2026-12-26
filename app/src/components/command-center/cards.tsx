@@ -83,7 +83,7 @@ export function AlsoOpenCard({ alsoOpen, userId, now }: { alsoOpen: CommandCente
         })}
         {alsoOpen.monitors.map((monitor) => (
           <Row key={monitor.id} icon={CircleX} iconClass="text-failure" href={`/monitors/${monitor.id}`} title={`${monitor.name} is down`}
-            note={`${monitor.since ? `For ${moment({ at: monitor.since, as: "for" }, now)}. ` : ""}No incident is open for it`}>
+            note={[monitor.since && `For ${moment({ at: monitor.since, as: "for" }, now)}`, alsoOpen.incidentsKnown && "No incident is open for it"].filter(Boolean).join(". ")}>
             <TableBadge tone="danger">Down</TableBadge>
           </Row>
         ))}

@@ -32,6 +32,8 @@ export interface CommandCenter {
     more: boolean;
     moreJobs: boolean;
     jobsFailed: boolean;
+    /** False: whether an incident is open for a monitor that is down may not be said. */
+    incidentsKnown: boolean;
   };
   monitors: Part<{ counts: { up: number; down: number; planned: number; paused: number; pending: number }; lastCheckAt: string | null; stopped: boolean; list: WatchedMonitor[] }>;
   services: Part<{ total: number; list: WatchedService[] }>;

@@ -32,6 +32,12 @@ describe("loadCommandCenterSeed", () => {
     expect(seed).toEqual({ userId: "u1", data: { broken: false } });
   });
 
+  it("reads nothing for a CLI token, which is for one project only", async () => {
+    mockRequireAuthContext.mockResolvedValue({ ...context, isCliAuth: true });
+    expect(await loadCommandCenterSeed()).toBeNull();
+    expect(mockPayload).not.toHaveBeenCalled();
+  });
+
   it("reads nothing without project view access", async () => {
     mockCanView.mockReturnValue(false);
     expect(await loadCommandCenterSeed()).toBeNull();

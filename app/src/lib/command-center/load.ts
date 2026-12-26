@@ -243,7 +243,7 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
       // Without fresh results nothing is known to be down.
       monitors: stopped || (line.kind === "down" && down.length === 1) ? [] : down.slice(0, MAX_WATCHED).map((row) => ({ id: row.id, name: row.name, since: iso(row.since) })),
       jobs: line.kind === "job_failed" && jobs.length === 1 ? [] : jobs.slice(0, MAX_JOBS), moreJobs: jobs.length > MAX_JOBS,
-      jobsFailed: jobPart === "failed",
+      jobsFailed: jobPart === "failed", incidentsKnown: incidents !== null,
     },
     monitors: watched ? { data: { counts: watched.counts, lastCheckAt: iso(watched.lastCheckAt), stopped: watched.stoppedSince !== null, list: worstFirst(list, MONITOR_ORDER).slice(0, MAX_WATCHED) } } : monitorPart === "failed" ? "failed" : null,
     services: servicePart === "failed" ? "failed" : servicePart && { data: { total: services.length, list: worstFirst(services, HEALTH_ORDER).slice(0, MAX_WATCHED) } },

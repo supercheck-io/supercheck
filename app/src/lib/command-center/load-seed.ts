@@ -45,7 +45,8 @@ async function readSeed(): Promise<CommandCenterSeed | null> {
     return null;
   }
   try {
-    if (!checkPermissionWithContext("project", "view", context)) return null;
+    // The answer also names the person's other projects, as in the route.
+    if (context.isCliAuth || !checkPermissionWithContext("project", "view", context)) return null;
     return { userId: context.userId, data: await getCommandCenter(context) };
   } catch (error) {
     unstable_rethrow(error);

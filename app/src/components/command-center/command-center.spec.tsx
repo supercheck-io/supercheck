@@ -40,7 +40,7 @@ const incidentLine: TopLine = {
 const monitor = { id: "m1", name: "Website", type: "website", state: "up" as const, lastCheckAt: ago(1) };
 const answer = (over: Partial<Data> = {}): Data => ({
   at: new Date().toISOString(), userId: "me", project, line: clear, broken: false, elsewhere: { data: [] },
-  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: false },
+  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true },
   monitors: { data: { counts: { up: 5, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list: [monitor] } },
   services: { data: { total: 0, list: [] } },
   onCall: { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: { id: "me", name: "Me" }, until: null, next: null }] } },
@@ -49,10 +49,11 @@ const answer = (over: Partial<Data> = {}): Data => ({
 
 let current: Data | null;
 let uptime: Uptime | null | "failed";
-const fetchMock = jest.fn(async (url: string, _init?: RequestInit): Promise<unknown> => {
+const respond = async (url: string, _init?: RequestInit): Promise<unknown> => {
   if (url.endsWith("/uptime")) return uptime === "failed" ? { ok: false, status: 500 } : { ok: true, json: async () => uptime };
   return current ? { ok: true, json: async () => current } : { ok: false, status: 500 };
-});
+};
+const fetchMock = jest.fn(respond);
 
 let client: QueryClient;
 async function show(seeded: Data | null = current) {
@@ -67,6 +68,7 @@ const announced = () => document.querySelector("p[role=status].sr-only")!.textCo
 
 beforeEach(() => {
   jest.clearAllMocks();
+  fetchMock.mockReset().mockImplementation(respond);
   global.fetch = fetchMock as unknown as typeof fetch;
   AbortSignal.timeout ??= () => new AbortController().signal;
   role = "org_owner";
@@ -162,6 +164,35 @@ it("refreshes every 30 seconds without reading the same news again, and says how
   expect(announced()).toBe("");
 });
 
+describe("an answer the server read with the page", () => {
+  const minutesOld = (minutes: number) => answer({ at: ago(minutes) });
+  it("is not called live when it is an old one, and is read again at once", async () => {
+    let reply!: (value: unknown) => void;
+    fetchMock.mockImplementation((url) => (url.endsWith("/uptime") ? respond(url) : new Promise((resolve) => { reply = resolve; })));
+    await show(minutesOld(10));
+    expect(line()).toHaveTextContent("Updating");
+    expect(screen.queryByText(/^Updated/)).toBeNull();
+    await act(async () => reply({ ok: true, json: async () => answer() }));
+    await waitFor(() => expect(line()).toHaveTextContent("All clear"));
+  });
+  it("replaces an older one from an earlier visit", async () => {
+    client = new QueryClient();
+    client.setQueryData(["dashboard", "command-center", "p1"], minutesOld(10), { updatedAt: Date.now() - 600_000 });
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      render(<CommandCenter seed={Promise.resolve({ userId: "me", data: answer() })} />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    });
+    expect(line()).toHaveTextContent("All clear");
+  });
+});
+
+it("does not say that no incident is open when incidents were not read", async () => {
+  current = answer({ alsoOpen: { incidents: [], monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: false } });
+  await show();
+  expect(card("also-open")).toHaveTextContent("Nightly backup is downFor 5 hours");
+  expect(card("also-open")).not.toHaveTextContent("No incident");
+});
+
 describe("no answer", () => {
   it("is not live after two minutes, with nothing green, and comes back", async () => {
     jest.useFakeTimers();
@@ -204,7 +235,7 @@ describe("no answer", () => {
 
 it("keeps the page when parts fail, and names each one", async () => {
   uptime = "failed";
-  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: true } });
+  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: true, incidentsKnown: true } });
   await show();
   expect(line()).toHaveTextContent("All clear");
   expect(card("on-call")).toHaveTextContent("On-call could not be loadedSomeone may be waiting for you.");
@@ -235,7 +266,7 @@ it("lists what else is open, by incident, monitor and job", async () => {
   current = answer({
     alsoOpen: {
       incidents: [{ id: "i2", title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
-      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, moreJobs: true, jobsFailed: false,
+      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, moreJobs: true, jobsFailed: false, incidentsKnown: true,
     },
   });
   await show();
@@ -331,7 +362,7 @@ describe("a new project", () => {
   });
   it.each<[string, Partial<Data>, string]>([
     ["the monitors could not be read", { monitors: "failed", line: { ...clear, key: "unknown", kind: "unknown", tone: "warning" } }, "what-we-watch"],
-    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, jobsFailed: false } }, "also-open"],
+    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true } }, "also-open"],
     ["who is on call could not be read", { monitors: one, onCall: "failed" }, "on-call"],
   ])("never hides behind its steps that %s", async (_name, over, id) => {
     steps = first;

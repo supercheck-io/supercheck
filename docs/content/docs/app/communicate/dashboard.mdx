@@ -17,15 +17,15 @@ It shows the most important thing first, in this order.
 | You see | What it means |
 |---|---|
 | **Not live** | The page got no answer for 2 minutes. What is below may be out of date |
-| **Checks have not run** | No check came in for at least 15 minutes and 3 checks in a row, so nobody can say if your sites work |
+| **No fresh results** | No check came in for at least 15 minutes and 3 checks in a row, so nobody can say if your sites work |
 | **SEV1, open for ...** | The worst open incident. It shows who was paged, who is next, and the likely cause when AI found one |
 | **Watching the fix** | The incident is being watched to see if the fix holds |
 | **Down for ...** | A monitor is down and no incident is open for it |
+| **Not sure** | Monitors or incidents could not be loaded |
 | **Nothing is watched yet** | Add the first website, API or script |
 | **Planned work** | A [maintenance window](/docs/app/monitor#maintenance-windows) is open |
-| **Nobody is on call** | Your on-call schedules have a gap right now |
-| **A job failed** | The last run of a job failed |
-| **No fresh result** | One or more monitors are overdue for a check, so nobody can say if they work |
+| **1 thing to look at** | Nobody is on call right now, the last run of a job failed, or a monitor has no fresh result |
+| **No problem found so far** | Your monitors are up, but a part of the page could not be loaded |
 | **All clear** | Everything you watch works and no incident is open |
 
 **Acknowledge** tells your team you have the incident and stops the paging. It works here and on the incident page.
