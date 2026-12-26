@@ -251,19 +251,20 @@ async function claimNext<T>(find: (tx: Tx, skip: SQL | undefined) => Promise<Del
 
 async function claimDelivery(lane: Lane): Promise<Batch | undefined> {
   const served = servedBy[lane];
+  // Checked here too: someone may have acknowledged since the stale ones were dropped.
+  const isDue = and(eq(onCallDeliveries.status, "pending"), lane === "phone" ? eq(onCallDeliveries.method, "push") : ne(onCallDeliveries.method, "push"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`);
+  // Organizations take turns, so many incidents in one do not delay another: the one served longest ago goes first.
+  const turn = sql`array_position(${`{${served.join(",")}}`}::uuid[], ${onCallDeliveries.organizationId}) NULLS FIRST`;
   const batch = await claimNext<Batch>(
-    async (tx, skip) => (await tx.select().from(onCallDeliveries)
-      // Checked here too: someone may have acknowledged since the stale ones were dropped.
-      .where(and(eq(onCallDeliveries.status, "pending"), lane === "phone" ? eq(onCallDeliveries.method, "push") : ne(onCallDeliveries.method, "push"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`, skip))
-      // Organizations take turns, so many incidents in one do not delay another: the one served longest ago goes first.
-      .orderBy(sql`array_position(${`{${served.join(",")}}`}::uuid[], ${onCallDeliveries.organizationId}) NULLS FIRST`, onCallDeliveries.retryAt)
-      .limit(1))[0],
+    async (tx, skip) => (await tx.select().from(onCallDeliveries).where(and(isDue, skip)).orderBy(turn, onCallDeliveries.retryAt).limit(1))[0],
     async (tx, seed) => {
-      // Channels, admins, shift notices and tests always get their own message.
       if (seed.kind === "page" && seed.userId) return claimPages(tx, seed);
-      const pages = await tx.update(onCallDeliveries)
+      // Channels, admins, shift notices and tests always get their own message: this one, or the next that no other sender is taking.
+      const due = tx.$with("due").as(tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
+        .where(and(isDue, sql`(${onCallDeliveries.kind} <> 'page' OR ${onCallDeliveries.userId} IS NULL)`)).orderBy(turn, onCallDeliveries.retryAt).limit(1).for("update", { skipLocked: true }));
+      const pages = await tx.with(due).update(onCallDeliveries)
         .set({ attempts: sql`${onCallDeliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
-        .where(and(eq(onCallDeliveries.id, seed.id), eq(onCallDeliveries.status, "pending"), sql`${onCallDeliveries.retryAt} <= now()`)).returning();
+        .where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`).returning();
       return pages.length ? { pages } : undefined;
     },
   );
