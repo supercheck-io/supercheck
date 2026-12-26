@@ -9,6 +9,7 @@ type AppContext = Parameters<typeof checkPermissionWithContext>[2];
 /** The actions the app offers. The server checks each one again when it is used. */
 function allowedActions(context: AppContext) {
   return {
+    createIncidents: checkPermissionWithContext("sre_incident", "create", context),
     updateIncidents: checkPermissionWithContext("sre_incident", "update", context),
     updateMonitors: checkPermissionWithContext("monitor", "update", context),
     runJobs: checkPermissionWithContext("job", "trigger", context),

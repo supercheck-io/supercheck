@@ -160,9 +160,17 @@ describe("for the app", () => {
     expect(await whoIsPagedFor(actor("project_viewer", otherProject), { severity: "sev2", monitorId: monitor })).toMatchObject({ ok: true, who: { reason: "no_policy" } });
   });
 
+  it("asks for a service directly, and names who is on call on a schedule", async () => {
+    await forProject(await policy("Project", [["schedule", schedule]]));
+    await forService(await policy("Service", [["user", sam]]));
+    expect(await whoIsPagedFor(actor(), { severity: "sev2", serviceId: service })).toEqual({ ok: true, who: { paged: true, policy: { id: expect.any(String), name: "Service" }, target: "Sam" } });
+    expect(await whoIsPagedFor(actor(), { severity: "sev2" })).toMatchObject({ ok: true, who: { target: "Primary on-call", person: "Sam" } });
+    expect(await whoIsPagedFor(actor(), { severity: "sev2", serviceId: otherService })).toMatchObject({ ok: false, code: "not_found" });
+  });
+
   it("refuses a role that may not see incidents, and bad input", async () => {
     expect(await whoIsPagedFor(actor("nobody"), { severity: "sev2" })).toMatchObject({ ok: false, code: "forbidden" });
-    for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", projectId: otherProject }]) {
+    for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", monitorId: monitor, serviceId: service }, { severity: "sev1", projectId: otherProject }]) {
       expect(await whoIsPagedFor(actor(), query)).toMatchObject({ ok: false, code: "invalid" });
     }
   });

@@ -146,6 +146,12 @@ paths:
               required:
                 - title
               properties:
+                requestId:
+                  type: string
+                  format: uuid
+                  description: Optional. A random UUID you choose for this report. It becomes the
+                    incident's id, so sending the same request again returns
+                    that incident instead of opening a second one.
                 title:
                   type: string
                   minLength: 1
@@ -225,6 +231,9 @@ paths:
                       type: boolean
                       default: false
       responses:
+        "200":
+          description: "This `requestId` had already opened an incident. It is returned
+            unchanged, with `existing: true`"
         "201":
           description: Incident declared
           content:
