@@ -433,6 +433,7 @@ export async function createStatusPage(
               .where(and(eq(statusPages.organizationId, organizationId), ne(statusPages.status, "archived"), notInDeletedProject(statusPages.projectId)));
             if (Number(total?.count || 0) >= planCap * DRAFT_PAGE_CAP_MULTIPLIER) throw new TooManyDraftsError();
           }
+          const now = new Date();
           const [created] = await executor
             .insert(statusPages)
             .values({
@@ -444,8 +445,8 @@ export async function createStatusPage(
               pageDescription: validatedData.pageDescription || null,
               status: "draft",
               createdByUserId: userId,
-              createdAt: new Date(),
-              updatedAt: new Date(),
+              createdAt: now,
+              updatedAt: now,
             })
             .returning();
           return created;
@@ -498,22 +499,24 @@ class FirstPageExistsError extends Error {}
 
 export interface FirstStatusPage {
   id: string;
-  /** Made by someone, or showing more than the first site: a person must look at it before it goes public. */
+  /** Made by someone else, or changed since it was made here: a person must look at it before it goes public. */
   review: boolean;
 }
 
 /** The page the setup step made here, else any other draft of the project. */
 async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, executor: Pick<Tx, "execute">): Promise<FirstStatusPage | null> {
-  const [page] = await executor.execute<{ id: string; own: boolean; only_site: boolean }>(sql`
+  const [page] = await executor.execute<{ id: string; own: boolean; as_made: boolean }>(sql`
     SELECT s.id, s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY} AS own,
-      (SELECT coalesce(bool_and((SELECT array_agg(l.monitor_id) FROM status_page_component_monitors l WHERE l.component_id = c.id) IS NOT DISTINCT FROM ARRAY[${monitorId}::uuid]), false)
-       FROM status_page_components c WHERE c.status_page_id = s.id) AS only_site
+      -- Every save of the page moves updated_at. A component's also moves with its status, so its text is compared.
+      s.created_by_user_id = ${ctx.userId} AND s.updated_at = s.created_at AND
+      (SELECT coalesce(bool_and(c.description IS NULL AND c.name = (SELECT m.name FROM monitors m WHERE m.id = ${monitorId}) AND (SELECT array_agg(l.monitor_id) FROM status_page_component_monitors l WHERE l.component_id = c.id) IS NOT DISTINCT FROM ARRAY[${monitorId}::uuid]), false)
+       FROM status_page_components c WHERE c.status_page_id = s.id) AS as_made
     FROM status_pages s LEFT JOIN project_setup_state p ON p.project_id = s.project_id AND p.organization_id = s.organization_id
     WHERE s.organization_id = ${ctx.organizationId} AND s.project_id = ${ctx.projectId}
       AND (s.status = 'draft' OR (s.status = 'published' AND s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY}))
     ORDER BY own DESC NULLS LAST, s.created_at
     LIMIT 1`);
-  return page ? { id: page.id, review: !(page.own && page.only_site) } : null;
+  return page ? { id: page.id, review: !(page.own && page.as_made) } : null;
 }
 
 /**

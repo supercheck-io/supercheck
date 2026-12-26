@@ -61,7 +61,12 @@ const monitorName = (url: string) => {
 const siteConfig = (url: string) => ({ enableSslCheck: url.startsWith("https:") });
 
 type Row = { id: string; type: string; target?: string; createdByUserId?: string | null; isEnabled?: boolean; config?: { emails?: string } | null };
-const asRows = (data: unknown): Row[] => (Array.isArray(data) ? data : ((data as { data?: Row[] }).data ?? []));
+/** An answer that is no list is an error: read as an empty one, it would add a second channel. */
+function asRows(data: unknown): Row[] {
+  const rows = Array.isArray(data) ? data : (data as { data?: unknown } | null)?.data;
+  if (!Array.isArray(rows)) throw new FieldError("Could not read this project. Try again.");
+  return rows;
+}
 
 async function emailChannel(projectId: string, email: string): Promise<string> {
   const name = `Email – ${email}`.slice(0, 100);
@@ -189,12 +194,12 @@ export async function acceptStatus(projectId: string, site: WatchedSite, code: n
   return save(projectId, site, { config: { expectedStatusCodes: `200-299,${code}` } }, "Could not save this. Try again.");
 }
 
-/** Starts a check now. Returns the seconds to wait when the monitor was checked a moment ago, else 0. */
-export async function checkNow(projectId: string, site: WatchedSite): Promise<number> {
+/** Starts a check now. Returns when it was asked for, or the seconds to wait when the monitor was checked a moment ago. */
+export async function checkNow(projectId: string, site: WatchedSite): Promise<{ wait: number } | { since: number }> {
   const res = await call(projectId, `/api/monitors/${site.id}/check`, "POST");
-  if (res.status === 429) return res.retryAfter || 30;
+  if (res.status === 429) return { wait: res.retryAfter || 30 };
   if (!res.ok) throw new FieldError(reason(res, "Could not start the check. Try again."));
-  return 0;
+  return { since: Date.parse(res.data.requestedAt as string) };
 }
 
 export interface CheckResult {
@@ -210,29 +215,22 @@ export interface CheckResult {
 /** Results of one check from several locations count as the same check. */
 const keyOf = (row: CheckResult) => row.executionGroupId ?? row.id;
 
-export interface Checks {
-  /** The newest check that has any result, judged or not. */
-  newest: string | null;
-  /** The last check that all locations together decided, with the result that shows why. */
-  judged: { key: string; startedAt: number; result: CheckResult } | null;
-}
-
-/** Null when they could not be read. */
-export async function readChecks(projectId: string, site: WatchedSite): Promise<Checks | null> {
+/** The last check that all locations together decided, with the result that shows why. Null without one, or when it could not be read. */
+export async function lastVerdict(projectId: string, site: WatchedSite): Promise<{ key: string; startedAt: number; result: CheckResult } | null> {
   const res = await call(projectId, `/api/monitors/${site.id}`);
   if (!res.ok) return null;
   const { status, lastCheckAt, recentResults: rows = [] } = res.data as { status?: string; lastCheckAt?: string | null; recentResults?: CheckResult[] };
-  const newest = rows[0] ? keyOf(rows[0]) : null;
   // The worker writes the combined verdict to the monitor, stamped with the time of the check it is about.
   const decided = rows.find((row) => row.checkedAt === lastCheckAt);
-  if (!decided || (status !== "up" && status !== "down")) return { newest, judged: null };
+  if (!decided || (status !== "up" && status !== "down")) return null;
   const isUp = status === "up";
   const group = rows.filter((row) => keyOf(row) === keyOf(decided));
   const agreeing = group.filter((row) => row.isUp === isUp);
   const shown = agreeing.find((row) => (isUp ? row.responseTimeMs !== null : row.details?.statusCode)) ?? agreeing[0] ?? decided;
   return {
-    newest,
-    judged: { key: keyOf(decided), startedAt: Math.min(...group.map((row) => row.details?.startedAtMs ?? Date.parse(row.checkedAt))), result: { ...shown, isUp } },
+    key: keyOf(decided),
+    startedAt: Math.min(...group.map((row) => row.details?.startedAtMs ?? Date.parse(row.checkedAt))),
+    result: { ...shown, isUp },
   };
 }
 

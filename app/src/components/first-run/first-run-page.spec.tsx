@@ -61,6 +61,8 @@ const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
             return ok({ data: results.slice(0, 1) });
           case `GET /api/monitors/${MONITOR_ID}`:
             return ok({ status: !results[0] ? "pending" : results[0].isUp ? "up" : "down", lastCheckAt: results[0]?.checkedAt ?? null, recentResults: results, ...monitor });
+          case `POST /api/monitors/${MONITOR_ID}/check`:
+            return { status: 202, body: { requestedAt: new Date().toISOString() } };
           case `PATCH /api/monitors/${MONITOR_ID}`:
             return ok({ updatedAt: new Date().toISOString() });
           default:
@@ -83,6 +85,11 @@ let resultId = 0;
 const result = (isUp: boolean, details: Record<string, unknown> = {}, responseTimeMs: number | null = 182) => {
   const startedAtMs = Date.now() + ++resultId;
   return { id: `r${resultId}`, executionGroupId: null as string | null, checkedAt: new Date(startedAtMs).toISOString(), isUp, responseTimeMs, details: { startedAtMs, ...details } };
+};
+const checkGives = (next: () => ReturnType<typeof result>) => (): Reply => {
+  const requestedAt = new Date().toISOString();
+  results = [next(), ...results];
+  return { status: 202, body: { requestedAt } };
 };
 /** What the server does on a change: it saves, then starts a check by itself, which gives `next`. */
 const changeStartsCheck = (next: () => ReturnType<typeof result>) => () => {
@@ -291,6 +298,14 @@ describe("an address that can't be used saves nothing", () => {
     expect(calls("POST", "/api/monitors")[0].alertConfig.notificationProviders).toEqual([CHANNEL_ID]);
   });
 
+  it.each([[{}], [{ data: "x" }], [null]])("does not take an unexpected channel list (%j) for an empty one", async (body) => {
+    answers["GET /api/notification-providers"] = ok(body);
+    await start();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again.");
+    expect(calls("POST", "/api/notification-providers")).toEqual([]);
+    expect(calls("POST", "/api/monitors")).toEqual([]);
+  });
+
   it("adds no channel and no monitor when the channels can't be read", async () => {
     answers["GET /api/notification-providers"] = { status: 500, body: {} };
     await start();
@@ -390,10 +405,7 @@ describe("a first check that fails keeps the monitor", () => {
     expect(track).toHaveBeenCalledWith("first_result_seen");
     expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
 
-    answers[`POST /api/monitors/${MONITOR_ID}/check`] = () => {
-      results = [result(true), ...results];
-      return ok();
-    };
+    answers[`POST /api/monitors/${MONITOR_ID}/check`] = checkGives(() => result(true));
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await heading("Your site is up. We're watching it now.");
     expect(track.mock.calls.filter(([event]) => event === "first_result_seen")).toHaveLength(1);
@@ -438,10 +450,7 @@ describe("a first check that fails keeps the monitor", () => {
     await start();
     await heading("Your site answered with an error");
     fireEvent.click(screen.getByRole("button", { name: "Change address" }));
-    answers[`POST /api/monitors/${MONITOR_ID}/check`] = () => {
-      results = [result(true), ...results];
-      return ok();
-    };
+    answers[`POST /api/monitors/${MONITOR_ID}/check`] = checkGives(() => result(true));
     fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
     await heading("Your site is up. We're watching it now.");
     expect(calls("PATCH", "/api/monitors")).toEqual([]);
@@ -521,12 +530,45 @@ describe("a first check that fails keeps the monitor", () => {
     let tries = 0;
     answers[`POST /api/monitors/${MONITOR_ID}/check`] = () => {
       if (tries++ === 0) return { status: 429, body: {}, headers: { "Retry-After": "2" } };
-      results = [result(true), ...results];
-      return ok();
+      return checkGives(() => result(true))();
     };
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/The next check starts in about 2 seconds/)).toBeInTheDocument();
     await heading("Your site is up. We're watching it now.");
+  });
+
+  it("does not take the verdict of a check that began before Check again for the new one", async () => {
+    results = [result(false, { statusCode: 503 })];
+    await start();
+    await heading("Your site answered with an error");
+    // Two checks are running: the newer one has one location's result, and neither has a verdict.
+    const a = { ...result(false, { statusCode: 500 }), executionGroupId: "a" };
+    const b = { ...result(true), executionGroupId: "b" };
+    monitor = { status: "down", lastCheckAt: results[0].checkedAt };
+    results = [b, a, ...results];
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await heading("Checking harborgoods.example");
+    await waitFor(() => expect(calls("POST", `/api/monitors/${MONITOR_ID}/check`)).toHaveLength(1));
+    monitor = { status: "down", lastCheckAt: a.checkedAt };
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 2500))));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Checking harborgoods.example");
+    monitor = {};
+    results = [result(true), ...results];
+    await heading("Your site is up. We're watching it now.");
+  });
+
+  it("offers a way on when each new check is refused as too soon", async () => {
+    results = [result(false, { statusCode: 503 })];
+    await start();
+    await heading("Your site answered with an error");
+    answers[`POST /api/monitors/${MONITOR_ID}/check`] = { status: 429, body: {}, headers: { "Retry-After": "1" } };
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await screen.findByText(/The next check starts in about 1 seconds/);
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }, { timeout: 4000 }));
+    clock.mockRestore();
+    await heading("We're watching harborgoods.example");
   });
 
   it("offers a way on when no result arrives within a minute", async () => {

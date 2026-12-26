@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { track } from "@/lib/analytics/track";
-import { checkNow, readChecks, type CheckResult, type WatchedSite } from "./first-monitor";
+import { checkNow, lastVerdict, type CheckResult, type WatchedSite } from "./first-monitor";
 
 const POLL_MS = 2_000;
 const SLOW_AFTER_MS = 60_000;
@@ -25,8 +25,8 @@ export function useFirstCheck(projectId: string) {
   useEffect(() => () => void (run.current += 1), []);
 
   /**
-   * `start` asks for a check now. Creating or changing the monitor starts one by itself; after a change,
-   * `since` leaves out checks that began before it.
+   * `start` asks for a check now. Creating or changing the monitor starts one by itself.
+   * `since` leaves out checks that began before the change or the request.
    */
   const follow = useCallback(
     async (site: WatchedSite, { start = false, since = 0 }: { start?: boolean; since?: number } = {}) => {
@@ -37,14 +37,20 @@ export function useFirstCheck(projectId: string) {
       setSlow(false);
       setWaitSeconds(0);
       setRunning(true);
+      const waitingFrom = Date.now();
+      const markSlow = () => Date.now() - waitingFrom > SLOW_AFTER_MS && setSlow(true);
       if (start) {
         try {
-          // A result that landed meanwhile belongs to the check before this one.
-          seen.current = (await readChecks(projectId, site))?.newest ?? seen.current;
-          for (let wait = await checkNow(projectId, site); wait > 0; wait = await checkNow(projectId, site)) {
+          for (;;) {
+            const asked = await checkNow(projectId, site);
             if (stale()) return;
-            setWaitSeconds(wait);
-            await sleep(wait * 1000);
+            if ("since" in asked) {
+              since = asked.since;
+              break;
+            }
+            markSlow();
+            setWaitSeconds(asked.wait);
+            await sleep(asked.wait * 1000);
             if (stale()) return;
           }
         } catch (error) {
@@ -55,10 +61,9 @@ export function useFirstCheck(projectId: string) {
         }
         setWaitSeconds(0);
       }
-      const waitingFrom = Date.now();
       while (!stale()) {
         // A failed read is tried again: the check itself goes on without this page.
-        const judged = (await readChecks(projectId, site).catch(() => null))?.judged;
+        const judged = await lastVerdict(projectId, site).catch(() => null);
         if (stale()) return;
         if (judged && judged.key !== seen.current && judged.startedAt >= since) {
           const latest = judged.result;
@@ -72,7 +77,7 @@ export function useFirstCheck(projectId: string) {
           if (!stale()) setRunning(false);
           return;
         }
-        if (Date.now() - waitingFrom > SLOW_AFTER_MS) setSlow(true);
+        markSlow();
         await sleep(POLL_MS);
       }
     },

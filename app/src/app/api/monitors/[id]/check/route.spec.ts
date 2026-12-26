@@ -41,7 +41,10 @@ beforeEach(() => {
 });
 
 it("queues one normal check and records who asked", async () => {
-  expect((await check()).status).toBe(202);
+  const before = Date.now();
+  const response = await check();
+  expect(response.status).toBe(202);
+  expect(Date.parse((await response.json()).requestedAt)).toBeGreaterThanOrEqual(before);
   expect(mockCan).toHaveBeenCalledWith("monitor", "update", expect.anything());
   expect(mockQueue.add).toHaveBeenCalledWith(`check-now-${ID}`, expect.objectContaining({ monitorId: ID, jobData: { monitorId: ID, type: "http_request", target: "https://example.com" } }), expect.objectContaining({ jobId: expect.stringContaining(ID) }));
   expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "monitor_check_requested", resourceId: ID }));
