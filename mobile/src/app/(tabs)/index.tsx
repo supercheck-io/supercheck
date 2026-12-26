@@ -47,8 +47,10 @@ export default function HomeScreen() {
   // Old news is never shown as news: offline or a failed read is not live, and an old answer is being updated.
   const age = Math.max(0, time - home.dataUpdatedAt);
   const late = data && (!online || home.isError) ? notLiveLine(data.at) : data && age > NOT_LIVE_AFTER_MS ? updatingLine(data.at) : null;
+  // On-call is read on its own: a page it knows of first must not sit above a green sentence.
+  const behind = data && onCall?.waiting.length && data.line?.tone === "success" && data.line.key !== "clear:elsewhere" ? updatingLine(data.at) : null;
   // An older server sends no sentence, and the phone has no rule of its own to make one.
-  const line = late ?? (unknown && data?.line?.tone === "success" ? noOnCallLine : data?.line);
+  const line = late ?? behind ?? (unknown && data?.line?.tone === "success" ? noOnCallLine : data?.line);
   // The server's clock moved on by the age of its answer, so a wrong clock on this phone does no harm.
   const now = data ? Date.parse(data.at) + age : time;
   const top = line?.actions.find((action) => action.type === "acknowledge" || action.type === "open_incident");

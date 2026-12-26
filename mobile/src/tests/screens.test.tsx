@@ -574,6 +574,14 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText("All clear")).toBeNull();
   });
 
+  it("is not green while on-call knows of a page that Home does not yet", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+
   it("says you were paged for the newest open incident, and does not list it a second time", async () => {
     serve(ALL, {
       "/api/mobile/home": home({ line: topLine(input(worst())), incidents: { open: [row], resolved: [] } }),

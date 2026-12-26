@@ -14,10 +14,15 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/session", () => ({}));
+jest.mock("@/lib/mobile/home", () => {
+  const actual = jest.requireActual<typeof import("@/lib/mobile/home")>("@/lib/mobile/home");
+  return { ...actual, failedJobs: jest.fn(actual.failedJobs) };
+});
 const mockLapsed = jest.fn();
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: () => mockLapsed() }));
 
 import type { AuthContext } from "@/lib/auth-context";
+import { failedJobs } from "@/lib/mobile/home";
 import { getMobileHome } from "@/lib/mobile/home-screen";
 import { getCommandCenter, getProjectUptime } from "./load";
 import { sentence } from "./format";
@@ -533,4 +538,13 @@ it("gives the phone the web's sentence and its lists from the same read", async 
     expect(phone.monitors).toMatchObject({ counts: { up: 1, down: 1 }, down: [{ id: down, name: "Checkout" }] });
     expect(phone.incidents?.open.map((row) => row.id)).toEqual([incident]);
   }
+});
+
+it("still gives the phone the incident when failed jobs cannot be read", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(failedJobs).mockRejectedValueOnce(new Error("down"));
+  await addIncident("Checkout fails");
+  const phone = await getMobileHome(context(), NOW);
+  expect(phone.line.kind).toBe("incident");
+  expect(phone.failedJobs).toBeNull();
 });

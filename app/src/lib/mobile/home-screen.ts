@@ -57,8 +57,8 @@ export async function getMobileHome(context: AuthContext, now = new Date()) {
     readCommandCenter(context, now, { fixed: false }),
     checkPermissionWithContext("sre_incident", "view", context) ? incidentSummary(context) : null,
   ]);
-  // Installed apps read a missing part as "no access" and could show green, so one that failed fails the request.
-  if (monitors === "failed" || jobs === "failed" || statusPages === "failed") throw new Error("Home could not be read");
+  // Installed apps make their sentence from the monitors: missing ones would read as "no access" and could show green.
+  if (monitors === "failed") throw new Error("Home could not be read");
   return {
     at: center.at,
     line: center.line,
@@ -71,7 +71,7 @@ export async function getMobileHome(context: AuthContext, now = new Date()) {
         .map(({ id, name, type, since }) => ({ id, name, type, since })),
     },
     incidents,
-    failedJobs: jobs && jobs.data.slice(0, LIST_LIMIT),
-    statusPages: statusPages && statusPages.data.slice(0, LIST_LIMIT),
+    failedJobs: jobs && jobs !== "failed" ? jobs.data.slice(0, LIST_LIMIT) : null,
+    statusPages: statusPages && statusPages !== "failed" ? statusPages.data.slice(0, LIST_LIMIT) : null,
   };
 }

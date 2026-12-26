@@ -160,8 +160,8 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
 }
 
 /**
- * The answer together with the rows behind it, so that the phone's Home reads nothing twice and shows the same
- * sentence for the same data. `fixed`: the phone lists recently resolved incidents its own way.
+ * The answer together with the rows behind it, so that the phone's Home shows the same sentence for the same data
+ * without reading those rows again. `fixed`: the phone lists recently resolved incidents its own way.
  */
 export async function readCommandCenter(context: AuthContext, now: Date, { fixed = true } = {}) {
   const can = (resource: Parameters<typeof checkPermissionWithContext>[0], action = "view") => checkPermissionWithContext(resource, action, context);
