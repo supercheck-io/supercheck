@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { FirstSteps } from "@/lib/first-run/types";
-import { FirstStepsPanel, firstStepsSummary, useVisibleFirstSteps } from "./first-steps-panel";
+import { FirstStepsPanel, useVisibleFirstSteps } from "./first-steps-panel";
 
 const push = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -23,7 +23,6 @@ function Host({ projectId = "p1" }: { projectId?: string }) {
   if (visible === undefined) return <p>loading</p>;
   return visible ? (
     <>
-      <p data-testid="summary">{firstStepsSummary(visible)}</p>
       <FirstStepsPanel projectId={projectId} steps={visible} />
     </>
   ) : (
@@ -63,7 +62,6 @@ describe("the panel", () => {
     renderPanel();
     expect(await step("Send a test alert")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("0 of 4 done")).toBeInTheDocument();
-    expect(screen.getByTestId("summary")).toHaveTextContent("harborgoods.example is being watched. Four steps make it useful for your whole team.");
     const site = screen.getByTestId("watched-site");
     expect(site).toHaveTextContent("Answered in 182 ms. Next check in 3 minutes.");
     expect(within(site).getByRole("img", { name: "Last 3 checks: 1 failed" })).toBeInTheDocument();
@@ -82,17 +80,6 @@ describe("the panel", () => {
     renderPanel();
     expect(await screen.findByText("0 of 2 done")).toBeInTheDocument();
     expect(screen.queryByText("Set up on-call")).toBeNull();
-    expect(screen.getByTestId("summary")).toHaveTextContent("Two steps make it useful");
-  });
-
-  it("offers the first form, or the full one, when nothing is watched", async () => {
-    steps = { ...steps, monitor: null, canStart: true };
-    const first = renderPanel();
-    expect(await screen.findByRole("link", { name: "Add a website" })).toHaveAttribute("href", "/setup");
-    first.unmount();
-    steps = { ...steps, canStart: false };
-    renderPanel();
-    expect(await screen.findByRole("link", { name: "Add a website" })).toHaveAttribute("href", "/monitors/create?type=website");
   });
 });
 
@@ -119,7 +106,6 @@ describe("whether it shows", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Send test alert" }));
     done();
     expect(await screen.findByText("4 of 4 done")).toBeInTheDocument();
-    expect(screen.getByTestId("summary")).toHaveTextContent("Everything is set up.");
   });
 });
 

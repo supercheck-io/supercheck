@@ -1,7 +1,7 @@
 /**
  * Requirements Stats Hook
  * 
- * React Query hook for fetching requirements coverage stats for dashboard.
+ * React Query hook for fetching requirements coverage stats.
  */
 
 import { useQuery, useIsRestoring } from "@tanstack/react-query";
@@ -25,7 +25,7 @@ export function getRequirementsStatsQueryKey(projectId: string | null) {
 }
 
 /**
- * Hook to fetch requirements stats for dashboard card.
+ * Hook to fetch requirements stats for the Requirements page.
  */
 export function useRequirementsStats() {
   const isRestoring = useIsRestoring();
