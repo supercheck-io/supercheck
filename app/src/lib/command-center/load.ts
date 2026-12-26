@@ -1,0 +1,263 @@
+import "server-only";
+
+import { and, desc, eq, gte, isNull, ne, sql } from "drizzle-orm";
+
+import { maintenanceWindows, monitors, sreIncidents, sreServices, user } from "@/db/schema";
+import type { AuthContext } from "@/lib/auth-context";
+import { liveMonitor } from "@/lib/deletion/visibility";
+import { isCloudHosted } from "@/lib/feature-flags";
+import { incidentsEnabled } from "@/lib/incident-settings";
+import { failedJobs, monitorState, statusPageSummary } from "@/lib/mobile/home";
+import { getWaitingIncidents } from "@/lib/mobile/on-call";
+import { getDailyCycleCounts } from "@/lib/monitor-availability";
+import { incidentPaging } from "@/lib/on-call/manage";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { isNoEvidenceBrief, storedRootCause } from "@/lib/sre/evidence-brief-summary";
+import { findOpenIncidentsByMonitor } from "@/lib/sre/incident-resources";
+import { getDisplayStatus } from "@/lib/sre/incident-status-display";
+import { getServiceStates } from "@/lib/sre/service-health";
+import { staleComponentIds } from "@/lib/status-pages/stale-components";
+import { withDeadline } from "@/lib/with-deadline";
+import { db } from "@/utils/db";
+
+import { onCallNow } from "./on-call-now";
+import { topLine, type OpenIncident, type Paging, type Part, type TopLineInput } from "./top-line";
+import type { CommandCenter, HealthState, MonitorState, Uptime, WatchedService } from "./types";
+
+const PART_DEADLINE_MS = 8_000;
+const MAX_INCIDENTS = 10;
+const MAX_JOBS = 20;
+const MAX_WATCHED = 10;
+const FIXED_DAYS = 7;
+const UPTIME_DAYS = 30;
+
+const iso = (date: Date | null) => date?.toISOString() ?? null;
+const read = <T>(part: Part<T>) => (part && part !== "failed" ? part.data : null);
+
+/** Each part on its own: one that fails or hangs is reported as failed and the rest still shows. */
+function part<T>(name: string, allowed: boolean, load: () => Promise<T>): Promise<Part<T>> {
+  if (!allowed) return Promise.resolve(null);
+  return withDeadline(load().then((data) => ({ data }), (error: unknown) => {
+    // Name only: a failed query's message carries its parameters.
+    console.error(`Command Center: ${name} failed:`, error instanceof Error ? error.name : "Unknown error");
+    return "failed" as const;
+  }), PART_DEADLINE_MS, "failed" as const);
+}
+
+async function loadMonitors(context: AuthContext, now: Date) {
+  const rows = await db
+    .select({
+      id: monitors.id, name: monitors.name, type: monitors.type, status: monitors.status, enabled: monitors.enabled, frequencyMinutes: monitors.frequencyMinutes,
+      lastCheckAt: monitors.lastCheckAt, createdAt: monitors.createdAt, since: monitors.lastStatusChangeAt, alertConfig: monitors.alertConfig, state: monitorState(now),
+    })
+    .from(monitors)
+    .where(and(eq(monitors.projectId, context.project.id), eq(monitors.organizationId, context.organizationId), liveMonitor()))
+    .orderBy(monitors.name);
+  const [window] = rows.some((row) => row.state === "planned")
+    ? await db.select({ endsAt: maintenanceWindows.occurrenceEndsAt }).from(maintenanceWindows)
+      .where(and(
+        eq(maintenanceWindows.projectId, context.project.id), eq(maintenanceWindows.organizationId, context.organizationId), isNull(maintenanceWindows.cancelledAt),
+        sql`${maintenanceWindows.occurrenceStartsAt} <= ${now.toISOString()}::timestamptz`, sql`${maintenanceWindows.occurrenceEndsAt} > ${now.toISOString()}::timestamptz`,
+      ))
+      .orderBy(desc(maintenanceWindows.occurrenceEndsAt)).limit(1)
+    : [];
+
+  // A heartbeat is stored when the customer's script calls, so its silence says nothing about our checks.
+  const checked = rows.filter((row) => row.type !== "heartbeat");
+  const links = (componentId: (row: (typeof rows)[number]) => string) => checked.map((row) => ({ ...row, componentId: componentId(row) }));
+  const staleIds = staleComponentIds(links((row) => row.id), now.getTime());
+  const stopped = staleComponentIds(links(() => "project"), now.getTime()).size > 0;
+  const lastCheckAt = checked.reduce<Date | null>((last, row) => (row.lastCheckAt && (!last || row.lastCheckAt > last) ? row.lastCheckAt : last), null);
+  const firstCreatedAt = checked.reduce<Date | null>((first, row) => (row.createdAt && (!first || row.createdAt < first) ? row.createdAt : first), null);
+
+  const counts = { up: 0, down: 0, planned: 0, paused: 0, pending: 0 };
+  for (const row of rows) counts[row.state] += 1;
+  return { rows, counts, staleIds, lastCheckAt, stoppedSince: stopped ? (lastCheckAt ?? firstCreatedAt) : null, plannedUntil: window?.endsAt ?? null };
+}
+type Monitors = Awaited<ReturnType<typeof loadMonitors>>;
+
+const incidentScope = (context: AuthContext) => and(eq(sreIncidents.projectId, context.project.id), eq(sreIncidents.organizationId, context.organizationId));
+
+async function loadIncidents(context: AuthContext) {
+  const rows = await db
+    .select({
+      id: sreIncidents.id, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
+      acknowledgedAt: sreIncidents.acknowledgedAt, assigneeId: user.id, assigneeName: user.name, serviceName: sreServices.name, rootCause: sreIncidents.rootCauseSummary,
+    })
+    .from(sreIncidents)
+    .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
+    .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
+    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved")))
+    // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.
+    .orderBy(sql`${sreIncidents.status} = 'verifying'`, sreIncidents.severity, sreIncidents.createdAt)
+    .limit(MAX_INCIDENTS + 2);
+  const open: OpenIncident[] = rows.map((row) => ({
+    id: row.id, title: row.title, severity: row.severity, displayStatus: getDisplayStatus(row.status, row.acknowledgedAt).value, serviceName: row.serviceName,
+    openedAt: row.createdAt.toISOString(), acknowledgedAt: iso(row.acknowledgedAt), assignee: row.assigneeId ? { id: row.assigneeId, name: row.assigneeName! } : null,
+  }));
+  const cause = rows[0]?.rootCause ?? null;
+  return { open, cause: cause && !isNoEvidenceBrief(cause) ? storedRootCause(cause, 300) : null };
+}
+
+async function loadFixed(context: AuthContext, now: Date) {
+  const rows = await db.select({ id: sreIncidents.id, title: sreIncidents.title, resolvedAt: sreIncidents.resolvedAt, createdAt: sreIncidents.createdAt }).from(sreIncidents)
+    .where(and(incidentScope(context), eq(sreIncidents.status, "resolved"), gte(sreIncidents.resolvedAt, new Date(now.getTime() - FIXED_DAYS * 86_400_000))))
+    .orderBy(desc(sreIncidents.resolvedAt)).limit(3);
+  return rows.map((row) => ({ id: row.id, title: row.title, resolvedAt: row.resolvedAt!.toISOString(), openedAt: row.createdAt.toISOString() }));
+}
+
+async function loadPaging(context: AuthContext, incidentId: string): Promise<Paging> {
+  const result = await incidentPaging(context, incidentId);
+  if (!result.ok) throw new Error("Paging could not be read");
+  const paging = result.paging;
+  const now = paging?.pagedNow;
+  return {
+    status: paging?.status ?? "none",
+    now: now && (now.person ?? now.channel) ? { id: now.person?.id ?? null, name: (now.person ?? now.channel)!.name, at: (now.sentAt ?? now.at).toISOString(), channel: !now.person } : null,
+    next: paging?.next ? { name: paging.next.name ?? (paging.next.type === "admins" ? "Project admins" : "Next step"), at: paging.next.at.toISOString() } : null,
+  };
+}
+
+const listServices = (context: AuthContext) =>
+  db.select({ id: sreServices.id, name: sreServices.name }).from(sreServices)
+    .where(and(eq(sreServices.projectId, context.project.id), eq(sreServices.organizationId, context.organizationId), ne(sreServices.status, "merged")))
+    .orderBy(sreServices.name);
+
+const HEALTH_ORDER: HealthState[] = ["failing", "degraded", "watching", "unchecked", "planned", "healthy"];
+const MONITOR_ORDER: MonitorState[] = ["down", "unchecked", "planned", "pending", "paused", "up"];
+const worstFirst = <T extends { state: string }>(rows: T[], order: string[]) => [...rows].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+
+async function loadServices(context: AuthContext, monitorPart: Promise<Part<Monitors>>): Promise<WatchedService[]> {
+  const services = await listServices(context);
+  if (!services.length) return [];
+  const states = await getServiceStates({ organizationId: context.organizationId, projectId: context.project.id });
+  const watched = read(await monitorPart);
+  const byId = new Map(watched?.rows.map((row) => [row.id, row]));
+  return services.map((service) => {
+    const found = states.get(service.id);
+    const mine = found?.monitorIds.flatMap((id) => byId.get(id) ?? []) ?? [];
+    const running = mine.filter((row) => row.state !== "paused");
+    const unchecked = running.length > 0 && running.every((row) => watched!.staleIds.has(row.id));
+    const state: HealthState = unchecked ? "unchecked"
+      : found?.watching ? "watching"
+      : !found || found.health === "unknown" ? (running.length > 0 && running.every((row) => row.state === "planned") ? "planned" : "unchecked")
+      : found.health;
+    return { ...service, monitors: found?.monitorIds.length ?? 0, state };
+  });
+}
+
+/**
+ * Everything the home page shows for one project, in one answer. The phone can take `line` from here, so both show
+ * the same sentence for the same data.
+ */
+export async function getCommandCenter(context: AuthContext, now = new Date()): Promise<CommandCenter> {
+  const can = (resource: Parameters<typeof checkPermissionWithContext>[0], action = "view") => checkPermissionWithContext(resource, action, context);
+  const scope = { organizationId: context.organizationId, projectId: context.project.id };
+  const monitorsRead = part("monitors", can("monitor"), () => loadMonitors(context, now));
+  const incidentsRead = part("incidents", can("sre_incident"), async () => {
+    const found = await loadIncidents(context);
+    const worst = found.open[0];
+    const watched = read(await monitorsRead);
+    const [paging, byMonitor] = await Promise.all([
+      part("paging", Boolean(worst && !worst.acknowledgedAt), () => loadPaging(context, worst!.id)),
+      worst && watched ? findOpenIncidentsByMonitor(scope, watched.rows.map((row) => row.id)) : new Map<string, Array<{ id: string }>>(),
+    ]);
+    return { ...found, paging, byMonitor };
+  });
+  const [monitorPart, incidentPart, jobPart, pagePart, onCallPart, waitingPart, servicePart, fixedPart] = await Promise.all([
+    monitorsRead,
+    incidentsRead,
+    part("jobs", can("job"), () => failedJobs(context, now, MAX_JOBS)),
+    part("status pages", can("status_page"), () => statusPageSummary(context)),
+    part("on-call", can("sre_incident"), () => onCallNow(context, now)),
+    part("waiting incidents", true, () => getWaitingIncidents(context.userId)),
+    part("services", can("sre_service"), () => loadServices(context, monitorsRead)),
+    part("fixed incidents", can("sre_incident"), () => loadFixed(context, now)),
+  ]);
+
+  const watched = read(monitorPart);
+  const incidents = read(incidentPart);
+  const onCall = read(onCallPart);
+  const waiting = read(waitingPart);
+  const services = read(servicePart) ?? [];
+  const jobs = (read(jobPart) ?? []).map((job) => ({ jobId: job.jobId, jobName: job.jobName, runId: job.runId, at: job.at.toISOString() }));
+  const down = (watched?.rows ?? [])
+    .filter((row) => row.state === "down" && !incidents?.byMonitor.has(row.id))
+    .sort((a, b) => (a.since?.getTime() ?? 0) - (b.since?.getTime() ?? 0));
+
+  const worst = incidents?.open[0];
+  const behind = worst ? watched?.rows.filter((row) => incidents.byMonitor.get(row.id)?.some((incident) => incident.id === worst.id)) ?? [] : [];
+  const planned = watched?.rows.filter((row) => row.state === "planned") ?? [];
+  const plannedServices = services.filter((service) => service.state === "planned");
+  const nobody = onCall?.part.kind === "turns" && onCall.part.turns.every((turn) => !turn.now) ? onCall.part.turns[0]! : null;
+
+  const input: TopLineInput = {
+    userId: context.userId, project: { id: context.project.id, name: context.project.name }, isCloud: isCloudHosted(),
+    can: { acknowledge: can("sre_incident", "update"), declare: can("sre_incident", "create"), createMonitor: can("monitor", "create"), runJobs: can("job", "trigger") },
+    monitors: watched ? { data: {
+      counts: watched.counts, stoppedSince: iso(watched.stoppedSince),
+      down: down.map((row) => ({ id: row.id, name: row.name, since: iso(row.since), opensIncidents: incidentsEnabled(row.alertConfig) })),
+      planned: {
+        // A service only stands for its monitors when it holds all that are in planned work.
+        names: plannedServices.length === 1 && plannedServices[0]!.monitors === planned.length ? [plannedServices[0]!.name] : planned.map((row) => row.name),
+        until: iso(watched.plannedUntil),
+      },
+    } } : monitorPart === "failed" ? "failed" : null,
+    incident: incidents ? { data: worst ? {
+      worst, paging: incidents.paging, cause: incidents.cause,
+      monitors: { up: behind.filter((row) => row.state === "up").length, total: behind.length, closesItself: behind.every((row) => row.alertConfig?.autoResolveIncident !== false) },
+    } : null } : incidentPart === "failed" ? "failed" : null,
+    failedJobs: jobPart === "failed" ? "failed" : jobPart && { data: jobs },
+    nobodyOnCall: nobody && { scheduleId: nobody.scheduleId, canCover: can("sre_incident", "update"), nextAt: onCall!.nextAt },
+    waiting: waiting ? { data: {
+      here: waiting.filter((incident) => incident.project.id === scope.projectId).map((incident) => incident.id),
+      elsewhere: waiting.some((incident) => incident.project.id !== scope.projectId),
+    } } : "failed",
+  };
+  const line = topLine(input);
+
+  // What the top line already says is not said again.
+  const others = (incidents?.open ?? []).filter((incident) => !(["incident", "watching"].includes(line.kind) && incident.id === worst?.id));
+  const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || down.length > 0;
+  const known = Boolean(watched && incidents);
+  const list = (watched?.rows ?? []).map((row) => ({ id: row.id, name: row.name, type: row.type, state: row.state !== "paused" && watched!.staleIds.has(row.id) ? "unchecked" as const : row.state, lastCheckAt: iso(row.lastCheckAt) }));
+
+  return {
+    at: now.toISOString(),
+    project: input.project,
+    line,
+    broken: hurts || Boolean(worst) || line.kind === "checks_stopped",
+    elsewhere: waiting ? { data: waiting.filter((incident) => incident.project.id !== scope.projectId).map(({ id, title, project }) => ({ id, title, project })) } : "failed",
+    alsoOpen: {
+      incidents: others.slice(0, MAX_INCIDENTS), more: others.length > MAX_INCIDENTS,
+      // Without fresh results nothing is known to be down.
+      monitors: line.kind === "checks_stopped" || (line.kind === "down" && down.length === 1) ? [] : down.slice(0, MAX_WATCHED).map((row) => ({ id: row.id, name: row.name, since: iso(row.since) })),
+      jobs: line.kind === "job_failed" && jobs.length === 1 ? [] : jobs,
+      jobsFailed: jobPart === "failed",
+    },
+    monitors: watched ? { data: { counts: watched.counts, lastCheckAt: iso(watched.lastCheckAt), stopped: watched.stoppedSince !== null, list: worstFirst(list, MONITOR_ORDER).slice(0, MAX_WATCHED) } } : monitorPart === "failed" ? "failed" : null,
+    services: servicePart === "failed" ? "failed" : servicePart && { data: { total: services.length, list: worstFirst(services, HEALTH_ORDER).slice(0, MAX_WATCHED) } },
+    onCall: onCallPart === "failed" ? "failed" : onCallPart && { data: onCallPart.data.part },
+    statusPages: pagePart === "failed" ? "failed" : pagePart && { data: pagePart.data.flatMap(({ id, name, incident }) => {
+      const problem = hurts && !incident ? "no_update" as const : known && !hurts && !worst && incident ? "still_open" as const : null;
+      return problem ? [{ id, name, problem, canPost: can("status_page", "update") }] : [];
+    }) },
+    fixed: fixedPart,
+  };
+}
+
+/** One figure and one bar per day for the whole project, counted like the monitor pages. Null when this person may not see monitors. */
+export async function getProjectUptime(context: AuthContext, now = new Date()): Promise<Uptime | null> {
+  if (!checkPermissionWithContext("monitor", "view", context)) return null;
+  const days = new Map((await getDailyCycleCounts({ organizationId: context.organizationId, projectId: context.project.id, now })).map((day) => [day.date, day]));
+  const share = (up: number, total: number) => (total ? (up / total) * 100 : null);
+  const all = [...days.values()].reduce((sum, day) => ({ up: sum.up + day.up, total: sum.total + day.total }), { up: 0, total: 0 });
+  return {
+    percent: share(all.up, all.total),
+    days: Array.from({ length: UPTIME_DAYS }, (_, index) => {
+      const date = new Date(now.getTime() - (UPTIME_DAYS - 1 - index) * 86_400_000).toISOString().slice(0, 10);
+      const day = days.get(date);
+      return { date, percent: day ? share(day.up, day.total) : null };
+    }),
+  };
+}

@@ -132,6 +132,8 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/ai/create-test",
       "/api/ai/fix-test",
       "/api/ai/fix-test-stream",
+      "/api/command-center",
+      "/api/command-center/uptime",
       "/api/me/account",
       "/api/me/heard-about",
       "/api/me/preferences",

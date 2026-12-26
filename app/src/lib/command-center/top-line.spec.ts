@@ -1,0 +1,136 @@
+import { sentence as format } from "./format";
+import { notLiveLine, topLine, withFirstSteps, type OpenIncident, type Paging, type TopLine, type TopLineInput, type Words } from "./top-line";
+
+const NOW = new Date(2026, 11, 2, 14, 41).getTime();
+const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+const ME = "me";
+const PRIYA = { id: "priya", name: "Priya Nair" };
+const counts = { up: 5, down: 0, planned: 0, paused: 0, pending: 0 };
+const everything = { acknowledge: true, declare: true, createMonitor: true, runJobs: true };
+const viewer = { acknowledge: false, declare: false, createMonitor: false, runJobs: false };
+
+type Monitors = Extract<TopLineInput["monitors"], { data: unknown }>["data"];
+const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], planned: { names: [], until: null }, ...over } });
+const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
+  data: {
+    worst: { id: "i1", title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
+    paging: rest.paging === "failed" ? "failed" : rest.paging ? { data: rest.paging } : null, cause: rest.cause ?? null, monitors: rest.monitors ?? { up: 0, total: 2, closesItself: true },
+  },
+});
+const base: TopLineInput = {
+  userId: ME, project: { id: "p1", name: "Storefront" }, isCloud: true, can: everything, monitors: watched(), incident: { data: null },
+  failedJobs: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
+};
+// The reader's language decides between "PM", "pm" and the space before it.
+const sentence = (words: Words, now: number) => format(words, now).replace(/\s([ap]m)/gi, (_, half: string) => ` ${half.toUpperCase()}`);
+const say = (line: TopLine) => [line.tone, sentence(line.state, NOW), sentence(line.title, NOW), sentence(line.text, NOW)];
+const actions = (line: TopLine) => line.actions.map((action) => action.type);
+const paged = (who: { id: string | null; name: string }): Paging => ({ status: "paging", now: { ...who, at: at(-4), channel: who.id === null }, next: { name: "Sam Ortiz", at: at(1) } });
+const down = { id: "m1", name: "Nightly backup", since: at(-300), opensIncidents: false };
+const job = { jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: at(-22) };
+
+describe("the sentence of each version of the page", () => {
+  it.each<[string, Partial<TopLineInput>, string[], string[]]>([
+    ["all clear", {}, ["success", "All clear", "Everything we watch is working", "No open incidents."], []],
+    ["planned work", { monitors: watched({ counts: { ...counts, up: 4, planned: 1 }, planned: { names: ["Website"], until: at(79) } }) },
+      ["planned", "Planned work", "Website is in planned work until 4:00 PM", "Everything else is working. Nobody is paged for this work."], ["open_maintenance"]],
+    ["an incident that waits for me", { incident: incident({}, { paging: paged({ id: ME, name: "Me" }), cause: "A bad deploy." }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "You were paged. Nobody has acknowledged it yet."], ["acknowledge", "open_incident"]],
+    ["I have it", { incident: incident({ acknowledgedAt: at(0), assignee: { id: ME, name: "Me" } }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "You are handling it. Nobody else is paged."], ["open_incident"]],
+    ["somebody else has it", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
+    ["watching the fix", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
+      ["warning", "Watching the fix", "Checkout is working again", "Both monitors are up. The incident closes when it stays that way."], ["open_incident"]],
+    ["a failed job only", { failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Everything is up, but Sign-in tests failed", "The last run failed 22 minutes ago. Everything we watch is working."], ["open_run", "run_again"]],
+    ["down without an incident", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }) },
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open, so nobody was paged. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+    ["nothing watched", { monitors: watched({ counts: { ...counts, up: 0 } }) },
+      ["neutral", "Nothing is watched yet", "Add the first thing to watch", "A website, an API or a nightly script. The first result takes a few seconds."], ["add_website", "add_other"]],
+    ["a viewer sees an incident", { can: viewer, incident: incident({}, { paging: paged(PRIYA) }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair was paged. Nobody has acknowledged it yet."], ["open_incident"]],
+    ["nobody on shift", { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: new Date(2026, 11, 7, 9).toISOString() } },
+      ["warning", "1 thing to look at", "Everything is up, but nobody is on call", "The next turn starts Monday 9:00 AM."], ["add_cover", "open_schedule"]],
+    ["paged in another project", { waiting: { data: { here: [], elsewhere: true } } },
+      ["success", "Nothing wrong here", "Storefront is working", "The incident above is in another project."], []],
+    ["checks stopped", { monitors: watched({ stoppedSince: at(-18) }) },
+      ["warning", "No fresh results", "Checks have not run for 18 minutes", "We can't say if your sites work right now. This is usually a problem at Supercheck, not at your sites."], ["system_status"]],
+    ["on-call could not be loaded", { waiting: "failed" }, ["success", "All clear", "Everything we watch is working", "No open incidents in this project."], []],
+  ])("%s", (_name, over, expected, buttons) => {
+    const line = topLine({ ...base, ...over });
+    expect(say(line)).toEqual(expected);
+    expect(actions(line)).toEqual(buttons);
+  });
+
+  it("not live", () => {
+    expect(say(notLiveLine(at(-3)))).toEqual(["neutral", "Not live", "This page stopped updating 3 minutes ago", "What you see below is from 2:38 PM. We keep trying, and it comes back by itself."]);
+    expect(say(notLiveLine(null))[2]).toBe("This page could not be loaded");
+  });
+
+  it("a new project, until its steps are done, and never over bad news", () => {
+    const clear = topLine(base);
+    expect(say(withFirstSteps(clear, { done: 0, total: 4, site: "example.com" })).slice(1)).toEqual(["All clear", "example.com is up", "Four steps make this useful for your whole team."]);
+    expect(say(withFirstSteps(clear, { done: 4, total: 4, site: "example.com" })).slice(2)).toEqual(["Everything we watch is working", "Alerts, team, on-call and status page are set up."]);
+    const broken = topLine({ ...base, incident: incident() });
+    expect(withFirstSteps(broken, { done: 1, total: 4, site: null })).toBe(broken);
+  });
+});
+
+it("follows one order: each step taken away shows the next", () => {
+  const all: TopLineInput = {
+    ...base, incident: incident(), failedJobs: { data: [job] }, nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null },
+    monitors: watched({ counts: { ...counts, planned: 1 }, stoppedSince: at(-20), down: [down], planned: { names: ["Website"], until: null } }),
+  };
+  const kinds: string[] = [topLine(all).kind];
+  const steps: Array<Partial<TopLineInput>> = [
+    { monitors: watched({ counts: { ...counts, planned: 1 }, down: [down], planned: { names: ["Website"], until: null } }) },
+    { incident: { data: null } },
+    { monitors: watched({ counts: { ...counts, planned: 1 }, planned: { names: ["Website"], until: null } }) },
+    { monitors: watched() },
+    { nobodyOnCall: null },
+    { failedJobs: { data: [] } },
+  ];
+  let now = all;
+  for (const step of steps) kinds.push(topLine((now = { ...now, ...step })).kind);
+  expect(kinds).toEqual(["checks_stopped", "incident", "down", "planned", "nobody_on_call", "job_failed", "clear"]);
+});
+
+describe("never says more than is known", () => {
+  it.each([["monitors", "Monitors could not be loaded"], ["incident", "Incidents could not be loaded"]] as const)("is not green when %s failed", (name, title) => {
+    expect(say(topLine({ ...base, [name]: "failed" })).slice(0, 3)).toEqual(["warning", "Not sure", title]);
+  });
+  it.each(["failed", null] as const)("does not say that no incident is open when incidents are %s", (part) => {
+    const line = topLine({ ...base, incident: part, monitors: watched({ down: [down] }) });
+    expect(sentence(line.text, NOW)).toBe("Open it to see what failed.");
+    expect(actions(line)).toEqual(["open_monitor"]);
+  });
+  it("does not say that all is up to someone who may not see monitors", () => {
+    expect(say(topLine({ ...base, monitors: null })).slice(0, 3)).toEqual(["neutral", "No open incidents", "Nobody has reported a problem"]);
+    expect(sentence(topLine({ ...base, monitors: null, failedJobs: { data: [job] } }).title, NOW)).toBe("Sign-in tests failed");
+  });
+  it("does not say that it works again while a monitor is still down", () => {
+    const line = topLine({ ...base, incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 1, total: 2, closesItself: true } }) });
+    expect(say(line).slice(2)).toEqual(["Checkout is failing", "A fix is in place, and we are checking that it holds."]);
+  });
+  it("says when who was paged is not known, and when everyone was", () => {
+    expect(say(topLine({ ...base, incident: incident({}, { paging: "failed" }) }))[3]).toBe("Nobody has acknowledged it yet. Who was paged could not be loaded.");
+    expect(say(topLine({ ...base, incident: incident({}, { paging: { status: "exhausted", now: null, next: null } }) }))[3]).toBe("Everyone was paged and nobody has acknowledged it.");
+  });
+  it("tells a self-hosted reader about their workers, not about Supercheck", () => {
+    const line = topLine({ ...base, isCloud: false, monitors: watched({ stoppedSince: at(-18) }) });
+    expect(say(line)[3]).toBe("We can't say if your sites work right now. Check that your workers are running.");
+    expect(actions(line)).toEqual(["open_monitors"]);
+  });
+});
+
+it("names who was paged and who is next", () => {
+  const { pager } = topLine({ ...base, incident: incident({}, { paging: paged({ id: ME, name: "Me" }) }) });
+  expect(pager!.map(({ id, name, note }) => [id, name, sentence(note, NOW)])).toEqual([[ME, "Me", "Paged 4 minutes ago"], [null, "Sam Ortiz", "Next, in 1 minute"]]);
+});
+
+it("keeps its key while only the time passes, and changes it when somebody acknowledges", () => {
+  const key = (over: Partial<OpenIncident>) => topLine({ ...base, incident: incident(over) }).key;
+  expect(key({ openedAt: at(-9) })).toBe(key({}));
+  expect(key({ acknowledgedAt: at(0) })).not.toBe(key({}));
+});

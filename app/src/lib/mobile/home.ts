@@ -13,7 +13,7 @@ const LIST_LIMIT = 5;
 const FAILED_JOB_DAYS = 14;
 
 /** One state per monitor, so the four numbers on Home add up. Planned maintenance wins over up or down. */
-function monitorState(now: Date) {
+export function monitorState(now: Date) {
   return sql<"paused" | "planned" | "down" | "up" | "pending">`CASE
     WHEN ${monitors.status} = 'paused' OR ${monitors.enabled} = false THEN 'paused'
     WHEN ${monitorInMaintenanceSql(sql`${monitors.id}`, now)} THEN 'planned'
@@ -88,7 +88,7 @@ async function incidentSummary(context: AuthContext) {
 }
 
 /** Jobs whose latest finished run failed. A cancelled run says nothing about the job, so it is looked past. */
-async function failedJobs(context: AuthContext, now: Date) {
+export async function failedJobs(context: AuthContext, now: Date, limit = LIST_LIMIT) {
   const latest = db
     .select({ id: runs.id, status: runs.status, completedAt: runs.completedAt, createdAt: runs.createdAt })
     .from(runs)
@@ -110,11 +110,11 @@ async function failedJobs(context: AuthContext, now: Date) {
       ),
     )
     .orderBy(desc(latest.createdAt))
-    .limit(LIST_LIMIT);
+    .limit(limit);
 }
 
 /** Published status pages, each with the public incident customers see now, if any. */
-async function statusPageSummary(context: AuthContext) {
+export async function statusPageSummary(context: AuthContext) {
   const current = db
     .select({ id: incidents.id, name: incidents.name, status: incidents.status })
     .from(incidents)
