@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { MonitorCreationWizard } from "./monitor-creation-wizard";
 
@@ -8,8 +8,8 @@ let mockType = "website";
 let alerts: { value: Alerts; onChange: (value: Alerts) => void };
 jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
 jest.mock("./monitor-form", () => ({
-  MonitorForm: ({ onSave, monitorType, aiEndpoint }: { onSave: (data: unknown) => void; monitorType: string; aiEndpoint: boolean }) => (
-    <button type="button" onClick={() => onSave({ formData: { type: monitorType, ...(aiEndpoint && { preset: "ai_endpoint" }) }, apiData: {} })}>next</button>
+  MonitorForm: ({ onSave, monitorType, aiEndpoint, initialData }: { onSave: (data: unknown) => void; monitorType: string; aiEndpoint: boolean; initialData?: { type: string } }) => (
+    <button type="button" data-initial={initialData?.type ?? ""} onClick={() => onSave({ formData: { type: monitorType, ...(aiEndpoint && { preset: "ai_endpoint" }) }, apiData: {} })}>next</button>
   ),
 }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
@@ -47,12 +47,47 @@ it.each(["ai_endpoint", "mcp_server"])("keeps the 1 failure someone picked for a
   expect(alerts.value.failureThreshold).toBe(1);
 });
 
-it("starts at 2 failures again when the type changes from heartbeat in the open wizard", async () => {
-  mockType = "heartbeat";
-  const view = render(<MonitorCreationWizard />);
-  mockType = "website";
-  view.rerender(<MonitorCreationWizard />);
-  fireEvent.click(await screen.findByText("next"));
-  expect(alerts.value.failureThreshold).toBe(2);
-  expect(alerts.value.incidentSeverity).toBeUndefined();
+describe("switching the type in the open wizard", () => {
+  const drafts = () => ["data", "api", "location"].map((name) => sessionStorage.getItem(`monitor-draft-${name}:p1`));
+
+  it("goes back to an empty first step with the defaults of the new type", async () => {
+    mockType = "heartbeat";
+    const view = render(<MonitorCreationWizard />);
+    fireEvent.click(await screen.findByText("next"));
+    expect(alerts.value.failureThreshold).toBe(1);
+    // The drafts are saved a moment later.
+    await waitFor(() => expect(drafts().every(Boolean)).toBe(true));
+    mockType = "website";
+    view.rerender(<MonitorCreationWizard />);
+    const next = await screen.findByText("next");
+    expect(next).toHaveAttribute("data-initial", "");
+    expect(drafts().slice(0, 2)).toEqual([null, null]);
+    fireEvent.click(next);
+    expect(alerts.value.failureThreshold).toBe(2);
+    expect(alerts.value.incidentSeverity).toBeUndefined();
+  });
+
+  it("goes back to the first step even when the address still names a later one", async () => {
+    mockType = "heartbeat&wizardStep=alerts";
+    sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "website" }));
+    sessionStorage.setItem("monitor-draft-api:p1", JSON.stringify({ type: "website" }));
+    render(<MonitorCreationWizard />);
+    expect(await screen.findByText("next")).toHaveAttribute("data-initial", "");
+  });
+
+  it.each([["website", {}], ["ai_endpoint", { preset: "ai_endpoint" }]])("loses nothing when a %s monitor is reloaded on the Alert step", async (type, extra) => {
+    const stored = type === "ai_endpoint" ? "http_request" : type;
+    mockType = `${type}&wizardStep=alerts`;
+    sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: stored, ...extra }));
+    sessionStorage.setItem("monitor-draft-api:p1", JSON.stringify({ type: stored }));
+    sessionStorage.setItem(`monitor-draft-alert:p1:${type}`, JSON.stringify({ failureThreshold: 4 }));
+    alerts = undefined as never;
+    const view = render(<MonitorCreationWizard />);
+    await waitFor(() => expect(alerts?.value.failureThreshold).toBe(4));
+    mockType = type; // the wizard edits its own address on each step
+    view.rerender(<MonitorCreationWizard />);
+    expect(screen.queryByText("next")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("next")).toHaveAttribute("data-initial", stored);
+  });
 });

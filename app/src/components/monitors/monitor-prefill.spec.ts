@@ -44,12 +44,13 @@ describe("draftForHandoff", () => {
 
 describe("draftForUiType", () => {
   it("keeps a draft only for the same UI type", () => {
-    const http: { target: string; preset?: string } = { target: "https://a.example/" };
-    const ai = { target: "https://api.example/v1/chat/completions", preset: "ai_endpoint" };
-    expect(draftForUiType(http, false)).toBe(http);
-    expect(draftForUiType(ai, true)).toBe(ai);
-    expect(draftForUiType(http, true)).toBeUndefined();
-    expect(draftForUiType(ai, false)).toBeUndefined();
-    expect(draftForUiType(undefined, true)).toBeUndefined();
+    const http: { type: string; preset?: string } = { type: "http_request" };
+    const ai = { type: "http_request", preset: "ai_endpoint" };
+    expect(draftForUiType(http, "http_request")).toBe(http);
+    expect(draftForUiType(ai, "ai_endpoint")).toBe(ai);
+    expect(draftForUiType(http, "ai_endpoint")).toBeUndefined();
+    expect(draftForUiType(ai, "http_request")).toBeUndefined();
+    expect(draftForUiType({ type: "heartbeat" }, "website")).toBeUndefined();
+    expect(draftForUiType(undefined, "ai_endpoint")).toBeUndefined();
   });
 });
