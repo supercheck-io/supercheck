@@ -18,9 +18,13 @@ import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-
 
 let mockPathname = "/on-call";
 let mockSearch = "";
+let mockUserRole = "org_admin";
 const mockReplace = jest.fn();
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1" }), useOpenedProjectId: () => "p-1" }));
+jest.mock("@/hooks/use-project-context", () => ({
+  useProjectContext: () => ({ projectId: "p-1", currentProject: mockUserRole ? { userRole: mockUserRole } : null }),
+  useOpenedProjectId: () => "p-1",
+}));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
@@ -64,6 +68,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPathname = "/on-call";
   mockSearch = "";
+  mockUserRole = "org_admin";
   calendar = [];
   global.fetch = fetchMock as never;
   replies = {
@@ -193,6 +198,48 @@ describe("schedules", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move Sam up" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(sent("PATCH")[0]?.body).toEqual({ memberIds: ["sam", "me"] }));
+  });
+
+  it("says everyone who can be on call is on the list when nobody is left out", async () => {
+    show(<ScheduleForm schedule={schedule} onClose={jest.fn()} />);
+    expect(await screen.findByText("Everyone who can be on call is on the list")).toBeInTheDocument();
+    expect(screen.queryByText(/can't be on call/)).toBeNull();
+    expect(screen.queryByText(/hasn't accepted the invitation/)).toBeNull();
+  });
+
+  it("says how many viewers cannot be on call, with a link to Members for someone who can change roles", async () => {
+    replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }], viewersNotOnCall: 1 };
+    const { unmount } = show(<ScheduleForm onClose={jest.fn()} />);
+    expect(await screen.findByText(/1 viewer can't be on call\./)).toHaveTextContent("1 viewer can't be on call. Change their role under Members.");
+    expect(screen.getByRole("link", { name: "Members" })).toHaveAttribute("href", "/org-admin?tab=members");
+    unmount();
+
+    replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }], viewersNotOnCall: 2 };
+    show(<ScheduleForm onClose={jest.fn()} />);
+    expect(await screen.findByText(/2 viewers can't be on call\./)).toHaveTextContent("2 viewers can't be on call. Change their role under Members.");
+  });
+
+  it("says how many people have not accepted their invitation yet", async () => {
+    replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }], pendingInvitations: 1 };
+    const { unmount } = show(<ScheduleForm onClose={jest.fn()} />);
+    expect(await screen.findByText(/1 person hasn't accepted the invitation yet\./)).toHaveTextContent(
+      "1 person hasn't accepted the invitation yet. You can add them once they join.",
+    );
+    unmount();
+
+    replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }], pendingInvitations: 2 };
+    show(<ScheduleForm onClose={jest.fn()} />);
+    expect(await screen.findByText(/2 people haven't accepted the invitation yet\./)).toHaveTextContent(
+      "2 people haven't accepted the invitation yet. You can add them once they join.",
+    );
+  });
+
+  it("does not link to Members for someone who may not change roles", async () => {
+    mockUserRole = "project_editor";
+    replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }], viewersNotOnCall: 1 };
+    show(<ScheduleForm onClose={jest.fn()} />);
+    expect(await screen.findByText(/1 viewer can't be on call\./)).toHaveTextContent(/^1 viewer can't be on call\.$/);
+    expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
   });
 });
 

@@ -518,12 +518,15 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   });
 
   const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
-  tool("get_on_call", "Get on-call: each schedule with who is on call now, who is next, any cover and the projects that use it (schedules are shared by the organization), the project's escalation policies (steps, repeats, what they are used for), which severities page people, and who can be on call (inProject false: only through a schedule)." + UNTRUSTED, "sre_incident", {}, async () => {
-    const [schedules, policies, people] = await Promise.all([listSchedules(onCallActor), listPolicies(onCallActor), listOnCallPeople(onCallActor)]);
+  tool("get_on_call", "Get on-call: each schedule with who is on call now, who is next, any cover and the projects that use it (schedules are shared by the organization), the project's escalation policies (steps, repeats, what they are used for), which severities page people, and who can be on call (inProject false: only through a schedule), with counts of organization viewers who cannot be on call and pending invitations." + UNTRUSTED, "sre_incident", {}, async () => {
+    const [schedules, policies, roster] = await Promise.all([listSchedules(onCallActor), listPolicies(onCallActor), listOnCallPeople(onCallActor)]);
     if (!schedules.ok) throw new McpToolFailure(schedules.code, schedules.error);
     if (!policies.ok) throw new McpToolFailure(policies.code, policies.error);
-    if (!people.ok) throw new McpToolFailure(people.code, people.error);
-    return redactedJson({ schedules: schedules.schedules, policies: policies.policies, severities: policies.severities, people: people.people });
+    if (!roster.ok) throw new McpToolFailure(roster.code, roster.error);
+    return redactedJson({
+      schedules: schedules.schedules, policies: policies.policies, severities: policies.severities, people: roster.people,
+      viewersNotOnCall: roster.viewersNotOnCall, pendingInvitations: roster.pendingInvitations,
+    });
   });
   tool("get_incident_paging", "Get who is being paged for an incident, who is next and when, and every page so far. paging is null when nobody was paged. Sent means the message left Supercheck, not that someone saw it." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
     const result = await incidentPaging(onCallActor, id);

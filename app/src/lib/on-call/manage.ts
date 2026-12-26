@@ -4,7 +4,7 @@ import { and, asc, count, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
-  escalationPolicies, notificationPolicies, notificationProviders, onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules,
+  escalationPolicies, invitation, notificationPolicies, notificationProviders, onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules,
   member, organization, projectMembers, projects, sreIncidents, sreServices, user, type EscalationStep,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -617,13 +617,32 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
 }
 
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */
-export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Array<Person & { inProject: boolean; emailOnly: boolean }> }>> {
+export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{
+  people: Array<Person & { inProject: boolean; emailOnly: boolean }>;
+  /** Organization viewers who cannot be on call, using the same eligibility rule as `listResponders`. */
+  viewersNotOnCall: number;
+  /** Invitations still pending and not expired. */
+  pendingInvitations: number;
+}>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const all = canManageSchedules(actor);
-  const people = (await listResponders(actor.organizationId)).map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })).filter((person) => all || person.inProject);
+  const [responders, viewerRows, [pending]] = await Promise.all([
+    listResponders(actor.organizationId),
+    db.select({ userId: member.userId }).from(member)
+      .where(and(eq(member.organizationId, actor.organizationId), eq(member.role, "project_viewer"))),
+    db.select({ n: count() }).from(invitation)
+      .where(and(eq(invitation.organizationId, actor.organizationId), eq(invitation.status, "pending"), gt(invitation.expiresAt, new Date()))),
+  ]);
+  const responderIds = new Set(responders.map((person) => person.id));
+  const people = responders.map((person) => ({ id: person.id, name: person.name, inProject: canRespond(person, actor.project.id) })).filter((person) => all || person.inProject);
   const phones = await usersWithPhone(people.map((person) => person.id));
-  return { ok: true, people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })) };
+  return {
+    ok: true,
+    people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })),
+    viewersNotOnCall: viewerRows.filter(({ userId }) => !responderIds.has(userId)).length,
+    pendingInvitations: pending!.n,
+  };
 }
 
 export type PageView = {
