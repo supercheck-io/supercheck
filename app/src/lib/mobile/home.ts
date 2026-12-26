@@ -114,7 +114,7 @@ export async function failedJobs(context: AuthContext, now: Date, limit = LIST_L
 }
 
 /** Published status pages, each with the public incident customers see now, if any. */
-export async function statusPageSummary(context: AuthContext) {
+export async function statusPageSummary(context: AuthContext, limit = LIST_LIMIT) {
   const current = db
     .select({ id: incidents.id, name: incidents.name, status: incidents.status })
     .from(incidents)
@@ -128,7 +128,7 @@ export async function statusPageSummary(context: AuthContext) {
     .leftJoinLateral(current, sql`true`)
     .where(and(eq(statusPages.projectId, context.project.id), eq(statusPages.organizationId, context.organizationId), eq(statusPages.status, "published")))
     .orderBy(statusPages.createdAt)
-    .limit(LIST_LIMIT);
+    .limit(limit);
   return rows.map(({ incidentId, incidentName, incidentStatus, ...page }) => ({
     ...page,
     incident: incidentId ? { id: incidentId, name: incidentName, status: incidentStatus } : null,

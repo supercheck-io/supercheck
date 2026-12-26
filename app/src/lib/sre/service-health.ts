@@ -70,12 +70,16 @@ export async function getServiceStates(scope: Scope, serviceId?: string): Promis
   const running = linked.filter((monitor) => monitor.enabled && ["up", "down", "error"].includes(monitor.status));
   const inMaintenance = await monitorsInMaintenance([...new Set(running.map((monitor) => monitor.id))], new Date());
 
+  const incidentOf = new Map(incidents.map((row) => [row.serviceId!, row]));
+  const alertOf = new Map(alerts.map((row) => [row.serviceId!, row]));
+  const linkedTo = Map.groupBy(linked, (monitor) => monitor.serviceId);
+  const checkedOf = Map.groupBy(running.filter((monitor) => !inMaintenance.has(monitor.id)), (monitor) => monitor.serviceId);
   const states = new Map<string, ServiceState>();
-  for (const id of new Set([...incidents, ...alerts, ...linked].map((row) => row.serviceId!))) {
-    const incident = incidents.find((row) => row.serviceId === id);
-    const alert = alerts.find((row) => row.serviceId === id);
-    const mine = linked.filter((monitor) => monitor.serviceId === id);
-    const checked = running.filter((monitor) => monitor.serviceId === id && !inMaintenance.has(monitor.id));
+  for (const id of new Set([...incidentOf.keys(), ...alertOf.keys(), ...linkedTo.keys()])) {
+    const incident = incidentOf.get(id);
+    const alert = alertOf.get(id);
+    const mine = linkedTo.get(id) ?? [];
+    const checked = checkedOf.get(id) ?? [];
     states.set(id, {
       ...decideHealth({ total: incident?.total ?? 0, critical: incident?.critical ?? 0 }, { total: alert?.total ?? 0, critical: alert?.critical ?? 0 }, mine.length, checked),
       monitorIds: mine.map((monitor) => monitor.id),

@@ -19,13 +19,13 @@ const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "f
 });
 const base: TopLineInput = {
   userId: ME, project: { id: "p1", name: "Storefront" }, isCloud: true, can: everything, monitors: watched(), incident: { data: null },
-  failedJobs: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
+  failedJobs: { data: [] }, services: { data: [] }, openUpdates: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
 };
 // The reader's language decides between "PM", "pm" and the space before it.
 const sentence = (words: Words, now: number) => format(words, now).replace(/\s([ap]m)/gi, (_, half: string) => ` ${half.toUpperCase()}`);
 const say = (line: TopLine) => [line.tone, sentence(line.state, NOW), sentence(line.title, NOW), sentence(line.text, NOW)];
 const actions = (line: TopLine) => line.actions.map((action) => action.type);
-const paged = (who: { id: string | null; name: string }): Paging => ({ status: "paging", now: { ...who, at: at(-4), channel: who.id === null }, next: { name: "Sam Ortiz", at: at(1) } });
+const paged = (who: { id: string | null; name: string }): Paging => ({ status: "paging", now: { ...who, at: at(-4), sent: true, channel: who.id === null }, next: { name: "Sam Ortiz", at: at(1) } });
 const down = { id: "m1", name: "Nightly backup", since: at(-300), opensIncidents: false };
 const job = { jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: at(-22) };
 
@@ -45,7 +45,18 @@ describe("the sentence of each version of the page", () => {
     ["a failed job only", { failedJobs: { data: [job] } },
       ["warning", "1 thing to look at", "Everything is up, but Sign-in tests failed", "The last run failed 22 minutes ago. Everything we watch is working."], ["open_run", "run_again"]],
     ["down without an incident", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }) },
-      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open, so nobody was paged. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+    ["a service fails on an alert", { services: { data: [{ id: "v1", name: "Checkout", state: "failing" }] } },
+      ["failure", "Failing", "Checkout is failing", "No incident is open for it. Open the service to see why."], ["open_service"]],
+    ["a service is degraded", { services: { data: [{ id: "v1", name: "Checkout", state: "degraded" }] } },
+      ["warning", "Degraded", "Checkout is degraded", "No incident is open for it. Open the service to see why."], ["open_service"]],
+    ["several services are not well", { services: { data: [{ id: "v1", name: "Checkout", state: "failing" }, { id: "v2", name: "Search", state: "degraded" }] } },
+      ["failure", "Failing", "2 services are failing or degraded", "No incident is open for them. Open a service to see why."], ["open_services"]],
+    ["an update is still open", { openUpdates: { data: [{ id: "sp1", name: "Acme status" }] } },
+      ["warning", "1 thing to look at", "Everything is up, but Acme status still shows a problem", "Close the update there when it is over."], ["open_status_page"]],
+    ["updates are open on two pages", { openUpdates: { data: [{ id: "sp1", name: "Acme status" }, { id: "sp2", name: "Docs" }] } },
+      ["warning", "2 things to look at", "Everything is up, but 2 status pages still show a problem", "Close the updates there when it is over."], ["open_status_pages"]],
+    ["services and status pages could not be loaded", { services: "failed", openUpdates: "failed", waiting: "failed" }, ["neutral", "No problem found so far", "Everything we watch is working", "Services, status pages and on-call could not be loaded. We keep trying."], []],
     ["nothing watched", { monitors: watched({ counts: { ...counts, up: 0 } }) },
       ["neutral", "Nothing is watched yet", "Add the first thing to watch", "A website, an API or a nightly script. The first result takes a few seconds."], ["add_website", "add_other"]],
     ["a viewer sees an incident", { can: viewer, incident: incident({}, { paging: paged(PRIYA) }) },
@@ -83,6 +94,7 @@ describe("the sentence of each version of the page", () => {
 it("follows one order: each step taken away shows the next", () => {
   const all: TopLineInput = {
     ...base, incident: incident(), failedJobs: { data: [job] }, nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null },
+    services: { data: [{ id: "v1", name: "Checkout", state: "failing" }] }, openUpdates: { data: [{ id: "sp1", name: "Acme status" }] },
     monitors: watched({ counts: { ...counts, planned: 1 }, stoppedSince: at(-20), down: [down], planned: { names: ["Website"], until: null } }),
   };
   const kinds: string[] = [topLine(all).kind];
@@ -90,13 +102,15 @@ it("follows one order: each step taken away shows the next", () => {
     { monitors: watched({ counts: { ...counts, planned: 1 }, down: [down], planned: { names: ["Website"], until: null } }) },
     { incident: { data: null } },
     { monitors: watched({ counts: { ...counts, planned: 1 }, planned: { names: ["Website"], until: null } }) },
+    { services: { data: [] } },
     { monitors: watched() },
     { nobodyOnCall: null },
     { failedJobs: { data: [] } },
+    { openUpdates: { data: [] } },
   ];
   let now = all;
   for (const step of steps) kinds.push(topLine((now = { ...now, ...step })).kind);
-  expect(kinds).toEqual(["checks_stopped", "incident", "down", "planned", "nobody_on_call", "job_failed", "clear"]);
+  expect(kinds).toEqual(["checks_stopped", "incident", "down", "service", "planned", "nobody_on_call", "job_failed", "open_update", "clear"]);
 });
 
 describe("never says more than is known", () => {
@@ -129,9 +143,32 @@ describe("never says more than is known", () => {
     }
     expect(withFirstSteps(topLine(base), steps).key).toBe(topLine(base).key);
   });
-  it("says when who was paged is not known, and when everyone was", () => {
+  it("says when who was paged is not known, and when paging ended without an answer", () => {
     expect(say(topLine({ ...base, incident: incident({}, { paging: "failed" }) }))[3]).toBe("Nobody has acknowledged it yet. Who was paged could not be loaded.");
-    expect(say(topLine({ ...base, incident: incident({}, { paging: { status: "exhausted", now: null, next: null } }) }))[3]).toBe("Everyone was paged and nobody has acknowledged it.");
+    expect(say(topLine({ ...base, incident: incident({}, { paging: { status: "exhausted", now: null, next: null } }) }))[3]).toBe("Paging ended and nobody has acknowledged it.");
+  });
+  it("does not call a page sent before it is", () => {
+    const text = (who: { id: string | null; name: string }, here: Array<{ id: string; sent: boolean }> = []) =>
+      say(topLine({ ...base, waiting: { data: { here, elsewhere: false } }, incident: incident({}, { paging: { ...paged(who), now: { ...who, at: at(0), sent: false, channel: who.id === null } } }) }))[3];
+    expect(text(PRIYA)).toBe("Priya Nair is being paged. Nobody has acknowledged it yet.");
+    expect(text({ id: null, name: "Ops channel" })).toBe("Ops channel is being alerted. Nobody has acknowledged it yet.");
+    expect(text({ id: ME, name: "Me" }, [{ id: "i1", sent: false }])).toBe("You are being paged. Nobody has acknowledged it yet.");
+    // An earlier page reached them.
+    expect(text({ id: ME, name: "Me" }, [{ id: "i1", sent: true }])).toBe("You were paged. Nobody has acknowledged it yet.");
+    const { pager } = topLine({ ...base, incident: incident({}, { paging: { ...paged(PRIYA), now: { ...PRIYA, at: at(0), sent: false, channel: false } } }) });
+    expect(sentence(pager![0]!.note, NOW)).toBe("Being paged now");
+  });
+  it("says only that no incident is open for a monitor that is down", () => {
+    const text = (...list: Array<typeof down>) => say(topLine({ ...base, monitors: watched({ down: list }) }))[3];
+    expect(text({ ...down, opensIncidents: true })).toBe("No incident is open for it.");
+    expect(text(down, { ...down, id: "m2" })).toBe("No incident is open for them.");
+  });
+  it("keeps an open update in view without saying that all is up", () => {
+    const line = topLine({ ...base, monitors: watched({ counts: { ...counts, pending: 1 } }), openUpdates: { data: [{ id: "sp1", name: "Acme status" }] } });
+    expect(say(line).slice(1, 3)).toEqual(["1 thing to look at", "Acme status still shows a problem"]);
+  });
+  it("says nothing of incidents to someone who may not see them when a service fails", () => {
+    expect(say(topLine({ ...base, incident: null, services: { data: [{ id: "v1", name: "Checkout", state: "failing" }] } }))[3]).toBe("Open the service to see why.");
   });
   it("tells a self-hosted reader about their workers, not about Supercheck", () => {
     const line = topLine({ ...base, isCloud: false, monitors: watched({ stoppedSince: at(-18) }) });

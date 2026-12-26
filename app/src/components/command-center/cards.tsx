@@ -179,11 +179,7 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
             {onCall.canSetUp && <Button size="sm" variant="outline" asChild><Link href="/on-call">Set up on-call</Link></Button>}
           </Row>
         )}
-        {onCall.kind === "direct" && (
-          onCall.names.length
-            ? onCall.names.map((person) => <Row key={person} icon={PhoneCall} title={person} note="Paged without a schedule" />)
-            : <Row icon={PhoneOff} title="No person is paged" note="The escalation policy only sends to channels." />
-        )}
+        {onCall.kind === "direct" && !onCall.names.length && <Row icon={PhoneOff} title="No person is paged" note="The escalation policy only sends to channels." />}
         {onCall.kind === "turns" && onCall.turns.map((turn) => {
           const then = turn.next ? `, then ${name(turn.next) === "You" ? "you" : turn.next.name}` : "";
           return (
@@ -192,6 +188,7 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
               note={`${onCall.turns.length > 1 ? `${turn.schedule}. ` : ""}${turn.until ? `Until ${clock(turn.until, now)}${then}` : turn.now ? "No other turn is planned" : "No turn is planned"}`} />
           );
         })}
+        {(onCall.kind === "direct" ? onCall.names : onCall.kind === "turns" ? onCall.direct : []).map((person) => <Row key={person} icon={PhoneCall} title={person} note="Paged without a schedule" />)}
       </List>
     </Card>
   );

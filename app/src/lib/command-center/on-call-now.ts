@@ -11,12 +11,15 @@ import { db } from "@/utils/db";
 
 import type { OnCallNow } from "./types";
 
-// shortcut: a project with more schedules shows the first ten, raise when someone has that many.
+// shortcut: a project with more schedules shows ten, those with someone on duty first, raise when someone has that many.
 const MAX_TURNS = 10;
 const LOOK_AHEAD_MS = 30 * 86_400_000;
 
-/** Who gets paged in this project now: only the schedules its own policies use, with people who can work on its incidents. */
-export async function onCallNow(context: AuthContext, now: Date): Promise<{ part: OnCallNow; nextAt: string | null }> {
+/**
+ * Who gets paged in this project now: only the schedules its own policies use, with people who can work on its incidents.
+ * `nobody`: it has schedules, none of them has anyone on duty, and no policy pages a person directly.
+ */
+export async function onCallNow(context: AuthContext, now: Date): Promise<{ part: OnCallNow; nobody: boolean; nextAt: string | null }> {
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
   const policies = await db.select({ steps: escalationPolicies.steps }).from(escalationPolicies)
     .where(and(
@@ -38,20 +41,18 @@ export async function onCallNow(context: AuthContext, now: Date): Promise<{ part
           .where(and(eq(notificationProviders.organizationId, scope.organizationId), eq(notificationProviders.projectId, scope.projectId), eq(notificationProviders.isEnabled, true)))
           .orderBy(notificationProviders.name).limit(MAX_TURNS)
         : [];
-      return { part: { kind: "off", channels: channels.map((channel) => channel.name) }, nextAt: null };
+      return { part: { kind: "off", channels: channels.map((channel) => channel.name) }, nobody: false, nextAt: null };
     }
-    return { part: { kind: "none", canSetUp: checkPermissionWithContext("sre_incident", "configure", context) }, nextAt: null };
+    return { part: { kind: "none", canSetUp: checkPermissionWithContext("sre_incident", "configure", context) }, nobody: false, nextAt: null };
   }
 
   const ids = targets("schedule");
   const schedules = ids.length
     ? await db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules)
-      .where(and(eq(onCallSchedules.organizationId, scope.organizationId), inArray(onCallSchedules.id, ids))).orderBy(onCallSchedules.name).limit(MAX_TURNS)
+      .where(and(eq(onCallSchedules.organizationId, scope.organizationId), inArray(onCallSchedules.id, ids))).orderBy(onCallSchedules.name)
     : [];
-  if (!schedules.length) {
-    const people = await pageablePeople(scope.organizationId, scope.projectId, targets("user"));
-    return { part: { kind: "direct", names: people.map((person) => person.name) }, nextAt: null };
-  }
+  const direct = (await pageablePeople(scope.organizationId, scope.projectId, targets("user"))).map((person) => person.name);
+  if (!schedules.length) return { part: { kind: "direct", names: direct }, nobody: false, nextAt: null };
 
   const turns = [];
   // One at a time: this page must not take the database connections that paging needs.
@@ -69,10 +70,13 @@ export async function onCallNow(context: AuthContext, now: Date): Promise<{ part
       until: current ? (next ? shifts[last]!.endsAt.toISOString() : null) : (next?.startsAt.toISOString() ?? null),
     });
   }
-  const people = await names([...new Set(turns.flatMap((turn) => [turn.now, turn.next].filter((id) => id !== null)))]);
+  // Which ones are shown never decides whether somebody is on call.
+  const shown = turns.length > MAX_TURNS ? [...turns.filter((turn) => turn.now), ...turns.filter((turn) => !turn.now)].slice(0, MAX_TURNS) : turns;
+  const people = await names([...new Set(shown.flatMap((turn) => [turn.now, turn.next].filter((id) => id !== null)))]);
   const person = (id: string | null) => (id ? { id, name: people.get(id) ?? "Unknown" } : null);
   return {
-    part: { kind: "turns", turns: turns.map((turn) => ({ ...turn, now: person(turn.now), next: person(turn.next) })) },
+    part: { kind: "turns", turns: shown.map((turn) => ({ ...turn, now: person(turn.now), next: person(turn.next) })), direct },
+    nobody: !direct.length && turns.every((turn) => !turn.now),
     nextAt: turns.map((turn) => turn.until).filter((at) => at !== null).sort()[0] ?? null,
   };
 }

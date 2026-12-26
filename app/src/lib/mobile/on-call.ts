@@ -31,12 +31,13 @@ export function myShifts(shifts: ShiftView[], userId: string, now = new Date()):
 
 /** Every incident they were paged for that nobody has acknowledged, also after the page moved on. */
 function pagedIncidents(userId: string) {
-  return db.selectDistinct({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
+  return db.select({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name }, sent: sql<boolean>`bool_or(${onCallDeliveries.status} = 'sent')` })
     .from(onCallDeliveries)
     .innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
     .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
     .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), runStillNeeded(sql`${onCallRuns.id}`)))
+    .groupBy(sreIncidents.id, projects.id)
     .orderBy(desc(sreIncidents.createdAt))
     .limit(50);
 }
@@ -49,7 +50,7 @@ async function incidentContexts(userId: string, projectIds: string[]) {
   );
 }
 
-/** Incidents that wait for this person, over all their projects, newest first. */
+/** Incidents that wait for this person, over all their projects, newest first. `sent`: a page has left, so they were paged. */
 export async function getWaitingIncidents(userId: string) {
   const asked = await pagedIncidents(userId);
   const contexts = await incidentContexts(userId, [...new Set(asked.map((row) => row.project.id))]);
@@ -96,5 +97,5 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
       }];
     });
   }));
-  return { waiting: waiting(asked, contexts), schedules: schedules.flat() };
+  return { waiting: waiting(asked, contexts).map(({ sent: _sent, ...row }) => row), schedules: schedules.flat() };
 }

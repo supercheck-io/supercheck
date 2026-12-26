@@ -21,12 +21,13 @@ It shows the most important thing first, in this order.
 | **SEV1, open for ...** | The worst open incident. It shows who was paged, who is next, and the likely cause when AI found one |
 | **Watching the fix** | The incident is being watched to see if the fix holds |
 | **Down for ...** | A monitor is down and no incident is open for it |
+| **Failing** or **Degraded** | A [service](/docs/app/investigate#service-catalog) is not well and no incident is open for it |
 | **Not sure** | Monitors or incidents could not be loaded |
 | **Nothing is watched yet** | Add the first website, API or script |
 | **Planned work** | A [maintenance window](/docs/app/monitor#maintenance-windows) is open |
-| **1 thing to look at** | Nobody is on call right now, the last run of a job failed, or a monitor has no fresh result |
+| **1 thing to look at** | Nobody is on call right now, the last run of a job failed, a monitor has no fresh result, or a status page still shows a problem |
 | **No problem found so far** | Your monitors are up, but a part of the page could not be loaded |
-| **All clear** | Everything you watch works and no incident is open |
+| **All clear** | Everything you watch works, no incident is open and no status page shows a problem |
 
 **Acknowledge** tells your team you have the incident and stops the paging. It works here and on the incident page.
 

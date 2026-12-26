@@ -43,7 +43,7 @@ const answer = (over: Partial<Data> = {}): Data => ({
   alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true },
   monitors: { data: { counts: { up: 5, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list: [monitor] } },
   services: { data: { total: 0, list: [] } },
-  onCall: { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: { id: "me", name: "Me" }, until: null, next: null }] } },
+  onCall: { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: { id: "me", name: "Me" }, until: null, next: null }], direct: [] } },
   statusPages: { data: [] }, fixed: { data: [] }, ...over,
 });
 
@@ -297,8 +297,9 @@ it("counts what is not up", async () => {
 
 describe("on call", () => {
   it.each<[string, Data["onCall"], string]>([
-    ["nobody, until the next turn", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: ago(-30), next: { id: "sam", name: "Sam Ortiz" } }] } }, "Nobody[Uu]ntil .*, then Sam Ortiz"],
-    ["several schedules by name", { data: { kind: "turns", turns: ["Primary", "Backup"].map((schedule) => ({ scheduleId: schedule, schedule, now: { id: "sam", name: "Sam Ortiz" }, until: ago(-30), next: { id: "me", name: "Me" } })) } }, "Sam OrtizPrimary. Until .*, then youSam OrtizBackup. Until"],
+    ["nobody, until the next turn", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: ago(-30), next: { id: "sam", name: "Sam Ortiz" } }], direct: [] } }, "Nobody[Uu]ntil .*, then Sam Ortiz"],
+    ["several schedules by name", { data: { kind: "turns", turns: ["Primary", "Backup"].map((schedule) => ({ scheduleId: schedule, schedule, now: { id: "sam", name: "Sam Ortiz" }, until: ago(-30), next: { id: "me", name: "Me" } })), direct: [] } }, "Sam OrtizPrimary. Until .*, then youSam OrtizBackup. Until"],
+    ["an empty schedule and a person without one", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: null, next: null }], direct: ["Sam Ortiz"] } }, "NobodyNo turn is plannedSam OrtizPaged without a schedule"],
     ["nothing set up", { data: { kind: "none", canSetUp: true } }, "Nobody is on callIncidents send alerts, but wake nobody.Set up on-call"],
     ["people without a schedule", { data: { kind: "direct", names: ["Sam Ortiz"] } }, "Sam OrtizPaged without a schedule"],
     ["channels only", { data: { kind: "direct", names: [] } }, "No person is paged"],
@@ -332,10 +333,11 @@ it("lists what was fixed and how long it took", async () => {
 
 it("puts an incident of another project first, and opens it there", async () => {
   switchProject.mockResolvedValue(false);
-  current = answer({ elsewhere: { data: [{ id: "i7", title: "Stock sync is failing", project: { id: "p2", name: "Warehouse" } }] } });
+  current = answer({ elsewhere: { data: [{ id: "i7", title: "Stock sync is failing", sent: true, project: { id: "p2", name: "Warehouse" } }, { id: "i9", title: "Second", sent: false, project: { id: "p3", name: "Shop" } }] } });
   await show();
   const list = screen.getByRole("list", { name: "Waiting for you in other projects" });
   expect(list).toHaveTextContent("You were paged in WarehouseStock sync is failing. Nobody has acknowledged it yet.");
+  expect(list).toHaveTextContent("You are being paged in Shop");
   expect(list.compareDocumentPosition(line()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Open Stock sync is failing" }));
   expect(switchProject).toHaveBeenCalledWith("p2", "/incidents/i7");
@@ -363,6 +365,7 @@ describe("a new project", () => {
   it.each<[string, Partial<Data>, string]>([
     ["the monitors could not be read", { monitors: "failed", line: { ...clear, key: "unknown", kind: "unknown", tone: "warning" } }, "what-we-watch"],
     ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true } }, "also-open"],
+    ["a status page still shows a problem", { monitors: one, statusPages: { data: [{ id: "sp1", name: "Acme status", problem: "still_open", canPost: true }] } }, "status-page"],
     ["who is on call could not be read", { monitors: one, onCall: "failed" }, "on-call"],
   ])("never hides behind its steps that %s", async (_name, over, id) => {
     steps = first;
@@ -445,12 +448,14 @@ it("links every other action to its place", async () => {
   const actions: TopLine["actions"] = [
     { type: "declare", monitorId: "m1" }, { type: "open_monitor", monitorId: "m1" }, { type: "open_monitors" }, { type: "open_maintenance" },
     { type: "add_cover", scheduleId: "s1" }, { type: "open_schedule", scheduleId: "s1" }, { type: "system_status" },
+    { type: "open_service", serviceId: "v1" }, { type: "open_services" }, { type: "open_status_page", statusPageId: "sp1" }, { type: "open_status_pages" },
   ];
   current = answer({ line: { ...clear, actions } });
   await show();
   expect(within(line()).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
     ["Open the monitor", "/monitors/m1"], ["Open monitors", "/monitors"], ["Open maintenance", "/monitors?tab=maintenance"], ["Add cover", "/on-call/schedules/s1"], ["Open the schedule", "/on-call/schedules/s1"],
     ["See Supercheck system status (opens in a new tab)", "https://status.supercheck.io"],
+    ["Open the service", "/services/v1"], ["Open services", "/services"], ["Open the status page", "/status-pages/sp1?tab=incidents"], ["Open status pages", "/status-pages"],
   ]);
   expect(screen.getByRole("button", { name: "Declare incident for m1" })).toBeInTheDocument();
 });

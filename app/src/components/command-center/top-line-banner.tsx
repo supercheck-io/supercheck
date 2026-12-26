@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import Link from "next/link";
-import { CircleCheck, CircleX, Clock, Eye, Globe, Loader2, Siren, Sparkles, TriangleAlert, WifiOff, Wrench, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Clock, Eye, Globe, Loader2, Megaphone, Siren, Sparkles, TriangleAlert, WifiOff, Wrench, type LucideIcon } from "lucide-react";
 
 import { AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { NewIncidentAction } from "@/components/sre/incidents/new-incident-action";
@@ -22,8 +22,8 @@ const TONE: Record<TopLineTone, { box: string; state: string }> = {
   neutral: { box: "bg-muted/50", state: "text-muted-foreground" },
 };
 const ICON: Record<TopLineKind, LucideIcon> = {
-  not_live: WifiOff, checks_stopped: Clock, incident: Siren, watching: Eye, down: CircleX, unknown: TriangleAlert, nothing_watched: Globe,
-  pending: Clock, planned: Wrench, nobody_on_call: TriangleAlert, job_failed: TriangleAlert, unchecked: Clock, clear: CircleCheck,
+  not_live: WifiOff, checks_stopped: Clock, incident: Siren, watching: Eye, down: CircleX, service: CircleX, unknown: TriangleAlert, nothing_watched: Globe,
+  pending: Clock, planned: Wrench, nobody_on_call: TriangleAlert, job_failed: TriangleAlert, unchecked: Clock, open_update: Megaphone, clear: CircleCheck,
 };
 
 function ActionButton({ action, main, setupHref, onAcknowledged }: { action: TopLineAction; main: boolean; setupHref: string; onAcknowledged: () => void }) {
@@ -44,6 +44,10 @@ function ActionButton({ action, main, setupHref, onAcknowledged }: { action: Top
       case "open_incident": return ["Open incident", `/incidents/${action.incidentId}`];
       case "open_monitor": return ["Open the monitor", `/monitors/${action.monitorId}`];
       case "open_monitors": return ["Open monitors", "/monitors"];
+      case "open_service": return ["Open the service", `/services/${action.serviceId}`];
+      case "open_services": return ["Open services", "/services"];
+      case "open_status_page": return ["Open the status page", `/status-pages/${action.statusPageId}?tab=incidents`];
+      case "open_status_pages": return ["Open status pages", "/status-pages"];
       case "open_run": return ["Open the run", `/runs/${action.runId}`];
       case "open_maintenance": return ["Open maintenance", "/monitors?tab=maintenance"];
       case "add_cover": return ["Add cover", `/on-call/schedules/${action.scheduleId}`];

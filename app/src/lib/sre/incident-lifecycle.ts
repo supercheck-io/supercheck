@@ -886,10 +886,11 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
   return { failing, settled: [...settled.values()], recoveredAt };
 }
 
-/** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */
-async function triggersAllowResolve(tx: Executor, incidentId: string) {
-  const triggers = await tx
+function incidentAlertStates(executor: Executor, incidentId: string) {
+  return executor
     .select({
+      role: sreIncidentAlerts.role,
+      sourceType: sreAlertEvents.sourceType,
       status: sreAlertEvents.status,
       recoverable: sql<boolean>`${recoverableTrigger()}`,
       counts: sql<boolean>`coalesce(${sourceStillCounts()}, false)`,
@@ -899,12 +900,32 @@ async function triggersAllowResolve(tx: Executor, incidentId: string) {
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
     .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
-    .where(and(eq(sreIncidentAlerts.incidentId, incidentId), eq(sreIncidentAlerts.role, "trigger")));
+    .where(eq(sreIncidentAlerts.incidentId, incidentId));
+}
+
+/** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */
+async function triggersAllowResolve(tx: Executor, incidentId: string) {
+  const triggers = (await incidentAlertStates(tx, incidentId)).filter((alert) => alert.role === "trigger");
   return {
     // An SSL alert never recovers, so it is resolved only once its monitor was deleted.
     recovered: triggers.length > 0 && triggers.every((trigger) => trigger.status === "resolved" || (trigger.recoverable && !trigger.counts)),
     autoResolve: triggers.every((trigger) => trigger.autoResolve !== "false"),
   };
+}
+
+/**
+ * Whether an unacknowledged incident whose monitors are all up will be resolved by their recovery. Rather no than a wrong
+ * yes: an alert that never recovers, a job that still fails, or a recovery that already passed without effect all say no.
+ */
+export async function resolvesWithItsMonitors(incidentId: string): Promise<boolean> {
+  const alerts = await incidentAlertStates(db, incidentId);
+  const triggers = alerts.filter((alert) => alert.role === "trigger");
+  return (
+    triggers.length > 0 &&
+    triggers.every((trigger) => trigger.autoResolve !== "false") &&
+    alerts.some((alert) => alert.status === "firing") &&
+    alerts.every((alert) => alert.status === "resolved" || (alert.recoverable && alert.sourceType === "monitor"))
+  );
 }
 
 function describeDuration(ms: number) {

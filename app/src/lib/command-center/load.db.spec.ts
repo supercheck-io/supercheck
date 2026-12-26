@@ -89,11 +89,24 @@ async function addService(name: string, monitorIds: string[], place = org) {
 async function addPolicy(steps: Array<{ targetType: "schedule" | "user"; targetId: string; waitMinutes: number }>, place = org, useIt = true) {
   const [policy] = await mockDatabase.insert(schema.escalationPolicies).values({ ...scope(place), name: randomUUID(), steps }).returning();
   if (useIt) await mockDatabase.insert(schema.notificationPolicies).values({ ...scope(place), escalationPolicyId: policy!.id });
+  return policy!.id;
 }
 async function addSchedule(name: string, members: string[], place = org, useIt = true) {
   const [row] = await mockDatabase.insert(schema.onCallSchedules).values({ organizationId: place.id, name, timezone: "UTC", rotation: "weekly", handoffTime: "09:00", anchorDate: ago(60 * 24 * 3).toISOString().slice(0, 10) }).returning();
   if (members.length) await mockDatabase.insert(schema.onCallScheduleMembers).values(members.map((userId, position) => ({ scheduleId: row!.id, userId, position })));
   await addPolicy([{ targetType: "schedule", targetId: row!.id, waitMinutes: 5 }], place, useIt);
+  return row!.id;
+}
+async function addAlert(over: Partial<typeof schema.sreAlertEvents.$inferInsert> = {}, incidentId?: string, role: "trigger" | "related" = "trigger") {
+  const id = randomUUID();
+  const [row] = await mockDatabase.insert(schema.sreAlertEvents)
+    .values({ ...scope(org), fingerprintHash: id.replaceAll("-", ""), dedupKey: `monitor:${id}:monitor_failure`, severity: "sev1", status: "firing", sourceType: "monitor", title: "Down", firedAt: ago(5), ...over }).returning();
+  if (incidentId) await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId, alertEventId: row!.id, role });
+  return row!.id;
+}
+async function addStatusPage(name = "Acme status", update?: string) {
+  const [row] = await mockDatabase.insert(schema.statusPages).values({ ...scope(org), name, subdomain: randomUUID(), status: "published" } as typeof schema.statusPages.$inferInsert).returning();
+  if (update) await mockDatabase.insert(schema.incidents).values({ statusPageId: row!.id, name: "Down", status: update as "investigating" });
   return row!.id;
 }
 async function page(incidentId: string, userId: string, place = org) {
@@ -174,6 +187,79 @@ it("says a watched service works again only when its monitors are up", async () 
   const home = await load();
   expect(title(home)).toBe("Checkout is working again");
   expect(data(home.services).list).toEqual([{ id: service, name: "Checkout", monitors: 1, state: "watching" }]);
+});
+
+it("promises that an incident closes only when it really does", async () => {
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { status: "verifying" });
+  await affects(incident, monitor);
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  const closes = "Its monitor is up. The incident closes when it stays that way.";
+  const byHand = "Its monitor is up. Resolve the incident when you are sure.";
+  // Nothing opened it, so no recovery ends it.
+  expect(await says()).toBe(byHand);
+  const alert = await addAlert({ sourceId: monitor }, incident);
+  expect(await says()).toBe(closes);
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: ago(1) });
+  expect(await says()).toBe(byHand);
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: null });
+  await mockDatabase.update(schema.monitors).set({ alertConfig: { enabled: true, autoResolveIncident: false } as never });
+  expect(await says()).toBe(byHand);
+  await mockDatabase.update(schema.monitors).set({ alertConfig: null });
+  // Its recovery came and did not end it, for example because a person opened it again.
+  await mockDatabase.update(schema.sreAlertEvents).set({ status: "resolved" }).where(eq(schema.sreAlertEvents.id, alert));
+  expect(await says()).toBe(byHand);
+  await mockDatabase.update(schema.sreAlertEvents).set({ status: "firing" });
+  // A job that joined still fails.
+  await addAlert({ sourceType: "job", sourceId: randomUUID(), dedupKey: "job:x:job_failed" }, incident, "related");
+  expect(await says()).toBe(byHand);
+});
+
+it("is not clear while a service fails on an alert, or while services cannot be read", async () => {
+  const service = await addService("Checkout", [await addMonitor("Checkout API")]);
+  await addAlert({ serviceId: service, sourceType: "webhook" });
+  const home = await load();
+  expect(title(home)).toBe("Checkout is failing");
+  expect(home.line.actions).toEqual([{ type: "open_service", serviceId: service }]);
+  expect(home.broken).toBe(true);
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  await client`ALTER TABLE sre_alert_events RENAME TO gone_alerts`;
+  try {
+    const lost = await load();
+    expect(lost.services).toBe("failed");
+    expect(sentence(lost.line.state, NOW.getTime())).toBe("No problem found so far");
+  } finally {
+    await client`ALTER TABLE gone_alerts RENAME TO sre_alert_events`;
+  }
+});
+
+it("is not clear while a status page still shows a problem, also on the sixth page", async () => {
+  await addMonitor("site");
+  for (let i = 1; i <= 5; i += 1) await addStatusPage(`page ${i}`);
+  const sixth = await addStatusPage("page 6", "investigating");
+  const home = await load();
+  expect(title(home)).toBe("Everything is up, but page 6 still shows a problem");
+  expect(home.line.actions).toEqual([{ type: "open_status_page", statusPageId: sixth }]);
+  expect(data(home.statusPages).map((found) => found.name)).toEqual(["page 6"]);
+  expect((await getMobileHome(context(), NOW)).statusPages).toHaveLength(5);
+  // What is listed stays short.
+  for (let i = 7; i <= 12; i += 1) await addStatusPage(`page ${i}`, "investigating");
+  expect(data((await load()).statusPages)).toHaveLength(5);
+});
+
+it("does not call a page sent before it is", async () => {
+  await addMonitor("site");
+  const incident = await addIncident("Checkout is failing");
+  await page(incident, me);
+  await page(await addIncident("Stock sync is failing", {}, sibling), me, sibling);
+  await mockDatabase.update(schema.onCallDeliveries).set({ status: "pending", sentAt: null });
+  const home = await load();
+  expect(sentence(home.line.text, NOW.getTime())).toBe("You are being paged. Nobody has acknowledged it yet.");
+  expect(data(home.elsewhere)[0]!.sent).toBe(false);
+  // One way that reached them is enough.
+  const [sent] = await mockDatabase.select().from(schema.onCallDeliveries).where(eq(schema.onCallDeliveries.projectId, org.projectId));
+  await mockDatabase.insert(schema.onCallDeliveries).values({ ...scope(org), runId: sent!.runId, userId: me, kind: "page", method: "push", position: 0, status: "sent", sentAt: ago(1), createdAt: ago(9) } as typeof schema.onCallDeliveries.$inferInsert);
+  expect(sentence((await load()).line.text, NOW.getTime())).toBe("You were paged. Nobody has acknowledged it yet.");
 });
 
 it("reads the health of all services at once, worst first", async () => {
@@ -257,6 +343,29 @@ describe("on call", () => {
     const home = await load();
     expect(home.line.kind).toBe("nobody_on_call");
     expect(home.line.actions[0]).toEqual({ type: "add_cover", scheduleId: id });
+  });
+  it("finds the one person on duty behind many empty schedules", async () => {
+    for (let i = 0; i < 11; i += 1) {
+      const targetId = await addSchedule(`S${String(i).padStart(2, "0")}`, i === 10 ? [sam] : [], org, false);
+      const policy = await addPolicy([{ targetType: "schedule", targetId, waitMinutes: 5 }], org, i === 0);
+      if (i) await mockDatabase.update(schema.sreServices).set({ escalationPolicyId: policy }).where(eq(schema.sreServices.id, await addService(`service ${i}`, [])));
+    }
+    const home = await load();
+    expect(home.line.kind).toBe("clear");
+    const part = data(home.onCall);
+    if (part.kind !== "turns") throw new Error(part.kind);
+    expect(part.turns).toHaveLength(10);
+    expect(part.turns[0]!.now?.name).toBe("Sam Ortiz");
+  });
+  it("counts a person who is paged without a schedule next to an empty one", async () => {
+    const targetId = await addSchedule("Primary", [], org, false);
+    await addPolicy([{ targetType: "schedule", targetId, waitMinutes: 5 }, { targetType: "user", targetId: sam, waitMinutes: 5 }]);
+    const home = await load();
+    expect(home.line.kind).toBe("clear");
+    expect(data(home.onCall)).toMatchObject({ kind: "turns", turns: [{ now: null }], direct: ["Sam Ortiz"] });
+    // Someone who left is not paged.
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, sam));
+    expect((await load()).line.kind).toBe("nobody_on_call");
   });
   it("shows where alerts go when on-call is off, without a warning", async () => {
     mockLapsed.mockResolvedValue({ ok: false });

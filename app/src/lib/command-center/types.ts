@@ -7,9 +7,9 @@ export type WatchedMonitor = { id: string; name: string; type: string; state: Mo
 export type WatchedService = { id: string; name: string; monitors: number; state: HealthState };
 
 export type OnCallTurn = { scheduleId: string; schedule: string; now: { id: string; name: string } | null; until: string | null; next: { id: string; name: string } | null };
-/** none: nothing is set up. off: this organization cannot set it up, so the channels that get the alerts are named. direct: a policy pages people without a schedule. */
+/** none: nothing is set up. off: this organization cannot set it up, so the channels that get the alerts are named. direct: a policy pages people without a schedule, which can also be so next to schedules. */
 export type OnCallNow =
-  | { kind: "turns"; turns: OnCallTurn[] }
+  | { kind: "turns"; turns: OnCallTurn[]; direct: string[] }
   | { kind: "direct"; names: string[] }
   | { kind: "none"; canSetUp: boolean }
   | { kind: "off"; channels: string[] };
@@ -22,8 +22,8 @@ export interface CommandCenter {
   line: TopLine;
   /** Something is open or down, so setup steps make room. */
   broken: boolean;
-  /** Incidents in other projects that wait for this person. */
-  elsewhere: Part<Array<{ id: string; title: string; project: { id: string; name: string } }>>;
+  /** Incidents in other projects that wait for this person. `sent` is false while the page is still on its way. */
+  elsewhere: Part<Array<{ id: string; title: string; sent: boolean; project: { id: string; name: string } }>>;
   alsoOpen: {
     incidents: OpenIncident[];
     monitors: Array<{ id: string; name: string; since: string | null }>;

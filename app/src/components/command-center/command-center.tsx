@@ -80,7 +80,7 @@ function Announcer({ line, now }: { line: TopLine; now: number }) {
 }
 
 /** What waits for this person in other projects. Always above this project's own line. */
-function Elsewhere({ incidents }: { incidents: Array<{ id: string; title: string; project: { id: string; name: string } }> }) {
+function Elsewhere({ incidents }: { incidents: Array<{ id: string; title: string; sent: boolean; project: { id: string; name: string } }> }) {
   const { switchProject } = useProjectContext();
   const [opening, setOpening] = useState<string | null>(null);
   return (
@@ -89,7 +89,7 @@ function Elsewhere({ incidents }: { incidents: Array<{ id: string; title: string
         <li key={incident.id} className="flex items-center gap-3 py-3 text-sm">
           <BellRing aria-hidden="true" className="h-4 w-4 shrink-0 text-failure" />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">You were paged in {incident.project.name}</p>
+            <p className="font-medium">You {incident.sent ? "were" : "are being"} paged in {incident.project.name}</p>
             <p className="text-muted-foreground [overflow-wrap:anywhere]">{incident.title}. Nobody has acknowledged it yet.</p>
           </div>
           <Button size="sm" variant="outline" disabled={opening !== null} aria-label={`Open ${incident.title}`}
@@ -146,8 +146,9 @@ function View({ seed }: { seed: CommandCenterSeed | null }) {
   const { alsoOpen } = data;
   const quiet = !data.broken && ["clear", "nothing_watched", "pending"].includes(data.line.kind) && !alsoOpen.jobs.length && !alsoOpen.jobsFailed
     && ![data.monitors, data.services, data.onCall, data.statusPages, data.fixed, data.elsewhere].includes("failed");
+  const pageProblem = data.statusPages && data.statusPages !== "failed" && data.statusPages.data.length > 0;
   // One site at most and nothing to report: the first days. The steps then take the place of the cards.
-  const small = quiet && total <= 1 && services === 0;
+  const small = quiet && !pageProblem && total <= 1 && services === 0;
   if (small && steps === undefined) return <Loading />;
 
   const age = Math.max(0, tick - query.dataUpdatedAt);

@@ -6,7 +6,7 @@ export type Moment = { at: string; as: "ago" | "for" | "in" | "clock" };
 export type Words = Array<string | Moment>;
 
 export type TopLineKind =
-  | "not_live" | "checks_stopped" | "incident" | "watching" | "down" | "unknown" | "nothing_watched" | "pending" | "planned" | "nobody_on_call" | "job_failed" | "unchecked" | "clear";
+  | "not_live" | "checks_stopped" | "incident" | "watching" | "down" | "service" | "unknown" | "nothing_watched" | "pending" | "planned" | "nobody_on_call" | "job_failed" | "unchecked" | "open_update" | "clear";
 export type TopLineTone = "failure" | "warning" | "success" | "planned" | "neutral";
 
 export type TopLineAction =
@@ -15,7 +15,9 @@ export type TopLineAction =
   | { type: "open_run"; runId: string }
   | { type: "run_again"; jobId: string; jobName: string }
   | { type: "add_cover" | "open_schedule"; scheduleId: string }
-  | { type: "open_monitors" | "open_maintenance" | "add_website" | "add_other" | "system_status" };
+  | { type: "open_service"; serviceId: string }
+  | { type: "open_status_page"; statusPageId: string }
+  | { type: "open_services" | "open_status_pages" | "open_monitors" | "open_maintenance" | "add_website" | "add_other" | "system_status" };
 
 /** Who was asked, and who is asked next. `id` is null for a channel or a group. */
 export type Pager = { id: string | null; name: string; note: Words };
@@ -50,7 +52,7 @@ export type OpenIncident = {
 };
 export type Paging = {
   status: string;
-  now: { id: string | null; name: string; at: string; channel: boolean } | null;
+  now: { id: string | null; name: string; at: string; sent: boolean; channel: boolean } | null;
   next: { name: string; at: string } | null;
 };
 export type DownMonitor = { id: string; name: string; since: string | null; opensIncidents: boolean };
@@ -73,13 +75,18 @@ export type TopLineInput = {
   /** The worst open incident, with its paging and the state of its monitors. */
   incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; closesItself: boolean } } | null>;
   failedJobs: Part<Array<{ jobId: string; jobName: string; runId: string; at: string }>>;
-  /** Set while this project has schedules and nobody is on any of them. */
+  /** Services that do not work well by their own page's count. */
+  services: Part<Array<{ id: string; name: string; state: "failing" | "degraded" }>>;
+  /** Published status pages that show visitors an open problem. */
+  openUpdates: Part<Array<{ id: string; name: string }>>;
+  /** Set while this project has schedules, nobody is on any of them, and nobody is paged without one. */
   nobodyOnCall: { scheduleId: string; canCover: boolean; nextAt: string | null } | "failed" | null;
-  /** Incidents where this person was asked and nobody has answered, in this project (ids) and in others. */
-  waiting: Part<{ here: string[]; elsewhere: boolean }>;
+  /** Incidents where this person was asked and nobody has answered, in this project and in others. `sent` is false while the page is still on its way. */
+  waiting: Part<{ here: Array<{ id: string; sent: boolean }>; elsewhere: boolean }>;
 };
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 function handledBy(input: TopLineInput, incident: OpenIncident, paging: Part<Paging>): Words {
   const mine = incident.assignee?.id === input.userId;
@@ -88,10 +95,11 @@ function handledBy(input: TopLineInput, incident: OpenIncident, paging: Part<Pag
     return [incident.assignee ? `${incident.assignee.name} is handling it.` : "It is acknowledged."];
   }
   const asked = paging && paging !== "failed" ? paging.data : null;
-  const me = asked?.now?.id === input.userId || (input.waiting && input.waiting !== "failed" && input.waiting.data.here.includes(incident.id));
-  if (me) return ["You were paged. Nobody has acknowledged it yet."];
-  if (asked?.now) return [`${asked.now.name} was ${asked.now.channel ? "alerted" : "paged"}. Nobody has acknowledged it yet.`];
-  if (asked?.status === "exhausted") return ["Everyone was paged and nobody has acknowledged it."];
+  const now = asked?.now;
+  const me = input.waiting && input.waiting !== "failed" ? input.waiting.data.here.find((mine) => mine.id === incident.id) : undefined;
+  if (me || now?.id === input.userId) return [`You ${me?.sent || (now?.id === input.userId && now.sent) ? "were" : "are being"} paged. Nobody has acknowledged it yet.`];
+  if (now) return [`${now.name} ${now.sent ? "was" : "is being"} ${now.channel ? "alerted" : "paged"}. Nobody has acknowledged it yet.`];
+  if (asked?.status === "exhausted") return ["Paging ended and nobody has acknowledged it."];
   if (mine) return ["It is assigned to you. Nobody has acknowledged it yet."];
   if (incident.assignee) return [`It is assigned to ${incident.assignee.name}. Nobody has acknowledged it yet.`];
   if (paging === "failed") return ["Nobody has acknowledged it yet. Who was paged could not be loaded."];
@@ -103,7 +111,7 @@ function pagerOf(incident: OpenIncident, paging: Part<Paging>): Pager[] {
   if (!paging || paging === "failed") return [];
   const { now, next } = paging.data;
   return [
-    ...(now ? [{ id: now.id, name: now.name, note: [now.channel ? "Alerted " : "Paged ", { at: now.at, as: "ago" }] satisfies Words }] : []),
+    ...(now ? [{ id: now.id, name: now.name, note: (now.sent ? [now.channel ? "Alerted " : "Paged ", { at: now.at, as: "ago" }] : [now.channel ? "Being alerted now" : "Being paged now"]) satisfies Words }] : []),
     ...(next ? [{ id: null, name: next.name, note: ["Next, ", { at: next.at, as: "in" }] satisfies Words }] : []),
   ];
 }
@@ -137,9 +145,9 @@ function downLine(input: TopLineInput, down: DownMonitor[]): TopLine {
   // Without a view of incidents, nothing may be said about them.
   const known = input.incident !== null && input.incident !== "failed";
   const text = !known ? "Open it to see what failed."
-    : !single ? "No incident is open for them, so nobody was paged."
-    : first.opensIncidents ? "No incident is open for it, so nobody was paged."
-    : "No incident is open, so nobody was paged. Incidents are switched off for this monitor.";
+    : !single ? "No incident is open for them."
+    : first.opensIncidents ? "No incident is open for it."
+    : "No incident is open. Incidents are switched off for this monitor.";
   return {
     key: `down:${down.map((monitor) => monitor.id).sort().join()}`, kind: "down", tone: "failure",
     state: single && first.since ? ["Down for ", { at: first.since, as: "for" }] : ["Down now"],
@@ -151,7 +159,19 @@ function downLine(input: TopLineInput, down: DownMonitor[]): TopLine {
   };
 }
 
-/** In this order: checks stopped, the worst incident, down without an incident, nothing watched, planned work, nobody on call, a failed job, one check overdue, all clear. */
+function serviceLine(input: TopLineInput, bad: Array<{ id: string; name: string; state: "failing" | "degraded" }>): TopLine {
+  const one = bad.length === 1 ? bad[0]! : null;
+  const failing = bad.some((service) => service.state === "failing");
+  const open = input.incident ? `No incident is open for ${one ? "it" : "them"}. ` : "";
+  return {
+    key: `service:${bad.map((service) => `${service.id}:${service.state}`).sort().join()}`, kind: "service", tone: failing ? "failure" : "warning", state: [failing ? "Failing" : "Degraded"],
+    title: [one ? `${one.name} is ${one.state}` : `${bad.length} services are failing or degraded`],
+    text: [`${open}Open ${one ? "the" : "a"} service to see why.`],
+    actions: one ? [{ type: "open_service", serviceId: one.id }] : [{ type: "open_services" }],
+  };
+}
+
+/** In this order: checks stopped, the worst incident, down without an incident, a service that fails, nothing watched, planned work, nobody on call, a failed job, one check overdue, an update left open, all clear. */
 export function topLine(input: TopLineInput): TopLine {
   const monitors = input.monitors && input.monitors !== "failed" ? input.monitors.data : null;
   const incident = input.incident && input.incident !== "failed" ? input.incident.data : null;
@@ -176,6 +196,8 @@ export function topLine(input: TopLineInput): TopLine {
       text: ["We can't say if something is wrong. We keep trying."], actions: [],
     };
   }
+
+  if (input.services && input.services !== "failed" && input.services.data.length) return serviceLine(input, input.services.data);
 
   const counts = monitors?.counts;
   if (counts && !counts.up && !counts.planned && !counts.pending) {
@@ -206,11 +228,10 @@ export function topLine(input: TopLineInput): TopLine {
 
   const jobs = input.failedJobs && input.failedJobs !== "failed" ? input.failedJobs.data : [];
   const but = allUp ? "Everything is up, but " : "";
-  const first = (text: string) => (but ? text : text[0]!.toUpperCase() + text.slice(1));
   if (input.nobodyOnCall && input.nobodyOnCall !== "failed") {
     const { scheduleId, canCover, nextAt } = input.nobodyOnCall;
     return {
-      key: "nobody_on_call", kind: "nobody_on_call", tone: "warning", state: ["1 thing to look at"], title: [but + first("nobody is on call")],
+      key: "nobody_on_call", kind: "nobody_on_call", tone: "warning", state: ["1 thing to look at"], title: [but ? `${but}nobody is on call` : "Nobody is on call"],
       text: nextAt ? ["The next turn starts ", { at: nextAt, as: "clock" }, "."] : ["No turn is planned in the next 30 days."],
       actions: [...(canCover ? [{ type: "add_cover", scheduleId } as const] : []), { type: "open_schedule", scheduleId }],
     };
@@ -234,17 +255,29 @@ export function topLine(input: TopLineInput): TopLine {
       actions: one ? [{ type: "open_monitor", monitorId: one.id }] : [{ type: "open_monitors" }],
     };
   }
+  const openUpdates = input.openUpdates && input.openUpdates !== "failed" ? input.openUpdates.data : [];
+  if (openUpdates.length) {
+    const one = openUpdates.length === 1 ? openUpdates[0]! : null;
+    return {
+      key: `open_update:${openUpdates.map((page) => page.id).sort().join()}`, kind: "open_update", tone: "warning", state: [`${plural(openUpdates.length, "thing")} to look at`],
+      title: [but + (one ? `${one.name} still shows a problem` : `${openUpdates.length} status pages still show a problem`)], text: [`Close the ${one ? "update" : "updates"} there when it is over.`],
+      actions: one ? [{ type: "open_status_page", statusPageId: one.id }] : [{ type: "open_status_pages" }],
+    };
+  }
   const elsewhere = input.waiting !== "failed" && (input.waiting?.data.elsewhere ?? false);
   if (!monitors) {
     return { key: "clear:no_monitors", kind: "clear", tone: "neutral", state: ["No open incidents"], title: ["Nobody has reported a problem"], text: ["You do not have access to this project's monitors."], actions: [] };
   }
   const waitingFirst = counts!.pending ? `${plural(counts!.pending, "monitor")} still ${counts!.pending === 1 ? "waits" : "wait"} for a first check.` : null;
   // What is up may be said; that nothing else needs you may not.
-  const lost = [...(input.failedJobs === "failed" ? ["Failed jobs"] : []), ...(input.nobodyOnCall === "failed" || input.waiting === "failed" ? ["On-call"] : [])];
+  const lost = [
+    ...(input.failedJobs === "failed" ? ["failed jobs"] : []), ...(input.services === "failed" ? ["services"] : []), ...(input.openUpdates === "failed" ? ["status pages"] : []),
+    ...(input.nobodyOnCall === "failed" || input.waiting === "failed" ? ["on-call"] : []),
+  ];
   if (lost.length) {
     return {
       key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: ["Everything we watch is working"],
-      text: [`${lost.join(" and ").replace("and O", "and o")} could not be loaded. We keep trying.`], actions: [],
+      text: [`${upper([lost.slice(0, -1).join(", "), lost.at(-1)].filter(Boolean).join(" and "))} could not be loaded. We keep trying.`], actions: [],
     };
   }
   if (elsewhere) {
