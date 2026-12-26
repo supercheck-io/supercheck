@@ -4,63 +4,52 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import type { AreaTone, NavTone } from "@/components/ui/icon-chip";
-import { TYPE_ACTIVE_ICON, TYPE_TEXT, TYPE_TONE } from "@/lib/type-tones";
+import type { NavTone } from "@/components/ui/icon-chip";
+import { TYPE_TEXT } from "@/lib/type-tones";
 
 /**
- * Single source of truth for each destination's icon and area colour (DESIGN.md).
+ * Single source of truth for each destination's icon and colour (DESIGN.md).
+ * One colour per sidebar group: Check `automate`, Respond `respond`, Communicate `communicate`, everything else `slate`.
  * The sidebar, command palette, the Create menu and page headers all read from here.
  */
 type NavEntry = { title: string; icon: LucideIcon; tone: NavTone };
 
 export const NAV = {
-  // Home page, not a Respond tool: blue like the Automate test types.
-  dashboard: { title: "Dashboard", icon: ChartColumn, tone: TYPE_TONE.test.browser },
+  dashboard: { title: "Dashboard", icon: ChartColumn, tone: "slate" },
   incidents: { title: "Incidents", icon: Siren, tone: "respond" },
-  services: { title: "Services", icon: Boxes, tone: TYPE_TONE.sre.service },
-  integrations: { title: "Integrations", icon: Cable, tone: TYPE_TONE.sre.integration },
-  savedQueries: { title: "Saved queries", icon: SquareLibrary, tone: "respond" },
-  privateAgents: { title: "Private Agents", icon: RadioTower, tone: TYPE_TONE.sre.privateAgent },
-  copilot: { title: "Copilot", icon: Sparkles, tone: "ai" },
-  statusPages: { title: "Status Pages", icon: Tally4, tone: "statuspage" },
+  services: { title: "Services", icon: Boxes, tone: "slate" },
+  integrations: { title: "Integrations", icon: Cable, tone: "slate" },
+  savedQueries: { title: "Saved queries", icon: SquareLibrary, tone: "slate" },
+  privateAgents: { title: "Private Agents", icon: RadioTower, tone: "slate" },
+  copilot: { title: "Copilot", icon: Sparkles, tone: "respond" },
+  statusPages: { title: "Status Pages", icon: Tally4, tone: "communicate" },
   notifications: { title: "Notifications", icon: BellRing, tone: "communicate" },
   deliveryHistory: { title: "Delivery history", icon: History, tone: "communicate" },
-  requirements: { title: "Requirements", icon: Target, tone: "automate" },
+  requirements: { title: "Requirements", icon: Target, tone: "slate" },
   tests: { title: "Tests", icon: Code, tone: "automate" },
   jobs: { title: "Jobs", icon: CalendarClock, tone: "automate" },
   runs: { title: "Runs", icon: ClipboardList, tone: "automate" },
-  variables: { title: "Variables", icon: Variable, tone: "automate" },
-  monitors: { title: "Monitors", icon: Globe, tone: "monitor" },
-  projectSetup: { title: "Project setup", icon: Rocket, tone: "organization" },
-  organization: { title: "Organization", icon: UserCog, tone: "organization" },
-  superAdmin: { title: "Super Admin", icon: ShieldCheck, tone: "superadmin" },
-  // MCP OAuth clients, so orchid like the MCP monitor type.
-  connectedApps: { title: "Connected apps", icon: Blocks, tone: TYPE_TONE.monitor.mcp_server },
+  variables: { title: "Variables", icon: Variable, tone: "slate" },
+  monitors: { title: "Monitors", icon: Globe, tone: "automate" },
+  projectSetup: { title: "Project setup", icon: Rocket, tone: "slate" },
+  organization: { title: "Organization", icon: UserCog, tone: "slate" },
+  superAdmin: { title: "Super Admin", icon: ShieldCheck, tone: "slate" },
+  connectedApps: { title: "Connected apps", icon: Blocks, tone: "slate" },
 } satisfies Record<string, NavEntry>;
 
 // Static class strings so Tailwind can see them.
-/** Text colour of a destination: its area token, or the type token it takes from type-tones.ts. */
+/** Text colour of a destination or an area. */
 export const AREA_TEXT: Record<NavTone, string> = {
   ...TYPE_TEXT,
   automate: "text-automate",
-  monitor: "text-monitor",
   respond: "text-respond",
   communicate: "text-communicate",
   ai: "text-ai",
-  organization: "text-organization",
-  superadmin: "text-superadmin",
-  statuspage: "text-statuspage",
 };
 
-/** Active sidebar icon takes the item's area colour. */
-export const AREA_ACTIVE_ICON: Record<NavTone, string> = {
-  ...TYPE_ACTIVE_ICON,
-  automate: "[&[data-active=true]>svg]:text-automate",
-  monitor: "[&[data-active=true]>svg]:text-monitor",
-  respond: "[&[data-active=true]>svg]:text-respond",
-  communicate: "[&[data-active=true]>svg]:text-communicate",
-  ai: "[&[data-active=true]>svg]:text-ai",
-  organization: "[&[data-active=true]>svg]:text-organization",
-  superadmin: "[&[data-active=true]>svg]:text-superadmin",
-  statuspage: "[&[data-active=true]>svg]:text-statuspage",
+/** The active sidebar icon takes its group's colour. Groups not listed here stay neutral. */
+export const GROUP_ACTIVE_ICON: Partial<Record<string, string>> = {
+  Check: "[&[data-active=true]>svg]:text-automate",
+  Respond: "[&[data-active=true]>svg]:text-respond",
+  Communicate: "[&[data-active=true]>svg]:text-communicate",
 };

@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 
 /**
- * Single registry for the colour of a TYPE (test, monitor, job, variable, AI SRE setup, admin setup).
+ * Single registry for the colour of a TYPE (test, monitor, job, variable, admin setup).
  * Areas (nav-areas.ts) say where you are; types say what a thing is. Every surface (sidebar, the Create menu,
  * Cmd+K, tables, pickers, dialogs) reads the tone from here, never an ad-hoc palette class.
  * Tests and monitors reuse the five original colours on purpose (API test and HTTP monitor are both teal).
@@ -15,12 +15,11 @@ export type TypeTone = (typeof TYPE_TONES)[number];
 
 export const TYPE_TONE = {
   test: { browser: "sky", api: "teal", database: "cyan", custom: "blue", performance: "purple", agent: "purple" },
-  // Monitors never repeat a tone, and none uses blue (the Monitors area colour).
+  // Monitors never repeat a tone, and none uses blue (the Custom test colour).
   monitor: { http_request: "aqua", website: "cyan", ping_host: "sky", port_check: "teal", synthetic_test: "purple", mcp_server: "orchid", ai_endpoint: "fuchsia", heartbeat: "rose" },
   // A job runs a test engine, so it shares the tone of that test type.
   job: { playwright: "sky", k6: "purple" },
   variable: { variable: "stone", secret: "violet", file: "indigo" },
-  sre: { service: "cobalt", integration: "clay", privateAgent: "olive" },
   admin: { project: "slate", member: "lime", cliToken: "zinc" },
 } as const satisfies Record<string, Record<string, TypeTone>>;
 
@@ -102,28 +101,6 @@ export const TYPE_CHIP: Record<TypeTone, string> = {
   orchid: "bg-type-orchid/10 text-type-orchid",
   fuchsia: "bg-type-fuchsia/10 text-type-fuchsia",
   rose: "bg-type-rose/10 text-type-rose",
-};
-
-/** Active sidebar icon colour. */
-export const TYPE_ACTIVE_ICON: Record<TypeTone, string> = {
-  sky: "[&[data-active=true]>svg]:text-type-sky",
-  teal: "[&[data-active=true]>svg]:text-type-teal",
-  cyan: "[&[data-active=true]>svg]:text-type-cyan",
-  blue: "[&[data-active=true]>svg]:text-type-blue",
-  purple: "[&[data-active=true]>svg]:text-type-purple",
-  indigo: "[&[data-active=true]>svg]:text-type-indigo",
-  violet: "[&[data-active=true]>svg]:text-type-violet",
-  cobalt: "[&[data-active=true]>svg]:text-type-cobalt",
-  slate: "[&[data-active=true]>svg]:text-type-slate",
-  zinc: "[&[data-active=true]>svg]:text-type-zinc",
-  stone: "[&[data-active=true]>svg]:text-type-stone",
-  lime: "[&[data-active=true]>svg]:text-type-lime",
-  clay: "[&[data-active=true]>svg]:text-type-clay",
-  olive: "[&[data-active=true]>svg]:text-type-olive",
-  aqua: "[&[data-active=true]>svg]:text-type-aqua",
-  orchid: "[&[data-active=true]>svg]:text-type-orchid",
-  fuchsia: "[&[data-active=true]>svg]:text-type-fuchsia",
-  rose: "[&[data-active=true]>svg]:text-type-rose",
 };
 
 /** Hover border for picker cards. */
