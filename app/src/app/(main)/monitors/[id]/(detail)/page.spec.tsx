@@ -12,6 +12,8 @@ jest.mock("@/utils/db", () => ({
 }));
 jest.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
 const mockHasPermission = jest.fn(async () => true);
+const mockOpenIncidents = jest.fn();
+jest.mock("@/lib/sre/incident-resources", () => ({ findOpenIncidentsByMonitor: (...a: unknown[]) => mockOpenIncidents(...a) }));
 jest.mock("@/lib/rbac/middleware", () => ({ hasPermissionForUser: (...a: unknown[]) => mockHasPermission(...(a as [])) }));
 jest.mock("@/lib/project-context", () => ({
   requireProjectContext: async () => ({ userId: "u1", organizationId: "o1", project: { id: "p-active" } }),
@@ -24,6 +26,8 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHasPermission.mockImplementation(async () => true);
+  mockOpenIncidents.mockResolvedValue(new Map());
 });
 
 it.each(["abc", "0"])("treats %p as not found without querying the database", async (id) => {
@@ -79,4 +83,27 @@ it("passes each result's check cycle to the client", async () => {
     ["r2", "cycle-1", "us-east"],
     ["r3", undefined, "eu-central"],
   ]);
+});
+
+describe("the monitor's open incidents", () => {
+  const found = [{ id: "i1", title: "Down", severity: "sev1", assignee: null }];
+  beforeEach(() => {
+    mockSelect
+      .mockReturnValueOnce(chain([{ id: MONITOR_ID, name: "API", organizationId: "o1", projectId: "p-active", type: "http_request", status: "down", config: null }]))
+      .mockReturnValueOnce(chain([]));
+    mockOpenIncidents.mockResolvedValue(new Map([[MONITOR_ID, found]]));
+  });
+
+  it("are sent to the client, scoped to the monitor's organization and project", async () => {
+    const client = findClient(await MonitorDetailsPage(params(MONITOR_ID)));
+    expect(client?.props.monitor.openIncidents).toEqual(found);
+    expect(mockOpenIncidents).toHaveBeenCalledWith({ organizationId: "o1", projectId: "p-active" }, [MONITOR_ID]);
+  });
+
+  it("are neither read nor sent without permission to view incidents", async () => {
+    mockHasPermission.mockImplementation((async (_user: string, resource: string) => resource !== "sre_incident") as never);
+    const client = findClient(await MonitorDetailsPage(params(MONITOR_ID)));
+    expect(client?.props.monitor.openIncidents).toBeNull();
+    expect(mockOpenIncidents).not.toHaveBeenCalled();
+  });
 });
