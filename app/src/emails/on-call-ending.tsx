@@ -1,25 +1,37 @@
 import { Section, Text } from "@react-email/components";
 import * as React from "react";
-import { BaseLayout, EmailButton } from "./base-layout";
+import { BaseLayout, DetailsTable, EmailButton, type DetailField } from "./base-layout";
 
 export interface OnCallEndingEmailProps {
   organizationName: string;
-  endsAt: Date;
+  /** When the plan ends; null once on-call has stopped. */
+  endsAt: Date | null;
+  /** Once it has stopped: each schedule with the people on it. */
+  schedules?: DetailField[];
   plansUrl: string;
 }
 
 const day = (date: Date) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(date);
 
-export const onCallEndingSubject = (endsAt: Date) => `[Supercheck] On-call paging stops on ${day(endsAt)}`;
+export const onCallEndingSubject = (endsAt: Date | null) => `[Supercheck] ${headline(endsAt)}`;
+const headline = (endsAt: Date | null) => (endsAt ? `On-call paging stops on ${day(endsAt)}` : "On-call paging has stopped");
 
-export const OnCallEndingEmail = ({ organizationName, endsAt, plansUrl }: OnCallEndingEmailProps) => (
-  <BaseLayout preview={`On-call paging stops on ${day(endsAt)}`} title="On-call paging is ending" reason="You received this because you manage this organization's plan.">
+/** Before a cancelled plan ends, and once after a plan or trial has ended. */
+export const OnCallEndingEmail = ({ organizationName, endsAt, schedules, plansUrl }: OnCallEndingEmailProps) => (
+  <BaseLayout preview={headline(endsAt)} title={endsAt ? "On-call paging is ending" : "On-call paging has stopped"} reason="You received this because you manage this organization.">
     <Section style={contentSection}>
-      <Text style={paragraph}>
-        The plan of <strong>{organizationName}</strong> ends on {day(endsAt)} (UTC). From then on, new incidents page nobody on call.
-      </Text>
-      <Text style={paragraph}>Your schedules and escalation policies are kept. To keep paging, choose a plan before that date.</Text>
+      {endsAt ? (
+        <Text style={paragraph}>
+          The plan of <strong>{organizationName}</strong> ends on {day(endsAt)} (UTC). From then on, new incidents page nobody on call.
+        </Text>
+      ) : (
+        <Text style={paragraph}>
+          The plan or trial of <strong>{organizationName}</strong> has ended. New incidents page nobody, and the people below no longer get on-call messages.
+        </Text>
+      )}
+      <Text style={paragraph}>Your schedules and escalation policies are kept. {endsAt ? "To keep paging, choose a plan before that date." : "Paging starts again when you choose a plan."}</Text>
     </Section>
+    {schedules?.length ? <DetailsTable heading="On-call schedules" fields={schedules} /> : null}
     <Section style={buttonSection}>
       <EmailButton href={plansUrl}>See plans</EmailButton>
     </Section>

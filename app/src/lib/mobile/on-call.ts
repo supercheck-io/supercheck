@@ -4,6 +4,7 @@ import { and, desc, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules, organization, projects, sreIncidents } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { listSchedules, type ShiftView } from "@/lib/on-call/manage";
+import { organizationHasOnCall } from "@/lib/on-call/plan";
 import { projectsUsing } from "@/lib/on-call/schedule-use";
 import { runOpen } from "@/lib/on-call/still-needed";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
@@ -34,10 +35,11 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
     db.select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId })
       .from(onCallSchedules)
       .innerJoin(organization, and(eq(organization.id, onCallSchedules.organizationId), notInPendingOrganization(organization.id)))
-      .where(or(
+      // Nobody is on call while the plan does not include it.
+      .where(and(organizationHasOnCall(onCallSchedules.organizationId), or(
         exists(db.select({ one: sql`1` }).from(onCallScheduleMembers).where(and(eq(onCallScheduleMembers.scheduleId, onCallSchedules.id), eq(onCallScheduleMembers.userId, userId)))),
         exists(db.select({ one: sql`1` }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, onCallSchedules.id), eq(onCallOverrides.userId, userId), gt(onCallOverrides.endsAt, now)))),
-      )),
+      ))),
     // Every incident they were paged for that nobody has acknowledged, also after the page moved on.
     db.selectDistinct({ id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
       .from(onCallDeliveries)

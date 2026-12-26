@@ -2687,8 +2687,8 @@ export class TrialLifecycleStrategy implements ICleanupStrategy {
       result.errors.push(`Trial reminders failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     try {
-      const { warnOnCallEnding } = await import("@/lib/on-call/plan-ending");
-      result.details = { ...result.details, onCallEnding: await warnOnCallEnding() };
+      const { tellOnCallEnded, warnOnCallEnding } = await import("@/lib/on-call/plan-ending");
+      result.details = { ...result.details, onCallEnding: await warnOnCallEnding(), onCallEnded: await tellOnCallEnded() };
     } catch (error) {
       result.errors.push(`On-call ending emails failed: ${error instanceof Error ? error.message : String(error)}`);
     }

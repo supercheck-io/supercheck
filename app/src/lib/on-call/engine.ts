@@ -20,6 +20,7 @@ import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
+import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
 import { incidentsToPage, MAX_AGE_DAYS, openedAt, runFresh, runOpen, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 
@@ -190,10 +191,11 @@ async function announceShift(): Promise<boolean> {
       .for("update", { of: onCallSchedules, skipLocked: true });
     if (!schedule) return false;
     const now = new Date();
-    const usedBy = await projectsUsing(schedule.organizationId, [schedule.id], tx);
-    // Being on call means nothing until a policy pages the schedule. Whoever it is then is told.
+    const included = await hasOnCall(schedule.organizationId, tx);
+    const usedBy = included ? await projectsUsing(schedule.organizationId, [schedule.id], tx) : [];
+    // Being on call means nothing until a policy pages the schedule, or while the plan has no on-call. Whoever it is then is told.
     if (!usedBy.length) {
-      await tx.update(onCallSchedules).set({ announcedUserId: null, nextCheckAt: sql`now() + interval '1 hour'` }).where(eq(onCallSchedules.id, schedule.id));
+      await tx.update(onCallSchedules).set({ announcedUserId: null, nextCheckAt: included ? sql`now() + interval '1 hour'` : sql`now() + interval '5 minutes'` }).where(eq(onCallSchedules.id, schedule.id));
       return true;
     }
     // Who is really paged: people without access to any of these projects are passed over.

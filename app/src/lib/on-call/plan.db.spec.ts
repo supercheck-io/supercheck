@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
@@ -26,8 +27,9 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => tr
 const mockAllow = { allowed: true, remaining: 1 };
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkOnCallWriteRateLimit: jest.fn(async () => mockAllow), checkOnCallTestRateLimit: jest.fn(async () => mockAllow) }));
 const mockEmail = jest.fn();
+const mockContent = jest.fn();
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmailToMultiple: (...a: unknown[]) => mockEmail(...a) }) } }));
-jest.mock("@/lib/email-renderer", () => ({ renderOnCallEndingEmail: jest.fn(async () => ({ subject: "On-call paging stops on", text: "t", html: "h" })) }));
+jest.mock("@/lib/email-renderer", () => ({ renderOnCallEndingEmail: jest.fn(async (content: unknown) => { mockContent(content); return ({ subject: "On-call paging stops on", text: "t", html: "h" }); }) }));
 
 import catalog from "@/lib/billing/plan-catalog.json";
 import { buildTrialEntitlement, trialPlanLimits } from "@/lib/execution/trial-limits";
@@ -35,7 +37,8 @@ import { buildTrialEntitlement, trialPlanLimits } from "@/lib/execution/trial-li
 import { onCallTick, stopOnCallTimer } from "./engine";
 import { onCallIsBehind } from "./health";
 import { createPolicy, createSchedule, deletePolicy, updateSchedule, type OnCallActor } from "./manage";
-import { warnOnCallEnding } from "./plan-ending";
+import { watchShifts } from "./shift-changes";
+import { tellOnCallEnded, warnOnCallEnding } from "./plan-ending";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncallplan_${randomUUID().replaceAll("-", "")}`;
@@ -78,7 +81,7 @@ afterAll(async () => {
 
 type Billing = { plan?: string | null; status?: string; endsAt?: Date | null; customer?: string | null };
 const billing = ({ plan = "plus", status = "active", endsAt = null, customer = "cus_1" }: Billing) =>
-  client`UPDATE organization SET subscription_plan = ${plan}, subscription_status = ${status}, subscription_ends_at = ${endsAt?.toISOString() ?? null}, polar_customer_id = ${customer}, on_call_ending_notified_for = NULL WHERE id = ${org}`;
+  client`UPDATE organization SET subscription_plan = ${plan}, subscription_status = ${status}, subscription_ends_at = ${endsAt?.toISOString() ?? null}, polar_customer_id = ${customer}, on_call_ending_notified_for = NULL, on_call_ended_notified_at = NULL WHERE id = ${org}`;
 const trial = async (days: number) => {
   const row = buildTrialEntitlement(org, inDays(days - 30));
   await mockDatabase.insert((await import("@/db/schema")).executionEntitlements).values(row);
@@ -266,5 +269,85 @@ describe("the warning before a plan ends", () => {
     mockEmail.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["org_owner@example.test"], serverFailed: true });
     expect(await warnOnCallEnding()).toBe(0);
     expect(await warnOnCallEnding()).toBe(1);
+  });
+});
+
+describe("after a plan or trial has ended", () => {
+  const scheduleId = randomUUID();
+  const over = () => client`UPDATE organization SET subscription_status = 'canceled', subscription_ends_at = now() - interval '1 minute' WHERE id = ${org}`;
+  const again = () => client`UPDATE organization SET subscription_status = 'active', subscription_ends_at = NULL WHERE id = ${org}`;
+  const due = () => client`UPDATE on_call_schedules SET next_check_at = now() - interval '1 second'`;
+  const notices = async () => (await client`SELECT DISTINCT user_id, kind, created_at FROM on_call_deliveries WHERE kind IN ('shift', 'upcoming', 'removed')`).length;
+  const setUp = async () => {
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${scheduleId}, ${org}, 'Primary', 'UTC', 'weekly', '09:00', '2026-01-05')`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${scheduleId}, ${owner}, 0)`;
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count) VALUES (${randomUUID()}, ${org}, ${project}, 'P', ${JSON.stringify([{ targetType: "schedule", targetId: scheduleId, waitMinutes: 5 }])}::text::jsonb, 0)`;
+    await due();
+  };
+
+  it.each<[string, () => unknown]>([
+    ["the plan", over],
+    ["the trial", async () => { await billing({ plan: null, status: "none", customer: null }); await trial(-1); }],
+  ])("nobody is told they are on call once %s is over", async (_, end) => {
+    await setUp();
+    await end();
+    await onCallTick();
+    expect(await notices()).toBe(0);
+    // Someone else takes the rest of their shift.
+    const cover = () => mockDatabase.transaction(async (tx) => {
+      const tell = await watchShifts(tx as never, { id: scheduleId, organizationId: org }, randomUUID(), new Date());
+      await tx.execute(sql`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${scheduleId}, ${admin}, now(), now() + interval '2 days')`);
+      await tell(new Date(), inDays(2));
+    });
+    await cover();
+    expect(await notices()).toBe(0);
+    await billing({});
+    await client`DELETE FROM on_call_overrides`;
+    await cover();
+    expect(await notices()).toBe(1);
+  });
+
+  it("the person on shift hears it once when it starts again in the middle of the shift", async () => {
+    await setUp();
+    await onCallTick();
+    expect(await notices()).toBe(1);
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '3 hours'`;
+    await over();
+    for (let i = 0; i < 3; i += 1) { await due(); await onCallTick(); }
+    expect(await notices()).toBe(1);
+    await again();
+    for (let i = 0; i < 3; i += 1) { await due(); await onCallTick(); }
+    expect(await notices()).toBe(2);
+  });
+
+  it("self-hosted goes on as before", async () => {
+    mockPolar = false;
+    await over();
+    await setUp();
+    await onCallTick();
+    expect(await notices()).toBe(1);
+    expect(await tellOnCallEnded()).toBe(0);
+  });
+
+  it("owners and admins are told once, with who was on the schedule, and again only after another end", async () => {
+    await setUp();
+    expect(await tellOnCallEnded()).toBe(0);
+    await over();
+    mockEmail.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["org_owner@example.test"], serverFailed: true });
+    expect(await tellOnCallEnded()).toBe(0);
+    expect(await tellOnCallEnded()).toBe(1);
+    expect(mockContent).toHaveBeenLastCalledWith(expect.objectContaining({ organizationName: "Acme", endsAt: null, schedules: [{ title: "Primary", value: "org_owner" }] }));
+    expect([...mockEmail.mock.calls.at(-1)![0].recipients].sort()).toEqual(["org_admin@example.test", "org_owner@example.test"]);
+    expect(await tellOnCallEnded()).toBe(0);
+    await again();
+    expect(await tellOnCallEnded()).toBe(0);
+    await over();
+    expect(await tellOnCallEnded()).toBe(1);
+  });
+
+  it("nobody is told when on-call was never set up", async () => {
+    await over();
+    expect(await tellOnCallEnded()).toBe(0);
+    expect(mockEmail).not.toHaveBeenCalled();
   });
 });
