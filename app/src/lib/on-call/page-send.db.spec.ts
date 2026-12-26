@@ -232,7 +232,7 @@ describe("shift notices", () => {
   });
 
   it("names the projects to someone who takes over only some of a schedule, and cancels when they do not", async () => {
-    const [second, helper, policy] = [randomUUID(), randomUUID(), randomUUID()];
+    const [second, helper, later, policy] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     await client`DELETE FROM on_call_overrides`;
     await client`INSERT INTO projects (id, organization_id, name) VALUES (${second}, ${org}, 'Payments')`;
     await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${helper}, 'helper', 'helper@example.test', true, now(), now())`;
@@ -246,10 +246,20 @@ describe("shift notices", () => {
       await cover(helper, "-1 hour", "5 hours");
       expect(await send(taken)).toBe("sent");
       expect(mockSend.mock.calls[0]![0]).toMatchObject({ to: "helper@example.test", subject: "[Supercheck] You are on call now", text: expect.stringContaining("You are on call for Primary in Payments until") });
+      // For both projects, with the end of each: someone who can only be paged for Payments covers later there.
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${helper}, 'project_editor', now())`;
+      await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${later}, 'later', 'later@example.test', true, now(), now())`;
+      await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${later}, 'project_editor', now())`;
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${second}, ${later}, 'project_editor', now())`;
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule}, ${later}, now() + interval '1 hour', now() + interval '6 hours')`;
+      expect(await send(taken)).toBe("sent");
+      const places = /for Primary in (.*?), because/.exec(mockSend.mock.calls[1]![0].text.replace(/\s+/g, " "))![1]!.split("; ").map((place) => place.split(" until "));
+      expect(places.map(([name]) => name).sort()).toEqual(["Payments", "p"]);
+      expect(places[0]![1]).not.toBe(places[1]![1]);
     } finally {
       await client`DELETE FROM on_call_overrides`;
       await client`DELETE FROM projects WHERE id = ${second}`;
-      await client`DELETE FROM "user" WHERE id = ${helper}`;
+      await client`DELETE FROM "user" WHERE id IN (${helper}, ${later})`;
     }
   });
 

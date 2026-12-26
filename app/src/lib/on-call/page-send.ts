@@ -239,18 +239,21 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
   }
   // A shift for some of the projects only, after someone else lost access to them.
   if (delivery.kind === "shift" && delivery.shiftStartsAt) {
-    const mine: Array<{ name: string; shift: Shift; rotation: Rotation }> = [];
+    // Their time can end at another moment in each project.
+    const ends = new Map<string, string[]>();
     for (const project of usedBy) {
       const paged = await loadRotation({ organizationId: delivery.organizationId, projectId: project.id }, delivery.scheduleId!, now);
       const shift = paged && onCallAt(paged, now);
-      if (paged && shift?.userId === userId) mine.push({ name: safeText(project.name, 100) ?? "", shift, rotation: paged });
+      if (!paged || shift?.userId !== userId) continue;
+      const end = offAt(paged, shift);
+      const until = end ? ` until ${at(end)}` : "";
+      ends.set(until, [...(ends.get(until) ?? []), safeText(project.name, 100) ?? ""]);
     }
-    if (!mine.length) return null;
-    const projectNames = mine.map((project) => project.name).join(", ");
-    const end = offAt(mine[0]!.rotation, mine[0]!.shift);
+    if (!ends.size) return null;
+    const places = [...ends].map(([until, names]) => names.join(", ") + until).join("; ");
     return {
-      title: "You are on call now", message: `You are on call${forSchedule} in ${projectNames}${end ? ` until ${at(end)}` : ""}, because someone else can no longer be paged there. Supercheck pages you when an incident needs someone.`, url,
-      fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "Projects", value: projectNames }, ...(end ? [{ title: "Ends", value: at(end) }] : [])], sound: "normal",
+      title: "You are on call now", message: `You are on call${forSchedule} in ${places}, because someone else can no longer be paged there. Supercheck pages you when an incident needs someone.`, url,
+      fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "Projects", value: places }], sound: "normal",
     };
   }
   if (current?.userId !== userId) return null;

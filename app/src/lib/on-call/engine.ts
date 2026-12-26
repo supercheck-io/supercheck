@@ -4,7 +4,7 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, desc, eq, gt, gte, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -41,18 +41,20 @@ const retrySeconds = (attempts: number) => Math.min(15 * 2 ** (attempts - 1), 30
 /** Messages one app sends at the same time. No more than the mail pool has connections: one waiting there would time out here and still go out later. */
 const SENDERS = { mail: 5, phone: 10 };
 type Lane = keyof typeof SENDERS;
+/** From this moment: the transaction may have waited for a lock since its own now(). */
+const waitFrom = (minutes: number) => sql`clock_timestamp() + make_interval(mins => ${minutes})`;
 /** A phone rings about once a minute: the timer looks every 15 seconds. */
 const ringAgainAt = sql`now() + interval '50 seconds'`;
 /** Runs one tick opens, steps it takes and schedules it looks at, so a flood of incidents does not hold back the messages already waiting. */
 const MAX_PER_TICK = 200;
 
-/** Opens a run for every incident that should page and has none in this open period. */
+/** Opens a run for every incident that should page and has none in this open period. One of an organization that is locked, for example by an account deletion, waits for the next tick, so it does not hold up the others. */
 async function openRuns() {
   await db.execute(sql`
     INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
     SELECT uuidv7(), i.organization_id, i.project_id, i.id, ${openedAt}, ep.id, ep.steps, ep.repeat_count
     ${incidentsToPage}
-    ORDER BY ${openedAt} LIMIT ${MAX_PER_TICK}
+    ORDER BY ${openedAt} LIMIT ${MAX_PER_TICK} FOR KEY SHARE OF o SKIP LOCKED
     ON CONFLICT (incident_id, opened_at) DO NOTHING`);
 }
 
@@ -115,14 +117,13 @@ async function alreadyPaged(tx: Tx, runId: string, position: number, userId: str
 /** Takes the next step of one due run: pages its target, or the first later one that reaches someone. False when none is due. */
 async function takeStep(skip: string[]): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [due] = await tx
-      .select()
-      .from(onCallRuns)
-      .where(and(eq(onCallRuns.status, "paging"), sql`${onCallRuns.nextStepAt} <= now()`, skip.length ? sql`${onCallRuns.id} <> ALL(${`{${skip.join(",")}}`}::uuid[])` : undefined))
-      .orderBy(onCallRuns.nextStepAt)
-      .limit(1)
-      .for("update", { skipLocked: true });
-    if (!due) return false;
+    // A run of a locked organization stays due, as in openRuns.
+    const [next] = await tx.execute<{ id: string }>(sql`
+      SELECT r.id FROM on_call_runs r JOIN organization o ON o.id = r.organization_id
+      WHERE r.status = 'paging' AND r.next_step_at <= now() AND r.id <> ALL(${`{${skip.join(",")}}`}::uuid[])
+      ORDER BY r.next_step_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED FOR KEY SHARE OF o SKIP LOCKED`);
+    if (!next) return false;
+    const due = (await tx.select().from(onCallRuns).where(eq(onCallRuns.id, next.id)))[0]!;
     skip.push(due.id);
     if (!(await lockIfNeeded(tx, due.id))) return true;
     const now = new Date();
@@ -132,6 +133,10 @@ async function takeStep(skip: string[]): Promise<boolean> {
       await tx.update(onCallRuns).set({ nextStepAt: sql`now() + interval '1 minute'` }).where(eq(onCallRuns.id, due.id));
       return true;
     }
+
+    // Every schedule this step may try, in the order a change to someone's access locks them.
+    const schedules = due.steps.filter((step) => step.targetType === "schedule").map((step) => step.targetId);
+    if (schedules.length) await tx.select({ id: onCallSchedules.id }).from(onCallSchedules).where(inArray(onCallSchedules.id, schedules)).orderBy(asc(onCallSchedules.id)).for("share");
 
     const ids = { organizationId: due.organizationId, projectId: due.projectId, runId: due.id };
     const last = due.steps.length * (due.repeatCount + 1);
@@ -151,7 +156,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
         await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % due.steps.length) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
       }
       if (!reachable) continue;
-      await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: sql`now() + make_interval(mins => ${step.waitMinutes})` }).where(eq(onCallRuns.id, due.id));
+      await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: waitFrom(step.waitMinutes) }).where(eq(onCallRuns.id, due.id));
       return true;
     }
 
@@ -357,7 +362,7 @@ async function deliver(delivery: Delivery): Promise<void> {
       // (clock_timestamp: this transaction may have begun before theirs), or when someone else got the page of this step.
       if (saved.length && run && delivery.kind === "page" && delivery.position !== null) {
         const wait = run.steps[delivery.position % run.steps.length]!.waitMinutes;
-        await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` })
+        await tx.update(onCallRuns).set({ nextStepAt: waitFrom(wait) })
           .where(and(eq(onCallRuns.id, run.id), eq(onCallRuns.status, "paging"), eq(onCallRuns.position, delivery.position + 1), sql`${onCallRuns.nextStepAt} > clock_timestamp()`,
             sql`NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = ${run.id}::uuid AND d.position = ${delivery.position} AND d.status = 'sent' AND d.id <> ${delivery.id}::uuid)`));
       }
@@ -454,7 +459,7 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
     // So does the next one when someone just chose "Escalate now".
     const [escalated] = await tx.select({ id: sreIncidentTimelineEvents.id }).from(sreIncidentTimelineEvents)
       .where(and(eq(sreIncidentTimelineEvents.incidentId, incidentId), gte(sreIncidentTimelineEvents.createdAt, run.nextStepAt), sql`${sreIncidentTimelineEvents.eventData}->>'state' = 'escalated_now'`)).limit(1);
-    if (run.position > 0 && !escalated) await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
+    if (run.position > 0 && !escalated) await tx.update(onCallRuns).set({ nextStepAt: waitFrom(wait) }).where(eq(onCallRuns.id, run.id));
     await note(tx, incidentId, { state: "passed", assigneeUserId: userId }, scope.userId);
     return true;
   });

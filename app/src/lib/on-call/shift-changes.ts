@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { member, onCallDeliveries, onCallScheduleMembers, onCallSchedules, organization, sreIncidents } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -13,9 +13,10 @@ const DAY_MS = 86_400_000;
 /** Notices of one kind to one person in an hour: cover added and removed over and over must not flood anyone. */
 const MAX_NOTICES = 3;
 
-export async function toldOften(tx: Tx, scheduleId: string, userId: string, kind: "removed" | "upcoming" | "shift") {
+/** `accessLost`: only notices about lost access count, which have no end. */
+export async function toldOften(tx: Tx, scheduleId: string, userId: string, kind: "removed" | "upcoming" | "shift", accessLost = false) {
   const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
-    .where(and(eq(onCallDeliveries.scheduleId, scheduleId), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
+    .where(and(eq(onCallDeliveries.scheduleId, scheduleId), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), accessLost ? isNull(onCallDeliveries.shiftEndsAt) : undefined, sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
   return recent.length >= MAX_NOTICES;
 }
 

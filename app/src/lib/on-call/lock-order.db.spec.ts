@@ -13,7 +13,7 @@ let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
-jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn() }));
+jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(), clearRequestCache: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/security/same-origin", () => ({ ...jest.requireActual("@/lib/security/same-origin"), requireSessionSameOrigin: () => null }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
@@ -28,8 +28,10 @@ import { DELETE, PUT } from "@/app/api/organizations/members/[memberId]/route";
 import { DELETE as leaveProject, PUT as setProjectRole } from "@/app/api/projects/[id]/members/route";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { deleteUserAccount } from "@/lib/deletion/user-account";
+import { leaveOrganization } from "@/lib/services/leave-organization";
 
-import { onCallTick } from "./engine";
+import { onCallTick, passRun } from "./engine";
+import { sendDelivery } from "./page-send";
 import { addCover, removeCover, updateSchedule, type OnCallActor } from "./manage";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -58,8 +60,7 @@ afterAll(async () => {
 });
 
 /** `member` is on call for the project and has an incident that pages. `other` covers later today. */
-beforeEach(async () => {
-  await client`TRUNCATE organization, "user" CASCADE`;
+async function setUp() {
   [org, project, admin, member, other, schedule, incident, cover] = Array.from({ length: 8 }, () => randomUUID());
   await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org!}, 'o', ${org!}, now())`;
   await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project!}, ${org!}, 'p', ${project!})`;
@@ -76,6 +77,10 @@ beforeEach(async () => {
   await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${org!}, ${project!}, ${policy}, now() - interval '1 hour')`;
   await client`INSERT INTO sre_incidents (id, incident_number, organization_id, project_id, title, severity, status, created_at, assignee_user_id) VALUES (${incident!}, 1, ${org!}, ${project!}, 'Down', 'sev1', 'triggered', now(), ${member!})`;
   jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: admin!, organizationId: org!, projectId: null, isCliAuth: false } as never);
+}
+beforeEach(async () => {
+  await client`TRUNCATE organization, "user" CASCADE`;
+  await setUp();
 });
 
 const actor = (): OnCallActor => ({ userId: admin!, organizationId: org!, orgPendingDeletion: false, project: { id: project!, userRole: "org_owner" } });
@@ -90,6 +95,10 @@ const changes: Act[] = [
   ["a removal from the organization", () => answered(DELETE(new NextRequest(memberUrl(), { method: "DELETE" }), inMember()))],
   ["a lower role in the project", () => answered(setProjectRole(new NextRequest(projectUrl(), { method: "PUT", body: JSON.stringify({ userId: member, role: "project_viewer" }) }), inProject()))],
   ["a removal from the project", () => answered(leaveProject(new NextRequest(`${projectUrl()}?userId=${member}`, { method: "DELETE" }), inProject()))],
+  ["leaving the organization", async () => {
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: member!, organizationId: org!, projectId: null, isCliAuth: false } as never);
+    return { ok: Boolean(await leaveOrganization(org!)) };
+  }],
 ];
 
 /** Runs `act` while `first` is held, then takes the schedule as well. */
@@ -121,13 +130,6 @@ it.each<Act>([
   ["a new cover", () => addCover(actor(), schedule!, { userId: other!, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 7_200_000).toISOString() })],
   ["a cover that ends", () => removeCover(actor(), schedule!, cover!)],
   ["a new rotation", () => updateSchedule(actor(), schedule!, { memberIds: [other!] })],
-  ["a page", async () => {
-    await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
-      SELECT ${randomUUID()}, i.organization_id, i.project_id, i.id, i.created_at, p.id, p.steps, p.repeat_count FROM sre_incidents i, escalation_policies p`;
-    await tick();
-    // The timer only logs a deadlock: the page is then missing.
-    return { ok: (await client`SELECT 1 FROM on_call_deliveries WHERE kind = 'page'`).length > 0 };
-  }],
   ["a shift that starts", async () => {
     await client`UPDATE sre_incidents SET status = 'resolved'`;
     await client`UPDATE on_call_schedules SET next_check_at = now()`;
@@ -136,6 +138,81 @@ it.each<Act>([
 ])("%s and an account deletion in the organization both finish", async (_name, act) => {
   expect(await against(holdOrganization, act)).toMatchObject({ ok: true });
 }, 30_000);
+
+const openRuns = () => client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
+  SELECT gen_random_uuid(), i.organization_id, i.project_id, i.id, i.created_at, p.id, p.steps, p.repeat_count FROM sre_incidents i JOIN escalation_policies p ON p.project_id = i.project_id`;
+const paged = async () => (await client`SELECT organization_id FROM on_call_deliveries WHERE kind = 'page' AND status <> 'nobody' ORDER BY created_at`).map((row) => row.organization_id);
+const somethingWaits = async () => {
+  for (let waiting = 0, until = Date.now() + 10_000; !waiting && Date.now() < until; ) [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+  return "waits";
+};
+
+it.each(["open", "advance"])("does not let a locked organization hold up the pages of others when there are runs to %s", async (what) => {
+  const locked = org!;
+  await setUp();
+  if (what === "advance") await openRuns();
+  let ticking!: Promise<unknown>;
+  await client.begin(async (tx) => {
+    await tx`SELECT 1 FROM organization WHERE id = ${locked} FOR UPDATE`;
+    ticking = tick();
+    expect(await Promise.race([ticking, somethingWaits()])).toEqual({ ok: true });
+    expect(await paged()).toEqual([org]);
+  }).finally(() => ticking);
+  await tick();
+  expect(await paged()).toEqual([org, locked]);
+}, 30_000);
+
+it("locks every schedule of a policy in one order, also when the first one has nobody to page", async () => {
+  const lower = "00000000-0000-4000-8000-000000000001";
+  await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${lower}, ${org!}, 'Second', 'UTC', 'weekly', '00:00', (now() AT TIME ZONE 'UTC')::date - 3, now() + interval '1 hour')`;
+  await client`UPDATE on_call_schedule_members SET schedule_id = ${lower}`;
+  await client`DELETE FROM on_call_overrides`;
+  await client`UPDATE escalation_policies SET steps = ${JSON.stringify([schedule!, lower].map((targetId) => ({ targetType: "schedule", targetId, waitMinutes: 5 })))}::text::jsonb`;
+  await against((tx) => tx`SELECT 1 FROM on_call_schedules WHERE id = ${lower} FOR UPDATE`, tick);
+  expect(await paged()).toEqual([org]);
+}, 30_000);
+
+describe("the wait for an answer starts when the page is written, however long that waited for a lock", () => {
+  let released: Date;
+  /** Holds a row until `act` has waited for it for a while. */
+  const heldUp = async (hold: (tx: postgres.TransactionSql) => Promise<unknown>, act: () => Promise<unknown>) => {
+    let acting!: Promise<unknown>;
+    await client.begin(async (tx) => {
+      await hold(tx);
+      acting = act();
+      await somethingWaits();
+      await tx`SELECT pg_sleep(1.5)`;
+      [{ released }] = await tx<[{ released: Date }]>`SELECT clock_timestamp() AS released`;
+    });
+    return acting;
+  };
+  const lockIncident = (tx: postgres.TransactionSql) => tx`SELECT 1 FROM sre_incidents FOR UPDATE`;
+  afterEach(async () => {
+    const [run] = await client`SELECT position, next_step_at >= ${released}::timestamptz + interval '5 minutes' AS whole FROM on_call_runs`;
+    expect(run).toEqual({ position: 1, whole: true });
+  });
+
+  it("for a step", async () => {
+    await openRuns();
+    // Not sent, so the send does not start the wait again.
+    jest.mocked(sendDelivery).mockRejectedValueOnce(new Error("mail is down"));
+    await heldUp(lockIncident, tick);
+  }, 30_000);
+
+  it("for a page someone passes on", async () => {
+    await tick();
+    expect(await heldUp(lockIncident, () => passRun({ organizationId: org!, projectId: project!, userId: member! }, incident!, other!))).toBe(true);
+  }, 30_000);
+
+  it("for a page that was sent", async () => {
+    let holding!: Promise<unknown>;
+    jest.mocked(sendDelivery).mockImplementationOnce(() => new Promise((sent) => {
+      holding = heldUp((tx) => tx`SELECT 1 FROM on_call_runs FOR UPDATE`, async () => sent("sent"));
+    }));
+    await tick();
+    await holding;
+  }, 30_000);
+});
 
 it("sees a cover that is being added for the person at the same moment, or refuses it", async () => {
   await client`DELETE FROM on_call_schedule_members WHERE user_id = ${member!}`;

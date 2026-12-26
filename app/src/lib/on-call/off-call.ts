@@ -106,7 +106,7 @@ export async function watchAccess(tx: Tx, who: Who, actorUserId: string) {
         await tx.update(onCallDeliveries).set({ status: "cancelled" })
           .where(and(eq(onCallDeliveries.scheduleId, view.id), eq(onCallDeliveries.userId, who.userId), eq(onCallDeliveries.status, "pending"), isNull(onCallDeliveries.runId)));
         // A phone gets alerts only for projects its owner can open, so this is email alone.
-        if (wasOnCall.length && who.userId !== actorUserId && !(await toldOften(tx, view.id, who.userId, "removed"))) {
+        if (wasOnCall.length && who.userId !== actorUserId && !(await toldOften(tx, view.id, who.userId, "removed", true))) {
           await tx.insert(onCallDeliveries).values({ ...notice, userId: who.userId, projectId: wasOnCall[0]!.id, kind: "removed", method: "email" });
         }
       }
