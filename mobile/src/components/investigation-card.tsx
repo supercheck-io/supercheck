@@ -35,10 +35,13 @@ export function InvestigationCard({ query, data, canStart }: { query: Pick<UseQu
   // An older server cannot say whether one is running, so nothing is offered there.
   const offer = canStart && investigation !== undefined && !running;
   const failed = investigation != null && !running && investigation.status !== "completed";
-  const unclear = investigation?.status === "completed" && (investigation.partial || !incident.rootCause);
+  // An investigation that ran out of steps can have found something, but only the timeline has it.
+  const ended = investigation?.status !== "completed" ? null
+    : investigation.partial ? "The last investigation stopped early. What it found is in the timeline."
+    : incident.rootCause ? null : "The last investigation found no clear cause. The timeline shows what it looked at.";
   // The request may have arrived although its answer did not. Until the incident is read again, a second tap could start a second one.
   const unsure = start.error instanceof ConnectionError && (query.isError || query.isPaused);
-  if (!incident.rootCause && !incident.suggestedFix && !offer && !running && !failed && !unclear) return null;
+  if (!incident.rootCause && !incident.suggestedFix && !offer && !running && !failed && !ended) return null;
 
   const investigate = () =>
     start.mutate(undefined, {
@@ -70,7 +73,7 @@ export function InvestigationCard({ query, data, canStart }: { query: Pick<UseQu
         </View>
       ) : null}
       {failed ? <Txt color="failureText" accessibilityLiveRegion="polite">{`The last investigation failed. ${investigation.errorCode === "daily_limit" ? DAILY_LIMIT : offer ? "You can try again." : ""}`.trim()}</Txt> : null}
-      {unclear ? <Txt color="mutedText" accessibilityLiveRegion="polite">The last investigation found no clear cause. The timeline shows what it looked at.</Txt> : null}
+      {ended ? <Txt color="mutedText" accessibilityLiveRegion="polite">{ended}</Txt> : null}
       {offer && !unsure && !investigation && !incident.rootCause ? <Txt color="mutedText">AI looks for the cause in what Supercheck recorded. It never changes your systems.</Txt> : null}
       {offer && unsure ? <Txt color="mutedText" accessibilityLiveRegion="polite">This shows whether the investigation started as soon as you are back online.</Txt> : null}
       {offer ? <Button label={investigation ? "Investigate again" : "Investigate"} icon={Sparkles} busy={start.isPending} disabled={unsure} onPress={investigate} /> : null}

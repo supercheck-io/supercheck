@@ -335,10 +335,10 @@ describe("Investigation", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
   });
 
-  it("says so when it ended without an answer", async () => {
-    serve(ALL, { [PATH]: { ...incident(), investigation: run("completed", { partial: true }) } });
+  it.each([[true, /stopped early\. What it found is in the timeline/], [false, /found no clear cause/]])("says so when it ended without a root cause (partial: %s)", async (partial, text) => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("completed", { partial }) } });
     await show(<IncidentScreen />);
-    expect(await screen.findByText(/found no clear cause/)).toBeTruthy();
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it.each([
