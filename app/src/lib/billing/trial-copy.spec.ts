@@ -40,8 +40,12 @@ describe("trial copy", () => {
 
   it("says what happens at the end of the trial", () => {
     const text = trialFaqs().map((faq) => faq.answer).join(" ");
-    expect(text).toContain("paused");
-    expect(text).toContain("tests, jobs, monitors, and status pages are kept");
+    const free = catalog.free.limits;
+    expect(text).toContain("You move to the Free plan");
+    expect(text).toContain(`${free.maxMonitors} oldest uptime monitors keep running, checked every ${free.minCheckIntervalMinutes} minutes from one location`);
+    expect(text).toContain("oldest status page stays online on its Supercheck address");
+    expect(text).toContain("paused or archived, not deleted");
+    expect(text).toContain("Tests, jobs, load tests, browser monitors and AI need a paid plan");
     // History past the trial's raw window is deleted, so the answer must not promise otherwise.
     expect(text).toContain(`last ${catalog.trial.retention.dataRetentionDays} days`);
     expect(text).not.toContain("Nothing is deleted");

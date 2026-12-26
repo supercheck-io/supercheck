@@ -11,6 +11,7 @@ const extraMember = usd(catalog.pro.extraMemberPriceCents);
 const days = (n: number) => `${n.toLocaleString("en-US")} days`;
 const plusLimits = catalog.plus.limits;
 const proLimits = catalog.pro.limits;
+const freeLimits = catalog.free.limits;
 
 /** Usage and billing answers shown on both the in-app plan picker and the marketing pricing page. */
 export const SHARED_PRICING_FAQS = [
@@ -176,6 +177,25 @@ export function planFeatureList(id: "plus" | "pro", limits: PlanFeatureLimits, o
     { kind: "support", text: id === "pro" ? "Priority email support" : "Email support" },
   ];
 }
+
+const count = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
+
+export const FREE_PLAN_FEATURES: PlanFeature[] = [
+  {
+    kind: "monitors",
+    text: `${count(freeLimits.maxMonitors, "uptime monitor", "uptime monitors")}, checked every ${fmt(freeLimits.minCheckIntervalMinutes)} minutes from one location`,
+    hint: "HTTP, website and SSL, ping, port, heartbeat and MCP",
+  },
+  {
+    kind: "statusPages",
+    text: `${count(freeLimits.maxStatusPages, "status page", "status pages")} on its Supercheck address, up to ${fmt(freeLimits.maxStatusPageSubscribers)} subscribers`,
+  },
+  { kind: "team", text: `${count(freeLimits.maxTeamMembers, "member", "members")}, ${count(freeLimits.maxProjects, "project", "projects")}` },
+  {
+    kind: "retention",
+    text: `${fmt(freeLimits.dataRetentionDays)} days of check details, ${fmt(freeLimits.aggregatedDataRetentionDays)} days of hourly charts`,
+  },
+];
 
 export const ENTERPRISE_PLAN = {
   name: "Enterprise",

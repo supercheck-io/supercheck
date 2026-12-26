@@ -186,7 +186,7 @@ Browser login is a device-authorization flow: you approve a URL and short code, 
 - **Interactive terminal:** waits for approval and opens your browser.
 - **Agents and scripts:** `supercheck login --json` prints the URL and code and returns at once with `"state": "authorization_pending"`. Run it again after approval to finish. With `--wait` it blocks: the pending object first, then a second JSON line with the result.
 - **Precedence:** `SUPERCHECK_TOKEN`, if set, always wins over a stored login.
-- **Plans:** approval never depends on a plan, so you can connect and run tests locally first. Cloud runs need an active trial or plan. If the chosen organization has neither, the approval page says so and, for the owner, offers **Choose a plan**. That makes the organization active and opens billing in a new tab, and your login code stays valid. Run `supercheck plan` afterwards to confirm.
+- **Plans:** approval never depends on a plan, so you can connect and run tests locally first. Cloud runs need an active trial or a paid plan. If the chosen organization has neither, the approval page says so and, for the owner, offers **Choose a plan**. That makes the organization active and opens billing in a new tab, and your login code stays valid. Run `supercheck plan` afterwards to confirm.
 
 </Accordion>
 <Accordion title="supercheck link" id="supercheck-link">

@@ -7,6 +7,11 @@ import {
 } from "./trial-lifecycle";
 
 jest.mock("@/utils/db", () => ({ db: {} }));
+const applyFreePlan = jest.fn();
+jest.mock("@/lib/billing/free-plan", () => ({
+  ...jest.requireActual("@/lib/billing/free-plan"),
+  applyFreePlan: (...args: unknown[]) => applyFreePlan(...args),
+}));
 const deleteScheduledMonitor = jest.fn().mockResolvedValue(true);
 const scheduleMonitor = jest.fn().mockResolvedValue("sched-new");
 jest.mock("@/lib/monitor-scheduler", () => ({
@@ -63,20 +68,19 @@ function build(fixture: Fixture) {
   const updates: Array<{ table: unknown; values: Record<string, unknown> }> =
     [];
   const inserts: unknown[] = [];
-  let calls = 0;
+  applyFreePlan.mockReset().mockResolvedValue({
+    running: (fixture.running ?? []).map((row) => ({ scheduledJobId: null, ...row })),
+    published: fixture.published ?? [],
+    slowed: [],
+  });
   const tx = {
-    select: jest.fn().mockImplementation(() => {
-      const step = calls++ % 3;
-      return chain(
-        step === 0
-          ? fixture.org
-            ? [fixture.org]
-            : []
-          : step === 1
-            ? (fixture.running ?? [])
-            : (fixture.published ?? []),
-      );
-    }),
+    select: jest.fn(() =>
+      chain(
+        fixture.org
+          ? [fixture.org]
+          : [],
+      ),
+    ),
     insert: jest.fn(() => ({
       values: jest.fn((rows: unknown) => {
         inserts.push(rows);
@@ -119,8 +123,8 @@ describe("endExpiredTrials", () => {
     expect(tx.select).not.toHaveBeenCalled();
   });
 
-  it("pauses running monitors, archives published pages and records what it changed", async () => {
-    const { database, updates, inserts } = build({
+  it("reports what the plan change paused and archived and marks the trial ended", async () => {
+    const { database, updates, tx } = build({
       org: trialOrg,
       running: [
         { id: "m1", status: "up" },
@@ -133,33 +137,12 @@ describe("endExpiredTrials", () => {
       monitorsPaused: 2,
       statusPagesArchived: 1,
     });
-    expect(inserts[0]).toEqual([
-      {
-        organizationId: "org",
-        resourceType: "monitor",
-        resourceId: "m1",
-        previousStatus: "up",
-      },
-      {
-        organizationId: "org",
-        resourceType: "monitor",
-        resourceId: "m2",
-        previousStatus: "down",
-      },
-      {
-        organizationId: "org",
-        resourceType: "status_page",
-        resourceId: "p1",
-        previousStatus: "published",
-      },
+    expect(applyFreePlan).toHaveBeenCalledWith(tx, "org", NOW);
+    expect(updates.map((update) => update.values)).toEqual([
+      { lifecycleEndedAt: NOW },
+      { scheduledJobId: null },
+      { scheduledJobId: null },
     ]);
-    expect(updates.map((update) => update.values)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ status: "paused" }),
-        expect.objectContaining({ status: "archived" }),
-        expect.objectContaining({ lifecycleEndedAt: NOW }),
-      ]),
-    );
   });
 
   it("removes the repeatable schedule of each paused monitor and clears its scheduledJobId", async () => {

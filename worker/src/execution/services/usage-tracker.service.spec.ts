@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { organization } from '../../db/schema/organization';
+import { FREE_PLAN_NOT_INCLUDED } from './billing-check-reasons';
 import { renewedPeriod, UsageTrackerService } from './usage-tracker.service';
 
 // Cloud sync requires an explicit Polar server; there is no default.
@@ -694,11 +695,54 @@ describe('UsageTrackerService execution blocking', () => {
         f.service.shouldBlockExecution('org-1'),
       ).resolves.toMatchObject({
         blocked: true,
-        reason: 'An active subscription is required',
+        reason: FREE_PLAN_NOT_INCLUDED,
       });
       expect(f.query.billingSettings.findFirst).not.toHaveBeenCalled();
     },
   );
+
+  it('runs only the oldest uptime monitors on the Free plan, never a browser check', async () => {
+    const f = admissionFixture();
+    f.org.subscriptionStatus = 'none';
+    f.query.planLimits.findFirst.mockResolvedValue({ maxMonitors: 3 });
+    const limit = jest.fn().mockResolvedValue([{ id: 'oldest' }]);
+    const query = {
+      from: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      limit,
+    };
+    const service = new UsageTrackerService({
+      query: f.query,
+      select: jest.fn().mockReturnValue(query),
+    } as never);
+    const check = (monitorId?: string, checkSpendingLimit?: boolean) =>
+      service.shouldBlockExecution('org-1', { monitorId, checkSpendingLimit });
+    const refused = { blocked: true, reason: FREE_PLAN_NOT_INCLUDED };
+    await expect(check('oldest', false)).resolves.toEqual({ blocked: false });
+    await expect(check('fourth', false)).resolves.toEqual(refused);
+    await expect(check('oldest', true)).resolves.toEqual(refused);
+    await expect(check('oldest')).resolves.toEqual(refused);
+    await expect(check(undefined, false)).resolves.toEqual(refused);
+    expect(limit).toHaveBeenCalledWith(3);
+    // Workers can start before the plan row exists.
+    f.query.planLimits.findFirst.mockResolvedValue(undefined);
+    await expect(check('oldest', false)).resolves.toEqual(refused);
+  });
+
+  it('keeps an unconfirmed subscription blocked instead of treating it as Free', async () => {
+    const f = admissionFixture();
+    f.org.subscriptionPlan = null as never;
+    await expect(
+      f.service.shouldBlockExecution('org-1', {
+        monitorId: 'oldest',
+        checkSpendingLimit: false,
+      }),
+    ).resolves.toEqual({
+      blocked: true,
+      reason: 'An active subscription is required',
+    });
+  });
 
   it.each([false, true])(
     'uses legacy pricing before migration 0025 (wrapped=%s)',

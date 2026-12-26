@@ -8,9 +8,25 @@ Open **Settings → Organization → Subscription** to see your plan, usage and 
 
 ![Organization subscription with plan, usage and overage controls](/screenshots/org-admin-subscription.webp)
 
+## Free plan
+
+An organization with no paid subscription or active trial is on the Free plan. It includes:
+
+| | Free |
+|---|---|
+| **Uptime monitors** | Up to 3 (HTTP, website and SSL, ping, port, heartbeat, MCP), checked every 5 minutes from one location |
+| **Status pages** | 1 on its Supercheck address, with up to 50 subscribers |
+| **Members and projects** | 1 member and 1 project |
+| **Alerts** | Email and the other notification channels |
+| **Retention** | Check details for 7 days; hourly charts for 30 days |
+
+Playwright tests, browser monitors, jobs, k6 load tests, AI features and custom domains need a paid plan. When a trial or paid plan ends, the account moves to the Free plan: the oldest uptime monitors and the oldest status page keep running, and the rest is paused or archived, not deleted. You can choose which monitors run. Subscribing brings the rest back, up to your plan's limits. Members stay, and new invitations need a paid plan.
+
+If your trial ended earlier and your monitors stayed paused, turn on the ones you want to run.
+
 ## What counts toward usage
 
-The table applies to paid subscriptions. Trial allowances have no overage charges. See [Pricing](/pricing) for trial details.
+The table applies to paid subscriptions. Trial and Free allowances have no overage charges. See [Pricing](/pricing) for plan details.
 
 | Usage | How it is measured | After the allowance |
 |---|---|---|
@@ -48,7 +64,7 @@ For more than 100 members, contact hello@supercheck.io. Plus organizations upgra
 </Step>
 <Step>
 ### Open the billing portal
-The **organization owner** selects **Manage subscription** to view invoices, update payment details or change the subscription. Checkout and resubscription are also owner-only. After a subscription expires, the owner can still open the portal to view past invoices. Paid features don't return.
+The **organization owner** selects **Manage subscription** to view invoices, update payment details or change the subscription. Checkout and resubscription are also owner-only. After a subscription ends, the account moves to the Free plan, and the owner can still open the portal to view past invoices. Subscribing again brings your setup back.
 </Step>
 </Steps>
 
@@ -71,12 +87,12 @@ Alert emails go out at 80% of the cap by default, and also at 90% when the hard 
 - Seats change only with **Change member seats**. Plans change only through **Manage subscription**.
 </Accordion>
 <Accordion title="Refunds" id="refunds">
-A refund doesn't change your plan by itself. Access follows the subscription status, so a refunded subscription that is cancelled or revoked loses paid access.
+A refund doesn't change your plan by itself. Access follows the subscription status, so a refunded subscription that is cancelled or revoked loses paid access and the account moves to the Free plan.
 </Accordion>
 <Accordion title="After moving to a plan with lower limits" id="lower-limits">
-A limit check runs every 15 minutes. It pauses or archives the newest monitors and published status pages above the new limits. It can take several runs when many organizations change plan at once. Nothing is deleted. To turn one back on, free a slot (pause a monitor or unpublish a page) or upgrade.
+A limit check runs every 15 minutes. It pauses or archives the newest monitors and published status pages above the new limits. It can take several runs when many organizations change plan at once. Nothing is deleted. To turn one back on, free a slot (pause a monitor or unpublish a page) or upgrade. Moving to the Free plan keeps the oldest uptime monitors and the oldest status page running instead.
 </Accordion>
-<Accordion title="Without a paid plan or active trial" id="no-plan">
+<Accordion title="On the Free plan" id="no-plan">
 The organization can't declare incidents or schedule, change or extend maintenance windows. An incident it opens doesn't start an automatic AI investigation. Viewing, acknowledging and resolving incidents, and ending or cancelling windows, still work.
 </Accordion>
 <Accordion title="Billing account removed" id="billing-account-removed">

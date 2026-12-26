@@ -47,7 +47,7 @@ it("keeps cached monitors and the create action when a refresh fails, with a ret
   expect(refetch).toHaveBeenCalled();
 });
 
-it.each([[null, true], ["trial" as const, false], ["billing" as const, false]])("offers Create monitor when access paused is %s: %s", (paused, enabled) => {
+it.each([[null, true], ["free" as const, true], ["billing" as const, false]])("offers Create monitor when access paused is %s: %s", (paused, enabled) => {
   useMonitorsMock.mockReturnValue({ ...base, monitors: [{ id: "m1" }] });
   render(<AccessPausedProvider value={paused}><MonitorsList /></AccessPausedProvider>);
   const button = screen.getByRole("button", { name: "Create monitor" }) as HTMLButtonElement;

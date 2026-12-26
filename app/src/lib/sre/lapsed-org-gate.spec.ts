@@ -12,13 +12,13 @@ import { lapsedWriteBlock } from "./lapsed-org-gate";
 describe("lapsedWriteBlock", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("allows paid organizations, trials and self-hosted (blockUntilSubscribed resolves)", async () => {
+  it("allows paid organizations, trials, Free and self-hosted (blockUntilSubscribed resolves)", async () => {
     blockUntilSubscribed.mockResolvedValue(undefined);
     await expect(lapsedWriteBlock("org-1")).resolves.toBeNull();
-    expect(blockUntilSubscribed).toHaveBeenCalledWith("org-1");
+    expect(blockUntilSubscribed).toHaveBeenCalledWith("org-1", { allowFree: true });
   });
 
-  it("blocks a lapsed organization with the server's message and code", async () => {
+  it("blocks with the server's message and code when billing could not be confirmed", async () => {
     blockUntilSubscribed.mockRejectedValue(new (SubscriptionAccessDeniedError as unknown as new (m: string, r: string) => Error)("Active subscription required. Visit /billing to subscribe to Plus or Pro.", "subscription_required"));
     await expect(lapsedWriteBlock("org-1")).resolves.toEqual({ ok: false, code: "subscription_required", error: "Active subscription required. Visit /billing to subscribe to Plus or Pro." });
   });

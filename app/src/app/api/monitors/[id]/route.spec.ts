@@ -38,9 +38,11 @@ jest.mock("@/lib/monitor-schedule-reconcile", () => ({ reconcileMonitorSchedule:
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const trialIntervalErrorResponse = jest.fn();
 const monitorResumeBlockedResponse = jest.fn();
+const freeMonitorErrorResponse = jest.fn();
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: (...args: unknown[]) => trialIntervalErrorResponse(...args),
   monitorResumeBlockedResponse: (...args: unknown[]) => monitorResumeBlockedResponse(...args),
+  freeMonitorErrorResponse: (...args: unknown[]) => freeMonitorErrorResponse(...args),
 }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
 jest.mock("@/lib/queue", () => ({}));
@@ -103,6 +105,7 @@ describe("monitor update location validation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     monitorResumeBlockedResponse.mockResolvedValue(null);
+    freeMonitorErrorResponse.mockResolvedValue(null);
     update.mockReturnValue({
       set: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([]) }),

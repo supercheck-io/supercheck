@@ -36,6 +36,7 @@ const monitorResumeBlockedResponse = jest.fn();
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: jest.fn().mockResolvedValue(null),
   monitorResumeBlockedResponse: (...a: unknown[]) => monitorResumeBlockedResponse(...a),
+  freeMonitorErrorResponse: jest.fn().mockResolvedValue(null),
 }));
 const insertWithinPlanLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: (...a: unknown[]) => insertWithinPlanLimit(...a) }));

@@ -23,6 +23,11 @@ import { resolve } from "node:path";
 jest.mock("@/utils/db", () => ({
   db: { query: { executionEntitlements: { findFirst: jest.fn() } } },
 }));
+const isOnFreePlan = jest.fn();
+jest.mock("@/lib/billing/free-plan", () => ({
+  ...jest.requireActual("@/lib/billing/free-plan"),
+  isOnFreePlan: (...args: unknown[]) => isOnFreePlan(...args),
+}));
 
 const entitlement = (expiresAt: Date) => ({
   organizationId: "org",
@@ -90,6 +95,7 @@ describe("trial limits", () => {
     beforeEach(() => {
       findFirst.mockReset();
       orgRows.mockReset().mockResolvedValue([]);
+      isOnFreePlan.mockReset().mockResolvedValue(false);
     });
 
     it("returns an unexpired entitlement and ignores an expired or missing one", async () => {
@@ -107,10 +113,10 @@ describe("trial limits", () => {
       findFirst.mockResolvedValue(entitlement(new Date(Date.now() + 1000)));
       await expect(
         trialCheckIntervalViolation("org", 1, database),
-      ).resolves.toEqual({ minimumMinutes: 5 });
+      ).resolves.toEqual({ minimumMinutes: 5, plan: "trial" });
       await expect(
         trialCheckIntervalViolation("org", "4", database),
-      ).resolves.toEqual({ minimumMinutes: 5 });
+      ).resolves.toEqual({ minimumMinutes: 5, plan: "trial" });
     });
 
     it("lets an organization that has subscribed keep one-minute checks while its trial row lingers", async () => {
@@ -118,7 +124,14 @@ describe("trial limits", () => {
       orgRows.mockResolvedValue([{ polarCustomerId: "cus", subscriptionPlan: "plus", subscriptionStatus: "active", subscriptionEndsAt: null }]);
       await expect(trialCheckIntervalViolation("org", 1, database)).resolves.toBeNull();
       orgRows.mockResolvedValue([{ polarCustomerId: null, subscriptionPlan: null, subscriptionStatus: "none", subscriptionEndsAt: null }]);
-      await expect(trialCheckIntervalViolation("org", 1, database)).resolves.toEqual({ minimumMinutes: 5 });
+      await expect(trialCheckIntervalViolation("org", 1, database)).resolves.toEqual({ minimumMinutes: 5, plan: "trial" });
+    });
+
+    it("rejects a check interval shorter than the Free plan allows", async () => {
+      findFirst.mockResolvedValue(undefined);
+      isOnFreePlan.mockResolvedValue(true);
+      await expect(trialCheckIntervalViolation("org", 1, database)).resolves.toEqual({ minimumMinutes: 5, plan: "free" });
+      await expect(trialCheckIntervalViolation("org", 5, database)).resolves.toBeNull();
     });
 
     it("allows the minimum interval and anything longer", async () => {

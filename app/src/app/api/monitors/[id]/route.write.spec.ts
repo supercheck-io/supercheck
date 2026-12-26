@@ -36,6 +36,7 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: jest.fn().mockResolvedValue(null),
   monitorResumeBlockedResponse: jest.fn().mockResolvedValue(null),
+  freeMonitorErrorResponse: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
 // The SQL merge of worker keys is covered in monitor-write.spec.ts and monitor-service.db.spec.ts; here the written config is inspected as an object.
