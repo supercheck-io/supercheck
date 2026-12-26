@@ -14,7 +14,7 @@ import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
-import { loadRotation } from "./load-rotation";
+import { loadRotation, scheduleTarget } from "./load-rotation";
 import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
@@ -75,15 +75,14 @@ async function lockIfNeeded(tx: Tx, runId: string) {
 
 type Target = { userId?: string | null; channelId?: string; scheduleId?: string; reachable: boolean };
 
-async function resolveTarget(tx: Tx, run: Run, step: EscalationStep, now: Date): Promise<Target> {
+async function resolveTarget(tx: Tx, run: Run, step: EscalationStep, position: number, now: Date): Promise<Target> {
   // A disabled or deleted channel fails when it is sent, which moves the page on.
   if (step.targetType === "channel") return { channelId: step.targetId, reachable: true };
-  let userId: string | null = step.targetId;
+  const userId = step.targetId;
   if (step.targetType === "schedule") {
-    const rotation = await loadRotation(run, step.targetId, now, tx);
-    userId = rotation && (onCallAt(rotation, now)?.userId ?? null);
     // Whoever the schedule names can be paged: it passes over people who lost access.
-    return { userId, scheduleId: rotation ? step.targetId : undefined, reachable: Boolean(userId) };
+    const { found, userId } = await scheduleTarget(run, step, position, now, tx);
+    return { userId, scheduleId: found ? step.targetId : undefined, reachable: Boolean(userId) };
   }
   const person = await pageablePerson(run.organizationId, run.projectId, userId, tx);
   return { userId, reachable: Boolean(person) };
@@ -145,9 +144,12 @@ async function takeStep(skip: string[]): Promise<boolean> {
       return true;
     }
     const last = due.steps.length * (due.repeatCount + 1);
+    let noBackup = false;
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
+      // With no next person, a repeat would page the same one again at once.
+      if (noBackup && position % due.steps.length === 0) break;
       const step = due.steps[position % due.steps.length]!;
-      const target = await resolveTarget(tx, due, step, now);
+      const target = await resolveTarget(tx, due, step, position, now);
       const userId = await existing(tx, "user", target.userId);
       const channelId = await existing(tx, "notification_providers", target.channelId);
       const reachable = target.reachable && Boolean(userId ?? channelId);
@@ -160,7 +162,10 @@ async function takeStep(skip: string[]): Promise<boolean> {
         );
         await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % due.steps.length) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
       }
-      if (!reachable) continue;
+      if (!reachable) {
+        noBackup ||= Boolean(step.next);
+        continue;
+      }
       await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: sql`now() + make_interval(mins => ${step.waitMinutes})` }).where(eq(onCallRuns.id, due.id));
       return true;
     }

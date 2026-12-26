@@ -73,7 +73,7 @@ afterAll(async () => {
   }
 });
 
-type Step = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
+type Step = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number; next?: true };
 const user = (id: string, waitMinutes = 5): Step => ({ targetType: "user", targetId: id, waitMinutes });
 
 async function policy(steps: Step[], repeatCount = 0, targetProject = project) {
@@ -300,6 +300,109 @@ describe("escalation", () => {
     await incident();
     await onCallTick();
     expect(sentTo()).toEqual(["sam", "priya"]);
+  });
+
+  describe("the next person in turn", () => {
+    /** A weekly rotation whose first member had their first turn `weeks` weeks ago, and a policy that pages whoever is on call, then the next person. */
+    async function rotation(memberIds: string[], { weeks = 0, repeats = 0, extra = [] as Step[] } = {}) {
+      const id = randomUUID();
+      const anchor = new Date(Date.now() - weeks * 7 * 86_400_000).toISOString().slice(0, 10);
+      await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${id}, ${org}, ${id}, 'UTC', 'weekly', '00:00', ${anchor}, now() + interval '1 day')`;
+      for (const [position, userId] of memberIds.entries()) await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${id}, ${userId}, ${position})`;
+      const onCall: Step = { targetType: "schedule", targetId: id, waitMinutes: 5 };
+      await policy([onCall, { ...onCall, next: true }, ...extra], repeats);
+      return id;
+    }
+    const cover = (scheduleId: string, userId: string) => client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${scheduleId}, ${userId}, now() - interval '1 hour', now() + interval '1 hour')`;
+    const steps = async (count: number) => {
+      for (let i = 0; i < count; i += 1) { await waitOver(); await onCallTick(); }
+    };
+
+    it.each([[0, "sam", "priya"], [1, "priya", "you"], [2, "you", "sam"], [3, "sam", "priya"]])("is paged in week %i of the rotation, then the admins", async (weeks, first, second) => {
+      await rotation([people.sam, people.priya, people.you], { weeks });
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      expect(await log(id)).toEqual([`page:0:${first}:sent`, `page:1:${second}:sent`, "fallback:2:you:sent"]);
+    });
+
+    it("follows the person covering, who is paged first and only once", async () => {
+      const id = await rotation([people.sam, people.priya, people.you]);
+      await cover(id, people.priya);
+      const covered = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(covered)).toEqual(["page:0:priya:sent", "page:1:you:sent"]);
+    });
+
+    it("is the next in turn when someone outside the rotation covers", async () => {
+      await cover(await rotation([people.sam, people.you]), people.priya);
+      const id = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:priya:sent", "page:1:you:sent"]);
+    });
+
+    it.each([[0], [2]])("with one person goes to the admins at once instead of paging them again (%i repeats)", async (repeats) => {
+      await rotation([people.sam], { repeats });
+      const id = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "fallback:" + 2 * (repeats + 1) + ":you:sent"]);
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    it("still takes the steps after it when there is no next person", async () => {
+      await rotation([people.sam], { extra: [user(people.priya)] });
+      const id = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "page:2:priya:sent"]);
+    });
+
+    it("passes over a next person who lost access, and goes to the admins when nobody else is left", async () => {
+      await rotation([people.sam, people.priya, people.you]);
+      await client`UPDATE "user" SET banned = true WHERE id = ${people.priya}`;
+      const id = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:you:sent"]);
+
+      await client`DELETE FROM notification_policies`;
+      await rotation([people.sam, people.priya]);
+      const two = await incident();
+      await onCallTick();
+      await waitOver();
+      await onCallTick();
+      expect(await log(two)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "fallback:2:you:sent"]);
+    });
+
+    it("never pages the same person twice in a row when the turn changes between the steps", async () => {
+      const id = await rotation([people.sam, people.priya, people.you]);
+      const during = await incident();
+      await onCallTick();
+      await client`UPDATE on_call_schedules SET anchor_date = anchor_date - 7 WHERE id = ${id}`;
+      await steps(1);
+      expect(await log(during)).toEqual(["page:0:sam:sent", "page:1:priya:sent"]);
+    });
+
+    it("skips the person someone passed the page to", async () => {
+      await rotation([people.sam, people.priya, people.you]);
+      const id = await incident();
+      await onCallTick();
+      await passRun({ organizationId: org, projectId: project, userId: people.sam }, id, people.priya);
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:0:priya:sent", "page:1:you:sent"]);
+    });
+
+    it("starts over with whoever is on call when the steps repeat", async () => {
+      await rotation([people.sam, people.priya], { repeats: 1 });
+      const id = await incident();
+      await onCallTick();
+      await steps(3);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:priya:sent", "page:2:sam:sent", "page:3:priya:sent"]);
+    });
   });
 
   it("keeps the steps it started with when the policy is deleted", async () => {

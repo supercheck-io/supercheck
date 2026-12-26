@@ -1,10 +1,10 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNotNull, lt, ne } from "drizzle-orm";
 
-import { onCallOverrides, onCallScheduleMembers, onCallSchedules } from "@/db/schema";
+import { onCallDeliveries, onCallOverrides, onCallScheduleMembers, onCallSchedules, type EscalationStep, type onCallRuns } from "@/db/schema";
 import { db } from "@/utils/db";
 
 import { pageablePeople, type ProjectScope } from "./people";
-import type { Rotation } from "./rotation";
+import { onCallAt, pagingOrder, type Rotation } from "./rotation";
 
 /** Longer than any shift, so cover that ended during the current one still says when it really began. */
 const PAST_COVER_MS = 8 * 86_400_000;
@@ -48,4 +48,21 @@ export async function loadRotation(
     overrides,
     unavailable: new Set(everyone.filter((id) => !pageable.has(id))),
   };
+}
+
+/** Who a schedule step of a run pages at `at`: whoever is on call or, for a `next` step, the first in turn whom this round of steps has not paged yet. */
+export async function scheduleTarget(
+  run: Pick<typeof onCallRuns.$inferSelect, "id" | "organizationId" | "projectId" | "steps">,
+  step: EscalationStep,
+  position: number,
+  at: Date,
+  executor: Pick<typeof db, "select"> = db,
+): Promise<{ found: boolean; userId: string | null }> {
+  const rotation = await loadRotation(run, step.targetId, at, executor);
+  if (!rotation) return { found: false, userId: null };
+  if (!step.next) return { found: true, userId: onCallAt(rotation, at)?.userId ?? null };
+  const paged = await executor.select({ userId: onCallDeliveries.userId }).from(onCallDeliveries)
+    .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.kind, "page"), isNotNull(onCallDeliveries.userId), ne(onCallDeliveries.status, "nobody"),
+      gte(onCallDeliveries.position, position - (position % run.steps.length)), lt(onCallDeliveries.position, position)));
+  return { found: true, userId: pagingOrder(rotation, at).find((id) => !paged.some((row) => row.userId === id)) ?? null };
 }

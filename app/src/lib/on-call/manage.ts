@@ -23,7 +23,7 @@ import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-i
 import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
-import { loadRotation } from "./load-rotation";
+import { loadRotation, scheduleTarget } from "./load-rotation";
 import { otherIncidents } from "./page-group";
 import { onCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
@@ -734,12 +734,13 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
   if (run.status === "paging") {
-    const upcoming = run.position < run.steps.length * (run.repeatCount + 1) ? run.steps[run.position % run.steps.length]! : null;
+    let upcoming = run.position < run.steps.length * (run.repeatCount + 1) ? run.steps[run.position % run.steps.length]! : null;
     let target: string | null = null;
     if (upcoming?.targetType === "schedule") {
-      const rotation = await loadRotation(run, upcoming.targetId, run.nextStepAt);
-      const userId = rotation && onCallAt(rotation, run.nextStepAt)?.userId;
+      const { userId } = await scheduleTarget(run, upcoming, run.position, run.nextStepAt);
       target = userId ? ((await names([userId])).get(userId) ?? null) : null;
+      // No next person and no step after it: the admins are paged then.
+      if (upcoming.next && !userId && (run.position + 1) % run.steps.length === 0) upcoming = null;
     } else if (upcoming?.targetType === "user") {
       target = (await names([upcoming.targetId])).get(upcoming.targetId) ?? null;
     } else if (upcoming) {

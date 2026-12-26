@@ -23,7 +23,11 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).defaultN
 
 export type OnCallRotation = "daily" | "weekly";
 /** One step: page the target, then wait this long for someone to acknowledge before the next step. */
-export type EscalationStep = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
+export type EscalationStep = {
+  targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number;
+  /** Schedule only: page the next person in turn who was not paged since the first step, not whoever is on call. */
+  next?: true;
+};
 export type OnCallRunStatus = "paging" | "acknowledged" | "resolved" | "exhausted" | "stopped";
 export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "removed" | "test";
 /** `push` goes to every phone the person is signed in on, next to the email. */
