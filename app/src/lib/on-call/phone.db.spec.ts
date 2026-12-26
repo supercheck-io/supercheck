@@ -57,6 +57,7 @@ jest.mock("./page-group", () => {
 
 import type { PushMessage } from "@/lib/mobile/push-client";
 import { incidentPaging, pageLog, passTo, sendTestPage, type OnCallActor } from "@/lib/on-call/manage";
+import { getMobileOnCall } from "@/lib/mobile/on-call";
 import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
 
 import { onCallDeliveries } from "@/db/schema";
@@ -596,6 +597,7 @@ describe("one outage pages a person once", () => {
     mockAfterClaim = () => new Promise<void>((resolve) => { wake.push(resolve); });
     const slow = onCallTick();
     await until(() => mockAfterClaim === undefined);
+    await sleep(200);
     await tickAfter(8);
     expect(titles(rings())).toEqual(["Died"]);
     for (const go of wake) go();
@@ -659,6 +661,116 @@ describe("one outage pages a person once", () => {
     await acknowledge(second);
     await tickAfter(31);
     expect(quiet().filter((message) => message.title === "Second").at(-1)).toMatchObject({ body: "You have it", tag: old });
+  });
+
+  it("sends a page that was passed away and back after its claim only once", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const id = await incident({ title: "Back" });
+    mockAfterClaim = async () => {
+      expect(await passTo(you, id, people.sam)).toMatchObject({ ok: true });
+      expect(await passTo({ ...you, userId: people.sam }, id, people.you)).toMatchObject({ ok: true });
+    };
+    await onCallTick();
+    await tickAfter(1);
+    expect(titles(rings())).toEqual(["Back"]);
+  });
+
+  it("sounds for an incident that opens again within the two minutes", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    await incident({ title: "First" });
+    const second = await incident({ title: "Second" });
+    await onCallTick();
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${second}`;
+    await tickAfter(31);
+    expect(titles(rings())).toEqual(["First, and 1 more", "Second"]);
+  });
+
+  it("does not lose the group's ring when the app dies while it sends a page that came just before it", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    await incident({ title: "Second" });
+    await pass(46);
+    let wake: (() => void) | undefined;
+    let done = false;
+    mockAfterClaim = () => new Promise<void>((resolve) => { wake = resolve; });
+    const dead = onCallTick().then(() => { done = true; });
+    await until(() => done || mockAfterClaim === undefined);
+    mockAfterClaim = undefined;
+    // The other senders of that tick end first, or the next tick finds none free.
+    await sleep(200);
+    await tickAfter(21);
+    expect(rings()).toHaveLength(2);
+    wake?.();
+    await dead;
+  });
+
+  it("sounds for a joined page whose severity was raised after its claim", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    await incident({ title: "First", severity: "sev2" });
+    await onCallTick();
+    const second = await incident({ title: "Second", severity: "sev2" });
+    await tickAfter(5);
+    mockAfterClaim = () => client`UPDATE sre_incidents SET severity = 'sev1' WHERE id = ${second}`;
+    await tickAfter(26);
+    expect(titles(rings())).toEqual(["First", "Second, and 1 more"]);
+    expect(quiet()).toEqual([]);
+    // Still one notification, and one ring a minute.
+    await tickAfter(51);
+    expect(titles(rings())).toEqual(["First", "Second, and 1 more", "Second, and 1 more"]);
+    expect(new Set(rings().map((message) => message.tag)).size).toBe(1);
+  });
+
+  it("does not stay quiet for an incident that maintenance holds now, nor shows it", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    await incident({ title: "Second" });
+    await tickAfter(5);
+    await cover(first);
+    await tickAfter(26);
+    expect(titles(pushed())).toEqual(["First", "Second"]);
+    expect(quiet()).toEqual([]);
+  });
+
+  it("does not list incidents that went together only by another method", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const ids = [];
+    for (const title of ["One", "Two", "Three"]) ids.push(await incident({ title }));
+    await onCallTick();
+    const alone = (id: string, method: string) => client`UPDATE on_call_deliveries d SET joined_id = NULL FROM on_call_runs r WHERE r.id = d.run_id AND r.incident_id = ${id} AND d.method = ${method}`;
+    await alone(ids[1]!, "push");
+    await alone(ids[2]!, "email");
+    const result = await incidentPaging(you, ids[1]!);
+    expect(result.ok && result.paging!.others!.map((row) => row.title)).toEqual(["One"]);
+  });
+
+  it("acknowledges only the outage that was on screen, not one that opened since", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const one = await incident({ title: "One" });
+    const two = await incident({ title: "Two" });
+    await onCallTick();
+    const result = await incidentPaging(you, one);
+    const [other] = result.ok ? result.paging!.others! : [];
+    expect((await getMobileOnCall(people.you)).waiting.find((row) => row.id === two)?.runId).toBe(other!.runId);
+    const actor = { organizationId: org, projectId: project, userId: people.you };
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${two}`;
+    expect(await acknowledgeIncident(actor, two, other!.runId)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await client`SELECT 1 FROM sre_incidents WHERE id = ${two} AND acknowledged_at IS NULL`).toHaveLength(1);
+    await onCallTick();
+    const now = await incidentPaging(you, two);
+    expect(now.ok).toBe(true);
+    const [{ id: current }] = await client`SELECT id FROM on_call_runs WHERE incident_id = ${two} ORDER BY opened_at DESC LIMIT 1` as unknown as [{ id: string }];
+    expect(await acknowledgeIncident(actor, two, current)).toMatchObject({ ok: true, changed: true });
+    // Acknowledged by someone else meanwhile: nothing to do, whatever was on screen.
+    expect(await acknowledgeIncident(actor, two, other!.runId)).toMatchObject({ ok: true, changed: false });
   });
 
   it("sends the first email at once and the later ones as one list, without the acknowledged ones", async () => {
