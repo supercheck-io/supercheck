@@ -674,6 +674,53 @@ describe("On-call on the phone", () => {
     expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
   });
 
+  it.each([
+    [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident."],
+    [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project."],
+    [{ reason: "opened_before_policy", policy: { name: "Production" } }, "Nobody was paged. It opened before the policy Production covered it."],
+    [{ reason: "severity_lowered" }, "Nobody was paged. Someone lowered its severity first."],
+    [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days."],
+  ])("says why nobody was paged: %j", async (notPaged, text) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging: null, notPaged } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("says why nobody was paged once the incident is acknowledged or resolved too", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "acknowledged" } } });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText("Nobody was paged. The incident was acknowledged first.")).toBeTruthy();
+    await view.unmount();
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ status: "resolved", displayStatus: "resolved", resolvedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "resolved" } } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Nobody was paged. The incident was resolved first.")).toBeTruthy();
+  });
+
+  it("says why the first page waits or reached nobody, and nothing for a reason it does not know", async () => {
+    const held: Paging = { status: "paging", position: 0, pagedNow: null, next: { at: iso(new Date(Date.now() + 60_000)), type: "user", name: "Sam" } };
+    const see = async (paging: Paging | null, notPaged: object | undefined) => {
+      serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging, notPaged }, "/api/on-call/people": { people: [] } });
+      return show(<IncidentScreen />);
+    };
+    let view = await see(held, { reason: "maintenance" });
+    expect(await screen.findByText("Nobody has been paged yet. Paging waits until the maintenance ends.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Someone else" })).toBeTruthy();
+    await view.unmount();
+    view = await see(held, { reason: "checks_off" });
+    expect(await screen.findByText("Nobody has been paged yet. Paging waits while every check behind this incident is paused or deleted.")).toBeTruthy();
+    await view.unmount();
+    view = await see({ ...held, status: "exhausted", next: null }, { reason: "nobody_reachable", policy: { name: "Production" } });
+    expect(await screen.findByText("No step of Production reached anyone.")).toBeTruthy();
+    await view.unmount();
+    view = await see(held, { reason: "from_the_future" });
+    expect(await screen.findByText("Alerting the person on call now.")).toBeTruthy();
+    await view.unmount();
+    await see(null, { reason: "from_the_future" });
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
+    expect(screen.queryByText(/paged/)).toBeNull();
+  });
+
   it("names the schedule and time when signing out while on call", async () => {
     const data = scheduleData();
     const endsAt = data.mine[0]!.endsAt!;

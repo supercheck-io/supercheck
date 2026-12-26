@@ -8,7 +8,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Added
 
-- **On-call commands.** Manage shared organization schedules, cover, project escalation policies and paging with `supercheck on-call` and `supercheck incident paging/escalate/pass`. Projects can inherit the organization’s default severities. Config deploys and teardown preserve shared schedules.
+- **On-call commands.** Manage shared organization schedules, cover, project escalation policies and paging with `supercheck on-call` and `supercheck incident paging/escalate/pass`. Projects can inherit the organization’s default severities. Config deploys and teardown preserve shared schedules. `incident paging` also says why nobody was paged.
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
 - **More fields in `monitor update`.** `--port` and `--protocol` change a port check, and `--test-id` links a synthetic monitor to another test.
 - **Service names in `maintenance`.** `--service` takes a service name or ID in `maintenance create`, `update` and `list`.

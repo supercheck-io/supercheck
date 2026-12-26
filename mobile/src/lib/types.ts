@@ -159,4 +159,6 @@ export type Paging = {
   pagedNow: { person: Person | null; channel: { name: string } | null } | null;
   next: { at: string; type: "schedule" | "user" | "channel" | "admins"; name: string | null } | null;
 };
+/** Why nobody was paged. A newer server may send a reason this app does not know. */
+export type NotPaged = { reason: string; severity?: string; policy?: { name: string } | null };
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

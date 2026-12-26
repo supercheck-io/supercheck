@@ -332,6 +332,8 @@ export type SreIncidentDetail = {
     canUseLiveConnectors: boolean;
     /** May publish an incident note to the linked status page incident. */
     canPostToStatusPage?: boolean;
+    /** May change the escalation policies. */
+    canConfigureOnCall?: boolean;
   };
   capabilities: {
     investigationEnabled: boolean;
@@ -1247,6 +1249,7 @@ export async function getSreIncidentDetails(
           canInvestigate,
           canUseLiveConnectors,
           canPostToStatusPage,
+          canConfigureOnCall: checkPermissionWithContext("sre_incident", "configure", { userId, organizationId, orgPendingDeletion, project }),
         },
         capabilities: {
           investigationEnabled: isSreInvestigationAgentEnabled(),

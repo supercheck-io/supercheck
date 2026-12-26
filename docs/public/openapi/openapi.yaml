@@ -12943,8 +12943,11 @@ paths:
       operationId: getSreIncidentPaging
       summary: Show who is being paged for an incident
       description: Shows who is being paged now, who is next and when, and every page
-        so far. `paging` is null when nobody was paged for the incident. Needs
-        permission to view incidents.
+        so far. `paging` is null when paging never started. `notPaged` says why
+        nobody was paged, or why the first page waits; it is null when someone
+        was paged, when a page is about to go out, when the reason is not known,
+        and in organizations that do not use on-call. Needs permission to view
+        incidents.
       tags:
         - AI SRE
       parameters:
@@ -12956,7 +12959,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Paging state, or null
+          description: Paging state, and why nobody was paged
           content:
             application/json:
               schema:
@@ -12968,9 +12971,14 @@ paths:
                     anyOf:
                       - $ref: "#/components/schemas/OnCallPaging"
                       - type: "null"
+                  notPaged:
+                    anyOf:
+                      - $ref: "#/components/schemas/OnCallNotPaged"
+                      - type: "null"
                 required:
                   - success
                   - paging
+                  - notPaged
         "400":
           description: Invalid ID
         "401":
@@ -18548,6 +18556,57 @@ components:
         - person
         - channel
         - incident
+    OnCallNotPaged:
+      type: object
+      description: Why nobody was paged for an incident.
+      properties:
+        reason:
+          type: string
+          enum:
+            - no_policy
+            - opened_before_policy
+            - severity_not_paged
+            - acknowledged
+            - resolved
+            - severity_lowered
+            - too_old
+            - nobody_reachable
+            - maintenance
+            - checks_off
+          description: "`no_policy`: no escalation policy covers the incident.
+            `opened_before_policy`: it opened before the policy covered it.
+            `severity_not_paged`: the project does not page for its severity.
+            `acknowledged`, `resolved`, `severity_lowered`: this happened before
+            anyone was paged. `too_old`: it has been open for more than 2 days.
+            `nobody_reachable`: no step reached anyone. `maintenance`,
+            `checks_off`: the first page waits until maintenance ends, or while
+            every check behind the incident is paused or deleted. More reasons
+            may be added."
+        severity:
+          type: string
+          enum:
+            - sev1
+            - sev2
+            - sev3
+            - sev4
+          description: With `severity_not_paged`.
+        policy:
+          anyOf:
+            - type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+              required:
+                - id
+                - name
+            - type: "null"
+          description: With `opened_before_policy` and `nobody_reachable`. Null when it
+            was deleted since.
+      required:
+        - reason
     OnCallPaging:
       type: object
       properties:

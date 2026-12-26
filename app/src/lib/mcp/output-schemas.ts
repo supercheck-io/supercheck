@@ -52,7 +52,7 @@ export const MCP_OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   list_notification_channels: list("channels"),
   get_incident_policy: out({ policy: record }),
   get_on_call: out({ schedules: z.array(row), policies: z.array(row), severities: z.array(z.string()), people: z.array(row) }),
-  get_incident_paging: out({ paging: record.nullable() }),
+  get_incident_paging: out({ paging: record.nullable(), notPaged: record.nullable() }),
   escalate_incident: out({ escalated: z.boolean() }),
   pass_incident_page: out({ passed: z.boolean() }),
   add_on_call_cover: one("schedule"),

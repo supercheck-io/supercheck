@@ -21,7 +21,7 @@ jest.mock("@/lib/rbac/middleware", () => {
 });
 
 import { onCallTick, stopOnCallTimer } from "./engine";
-import { whoIsPagedFor, type OnCallActor } from "./manage";
+import { incidentPaging, whoIsPagedFor, type OnCallActor } from "./manage";
 import { whoIsPaged } from "./who-is-paged";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -80,7 +80,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "escalation_policies"]) await client.unsafe(`DELETE FROM ${table}`);
+  for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "sre_alert_events", "maintenance_windows", "monitors", "notification_policies", "escalation_policies"]) await client.unsafe(`DELETE FROM ${table}`);
   await client`UPDATE organization SET deletion_requested_at = NULL, on_call_page_severities = '{sev1,sev2}'`;
   await client`UPDATE projects SET status = 'active'`;
   await client`UPDATE sre_services SET escalation_policy_since = NULL`;
@@ -165,5 +165,132 @@ describe("for the app", () => {
     for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", projectId: otherProject }]) {
       expect(await whoIsPagedFor(actor(), query)).toMatchObject({ ok: false, code: "invalid" });
     }
+  });
+});
+
+describe("why nobody was paged", () => {
+  const actor = (role = "project_viewer", projectId = project, organizationId = org): OnCallActor => ({ userId: sam, organizationId, orgPendingDeletion: false, project: { id: projectId, userRole: role } });
+  type Opened = { severity?: string; ago?: string; service?: string };
+  async function open({ severity = "sev2", ago = "10 minutes", service: serviceId }: Opened = {}) {
+    const id = randomUUID();
+    await client`INSERT INTO sre_incidents (id, incident_number, organization_id, project_id, title, severity, status, primary_service_id, created_at)
+      VALUES (${id}, ${++number}, ${org}, ${project}, 't', ${severity}, 'triggered', ${serviceId ?? null}, now() - ${ago}::interval)`;
+    return id;
+  }
+  /** What happens to the incident, that long after it opened. */
+  const acknowledge = (after: string) => (id: string) => client`UPDATE sre_incidents SET acknowledged_at = created_at + ${after}::interval WHERE id = ${id}`;
+  const resolve = (after: string) => (id: string) => client`UPDATE sre_incidents SET status = 'resolved', resolved_at = created_at + ${after}::interval WHERE id = ${id}`;
+  const lower = (after: string) => (id: string) => client`UPDATE sre_incidents SET severity = 'sev2', renotify_stopped_at = created_at + ${after}::interval WHERE id = ${id}`;
+  const watched = async (severities?: string[]) => forProject(await policy("Production", [["user", sam]]), severities ?? null);
+  const why = async (id: string) => {
+    const result = await incidentPaging(actor(), id);
+    if (!result.ok) throw new Error(result.error);
+    return result;
+  };
+  const tick = async () => { await onCallTick(); await onCallTick(); };
+  const runs = async (id: string) => (await client`SELECT 1 FROM on_call_runs WHERE incident_id = ${id}`).length;
+
+  type Reason = [string, () => Promise<unknown>, Opened, ((id: string) => Promise<unknown>) | null, object];
+  const reasons: Reason[] = [
+    ["no policy covers it", async () => forService(await policy("Service", [["user", sam]])), {}, null, { reason: "no_policy" }],
+    ["the only policy was never switched on", async () => { await watched(); await client`UPDATE notification_policies SET escalation_policy_since = NULL`; }, {}, null, { reason: "no_policy" }],
+    ["it opened before the policy", watched, { ago: "2 hours" }, null, { reason: "opened_before_policy", policy: { id: expect.any(String), name: "Production" } }],
+    ["its severity is not paged", watched, { severity: "sev3" }, null, { reason: "severity_not_paged", severity: "sev3" }],
+    ["it was acknowledged before the first page", watched, {}, acknowledge("5 seconds"), { reason: "acknowledged" }],
+    ["it was resolved before the first page", watched, {}, resolve("5 seconds"), { reason: "resolved" }],
+    ["it was acknowledged and then resolved", watched, {}, async (id) => { await acknowledge("5 seconds")(id); await resolve("5 minutes")(id); }, { reason: "acknowledged" }],
+    ["its severity was lowered before the first page", watched, { severity: "sev1" }, lower("5 seconds"), { reason: "severity_lowered" }],
+    ["it is too old", async () => { await watched(); await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '9 days'`; }, { ago: "3 days" }, null, { reason: "too_old" }],
+    // Acknowledged long after a page would have gone out: that is not why.
+    ["no policy covers it, acknowledged later", async () => forService(await policy("Service", [["user", sam]])), {}, acknowledge("5 minutes"), { reason: "no_policy" }],
+    ["its severity is not paged, resolved later", watched, { severity: "sev3" }, resolve("5 minutes"), { reason: "severity_not_paged", severity: "sev3" }],
+    ["the settings changed after it was acknowledged", async () => watched(["sev2", "sev3"]), { severity: "sev3" }, acknowledge("5 minutes"), { reason: "acknowledged" }],
+    ["the settings changed after it was acknowledged at once", async () => watched(["sev1"]), {}, acknowledge("5 seconds"), { reason: "acknowledged" }],
+  ];
+
+  it.each(reasons)("says so when %s", async (_, arrange, opened, then, expected) => {
+    await arrange();
+    const id = await open(opened);
+    await then?.(id);
+    await tick();
+    expect(await runs(id)).toBe(0);
+    expect(await why(id)).toEqual({ ok: true, paging: null, notPaged: expected });
+  });
+
+  it("says nothing in an organization that does not use on-call", async () => {
+    const id = await open();
+    await client`UPDATE sre_incidents SET organization_id = ${otherOrg}, project_id = ${foreignProject} WHERE id = ${id}`;
+    expect(await incidentPaging(actor("org_admin", foreignProject, otherOrg), id)).toEqual({ ok: true, paging: null, notPaged: null });
+  });
+
+  it("says nothing while the page is about to go out, and once it did", async () => {
+    await watched();
+    const id = await open();
+    expect(await why(id)).toEqual({ ok: true, paging: null, notPaged: null });
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: { status: "paging", position: 1 }, notPaged: null });
+    await acknowledge("9 minutes")(id);
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: { status: "acknowledged" }, notPaged: null });
+    // Old pages are deleted: that nothing is left of them does not mean nobody was paged.
+    await client`DELETE FROM on_call_deliveries`;
+    expect(await why(id)).toMatchObject({ paging: { pages: [] }, notPaged: null });
+  });
+
+  it("counts from when the incident was reopened", async () => {
+    await watched();
+    const id = await open({ ago: "2 hours" });
+    await client`UPDATE sre_incidents SET reopened_at = now() - interval '10 minutes', acknowledged_at = now() - interval '9 minutes 50 seconds' WHERE id = ${id}`;
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: null, notPaged: { reason: "acknowledged" } });
+  });
+
+  it("says that no step reached anyone, but not when one did", async () => {
+    await forProject(await policy("Production", [["user", left], ["channel", off]]));
+    const id = await open();
+    await tick();
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: { status: "exhausted" }, notPaged: { reason: "nobody_reachable", policy: { name: "Production" } } });
+    await client`DELETE FROM escalation_policies`;
+    expect(await why(id)).toMatchObject({ notPaged: { reason: "nobody_reachable", policy: null } });
+    // The first page is deleted by now, so what became of it is not known.
+    await client`DELETE FROM on_call_deliveries WHERE position = 0`;
+    expect(await why(id)).toMatchObject({ notPaged: null });
+    await client`UPDATE on_call_deliveries SET position = 0, status = 'sent' WHERE kind = 'page'`;
+    expect(await why(id)).toMatchObject({ notPaged: null });
+  });
+
+  async function failingMonitor(id: string) {
+    const alert = randomUUID();
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
+    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${alert}, ${org}, ${project}, 'monitor', ${monitor}, 'sev2', 'a', 'firing', ${alert}, ${alert}, now())`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${alert}, 'trigger')`;
+  }
+
+  it.each([
+    ["maintenance", () => client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+      VALUES (${randomUUID()}, ${org}, ${project}, 'w', 'project', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`],
+    ["checks_off", () => client`UPDATE monitors SET enabled = false`],
+  ])("says that the page waits: %s", async (reason, hold) => {
+    await watched();
+    const id = await open();
+    await failingMonitor(id);
+    await hold();
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: { status: "paging", position: 0, pages: [] }, notPaged: { reason } });
+    await acknowledge("9 minutes")(id);
+    expect(await why(id)).toMatchObject({ paging: { status: "paging" }, notPaged: { reason: "acknowledged" } });
+    await tick();
+    expect(await why(id)).toMatchObject({ paging: { status: "acknowledged" }, notPaged: { reason: "acknowledged" } });
+    // Someone passed it on during the hold, and that page is deleted by now.
+    await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, actor_type, event_data) VALUES (${randomUUID()}, ${id}, 'notification', 'user', '{"kind":"on_call","state":"passed"}'::jsonb)`;
+    expect(await why(id)).toMatchObject({ notPaged: null });
+  });
+
+  it("tells nothing to someone who may not see incidents, or from another project or organization", async () => {
+    const id = await open();
+    expect(await incidentPaging(actor("nobody"), id)).toEqual({ ok: false, code: "forbidden", error: expect.any(String) });
+    expect(await incidentPaging(actor("project_viewer", otherProject), id)).toEqual({ ok: false, code: "not_found", error: expect.any(String) });
+    expect(await incidentPaging(actor("org_admin", project, otherOrg), id)).toEqual({ ok: false, code: "not_found", error: expect.any(String) });
   });
 });

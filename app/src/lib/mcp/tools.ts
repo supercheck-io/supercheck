@@ -525,10 +525,10 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     if (!people.ok) throw new McpToolFailure(people.code, people.error);
     return redactedJson({ schedules: schedules.schedules, policies: policies.policies, severities: policies.severities, people: people.people });
   });
-  tool("get_incident_paging", "Get who is being paged for an incident, who is next and when, and every page so far. paging is null when nobody was paged. Sent means the message left Supercheck, not that someone saw it." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
+  tool("get_incident_paging", "Get who is being paged for an incident, who is next and when, and every page so far. When nobody was paged, notPaged.reason says why: no_policy, opened_before_policy, severity_not_paged, acknowledged, resolved, severity_lowered (each came before a page), too_old, nobody_reachable, or while the page waits, maintenance or checks_off. Both null: nobody was paged yet or the reason is not known. Sent means the message left Supercheck, not that someone saw it." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
     const result = await incidentPaging(onCallActor, id);
     if (!result.ok) throw new McpToolFailure(result.code, result.error);
-    return redactedJson({ paging: result.paging });
+    return redactedJson({ paging: result.paging, notPaged: result.notPaged });
   });
   tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Omit state for every window; filter by state (active, scheduled, past) only when asked, or by a monitor or a service it covers." + UNTRUSTED, "monitor",
     { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().guid().optional(), serviceId: z.string().guid().optional() },

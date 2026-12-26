@@ -5,20 +5,22 @@ import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, List, Row, Txt } from "@/components/ui";
 import { errorText } from "@/lib/api";
-import { pagingText } from "@/lib/on-call";
+import { notPagedText, pagingText } from "@/lib/on-call";
 import { useOnCallPeople, usePaging, usePassPage, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import { useNow } from "@/lib/use-now";
 
-/** Who is being alerted for this incident and who is next, with a way to pass it on. Shown until someone acknowledges. */
-export function PagingCard({ id, userId, canUpdate }: { id: string; userId: string | undefined; canUpdate: boolean }) {
+/** Who is being alerted for this incident and who is next, with a way to pass it on, until someone acknowledges. When nobody was paged it says why, also afterwards. */
+export function PagingCard({ id, userId, canUpdate, needsSomeone }: { id: string; userId: string | undefined; canUpdate: boolean; needsSomeone: boolean }) {
   const colors = useColors();
   const toast = useToast();
   const now = useNow();
-  const paging = usePaging(id, true).data?.paging;
+  const { paging, notPaged } = usePaging(id, needsSomeone).data ?? {};
   const pass = usePassPage(id);
   const [choosing, setChoosing] = useState(false);
-  const text = paging && pagingText(paging, userId, now);
+  const why = notPaged ? notPagedText(notPaged) : "";
+  if (why && !(paging && needsSomeone)) return <Txt color="mutedText">{why}</Txt>;
+  const text = paging && needsSomeone && (why || pagingText(paging, userId, now));
   if (!paging || !text) return null;
   const { next, pagedNow, position } = paging;
   const live = paging.status === "paging";

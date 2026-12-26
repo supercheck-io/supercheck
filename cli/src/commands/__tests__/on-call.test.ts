@@ -183,6 +183,19 @@ describe('on-call CLI', () => {
     await expect(incidentCommand.parseAsync(['node', 'incident', 'escalate', id(9)])).rejects.toThrow('Nobody is being paged')
   })
 
+  it('says why nobody was paged, when the server knows', async () => {
+    const paging = async (data: object) => {
+      mockGet.mockResolvedValue({ data })
+      await incidentCommand.parseAsync(['node', 'incident', 'paging', id(9)])
+      return mockOutputDetail.mock.lastCall?.[0]
+    }
+    const notPaged = { reason: 'severity_not_paged', severity: 'sev3' }
+    expect(await paging({ paging: null, notPaged })).toEqual({ status: 'not_paged', pages: [], notPaged })
+    expect(await paging({ paging: null, notPaged: null })).toEqual({ status: 'not_paged', pages: [] })
+    expect(await paging({ paging: { status: 'paging', position: 2 } })).toEqual({ status: 'paging', position: 2 })
+    expect(await paging({ paging: { status: 'paging', position: 0 }, notPaged: { reason: 'maintenance' } })).toEqual({ status: 'paging', position: 0, notPaged: { reason: 'maintenance' } })
+  })
+
   it('strips terminal control sequences from people names in the test-page message', async () => {
     mockPost.mockResolvedValueOnce({ data: { people: [{ id: id(2), name: 'Sam\x1b[31m\x1b]52;c;ZGF0YQ==\x07' }] } })
     await run('policy', 'test', id(6))

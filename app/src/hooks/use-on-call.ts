@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import type { CalendarShiftView, IncidentPaging, OnCallSettings, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
 import { PROJECT_HEADER } from "@/lib/project-header";
-import type { WhoIsPaged } from "@/lib/on-call/who-is-paged";
+import type { NotPaged, WhoIsPaged } from "@/lib/on-call/who-is-paged";
 import type { SreSeverity } from "@/lib/sre/alert-severity";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
@@ -53,8 +53,17 @@ export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallS
 export const useOnCallSettings = () => useOnCallQuery<OnCallSettings>("/api/on-call/settings");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Array<Person & { inProject: boolean; emailOnly?: boolean }> }>("/api/on-call/people", { enabled, refetchInterval: false });
-export const useIncidentPaging = (incidentId: string, options: { enabled: boolean; live: boolean }) =>
-  useOnCallQuery<{ paging: Paging | null }>(`/api/sre/incidents/${incidentId}/paging`, { enabled: options.enabled, refetchInterval: options.live ? 10_000 : false });
+export function useIncidentPaging(incidentId: string, live: boolean) {
+  const query = useOnCallQuery<{ paging: Paging | null; notPaged?: NotPaged | null }>(`/api/sre/incidents/${incidentId}/paging`, { refetchInterval: live ? 10_000 : false });
+  const { refetch } = query;
+  const wasLive = useRef(live);
+  useEffect(() => {
+    // Someone just took the incident: read once more, since that may be why nobody was paged.
+    if (wasLive.current && !live) void refetch();
+    wasLive.current = live;
+  }, [live, refetch]);
+  return query;
+}
 
 /** Who an incident of this severity would page first. Off without a severity. Refused when another project was opened since: its answer would name the wrong person. */
 export function useWhoIsPaged(severity: SreSeverity | undefined, source: { monitorId?: string; jobId?: string }) {

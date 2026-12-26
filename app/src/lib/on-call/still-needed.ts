@@ -38,6 +38,9 @@ export const policyInUseAt = (time: SQL) => sql`(ep.id IS NOT NULL AND CASE WHEN
 /** The project's own severities, or else the organization's default, whichever policy is used. */
 export const severityPages = (severity: SQL) => sql`(${severity} = ANY(coalesce(np.page_severities, o.on_call_page_severities)))`;
 
+/** Young enough to start paging. */
+export const newEnough = sql`(${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})`;
+
 /** FROM and WHERE for every incident that should page and has no run in this open period. */
 export const incidentsToPage = sql`
     FROM sre_incidents i
@@ -48,5 +51,5 @@ export const incidentsToPage = sql`
       AND ${notInPendingOrganization(sql`o.id`)}
       AND ${policyInUseAt(openedAt)}
       AND ${severityPages(sql`i.severity`)}
-      AND (${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})
+      AND ${newEnough}
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;

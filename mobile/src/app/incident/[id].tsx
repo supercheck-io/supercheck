@@ -88,7 +88,7 @@ export default function IncidentScreen() {
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
-          {open && !incident.acknowledgedAt ? <PagingCard id={id} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
+          <PagingCard id={id} userId={me.data?.user.id} canUpdate={can.updateIncidents} needsSomeone={open && !incident.acknowledgedAt} />
 
           {incident.rootCause || incident.suggestedFix ? (
             <View style={[styles.copilot, { borderColor: colors.border }]}>

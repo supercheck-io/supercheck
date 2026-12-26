@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey 
 import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
-  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, OnCall, Page, PageStatus, Paging,
+  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, Page, PageStatus, Paging,
   Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity,
 } from "@/lib/types";
 
@@ -190,14 +190,14 @@ export const useResolve = (id: string) =>
 export const usePaging = (id: string, live: boolean) => {
   const { projectId } = useProject();
   return useQuery({
-    queryKey: ["project", projectId, "incident", id, "paging"],
+    queryKey: ["project", projectId, "incident", id, "paging", live],
     // Without on-call in this organization the server does not know the address.
-    queryFn: ({ signal }) => api<{ paging: Paging | null }>(incidentPath(id, "paging"), { projectId, signal }).catch((error: unknown) => {
+    queryFn: ({ signal }) => api<{ paging: Paging | null; notPaged?: NotPaged | null }>(incidentPath(id, "paging"), { projectId, signal }).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) return { paging: null };
       throw error;
     }),
-    enabled: Boolean(projectId) && live,
-    refetchInterval: 15_000,
+    enabled: Boolean(projectId),
+    refetchInterval: live ? 15_000 : false,
   });
 };
 /** Asks the next person now, or someone in particular. `position` stops a second tap from skipping a person. */

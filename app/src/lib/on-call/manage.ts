@@ -27,7 +27,7 @@ import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson 
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { watchShifts } from "./shift-changes";
-import { whoIsPaged, type WhoIsPaged } from "./who-is-paged";
+import { whoIsPaged, whyNotPaged, type NotPaged, type WhoIsPaged } from "./who-is-paged";
 
 export type { OnCallActor };
 
@@ -715,8 +715,8 @@ export type IncidentPaging = {
   pages: PageView[];
 };
 
-/** The incident's newest page run; `paging` is null when nobody was ever paged for it. */
-export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null }>> {
+/** The incident's newest page run; `paging` is null when there is none. `notPaged` says why nobody was paged, when that is known. */
+export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null; notPaged: NotPaged | null }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const [run] = await db.select().from(onCallRuns)
@@ -724,7 +724,8 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const [incident] = await db.select({ openedAt: sql<Date>`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})`.mapWith(sreIncidents.createdAt) }).from(sreIncidents)
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
   if (!incident) return fail("not_found", "Incident not found");
-  if (!run) return { ok: true, paging: null };
+  const notPaged = await whyNotPaged(incidentId, run);
+  if (!run) return { ok: true, paging: null, notPaged };
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100);
   let next: IncidentPaging["next"] = null;
   if (run.status === "paging") {
@@ -745,7 +746,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
-  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list } };
+  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list }, notPaged };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";

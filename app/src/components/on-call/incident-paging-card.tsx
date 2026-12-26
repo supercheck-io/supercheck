@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
 
 import { inMinutes, personName } from "@/components/on-call/format";
@@ -13,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useIncidentPaging, useOnCallPeople, useOnCallSave, type Paging } from "@/hooks/use-on-call";
 import { formatTimestamp } from "@/lib/date-utils";
 import { NAV } from "@/lib/nav-areas";
+import type { NotPaged } from "@/lib/on-call/who-is-paged";
 import { useSession } from "@/utils/auth-client";
 
 const SHOWN = 5;
@@ -28,22 +30,67 @@ export function pagingText(paging: Paging, now: number, currentUserId?: string):
   return `${current} ${who} ${inMinutes(next.at, now)}.`;
 }
 
-/** Who is being paged for this incident, who is next, and the pages so far. Nothing without the beta or before the first page. */
-export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
+/** Why nobody was paged, and what to change so that the next incident does page. */
+function notPagedText(why: NotPaged): { text: string; fix?: string } {
+  switch (why.reason) {
+    case "no_policy": return { text: "No escalation policy covers this incident.", fix: "Set up a policy" };
+    case "opened_before_policy": return { text: `It opened before the policy ${why.policy.name} covered it.` };
+    case "severity_not_paged": return { text: `${why.severity.toUpperCase()} incidents don't page anyone in this project.`, fix: "Change severities" };
+    case "nobody_reachable": return { text: `No step of ${why.policy?.name ?? "the policy"} reached anyone.`, fix: why.policy ? "Edit the policy" : undefined };
+    case "acknowledged": return { text: "The incident was acknowledged first." };
+    case "resolved": return { text: "The incident was resolved first." };
+    case "severity_lowered": return { text: "Someone lowered its severity first." };
+    case "too_old": return { text: "Paging doesn't start for an incident that has been open for more than 2 days." };
+    case "maintenance": return { text: "Paging waits until the maintenance ends." };
+    case "checks_off": return { text: "Paging waits while every check behind this incident is paused or deleted." };
+    // A newer server.
+    default: return { text: "" };
+  }
+}
+
+/** Held: the page still comes, unless someone takes the incident first. */
+const waiting = ({ reason }: NotPaged) => reason === "maintenance" || reason === "checks_off";
+
+function NotPagedLine({ why, canConfigure }: { why: NotPaged; canConfigure: boolean }) {
+  const { text, fix } = notPagedText(why);
+  // The project admins may have been told after every step failed.
+  const lead = !waiting(why) && why.reason !== "nobody_reachable";
+  return (
+    <p className="break-words text-sm text-muted-foreground" data-testid="not-paged">
+      {lead && <span className="font-medium text-foreground">Nobody was paged. </span>}
+      {text}
+      {fix && canConfigure && <> <Link href="/on-call?tab=policies" className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{fix}</Link></>}
+    </p>
+  );
+}
+
+/** Who is being paged for this incident, who is next, and the pages so far, or why nobody was paged. */
+export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate, canConfigure = false }: {
   incidentId: string;
   /** Open and not acknowledged. The incident says so, not the run: the run ends up to 15 seconds later. */
   needsSomeone: boolean;
   canUpdate: boolean;
+  /** May change the escalation policies. */
+  canConfigure?: boolean;
 }) {
   const currentUserId = useSession().data?.user?.id;
-  const { data } = useIncidentPaging(incidentId, { enabled: true, live: needsSomeone });
+  const { data } = useIncidentPaging(incidentId, needsSomeone);
   const paging = data?.paging;
+  const notPaged = data?.notPaged;
   const live = needsSomeone && paging?.status === "paging";
   const people = useOnCallPeople(Boolean(live && canUpdate));
   const { save, pending } = useOnCallSave();
   const now = useNow(15_000);
   const [all, setAll] = useState(false);
-  if (!paging) return null;
+  if (!paging && !notPaged) return null;
+  if (!paging) {
+    return (
+      <Card className={PANEL_CARD} data-testid="incident-paging">
+        <CardHeader className={PANEL_HEADER}><SectionTitle as="h2" icon={NAV.onCall.icon} tone={NAV.onCall.tone}>Paging</SectionTitle></CardHeader>
+        <CardContent className={PANEL_CONTENT}><NotPagedLine why={notPaged!} canConfigure={canConfigure} /></CardContent>
+      </Card>
+    );
+  }
 
   const path = `/api/sre/incidents/${incidentId}/paging`;
   // Oldest first, like the story it tells.
@@ -84,6 +131,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
       </CardHeader>
       <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
         <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : "Paging has stopped."}</p>
+        {notPaged && (needsSomeone || !waiting(notPaged)) && <NotPagedLine why={notPaged} canConfigure={canConfigure} />}
         {pages.length > 0 && (
           <ol className="space-y-1.5 text-sm">
             {(all ? pages : pages.slice(-SHOWN)).map((page) => (
