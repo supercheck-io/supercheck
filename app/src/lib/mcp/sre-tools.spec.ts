@@ -761,9 +761,9 @@ describe("on-call tools", () => {
     expect(onCall.passTo).toHaveBeenCalledWith(actor, id, uid);
   });
 
-  it("reports a refusal, for example while the beta is off, and redacts names", async () => {
-    onCall.escalateNow.mockResolvedValueOnce({ ok: false, code: "not_found", error: "On-call is not switched on" });
-    await expect(tools().get("escalate_incident")!.run({ id, position: 1 })).rejects.toMatchObject({ code: "not_found" });
+  it("reports a refusal and redacts names", async () => {
+    onCall.escalateNow.mockResolvedValueOnce({ ok: false, code: "conflict", error: "Nobody is being paged for this incident any more" });
+    await expect(tools().get("escalate_incident")!.run({ id, position: 1 })).rejects.toMatchObject({ code: "conflict" });
     onCall.addCover.mockResolvedValueOnce({ ok: true, schedule: { id, name: "hb_0123456789abcdef0123456789abcdef", next: { startsAt: new Date(0) } } });
     await expect(tools().get("add_on_call_cover")!.run({ scheduleId: id, userId: uid, startsAt: "2099-01-01T00:00:00Z", endsAt: "2099-01-02T00:00:00Z" }))
       .resolves.toEqual({ schedule: { id, name: "[REDACTED_KEY]", next: { startsAt: "1970-01-01T00:00:00.000Z" } } });

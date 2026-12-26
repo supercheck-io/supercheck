@@ -7,9 +7,11 @@ jest.mock("@/app/api/sre/_auth", () => ({
   requireSreApiPermissions: (...args: unknown[]) => mockAuth(...args),
   requireSreSameOriginRequest: (request: Request) => (request.headers.get("origin") === "https://evil.example" ? new Response(null, { status: 403 }) : null),
 }));
-jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: jest.fn() }));
+jest.mock("@/lib/deletion/org-state", () => ({
+  permissionDeniedResponse: jest.fn(async (_org: string, message: string) => NextResponse.json({ error: message }, { status: 403 })),
+}));
 jest.mock("@/lib/on-call/manage", () => Object.fromEntries(
-  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
+  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
 ));
 
 import * as manage from "@/lib/on-call/manage";
@@ -21,6 +23,7 @@ import { DELETE as uncover } from "./schedules/[id]/covers/[coverId]/route";
 import { GET as calendar } from "./schedules/[id]/calendar/route";
 import { PATCH } from "./schedules/[id]/route";
 import { GET, POST } from "./schedules/route";
+import { PUT as saveDefaultSettings } from "./settings/default/route";
 
 const ID = "01A00000-0000-7000-8000-000000000001";
 const params = (values: Record<string, string>) => ({ params: Promise.resolve(values) });
@@ -63,4 +66,18 @@ it("moves a page on, passes it to a person, and refuses anything else", async ()
   await moveOn(request("POST", { action: "pass", userId: "u2" }), params({ id: ID }));
   expect(manage.passTo).toHaveBeenCalledWith(context, ID.toLowerCase(), "u2");
   expect((await moveOn(request("POST", { action: "escalate" }), params({ id: ID }))).status).toBe(400);
+});
+
+it("saves the default severities, refuses cross-origin requests and passes a 403 through", async () => {
+  expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }), params({}))).status).toBe(200);
+  expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "configure" }]);
+  expect(manage.saveDefaultSettings).toHaveBeenCalledWith(context, { severities: ["sev1"] });
+  expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }, undefined, { origin: "https://evil.example" }), params({}))).status).toBe(403);
+  expect(manage.saveDefaultSettings).toHaveBeenCalledTimes(1);
+  mockAuth.mockResolvedValue({ success: false, response: NextResponse.json({ error: "forbidden" }, { status: 403 }) });
+  expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }), params({}))).status).toBe(403);
+  expect(manage.saveDefaultSettings).toHaveBeenCalledTimes(1);
+  mockAuth.mockResolvedValue({ success: true, context });
+  jest.mocked(manage.saveDefaultSettings).mockResolvedValueOnce({ ok: false, code: "forbidden", error: "Only organization owners and admins can change on-call schedules and the default severities" });
+  expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }), params({}))).status).toBe(403);
 });

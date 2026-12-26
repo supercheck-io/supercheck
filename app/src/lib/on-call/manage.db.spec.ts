@@ -30,8 +30,8 @@ import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-servi
 
 import { onCallTick } from "./engine";
 import {
-  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
-  removeCover, saveSettings, scheduleCalendar, sendTestPage, updatePolicy, updateSchedule, type OnCallActor,
+  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
+  removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -43,11 +43,14 @@ let client: ReturnType<typeof postgres>;
 const org = randomUUID();
 const project = randomUUID();
 const otherProject = randomUUID();
+const otherOrg = randomUUID();
+const foreignProject = randomUUID();
 const people = { you: randomUUID(), sam: randomUUID(), viewer: randomUUID() };
+const stranger = randomUUID();
 const service = randomUUID();
 const chat = randomUUID();
 const pager = randomUUID();
-const actor = (role = "project_admin", projectId = project): OnCallActor => ({ userId: people.you, organizationId: org, orgPendingDeletion: false, project: { id: projectId, userRole: role } });
+const actor = (role = "org_admin", projectId: string = project, organizationId: string = org, userId: string = people.you): OnCallActor => ({ userId, organizationId, orgPendingDeletion: false, project: { id: projectId, userRole: role } });
 const weekly = { name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, memberIds: [people.you, people.sam] };
 const toUser = (id: string, waitMinutes = 5) => ({ targetType: "user", targetId: id, waitMinutes });
 
@@ -69,14 +72,19 @@ beforeAll(async () => {
   });
   client = postgres(url.toString(), { max: 10, onnotice: () => {} });
   mockDatabase = drizzle(client);
-  await client`INSERT INTO organization (id, name, slug, created_at, on_call_enabled_at) VALUES (${org}, 'o', ${org}, now(), now() - interval '1 day')`;
+  await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+  await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${otherOrg}, 'other', ${otherOrg}, now())`;
   for (const id of [project, otherProject]) await client`INSERT INTO projects (id, organization_id, name) VALUES (${id}, ${org}, ${id})`;
+  await client`INSERT INTO projects (id, organization_id, name) VALUES (${foreignProject}, ${otherOrg}, ${foreignProject})`;
   for (const [name, id] of Object.entries(people)) {
     await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${id}, ${name}, ${`${name}@example.test`}, true, now(), now())`;
     const role = name === "viewer" ? "project_viewer" : "project_editor";
     await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${id}, ${role}, now())`;
     await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${id}, ${role}, now())`;
   }
+  await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherProject}, ${people.you}, 'project_editor', now())`;
+  await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${stranger}, 'stranger', 'stranger@example.test', true, now(), now())`;
+  await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherOrg}, ${stranger}, 'org_admin', now())`;
   await client`INSERT INTO sre_services (id, organization_id, project_id, name) VALUES (${service}, ${org}, ${project}, 'api')`;
   await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES
     (${chat}, ${org}, ${project}, 'ops', 'slack', '{}'::jsonb, true), (${pager}, ${org}, ${project}, 'pd', 'webhook', '{"preset":"pagerduty"}'::jsonb, true)`;
@@ -84,7 +92,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   mockSubscribed.mockReset().mockResolvedValue(undefined);
   mockTestLimit.mockReset().mockResolvedValue(mockAllow);
-  await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 day'`;
+  await client`UPDATE organization SET on_call_page_severities = '{sev1,sev2}'`;
   for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules"]) await client.unsafe(`DELETE FROM ${table}`);
 });
 afterAll(async () => {
@@ -112,10 +120,11 @@ describe("schedules", () => {
 
   it("adds and removes cover, by an editor too", async () => {
     const { schedule } = ok(await createSchedule(actor(), weekly));
+    ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
     const cover = { userId: people.sam, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() };
     const covered = ok(await addCover(actor("project_editor"), schedule.id, cover)).schedule;
     expect(covered.onCallNow).toMatchObject({ person: { name: "sam" }, cover: true });
-    expect(await removeCover(actor("project_editor", otherProject), schedule.id, covered.covers[0]!.id)).toMatchObject({ code: "not_found" });
+    expect(await removeCover(actor("project_editor", otherProject), schedule.id, covered.covers[0]!.id)).toMatchObject({ code: "forbidden" });
     expect(ok(await removeCover(actor("project_editor"), schedule.id, covered.covers[0]!.id)).schedule.onCallNow).toMatchObject({ person: { name: "you" } });
     expect(await addCover(actor(), schedule.id, { ...cover, endsAt: cover.startsAt })).toMatchObject({ code: "invalid" });
   });
@@ -154,7 +163,7 @@ describe("schedules", () => {
 
   it("refuses a second schedule with the same name", async () => {
     ok(await createSchedule(actor(), weekly));
-    expect(await createSchedule(actor(), weekly)).toMatchObject({ code: "conflict", error: "This project already has a schedule with that name" });
+    expect(await createSchedule(actor(), weekly)).toMatchObject({ code: "conflict", error: "A schedule with that name already exists" });
   });
 
   it("cannot be deleted while a policy uses it", async () => {
@@ -167,19 +176,11 @@ describe("schedules", () => {
 });
 
 describe("who may do what", () => {
-  it("lets a viewer read, an editor not configure, and nobody reach another project", async () => {
+  it("lets a viewer read, an editor not configure, and a viewer not add cover", async () => {
     const { schedule } = ok(await createSchedule(actor(), weekly));
     expect(ok(await listSchedules(actor("project_viewer"))).schedules).toHaveLength(1);
     expect(await createSchedule(actor("project_editor"), { ...weekly, name: "x" })).toMatchObject({ code: "forbidden" });
     expect(await addCover(actor("project_viewer"), schedule.id, { userId: people.sam, startsAt: new Date(), endsAt: new Date(Date.now() + 1000_000) })).toMatchObject({ code: "forbidden" });
-    for (const attempt of [getSchedule, deleteSchedule]) expect(await attempt(actor("project_admin", otherProject), schedule.id)).toMatchObject({ code: "not_found" });
-    expect(await updateSchedule(actor("project_admin", otherProject), schedule.id, { name: "x" })).toMatchObject({ code: "not_found" });
-  });
-
-  it("does nothing while the beta is off", async () => {
-    await client`UPDATE organization SET on_call_enabled_at = NULL`;
-    expect(await listSchedules(actor())).toMatchObject({ code: "not_found" });
-    expect(await createSchedule(actor(), weekly)).toMatchObject({ code: "not_found" });
   });
 
   it("needs a plan to add, not to delete", async () => {
@@ -189,6 +190,115 @@ describe("who may do what", () => {
     ok(await deleteSchedule(actor(), schedule.id));
   });
 });
+
+describe("organization schedules", () => {
+  it("only lets organization owners and admins create, update and delete schedules and save default severities", async () => {
+    const { schedule } = ok(await createSchedule(actor("org_admin"), weekly));
+    const { schedule: owned } = ok(await createSchedule(actor("org_owner"), { ...weekly, name: "Owned" }));
+    for (const role of ["project_admin", "project_editor"]) {
+      expect(await createSchedule(actor(role), { ...weekly, name: `by ${role}` })).toMatchObject({ code: "forbidden" });
+      expect(await updateSchedule(actor(role), schedule.id, { name: "x" })).toMatchObject({ code: "forbidden" });
+      expect(await deleteSchedule(actor(role), schedule.id)).toMatchObject({ code: "forbidden" });
+      expect(await saveDefaultSettings(actor(role), { severities: ["sev1"] })).toMatchObject({ code: "forbidden" });
+    }
+    expect(ok(await updateSchedule(actor("org_admin"), schedule.id, { name: "Renamed" })).schedule.name).toBe("Renamed");
+    expect(ok(await updateSchedule(actor("org_owner"), owned.id, { name: "Owned renamed" })).schedule.name).toBe("Owned renamed");
+    ok(await saveDefaultSettings(actor("org_admin"), { severities: ["sev1"] }));
+    ok(await saveDefaultSettings(actor("org_owner"), { severities: ["sev2"] }));
+    ok(await deleteSchedule(actor("org_admin"), schedule.id));
+    ok(await deleteSchedule(actor("org_owner"), owned.id));
+  });
+
+  it("shows a schedule to a second project with each user and whom that project skips", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    ok(await createPolicyIn(project, { name: "P1", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    ok(await createPolicyIn(otherProject, { name: "P2", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    const seen = ok(await getSchedule(actor("org_admin", otherProject), schedule.id)).schedule;
+    expect(seen.usedBy).toHaveLength(2);
+    expect(seen.usedBy.find((use) => use.id === project)).toMatchObject({ id: project, name: project, skipped: [] });
+    expect(seen.usedBy.find((use) => use.id === otherProject)).toMatchObject({
+      id: otherProject, name: otherProject, skipped: [{ id: people.sam, name: "sam" }],
+    });
+  });
+
+  it("refuses to delete a schedule while a policy of another project uses it, naming that project", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    const { policy } = ok(await createPolicyIn(otherProject, { name: "P2", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    expect(await deleteSchedule(actor(), schedule.id)).toMatchObject({ code: "conflict", error: expect.stringContaining(otherProject) });
+    ok(await deletePolicy(actor("org_admin", otherProject), policy.id));
+    ok(await deleteSchedule(actor(), schedule.id));
+  });
+
+  it("lets an editor add cover only on a schedule their project uses", async () => {
+    const { schedule: used } = ok(await createSchedule(actor(), { ...weekly, name: "Used" }));
+    const { schedule: unused } = ok(await createSchedule(actor(), { ...weekly, name: "Unused" }));
+    ok(await createPolicyIn(project, { name: "Uses", steps: [{ targetType: "schedule", targetId: used.id, waitMinutes: 5 }] }));
+    const cover = { userId: people.sam, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() };
+    expect(await addCover(actor("project_editor"), unused.id, cover)).toMatchObject({ code: "forbidden" });
+    expect(ok(await addCover(actor("project_editor"), used.id, cover)).schedule.onCallNow).toMatchObject({ person: { name: "sam" }, cover: true });
+    expect(await addCover(actor("project_editor", otherProject), used.id, cover)).toMatchObject({ code: "forbidden" });
+  });
+
+  it("never reaches people or schedules of another organization", async () => {
+    const foreign = ok(await createSchedule(actor("org_admin", foreignProject, otherOrg, stranger), { ...weekly, name: "Foreign", memberIds: [stranger] })).schedule;
+    expect(await createSchedule(actor(), { ...weekly, name: "With stranger", memberIds: [stranger] })).toMatchObject({ code: "invalid" });
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    expect(await updateSchedule(actor(), schedule.id, { memberIds: [people.you, stranger] })).toMatchObject({ code: "invalid" });
+    const cover = { userId: stranger, startsAt: new Date(Date.now() - 1000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() };
+    expect(await addCover(actor(), schedule.id, cover)).toMatchObject({ code: "invalid" });
+    for (const attempt of [getSchedule, deleteSchedule]) expect(await attempt(actor(), foreign.id)).toMatchObject({ code: "not_found" });
+    expect(await updateSchedule(actor(), foreign.id, { name: "x" })).toMatchObject({ code: "not_found" });
+    expect(await addCover(actor(), foreign.id, { ...cover, userId: people.sam })).toMatchObject({ code: "not_found" });
+    expect(await createPolicyIn(project, { name: "Foreign step", steps: [{ targetType: "schedule", targetId: foreign.id, waitMinutes: 5 }] }))
+      .toMatchObject({ code: "invalid", error: "A schedule was not found in this organization" });
+  });
+
+  it("reports and resets project paged severities against the organization default", async () => {
+    expect(ok(await getSettings(actor()))).toEqual({ ok: true, severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true });
+    ok(await saveDefaultSettings(actor(), { severities: ["sev3", "sev1"] }));
+    expect(ok(await getSettings(actor("project_admin")))).toEqual({ ok: true, severities: ["sev1", "sev3"], defaultSeverities: ["sev1", "sev3"], usesDefault: true });
+    expect(ok(await saveSettings(actor("project_admin"), { severities: ["sev2"] })))
+      .toEqual({ ok: true, severities: ["sev2"], defaultSeverities: ["sev1", "sev3"], usesDefault: false });
+    expect(ok(await saveSettings(actor("project_admin"), { severities: null })))
+      .toEqual({ ok: true, severities: ["sev1", "sev3"], defaultSeverities: ["sev1", "sev3"], usesDefault: true });
+    const [row] = await client`SELECT page_severities FROM notification_policies WHERE project_id = ${project}`;
+    expect(row!.page_severities).toBeNull();
+    expect(ok(await getSettings(actor("project_admin")))).toEqual({ ok: true, severities: ["sev1", "sev3"], defaultSeverities: ["sev1", "sev3"], usesDefault: true });
+  });
+
+  it("refuses a schedule name already used from another project", async () => {
+    ok(await createSchedule(actor("org_admin", project), { ...weekly, name: "Shared" }));
+    expect(await createSchedule(actor("org_admin", otherProject), { ...weekly, name: "Shared" }))
+      .toMatchObject({ code: "conflict", error: "A schedule with that name already exists" });
+  });
+
+  it("shows a shared shift notice in the page log of every project that uses the schedule", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Shared log" }));
+    ok(await createPolicyIn(project, { name: "P1", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    ok(await createPolicyIn(otherProject, { name: "P2", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, method, schedule_id, user_id, status) VALUES (${randomUUID()}, ${org}, ${project}, 'shift', 'email', ${schedule.id}, ${people.you}, 'sent')`;
+    for (const projectId of [project, otherProject]) {
+      expect(ok(await pageLog(actor("org_admin", projectId))).pages)
+        .toContainEqual(expect.objectContaining({ kind: "shift", person: { id: people.you, name: "you" } }));
+    }
+  });
+
+  it("leaves a schedule when a project that uses it is deleted softly or for good", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Survives" }));
+    const doomed = randomUUID();
+    await client`INSERT INTO projects (id, organization_id, name) VALUES (${doomed}, ${org}, ${doomed})`;
+    ok(await createPolicyIn(doomed, { name: "Doomed", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }] }));
+    await client`UPDATE projects SET status = 'deleted' WHERE id = ${doomed}`;
+    expect(ok(await getSchedule(actor(), schedule.id)).schedule.id).toBe(schedule.id);
+    await client`DELETE FROM projects WHERE id = ${doomed}`;
+    expect(ok(await getSchedule(actor(), schedule.id)).schedule.id).toBe(schedule.id);
+  });
+});
+
+// Create a policy in a given project without changing the current actor's project.
+async function createPolicyIn(projectId: string, input: unknown) {
+  return createPolicy(actor("org_admin", projectId), input);
+}
 
 describe("policies", () => {
   it("covers the project and services, and moves a service from one policy to another", async () => {
@@ -300,7 +410,7 @@ describe("calendar", () => {
     const { shifts } = ok(await scheduleCalendar(actor("project_viewer"), schedule.id, { from: day(-25).toISOString(), to: day(30).toISOString() }));
     expect(shifts).toContainEqual(expect.objectContaining({ coverId: cover!.id, person: { id: people.sam, name: "sam" } }));
     expect(shifts.at(-1)!.endsAt.getTime()).toBeGreaterThanOrEqual(day(30).getTime() - 1000);
-    expect(await scheduleCalendar(actor("project_admin", otherProject), schedule.id, { from: day(0), to: day(1) })).toMatchObject({ ok: false, code: "not_found" });
+    expect(await scheduleCalendar(actor("org_admin", foreignProject, otherOrg, stranger), schedule.id, { from: day(0), to: day(1) })).toMatchObject({ ok: false, code: "not_found" });
     ok(await deleteSchedule(actor(), schedule.id));
   });
 
