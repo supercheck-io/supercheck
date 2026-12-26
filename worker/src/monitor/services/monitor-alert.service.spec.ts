@@ -1260,6 +1260,33 @@ describe('MonitorAlertService', () => {
       return { ...ctx, claimRows };
     }
 
+    it('sends the runbook link when a location goes silent and not when it reports again', async () => {
+      const ctx = setup();
+      const site = {
+        ...heartbeat,
+        alertConfig: {
+          ...heartbeat.alertConfig,
+          warnings: { location_stale: true },
+          runbookUrl: 'https://wiki.example.com/fix',
+        },
+      };
+      const key = 'location_stale:apac:1';
+      await ctx.service.sendWarning(site as never, 'location_stale', 'r', key);
+      await ctx.service.sendWarning(
+        site as never,
+        'location_stale',
+        'r',
+        `${key}:recovered`,
+      );
+      expect(
+        ctx.notificationService.sendNotificationToMultipleProviders.mock.calls.map(
+          (call: unknown[]) =>
+            (call[1] as { metadata: { runbookUrl?: string } }).metadata
+              .runbookUrl,
+        ),
+      ).toEqual(['https://wiki.example.com/fix', undefined]);
+    });
+
     it('sends to non-preset channels only, claimed per episode, and never queues triage', async () => {
       const ctx = setup();
       await expect(

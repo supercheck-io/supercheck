@@ -506,7 +506,7 @@ describe("normalizeMonitorAlertConfig runbookUrl", () => {
 
   it("refuses anything but https without credentials", () => {
     for (const bad of ["http://wiki.example.com", "javascript:alert(1)", "https://a:b@wiki.example.com"]) {
-      expect(read({ runbookUrl: bad })).toContain("https://");
+      expect(normalizeMonitorAlertConfig({ runbookUrl: bad }).ok).toBe(false);
     }
   });
 });

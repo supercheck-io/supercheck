@@ -1061,7 +1061,10 @@ export class MonitorAlertService {
         projectName,
         metadata: {
           ...(monitor.target ? { target: notifiedTarget(monitor) } : {}),
-          runbookUrl: alertConfig.runbookUrl,
+          // A location that reports again is good news: nothing to fix.
+          runbookUrl: episodeKey.endsWith(':recovered')
+            ? undefined
+            : alertConfig.runbookUrl,
           type: monitor.type,
           monitorType: monitor.type,
           status: 'warning',
