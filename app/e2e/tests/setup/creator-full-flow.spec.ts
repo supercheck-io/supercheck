@@ -28,6 +28,8 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
   });
 
   test('one form watches a website, shows its check, and the dashboard shows the next steps @critical', async () => {
+    // Room for the minute before a slow check offers Continue.
+    test.setTimeout(180_000);
     // Self-hosted: straight to the form, with no plan step and no question about trial emails.
     await expect(page).toHaveURL(/\/setup/);
     await expect(firstRunForm(page)).toBeVisible({ timeout: 30_000 });
