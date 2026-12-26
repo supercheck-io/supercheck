@@ -60,14 +60,15 @@ const monitorName = (url: string) => {
 };
 const siteConfig = (url: string) => ({ enableSslCheck: url.startsWith("https:") });
 
-type Row = { id: string; type: string; name: string; target?: string };
+type Row = { id: string; type: string; target?: string; createdByUserId?: string | null; isEnabled?: boolean; config?: { emails?: string } | null };
 const asRows = (data: unknown): Row[] => (Array.isArray(data) ? data : ((data as { data?: Row[] }).data ?? []));
 
 async function emailChannel(projectId: string, email: string): Promise<string> {
   const name = `Email – ${email}`.slice(0, 100);
-  // A second try after a failure finds the channel of the first one instead of adding another.
+  // A second try after a failure finds the channel of the first one. Matched by who gets the mail: a name can be edited.
   const list = await call(projectId, "/api/notification-providers");
-  const existing = list.ok ? asRows(list.data).find((row) => row.type === "email" && row.name === name) : undefined;
+  if (!list.ok) throw new FieldError(reason(list, "Could not read the alert channels. Try again."));
+  const existing = asRows(list.data).find((row) => row.type === "email" && row.isEnabled && row.config?.emails?.toLowerCase() === email.toLowerCase());
   if (existing) return existing.id;
   const res = await call(projectId, "/api/notification-providers", "POST", { name, type: "email", config: { name, emails: email } });
   if (!res.ok) throw new FieldError(reason(res, "Could not save this email address. Try again."), res.status === 400 ? "email" : "form");
@@ -93,6 +94,12 @@ async function finishSetup(projectId: string, lockToken: string, setup: SetupRes
   }
 }
 
+async function readSetup(projectId: string): Promise<SetupResponse> {
+  return fetchProjectSetup(projectId).catch(() => {
+    throw new FieldError("Could not read this project. Try again.");
+  });
+}
+
 /**
  * Creates the first monitor, which starts its first check. Everything that can refuse the form is asked before
  * anything is saved. Null when the project already has something in it: someone else finished setup.
@@ -102,6 +109,9 @@ export async function startWatching(opts: {
   url: string;
   email: string;
   lockToken: string;
+  userId: string | undefined;
+  /** Whether this page has asked for the monitor before: the answer to that try can get lost after the monitor was made. */
+  tried: { current: boolean };
   /** Claims the setup lock again; false when someone else holds it now. */
   holdLock: () => Promise<boolean>;
   /** Saves the answer to setup emails, once the form is known to be good. */
@@ -110,23 +120,26 @@ export async function startWatching(opts: {
   const { projectId, url, email } = opts;
   if (!(await opts.holdLock())) throw new FieldError("Someone else is setting up this project now.");
   await checkAddress(projectId, url);
-  const setup = await fetchProjectSetup(projectId).catch(() => {
-    throw new FieldError("Could not read this project. Try again.");
-  });
-  if (!setup.projectEmpty) {
-    // The answer to an earlier try can get lost after the monitor was made.
+  /** The monitor of this person's earlier try. Someone else's is left alone, also when it watches the same address. */
+  const fromEarlierTry = async (current: SetupResponse): Promise<WatchedSite | null> => {
+    if (!opts.tried.current || !opts.userId) return null;
     const list = await call(projectId, "/api/monitors?limit=100");
     if (!list.ok) throw new FieldError(reason(list, "Could not read this project. Try again."));
-    const own = asRows(list.data).find((row) => row.type === "website" && row.target === url);
+    const own = asRows(list.data).find((row) => row.type === "website" && row.target === url && row.createdByUserId === opts.userId);
     if (!own) return null;
-    await finishSetup(projectId, opts.lockToken, setup, { id: own.id, url });
+    await finishSetup(projectId, opts.lockToken, current, { id: own.id, url });
     return { id: own.id, url };
-  }
+  };
+  const setup = await readSetup(projectId);
+  if (!setup.projectEmpty) return fromEarlierTry(setup);
   if (setup.monitorsRemaining === 0) throw new FieldError("Your plan has no room for another monitor. Remove one in another project, or change your plan.");
   await opts.saveChoice();
   const channel = await emailChannel(projectId, email);
   const ssl = siteConfig(url);
+  opts.tried.current = true;
   const res = await call(projectId, "/api/monitors", "POST", {
+    // Refused when someone filled the project since it was read above.
+    onlyInEmptyProject: true,
     name: monitorName(url),
     type: "website",
     target: url,
@@ -146,6 +159,10 @@ export async function startWatching(opts: {
       autoResolveIncident: true,
     },
   });
+  if (res.status === 409) {
+    const now = await readSetup(projectId);
+    if (!now.projectEmpty) return fromEarlierTry(now);
+  }
   if (!res.ok) throw new FieldError(reason(res, "Could not start watching. Try again."));
   void track("check_created", { kind: "monitor" });
   const site = { id: res.data.id as string, url };
@@ -153,23 +170,23 @@ export async function startWatching(opts: {
   return site;
 }
 
+/** Saves a change to the monitor, which starts a check by itself. Returns when it was saved: checks from before that do not count. */
+async function save(projectId: string, site: WatchedSite, change: object, fallback: string): Promise<number> {
+  const res = await call(projectId, `/api/monitors/${site.id}`, "PATCH", change);
+  if (!res.ok) throw new FieldError(reason(res, fallback));
+  return Date.parse(res.data.updatedAt as string);
+}
+
 /** Points the same monitor at another address. */
-export async function changeAddress(projectId: string, site: WatchedSite, url: string): Promise<WatchedSite> {
+export async function changeAddress(projectId: string, site: WatchedSite, url: string): Promise<number> {
   await checkAddress(projectId, url);
-  const res = await call(projectId, `/api/monitors/${site.id}`, "PATCH", {
-    name: monitorName(url),
-    target: url,
-    config: siteConfig(url),
-    alertConfig: { alertOnSslExpiration: siteConfig(url).enableSslCheck },
-  });
-  if (!res.ok) throw new FieldError(reason(res, "Could not change the address. Try again."));
-  return { ...site, url };
+  const ssl = siteConfig(url);
+  return save(projectId, site, { name: monitorName(url), target: url, config: ssl, alertConfig: { alertOnSslExpiration: ssl.enableSslCheck } }, "Could not change the address. Try again.");
 }
 
 /** Counts this answer as working from now on. */
-export async function acceptStatus(projectId: string, site: WatchedSite, code: number): Promise<void> {
-  const res = await call(projectId, `/api/monitors/${site.id}`, "PATCH", { config: { expectedStatusCodes: `200-299,${code}` } });
-  if (!res.ok) throw new FieldError(reason(res, "Could not save this. Try again."));
+export async function acceptStatus(projectId: string, site: WatchedSite, code: number): Promise<number> {
+  return save(projectId, site, { config: { expectedStatusCodes: `200-299,${code}` } }, "Could not save this. Try again.");
 }
 
 /** Starts a check now. Returns the seconds to wait when the monitor was checked a moment ago, else 0. */
@@ -184,14 +201,39 @@ export interface CheckResult {
   id: string;
   /** Results of one check from several locations share this. */
   executionGroupId?: string | null;
+  checkedAt: string;
   isUp: boolean;
   responseTimeMs: number | null;
-  details?: { statusCode?: number; errorMessage?: string; sslCertificate?: { valid?: boolean; validTo?: string } } | null;
+  details?: { statusCode?: number; errorMessage?: string; startedAtMs?: number; sslCertificate?: { valid?: boolean; validTo?: string } } | null;
 }
 
-export async function latestResult(projectId: string, site: WatchedSite): Promise<CheckResult | null> {
-  const res = await call(projectId, `/api/monitors/${site.id}/results?limit=1`);
-  return res.ok ? ((res.data.data as CheckResult[] | undefined)?.[0] ?? null) : null;
+/** Results of one check from several locations count as the same check. */
+const keyOf = (row: CheckResult) => row.executionGroupId ?? row.id;
+
+export interface Checks {
+  /** The newest check that has any result, judged or not. */
+  newest: string | null;
+  /** The last check that all locations together decided, with the result that shows why. */
+  judged: { key: string; startedAt: number; result: CheckResult } | null;
+}
+
+/** Null when they could not be read. */
+export async function readChecks(projectId: string, site: WatchedSite): Promise<Checks | null> {
+  const res = await call(projectId, `/api/monitors/${site.id}`);
+  if (!res.ok) return null;
+  const { status, lastCheckAt, recentResults: rows = [] } = res.data as { status?: string; lastCheckAt?: string | null; recentResults?: CheckResult[] };
+  const newest = rows[0] ? keyOf(rows[0]) : null;
+  // The worker writes the combined verdict to the monitor, stamped with the time of the check it is about.
+  const decided = rows.find((row) => row.checkedAt === lastCheckAt);
+  if (!decided || (status !== "up" && status !== "down")) return { newest, judged: null };
+  const isUp = status === "up";
+  const group = rows.filter((row) => keyOf(row) === keyOf(decided));
+  const agreeing = group.filter((row) => row.isUp === isUp);
+  const shown = agreeing.find((row) => (isUp ? row.responseTimeMs !== null : row.details?.statusCode)) ?? agreeing[0] ?? decided;
+  return {
+    newest,
+    judged: { key: keyOf(decided), startedAt: Math.min(...group.map((row) => row.details?.startedAtMs ?? Date.parse(row.checkedAt))), result: { ...shown, isUp } },
+  };
 }
 
 /** Answers that mean "you may not come in" rather than "this is broken": sign-in, blocked, too many requests. */

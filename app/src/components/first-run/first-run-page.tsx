@@ -192,6 +192,7 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
   const paused = useAccessPaused() !== null;
   const lockToken = useMemo(() => crypto.randomUUID(), []);
   const [site, setSite] = useState<WatchedSite | null>(null);
+  const tried = useRef(false);
   const lock = useSetupLock(projectId, site === null, setup.state.lock, lockToken);
   const check = useFirstCheck(projectId);
   const [changing, setChanging] = useState(false);
@@ -255,10 +256,10 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
           disabled={paused || lock.readOnly || lock.reclaimWaitSeconds > 0}
           onSkip={skip}
           onSubmit={async (values) => {
-            const made = await startWatching({ projectId, ...values, lockToken, holdLock: lock.heartbeat, saveChoice: () => saveChoice(values.setupEmails) });
+            const made = await startWatching({ projectId, ...values, lockToken, userId: session.data?.user?.id, tried, holdLock: lock.heartbeat, saveChoice: () => saveChoice(values.setupEmails) });
             if (!made) return goToDashboard();
             setSite(made);
-            void act(() => check.follow(made, false));
+            void act(() => check.follow(made));
           }}
         />
       </>
@@ -271,10 +272,13 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
         everyMinutes={everyMinutes}
         onSkip={() => setChanging(false)}
         onSubmit={async ({ url }) => {
-          const changed = await changeAddress(projectId, site, url);
+          // The same address again changes nothing on the server, so only then a check is asked for.
+          const same = url === site.url;
+          const next = same ? { start: true } : { since: await changeAddress(projectId, site, url) };
+          const changed = { ...site, url };
           setSite(changed);
           setChanging(false);
-          void act(() => check.follow(changed, true));
+          void act(() => check.follow(changed, next));
         }}
       />
     );
@@ -288,13 +292,12 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
         everyMinutes={everyMinutes}
         busy={busy}
         error={error}
-        onCheckAgain={() => void act(() => check.follow(site, true))}
+        onCheckAgain={() => void act(() => check.follow(site, { start: true }))}
         onContinue={() => setContinued(true)}
         onChangeAddress={() => setChanging(true)}
         onAccept={(code) =>
           void act(async () => {
-            await acceptStatus(projectId, site, code);
-            await check.follow(site, true);
+            await check.follow(site, { since: await acceptStatus(projectId, site, code) });
           })
         }
       />
