@@ -330,6 +330,19 @@ export async function saveScanResult(organizationId: string, projectId: string, 
     });
 }
 
+/** Notes the id of something setup made in draft.created. Bumps updated_at for the same reason as saveSuggestions below. */
+export async function rememberCreated(executor: Pick<typeof db, "update">, organizationId: string, projectId: string, key: string, id: string): Promise<void> {
+  const rows = await executor
+    .update(projectSetupState)
+    .set({
+      draft: sql`jsonb_set(${projectSetupState.draft}, '{created}', coalesce(${projectSetupState.draft}->'created', '{}'::jsonb) || jsonb_build_object(${key}::text, ${id}::text), true)`,
+      updatedAt: sql`clock_timestamp()`,
+    })
+    .where(and(eq(projectSetupState.organizationId, organizationId), eq(projectSetupState.projectId, projectId)))
+    .returning({ id: projectSetupState.id });
+  if (rows.length === 0) throw new Error("This project has no setup to note it in");
+}
+
 export type SetupSuggestion = NonNullable<NonNullable<SetupDraft["tests"]>["suggestions"]>[number];
 
 /**

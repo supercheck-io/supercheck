@@ -6,13 +6,9 @@ import { FirstStepsPanel, firstStepsSummary, useVisibleFirstSteps } from "./firs
 
 const push = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-jest.mock("@/actions/create-component", () => ({ createComponent: jest.fn() }));
-jest.mock("@/actions/create-status-page", () => ({ createStatusPage: jest.fn() }));
-jest.mock("@/actions/get-components", () => ({ getComponents: jest.fn() }));
+jest.mock("@/actions/first-status-page", () => ({ firstStatusPage: jest.fn() }));
 jest.mock("@/actions/publish-status-page", () => ({ publishStatusPage: jest.fn() }));
-const { createComponent } = jest.requireMock("@/actions/create-component") as { createComponent: jest.Mock };
-const { createStatusPage } = jest.requireMock("@/actions/create-status-page") as { createStatusPage: jest.Mock };
-const { getComponents } = jest.requireMock("@/actions/get-components") as { getComponents: jest.Mock };
+const { firstStatusPage } = jest.requireMock("@/actions/first-status-page") as { firstStatusPage: jest.Mock };
 const { publishStatusPage } = jest.requireMock("@/actions/publish-status-page") as { publishStatusPage: jest.Mock };
 
 let steps: FirstSteps;
@@ -56,11 +52,9 @@ beforeEach(() => {
     alert: { done: false, channelId: "c1", address: "priya@harborgoods.example" },
     team: { done: false, used: 1, limit: 5 },
     onCall: { done: false },
-    statusPage: { done: false, draftId: null },
+    statusPage: { done: false },
   };
-  createStatusPage.mockResolvedValue({ success: true, statusPage: { id: "sp1" } });
-  getComponents.mockResolvedValue({ success: true, components: [] });
-  createComponent.mockResolvedValue({ success: true });
+  firstStatusPage.mockResolvedValue({ success: true, id: "sp1", review: false });
   publishStatusPage.mockResolvedValue({ success: true });
 });
 
@@ -104,7 +98,7 @@ describe("the panel", () => {
 
 describe("whether it shows", () => {
   const done = () => {
-    steps = { ...steps, alert: { ...steps.alert!, done: true }, team: { ...steps.team!, done: true }, onCall: { done: true }, statusPage: { done: true, draftId: null } };
+    steps = { ...steps, alert: { ...steps.alert!, done: true }, team: { ...steps.team!, done: true }, onCall: { done: true }, statusPage: { done: true } };
   };
 
   it("is gone for a project without steps, one that finished them before, and after a failed read", async () => {
@@ -167,37 +161,32 @@ describe("the steps", () => {
     expect(within(onCall).getByRole("link", { name: "Set up on-call" })).toHaveAttribute("href", "/on-call");
   });
 
-  it("publishes a page with the first site on it", async () => {
-    renderPanel();
-    const page = await open("Publish a status page");
-    fireEvent.click(within(page).getByRole("button", { name: "Publish" }));
-    await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
-    expect(createStatusPage).toHaveBeenCalledWith({ name: "harborgoods.example status" }, "p1");
-    expect(createComponent).toHaveBeenCalledWith(expect.objectContaining({ statusPageId: "sp1", monitorIds: ["m1"], showcase: true }));
-  });
-
-  it("previews without publishing, and uses the same draft and component again", async () => {
-    steps.statusPage = { done: false, draftId: "sp9" };
-    getComponents.mockResolvedValue({ success: true, components: [{ id: "x", monitorIds: ["m1"] }] });
-    renderPanel();
-    fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Preview" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/status-pages/sp9/public"));
-    for (const action of [createStatusPage, createComponent, publishStatusPage]) expect(action).not.toHaveBeenCalled();
-  });
-
-  it.each([[["m1"], ["m2"]], [["m1"], []], [["m1", "m2"]]])("never publishes a draft that shows more than the site (%j)", async (...linked) => {
-    steps.statusPage = { done: false, draftId: "sp9" };
-    getComponents.mockResolvedValue({ success: true, components: linked.map((monitorIds, i) => ({ id: `c${i}`, monitorIds })) });
+  it("publishes the page the server made for the first site", async () => {
     renderPanel();
     fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Publish" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your draft page shows more than this site.");
+    await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
+    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1");
+  });
+
+  it("previews without publishing", async () => {
+    renderPanel();
+    fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/status-pages/sp1/public"));
+    expect(publishStatusPage).not.toHaveBeenCalled();
+  });
+
+  it("never publishes a draft someone has to look at first", async () => {
+    firstStatusPage.mockResolvedValue({ success: true, id: "sp9", review: true });
+    renderPanel();
+    fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This project already has a draft page.");
     expect(screen.getByRole("link", { name: "Review the page" })).toHaveAttribute("href", "/status-pages/sp9");
-    for (const action of [createStatusPage, createComponent, publishStatusPage]) expect(action).not.toHaveBeenCalled();
+    expect(publishStatusPage).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["the page can't be made", () => createStatusPage.mockResolvedValue({ success: false, message: "Plan limit reached" }), "Plan limit reached"],
-    ["the site can't be added", () => createComponent.mockResolvedValue({ success: false, message: "No access" }), "No access"],
+    ["the page can't be made", () => firstStatusPage.mockResolvedValue({ success: false, message: "Plan limit reached" }), "Plan limit reached"],
+    ["the page can't be published", () => publishStatusPage.mockResolvedValue({ success: false, message: "No access" }), "No access"],
     ["the action throws", () => publishStatusPage.mockRejectedValue(new Error("offline")), "Something went wrong. Try again."],
   ])("says so when %s", async (_name, arrange, message) => {
     arrange();
@@ -211,7 +200,7 @@ describe("the steps", () => {
     const first = renderPanel();
     expect(within(await open("Publish a status page")).getByRole("link", { name: "Create a status page" })).toHaveAttribute("href", "/status-pages");
     first.unmount();
-    steps.statusPage = { done: true, draftId: null };
+    steps.statusPage = { done: true };
     renderPanel();
     expect(await open("Publish a status page")).toHaveTextContent("Your status page is public.");
   });

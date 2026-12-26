@@ -1,5 +1,7 @@
 /** Key in the setup draft's `created` map that holds the monitor made by the first setup form. */
 export const FIRST_MONITOR_KEY = "first-run";
+/** The same for the status page made by the next steps. */
+export const FIRST_STATUS_PAGE_KEY = "first-status-page";
 
 export interface FirstMonitor {
   id: string;
@@ -24,5 +26,5 @@ export interface FirstSteps {
   alert?: { done: boolean; channelId: string | null; address: string | null };
   team?: { done: boolean; used: number; /** null = no limit */ limit: number | null };
   onCall?: { done: boolean };
-  statusPage?: { done: boolean; /** A page that is not published yet, reused instead of adding another. */ draftId: string | null };
+  statusPage?: { done: boolean };
 }

@@ -6,9 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2 } from "lucide-react";
 
-import { createComponent } from "@/actions/create-component";
-import { createStatusPage } from "@/actions/create-status-page";
-import { getComponents } from "@/actions/get-components";
+import { firstStatusPage } from "@/actions/first-status-page";
 import { publishStatusPage } from "@/actions/publish-status-page";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
@@ -17,7 +15,6 @@ import { STATUS_PAGES_QUERY_KEY } from "@/hooks/use-status-pages";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { cn } from "@/lib/utils";
-import { siteHost } from "./first-monitor";
 import { FIRST_STEPS_QUERY_KEY, stepProgress } from "./use-first-steps";
 
 type StepProps<K extends keyof FirstSteps> = { projectId: string; step: NonNullable<FirstSteps[K]>; refresh: () => void };
@@ -146,41 +143,14 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
       </>
     );
   }
-  /** The draft page with the first site on it; a second click or a retry uses the same page. */
-  const draftPage = async (): Promise<{ id: string; onlySite: boolean } | { problem: string }> => {
-    let id = step.draftId;
-    if (!id) {
-      const made = await createStatusPage({ name: `${siteHost(monitor.target)} status` }, projectId);
-      if (!made.success || !made.statusPage) return { problem: made.message ?? "Could not create the status page. Try again." };
-      id = made.statusPage.id;
-      refresh();
-    }
-    const existing = await getComponents(id);
-    if (!existing.success) return { problem: "Could not read the status page. Try again." };
-    if (existing.components.length === 0) {
-      const added = await createComponent({
-        statusPageId: id,
-        name: monitor.name.slice(0, 100),
-        monitorIds: [monitor.id],
-        status: "operational",
-        showcase: true,
-        onlyShowIfDegraded: false,
-        position: 0,
-        aggregationMethod: "worst_case",
-        failureThreshold: 1,
-      });
-      if (!added.success) return { problem: added.message ?? "Could not add your site to the status page. Try again." };
-    }
-    return { id, onlySite: existing.components.every((c) => c.monitorIds.length === 1 && c.monitorIds[0] === monitor.id) };
-  };
   const publish = () =>
     run("publish", async () => {
-      const page = await draftPage();
-      if ("problem" in page) return page.problem;
+      const page = await firstStatusPage(monitor.id, projectId);
+      if (!page.success) return page.message;
       // Someone's own draft must not become public from here.
-      if (!page.onlySite) {
+      if (page.review) {
         setReview(page.id);
-        return "Your draft page shows more than this site. Review it, then publish it there.";
+        return "This project already has a draft page. Review it, then publish it there.";
       }
       const published = await publishStatusPage(page.id);
       if (!published.success) return published.message ?? "Could not publish the page. Try again.";
@@ -189,8 +159,9 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
     });
   const preview = () =>
     run("preview", async () => {
-      const page = await draftPage();
-      if ("problem" in page) return page.problem;
+      const page = await firstStatusPage(monitor.id, projectId);
+      if (!page.success) return page.message;
+      refresh();
       router.push(`/status-pages/${page.id}/public`);
       return null;
     });

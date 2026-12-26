@@ -91,7 +91,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
 
   const [watched, [ticks], seats] = await Promise.all([
     loadMonitor(o, p, firstId),
-    db.execute<{ alert: boolean; on_call: boolean; published: boolean; draft_id: string | null; joined: boolean }>(sql`
+    db.execute<{ alert: boolean; on_call: boolean; published: boolean; joined: boolean }>(sql`
       SELECT
         (EXISTS (SELECT 1 FROM audit_logs a WHERE a.action = 'notification_provider_test_sent' AND a.organization_id = ${o}
            AND a.details->'metadata'->>'projectId' = ${p} AND a.details->>'success' = 'true')
@@ -99,8 +99,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
         EXISTS (SELECT 1 FROM audit_logs a JOIN escalation_policies e ON e.id::text = a.details->>'resourceId'
           WHERE a.action = 'on_call_test_page_sent' AND a.organization_id = ${o} AND e.organization_id = ${o} AND e.project_id = ${p}) AS on_call,
         EXISTS (SELECT 1 FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'published') AS published,
-        (SELECT count(*) > 1 FROM member WHERE organization_id = ${o}) AS joined,
-        (SELECT s.id FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'draft' ORDER BY s.created_at LIMIT 1) AS draft_id`),
+        (SELECT count(*) > 1 FROM member WHERE organization_id = ${o}) AS joined`),
     canInvite
       ? countSeatsInUse(db, o).then(async (used) => {
           const check = await checkTeamMemberLimit(o, used);
@@ -116,6 +115,6 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
     ...(canAlert ? { alert: { done: ticks.alert, ...(await loadAlertChannel(o, p, watched?.providerIds ?? [])) } } : {}),
     ...(seats ? { team: { done: ticks.joined, ...seats } } : {}),
     ...(canPage ? { onCall: { done: ticks.on_call } } : {}),
-    ...(canPublish ? { statusPage: { done: ticks.published, draftId: ticks.draft_id } } : {}),
+    ...(canPublish ? { statusPage: { done: ticks.published } } : {}),
   };
 }
