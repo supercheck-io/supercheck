@@ -611,24 +611,112 @@ describe('K6ExecutionService', () => {
         'Trial load tests are limited to 5 virtual users',
       );
     });
+    const BANNER = '     scenarios: (100.00%) 1 scenario, 20 max VUs\n';
+    const k6Error = (msg: string, hint?: string) =>
+      JSON.stringify({ hint, level: 'error', msg });
     it.each([
-      ['a script that does not load', { exitCode: 107 }, 1],
-      ['a refused configuration', { exitCode: 104 }, 1],
-      ['a test aborted in setup()', { exitCode: 108 }, 1],
+      [
+        'a script that does not load',
+        {
+          exitCode: 107,
+          stdout: k6Error(
+            "could not initialize '/tmp/run.js': Unexpected token }",
+          ),
+        },
+        1,
+      ],
+      [
+        'a script that throws while loading',
+        {
+          exitCode: 107,
+          stdout: k6Error(
+            'Error: x\n\tat file:///run.js:1:7(12)\n',
+            'script exception',
+          ),
+        },
+        1,
+      ],
+      [
+        'a refused configuration',
+        {
+          exitCode: 104,
+          stderr: k6Error(
+            'There were problems with the specified script configuration:\n\t- x',
+          ),
+        },
+        1,
+      ],
+      [
+        'a setup() that throws',
+        {
+          exitCode: 107,
+          stdout: `${BANNER}${k6Error('Error: x\n\tat setup (file:///run.js:1:71(8))\n', 'script exception')}`,
+        },
+        1,
+      ],
       [
         'a teardown() that failed after a load the live stream missed',
         { exitCode: 107, stdout: 'running (00m03.0s), 0/20 VUs, 120 complete' },
         20,
       ],
       [
+        'a failed teardown() whose progress lines were lost',
+        {
+          exitCode: 107,
+          stdout: `${BANNER}${k6Error('Error: x\n\tat teardown (file:///run.js:1:9(3))\n', 'script exception')}`,
+        },
+        undefined,
+      ],
+      [
+        'a failed unnamed teardown() whose progress lines were lost',
+        {
+          exitCode: 107,
+          stdout: `${BANNER}${k6Error('Error: x\n\tat file:///run.js:1:9(3)\n', 'script exception')}`,
+        },
+        undefined,
+      ],
+      [
+        'a script that prints such an error itself',
+        {
+          exitCode: 107,
+          stdout: JSON.stringify({
+            level: 'error',
+            source: 'console',
+            msg: "could not initialize 'x'",
+          }),
+        },
+        undefined,
+      ],
+      ['a script error without output', { exitCode: 107 }, undefined],
+      [
         'a script error with cut output',
-        { exitCode: 107, stdoutTruncated: true },
+        {
+          exitCode: 107,
+          stdoutTruncated: true,
+          stdout: k6Error("could not initialize 'x'"),
+        },
         undefined,
       ],
       ['a passed run without evidence', { exitCode: 0 }, undefined],
       ['a crashed container', { exitCode: 137 }, undefined],
-      ['a cancelled run', { exitCode: 107, cancelled: true }, undefined],
-      ['a timed-out run', { exitCode: 107, timedOut: true }, undefined],
+      [
+        'a cancelled run',
+        {
+          exitCode: 107,
+          cancelled: true,
+          stdout: k6Error("could not initialize 'x'"),
+        },
+        undefined,
+      ],
+      [
+        'a timed-out run',
+        {
+          exitCode: 107,
+          timedOut: true,
+          stdout: k6Error("could not initialize 'x'"),
+        },
+        undefined,
+      ],
     ])('reports the virtual users of %s', async (_name, outcome, expected) => {
       mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
         success: false,

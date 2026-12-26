@@ -9,6 +9,7 @@ import {
   getBillableMs,
   getBillableVirtualUsers,
   createK6AllocationTracker,
+  k6StoppedBeforeLoad,
 } from '../../common/billable-ms';
 import {
   createSecretStream,
@@ -59,8 +60,6 @@ import { VariableResolverService } from '../../common/services/variable-resolver
  */
 const MAX_SUMMARY_VALUES = 250_000;
 const MAX_SUMMARY_BYTES = 10 * 1024 * 1024;
-/** k6's codes for a refused configuration, a script error and an aborted test. */
-const K6_EARLY_EXIT_CODES = [104, 107, 108];
 export const SUMMARY_UNREADABLE_ERROR =
   "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.";
 /** A threshold is named after its metric and tags, which can be any text of the script. */
@@ -1297,10 +1296,11 @@ export class K6ExecutionService {
       // The live stream may have dropped lines; the saved output has them.
       if (allocation.value() === undefined)
         allocation.write(`\n${containerResult.stdout}\n`);
-      // These codes also follow a failed teardown(), after the load ran. Only complete output without a progress line
-      // shows that k6 stopped before the load: loading the script and setup() use one virtual user.
+      // Loading the script and setup() use one virtual user. Without this evidence the usage stays unknown.
       const stoppedBeforeLoad =
-        K6_EARLY_EXIT_CODES.includes(containerResult.exitCode) &&
+        k6StoppedBeforeLoad(
+          `${containerResult.stdout}\n${containerResult.stderr}`,
+        ) &&
         !containerResult.stdoutTruncated &&
         !timedOut &&
         !containerResult.cancelled &&
