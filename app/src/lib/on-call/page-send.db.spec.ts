@@ -200,6 +200,24 @@ describe("shift notices", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  it("tells someone who lost their shift with their access, but not once they have it back or are banned", async () => {
+    await client`DELETE FROM on_call_overrides`;
+    await cover(outsider, "-1 hour", "5 hours");
+    const lost = { kind: "removed" as const, userId: outsider, scheduleId: schedule, shiftStartsAt: new Date(Date.now() - 1000), shiftEndsAt: new Date(Date.now() + 4 * 3_600_000) };
+    expect(await send(lost)).toBe("sent");
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ to: "outsider@example.test", subject: "[Supercheck] You are no longer on call", text: expect.stringContaining("Your access changed, so you are no longer on call for Primary") });
+    expect(await send({ ...lost, kind: "shift" })).toBe("failed");
+    await client`UPDATE "user" SET banned = true WHERE id = ${outsider}`;
+    expect(await send(lost)).toBe("failed");
+    await client`UPDATE "user" SET banned = false WHERE id = ${outsider}`;
+    const membership = randomUUID();
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${membership}, ${org}, ${outsider}, 'org_admin', now())`;
+    expect(await send(lost)).toBe("cancelled");
+    await client`DELETE FROM member WHERE id = ${membership}`;
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it("says a removed shift ends where the person's next own time begins", async () => {
     await client`DELETE FROM on_call_overrides`;
     await cover(owner, "50 hours", "60 hours");

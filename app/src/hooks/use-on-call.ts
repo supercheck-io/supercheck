@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import type { CalendarShiftView, IncidentPaging, OnCallSettings, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
+import type { LostSchedule } from "@/lib/on-call/off-call";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
@@ -39,6 +40,21 @@ function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchIn
     // Who is on call changes with the clock.
     refetchInterval: options.refetchInterval ?? 60_000,
     // Never restored from the browser cache: an old answer would name the wrong person.
+    meta: { persist: false },
+  });
+}
+
+/** Schedules that would stop paging a member with this access, or once they are removed when it is null. */
+export function useOffCallPreview(memberId: string | undefined, access: { role: string; selectedProjects: string[] } | null, enabled: boolean) {
+  const query = new URLSearchParams(access ? [["role", access.role], ...[...access.selectedProjects].sort().map((id) => ["project", id])] : []).toString();
+  return useQuery({
+    queryKey: [...ON_CALL_QUERY_KEY, "off-call", memberId, query],
+    queryFn: async () => (await request<{ offCall: LostSchedule[] }>(`/api/organizations/members/${memberId}/on-call?${query}`)).offCall,
+    enabled: enabled && Boolean(memberId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    // The change waits for the answer, so a failure must show at once.
+    retry: false,
     meta: { persist: false },
   });
 }

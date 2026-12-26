@@ -1,6 +1,10 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render as renderPlain, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { createMemberColumns, type OrgMember } from "./member-columns";
+
+const render = (ui: React.ReactElement) => renderPlain(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
 type DialogProps = {
   open?: boolean;
@@ -23,6 +27,8 @@ jest.mock("@/components/members/MemberAccessDialog", () => ({
     );
   },
 }));
+
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 
 const member = (id: string, role: OrgMember["role"]) =>
   ({ type: "member", id, name: `N-${id}`, email: `${id}@x.io`, role, image: null, joinedAt: new Date().toISOString(), projects: [] }) as unknown as OrgMember;
@@ -105,5 +111,23 @@ describe("member actions cell", () => {
     expect(button).toBeEnabled();
     fireEvent.click(button);
     await waitFor(() => expect(putMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("names the schedules before removing someone, and says afterwards which have nobody left", async () => {
+    // A second admin took the last other person off meanwhile, so the result is worse than the warning.
+    const lost = (nobodyLeft: string[]) => [{ id: "s1", name: "Primary", projects: ["Checkout"], nobodyLeft }];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => ({
+      ok: true, json: async () => (init?.method === "DELETE" ? { success: true, data: { offCall: lost(["Checkout"]) } } : { offCall: lost([]) }),
+    })) as unknown as typeof fetch;
+    renderActions(member("u2", "project_editor"), "u1", "org_admin");
+    expect(global.fetch).not.toHaveBeenCalled();
+    const trigger = screen.getByLabelText("Open actions for N-u2");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Remove member/ }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Primary in Checkout");
+    expect(global.fetch).toHaveBeenCalledWith("/api/organizations/members/u2/on-call?", undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Member" }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Nobody is left to page from Primary (Checkout). Add someone to the schedule."));
   });
 });

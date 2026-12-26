@@ -48,7 +48,8 @@ export async function sendDelivery(delivery: Delivery): Promise<SendOutcome> {
 
 async function send(delivery: Delivery): Promise<SendOutcome> {
   const { organizationId, projectId, userId, channelId, runId } = delivery;
-  const person = userId ? await pageablePerson(organizationId, projectId, userId) : null;
+  // Someone who lost a shift with their access must still hear it.
+  const person = userId ? (await pageablePerson(organizationId, projectId, userId)) ?? (delivery.kind === "removed" ? await notBanned(userId) : null) : null;
   if (userId && !person) return "failed";
   // Claimed a moment ago, but someone may have passed it on, or the step ended, meanwhile.
   if (delivery.method === "push" && delivery.kind === "page") {
@@ -114,6 +115,11 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
   });
   return sent ? "sent" : "failed";
+}
+
+async function notBanned(userId: string) {
+  const [person] = await db.select({ id: user.id, email: user.email }).from(user).where(and(eq(user.id, userId), sql`(${user.banned} IS NOT TRUE OR ${user.banExpires} <= now())`)).limit(1);
+  return person ?? null;
 }
 
 async function pagePhones(delivery: Delivery, phones: Phone[], incident: { id: string; number: number; title: string; severity: string; projectName: string }): Promise<SendOutcome> {
@@ -208,6 +214,9 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     const back = shiftsBetween(rotation, start, shiftEndsAt).find((s) => s.userId === userId);
     const to = back?.startsAt ?? shiftEndsAt;
     if (to <= start) return null;
+    if (rotation.unavailable?.has(userId)) {
+      return { title: "You are no longer on call", message: `Your access changed, so you are no longer on call${forSchedule}. Supercheck does not page you for it any more.`, url, fields: name ? [{ title: "Schedule", value: name }] : [], sound: "normal" };
+    }
     return {
       title: "Your on-call shift changed", message: `You are no longer on call${forSchedule} ${from > now ? `from ${at(from)} ` : ""}until ${at(to)}. Supercheck does not page you for it in that time.`, url,
       fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "From", value: at(from) }, { title: "Until", value: at(to) }],

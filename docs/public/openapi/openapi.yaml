@@ -9289,6 +9289,28 @@ paths:
                         type: string
                       oldRole:
                         type: string
+                      offCall:
+                        type: array
+                        description: On-call schedules that no longer page this member because of the
+                          change
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            projects:
+                              type: array
+                              items:
+                                type: string
+                              description: Names of the projects it no longer pages them for
+                            nobodyLeft:
+                              type: array
+                              items:
+                                type: string
+                              description: Those of `projects` for which nobody else in the rotation can be
+                                paged
         "400":
           description: Invalid role or project assignments
         "401":
@@ -9331,6 +9353,28 @@ paths:
                         type: string
                       removedRole:
                         type: string
+                      offCall:
+                        type: array
+                        description: On-call schedules that no longer page this member because of the
+                          change
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            projects:
+                              type: array
+                              items:
+                                type: string
+                              description: Names of the projects it no longer pages them for
+                            nobodyLeft:
+                              type: array
+                              items:
+                                type: string
+                              description: Those of `projects` for which nobody else in the rotation can be
+                                paged
         "400":
           description: No active organization found
         "401":

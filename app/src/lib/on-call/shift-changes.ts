@@ -45,12 +45,16 @@ export async function watchShifts(tx: Tx, schedule: { id: string; organizationId
     };
     const tell = async (kind: "removed" | "upcoming", userId: string, shiftStartsAt: Date, shiftEndsAt: Date) => {
       const [person] = await listResponders(schedule.organizationId, [userId], tx);
-      const project = person && usedBy.find((p) => canRespond(person, p.id));
+      const reached = person && usedBy.find((p) => canRespond(person, p.id));
+      // Losing access is one way to lose a shift, so they hear it all the same.
+      const project = reached ?? (kind === "removed" ? usedBy[0] : undefined);
       if (!project) return;
       const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
         .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.createdAt} > now() - interval '1 hour'`)).limit(MAX_NOTICES);
       if (recent.length >= MAX_NOTICES) return;
-      await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftStartsAt, shiftEndsAt }, tx));
+      const message = { organizationId: schedule.organizationId, projectId: project.id, kind, scheduleId: schedule.id, shiftStartsAt, shiftEndsAt };
+      // A phone gets alerts only for projects its owner can open, so without access it is email alone.
+      await tx.insert(onCallDeliveries).values(reached ? await messagesTo([userId], message, tx) : [{ ...message, userId, method: "email" }]);
     };
     for (const [userId, lost] of only(before, after)) await tell("removed", userId, lost.startsAt, to);
     for (const [userId, shift] of only(after, before)) if (shift.startsAt.getTime() > now.getTime() + DAY_MS || (shift.startsAt > now && onCallAt(before, now)?.userId === userId)) await tell("upcoming", userId, shift.startsAt, shift.endsAt);

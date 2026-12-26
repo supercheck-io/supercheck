@@ -11,6 +11,7 @@ jest.mock("@/lib/rbac/middleware", () => ({
 }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn() }));
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn() } }));
+jest.mock("@/lib/on-call/off-call", () => ({ watchAccess: jest.fn(async () => async () => []) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), isAssignableUser: jest.fn() }));
 import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
