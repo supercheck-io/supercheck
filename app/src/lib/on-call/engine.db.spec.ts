@@ -737,6 +737,18 @@ describe("maintenance", () => {
     expect(await log(id)).toContain("fallback:1:you:cancelled");
   });
 
+  it("still sends an old admin retry when the severity rose recently", async () => {
+    await policy([user(people.outsider)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    await raised(id, "sev2", "sev1", "1 hour");
+    await client`UPDATE on_call_deliveries SET created_at = now() - interval '3 days', retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(await log(id)).toContain("fallback:1:you:sent");
+  });
+
   it("allows a first page when the hold check falls a minute past two days", async () => {
     await policy([user(people.you)]);
     const id = await incident();
@@ -773,7 +785,8 @@ describe("maintenance", () => {
     await onCallTick();
     await ageRun(id, "2 days 2 minutes");
     await client`UPDATE monitors SET status = 'down'`;
-    expect(await onCallIsBehind()).toBe(false);
+    // The timer still has to stop it, so a timer that hangs shows.
+    expect(await onCallIsBehind()).toBe(true);
     await onCallTick();
     await onCallTick();
     expect(mockSend).not.toHaveBeenCalled();
@@ -794,9 +807,13 @@ describe("maintenance", () => {
     await waitOver();
     await onCallTick();
     await ageRun(id, "3 weeks");
+    await onCallTick();
+    // Held, so nothing is late, and the message waits: a raised severity could still bring it back.
+    expect(await log(id)).toEqual(["page:0:you:pending"]);
     await client`UPDATE on_call_deliveries SET retry_at = now() - interval '10 minutes'`;
     expect(await onCallIsBehind()).toBe(false);
     await client`UPDATE on_call_deliveries SET retry_at = now() + interval '1 hour'`;
+    await client`UPDATE on_call_runs SET next_step_at = now()`;
     await client`DELETE FROM maintenance_windows`;
     await onCallTick();
     expect(mockSend).not.toHaveBeenCalled();

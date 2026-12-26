@@ -20,7 +20,7 @@ import { canRespond, listResponders, messagesTo, pageablePerson } from "./people
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { projectsUsing } from "./schedule-use";
-import { incidentsToPage, MAX_AGE_DAYS, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
+import { incidentsToPage, MAX_AGE_DAYS, openedAt, raisedWithin, runFresh, runOpen, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -231,7 +231,7 @@ async function cancelStale() {
   await db.execute(sql`
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
-      AND (NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)})
+      AND (NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runOpen(sql`d.run_id`)})
         OR (d.method = 'push' AND d.kind = 'page' AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = d.run_id AND ${stepStillRuns})))`);
 }
 
@@ -269,7 +269,7 @@ async function claimHandled() {
   const rows = await db.execute<{ organization_id: string; project_id: string; run_id: string; user_id: string | null }>(sql`
     WITH run AS (
       SELECT done.id FROM on_call_runs done
-      WHERE EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = done.id AND d.ring_at IS NOT NULL) AND NOT ${runStillNeeded(sql`done.id`)}
+      WHERE EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = done.id AND d.ring_at IS NOT NULL) AND NOT ${runOpen(sql`done.id`)}
       LIMIT 1 FOR UPDATE SKIP LOCKED)
     UPDATE on_call_deliveries d SET ring_at = NULL FROM run
     WHERE d.run_id = run.id AND d.ring_at IS NOT NULL
@@ -326,10 +326,10 @@ async function runHeld(runId: string): Promise<boolean> {
 }
 
 async function deliver(delivery: Delivery): Promise<void> {
-  // Retries end within minutes, so one this old was held.
+  // Retries end within minutes, so one this old was held. It still goes out when the severity rose recently.
   if (delivery.runId && Date.now() - delivery.createdAt.getTime() >= MAX_AGE_DAYS * DAY_MS) {
-    await db.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "pending")));
-    return;
+    const [recent] = await db.execute(sql`SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${delivery.runId}::uuid AND ${raisedWithin(`${MAX_AGE_DAYS} days`)}`);
+    if (!recent) return void (await db.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "pending"))));
   }
   // Nothing pages after the message to the admins, so that one is tried for as long as the incident is news.
   const lastResort = delivery.kind === "fallback";
@@ -454,7 +454,7 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
       const back = await tx.update(onCallDeliveries).set({ ringAt: sql`now()` })
         .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.position, position), eq(onCallDeliveries.userId, userId), sql`${onCallDeliveries.ringAt} = 'infinity'`)).returning({ id: onCallDeliveries.id });
       // Their first push may never have gone out: it starts again.
-      const again = await tx.update(onCallDeliveries).set({ status: "pending", attempts: 0, retryAt: sql`now()`, ringAt: null })
+      const again = await tx.update(onCallDeliveries).set({ status: "pending", attempts: 0, createdAt: sql`now()`, retryAt: sql`now()`, ringAt: null })
         .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.position, position), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.method, "push"), eq(onCallDeliveries.status, "cancelled"))).returning({ id: onCallDeliveries.id });
       if (!back.length && !again.length) return "already";
     } else {

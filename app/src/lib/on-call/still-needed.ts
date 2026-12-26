@@ -11,9 +11,12 @@ export const stillNeeded = sql`(i.status <> 'resolved' AND i.acknowledged_at IS 
   AND ${notInPendingOrganization(sql`o.id`)}
   AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
 
-export const runStillNeeded = (runId: SQL) => sql`EXISTS (
+const runWhere = (runId: SQL, condition: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
-  WHERE r.id = ${runId} AND ${stillNeeded} AND NOT ${expiredHold})`;
+  WHERE r.id = ${runId} AND ${condition})`;
+/** Whether the run may still page. Not the same as sending now: a raised severity can bring a run back whose hold is too old. */
+export const runOpen = (runId: SQL) => runWhere(runId, stillNeeded);
+export const runStillNeeded = (runId: SQL) => runWhere(runId, sql`${stillNeeded} AND NOT ${expiredHold}`);
 
 /** A phone rings for the step that is running, not for one that is over. `d` is the page, `r` its run. A page passed on before the first step has position 0 too. */
 export const stepStillRuns = sql`(r.status = 'paging' AND d.position >= r.position - 1)`;
