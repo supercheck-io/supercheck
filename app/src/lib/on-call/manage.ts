@@ -25,7 +25,7 @@ import { db } from "@/utils/db";
 import { escalateRun, passRun } from "./engine";
 import { loadRotation, scheduleTarget } from "./load-rotation";
 import { otherIncidents } from "./page-group";
-import { onCallLimit } from "./plan";
+import { onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -69,14 +69,18 @@ export const calendarRangeSchema = z.object({ from: z.coerce.date(), to: z.coerc
   .refine(({ from, to }) => to > from && to.getTime() - from.getTime() <= 62 * DAY, "Ask for at most 62 days, with the end after the start")
   .refine(({ from }) => Math.abs(from.getTime() - Date.now()) <= 2 * 366 * DAY, "Ask for a time within two years of today");
 
+const waitMinutes = z.number().int().min(1, "Wait at least 1 minute").max(1440, "Wait at most 24 hours");
 const step = z.strictObject({
   targetType: z.enum(["schedule", "user", "channel"]),
   targetId: uuid,
-  waitMinutes: z.number().int().min(1, "Wait at least 1 minute").max(1440, "Wait at most 24 hours"),
+  waitMinutes,
+  next: z.literal(true).optional(),
 });
+/** "Next in turn" means something only once the same schedule was paged. */
+const nextHasFirst = (steps: EscalationStep[]) => steps.every((s, i) => !s.next || (s.targetType === "schedule" && steps.slice(0, i).some((before) => before.targetId === s.targetId && !before.next)));
 const policyFields = {
   name,
-  steps: z.array(step).min(1, "Add at least one step").max(5, "A policy has at most 5 steps"),
+  steps: z.array(step).min(1, "Add at least one step").max(5, "A policy has at most 5 steps").refine(nextHasFirst, "The next person in turn can only be paged after a step that pages whoever is on call in the same schedule"),
   repeatCount: z.number().int().min(0).max(5),
   /** Use it for every incident of the project that has no policy of its own through its service. */
   wholeProject: z.boolean(),
@@ -84,6 +88,8 @@ const policyFields = {
 };
 export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
 export const policyUpdateSchema = z.strictObject(policyFields).partial();
+/** The short form: one schedule, and a policy that uses it for the whole project. */
+export const setUpInputSchema = z.strictObject({ ...scheduleFields, waitMinutes }).omit({ name: true });
 const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
 /** Null goes back to the organization's default. */
 export const settingsSchema = z.strictObject({ severities: severities.nullable() });
@@ -280,28 +286,32 @@ const setMembers = async (tx: Tx, scheduleId: string, memberIds: string[]) => {
   await tx.insert(onCallScheduleMembers).values(memberIds.map((userId, position) => ({ scheduleId, userId, position })));
 };
 
+const handoffError = (input: { rotation: string; handoffWeekday?: number | null }) => weekdayError(input) ?? dailyError(input.rotation, input.handoffWeekday);
+
+/** `projectId` null: people of any project. Throws `Refused`. */
+async function insertSchedule(tx: Tx, actor: OnCallActor, { memberIds, handoffWeekday, ...fields }: z.output<typeof scheduleInputSchema>, limit: OnCallLimit | null, projectId: string | null): Promise<ScheduleRow> {
+  const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId));
+  if (limit && total!.n >= limit.max) orRefuse({ ok: false, code: "subscription_required", error: limit.error });
+  if (total!.n >= MAX_SCHEDULES) orRefuse(fail("conflict", `An organization can have at most ${MAX_SCHEDULES} schedules`));
+  orRefuse(await unknownPerson(actor, projectId, memberIds, tx));
+  const [row] = await tx.insert(onCallSchedules).values({ organizationId: actor.organizationId, ...fields, anchorDate: anchorFor({ ...fields, memberIds, handoffWeekday }, null, new Date()) }).returning();
+  await setMembers(tx, row!.id, memberIds);
+  return row!;
+}
+
 export async function createSchedule(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = scheduleInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const refused = weekdayError(parsed.data) ?? dailyError(parsed.data.rotation, parsed.data.handoffWeekday) ?? (await gate(actor, "configure", { organization: true }));
+  const refused = handoffError(parsed.data) ?? (await gate(actor, "configure", { organization: true }));
   if (refused) return refused;
-  const { memberIds, handoffWeekday, ...fields } = parsed.data;
   const limit = await onCallLimit(actor.organizationId, "schedule");
-  return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
-    const result = await db.transaction(async (tx) => {
+  return refusable(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
+    const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
-      const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId));
-      if (limit && total!.n >= limit.max) return { ok: false, code: "subscription_required", error: limit.error } as const;
-      if (total!.n >= MAX_SCHEDULES) return fail("conflict", `An organization can have at most ${MAX_SCHEDULES} schedules`);
-      const unknown = await unknownPerson(actor, null, memberIds, tx);
-      if (unknown) return unknown;
-      const [row] = await tx.insert(onCallSchedules).values({ organizationId: actor.organizationId, ...fields, anchorDate: anchorFor({ ...fields, memberIds, handoffWeekday }, null, new Date()) }).returning();
-      await setMembers(tx, row!.id, memberIds);
-      return row!;
+      return insertSchedule(tx, actor, parsed.data, limit, null);
     });
-    if ("ok" in result) return result;
-    await audit(actor, "on_call_schedule_created", "on_call_schedule", result.id, { name: result.name });
-    return { ok: true, schedule: await scheduleDetail(actor, result) };
+    await audit(actor, "on_call_schedule_created", "on_call_schedule", row.id, { name: row.name });
+    return { ok: true, schedule: await scheduleDetail(actor, row) };
   }, "A schedule");
 }
 
@@ -517,36 +527,66 @@ class Refused extends Error {
   constructor(readonly failure: Failure) { super(failure.error); }
 }
 const orRefuse = (failure: Failure | null) => { if (failure) throw new Refused(failure); };
-const refusable = async <T extends object>(work: () => Promise<OnCallResult<T>>): Promise<OnCallResult<T>> => {
-  try { return await saved(work, "An escalation policy"); } catch (error) { if (error instanceof Refused) return error.failure; throw error; }
+const refusable = async <T extends object>(work: () => Promise<OnCallResult<T>>, what = "An escalation policy"): Promise<OnCallResult<T>> => {
+  try { return await saved(work, what); } catch (error) { if (error instanceof Refused) return error.failure; throw error; }
 };
+
+/** Throws `Refused`. */
+async function insertPolicy(tx: Tx, actor: OnCallActor, { wholeProject, serviceIds, ...fields }: z.output<typeof policyInputSchema>, limit: OnCallLimit | null): Promise<PolicyRow> {
+  if (limit) {
+    // shortcut: restoring a deleted project can bring back one policy over the limit; count deleted projects too if that is misused.
+    const [all] = await tx.select({ n: count() }).from(escalationPolicies).where(and(eq(escalationPolicies.organizationId, actor.organizationId), notInDeletedProject(escalationPolicies.projectId)));
+    if (all!.n >= limit.max) orRefuse({ ok: false, code: "subscription_required", error: limit.error });
+  }
+  const [total] = await tx.select({ n: count() }).from(escalationPolicies).where(eq(escalationPolicies.projectId, actor.project.id));
+  if (total!.n >= MAX_POLICIES) orRefuse(fail("conflict", `A project can have at most ${MAX_POLICIES} escalation policies`));
+  orRefuse(await stepsError(actor, tx, fields.steps));
+  const [created] = await tx.insert(escalationPolicies).values({ ...scopeOf(actor), ...fields }).returning();
+  await checkSchedules(tx, fields.steps);
+  orRefuse(await link(tx, actor, created!.id, wholeProject, serviceIds));
+  return created!;
+}
 
 export async function createPolicy(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ policy: PolicyView }>> {
   const parsed = policyInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "configure");
   if (refused) return refused;
-  const { wholeProject, serviceIds, ...fields } = parsed.data;
   const limit = await onCallLimit(actor.organizationId, "policy");
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
-      if (limit) {
-        // shortcut: restoring a deleted project can bring back one policy over the limit; count deleted projects too if that is misused.
-        const [all] = await tx.select({ n: count() }).from(escalationPolicies).where(and(eq(escalationPolicies.organizationId, actor.organizationId), notInDeletedProject(escalationPolicies.projectId)));
-        if (all!.n >= limit.max) orRefuse({ ok: false, code: "subscription_required", error: limit.error });
-      }
-      const [total] = await tx.select({ n: count() }).from(escalationPolicies).where(eq(escalationPolicies.projectId, actor.project.id));
-      if (total!.n >= MAX_POLICIES) orRefuse(fail("conflict", `A project can have at most ${MAX_POLICIES} escalation policies`));
-      orRefuse(await stepsError(actor, tx, fields.steps));
-      const [created] = await tx.insert(escalationPolicies).values({ ...scopeOf(actor), ...fields }).returning();
-      await checkSchedules(tx, fields.steps);
-      orRefuse(await link(tx, actor, created!.id, wholeProject, serviceIds));
-      return created!;
+      return insertPolicy(tx, actor, parsed.data, limit);
     });
     await audit(actor, "escalation_policy_created", "escalation_policy", row.id, { name: row.name });
     return { ok: true, policy: (await toPolicyViews(actor, [row]))[0]! };
   });
+}
+
+/** A project's first on-call: a schedule and a policy for the whole project, saved together or not at all. Whoever is on call is paged first, then the next person in turn, then the project admins. */
+export async function setUpOnCall(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView; policy: PolicyView }>> {
+  const parsed = setUpInputSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = handoffError(parsed.data) ?? (await gate(actor, "configure", { organization: true }));
+  if (refused) return refused;
+  const [scheduleLimit, policyLimit] = [await onCallLimit(actor.organizationId, "schedule"), await onCallLimit(actor.organizationId, "policy")];
+  const { waitMinutes, ...rotation } = parsed.data;
+  return refusable(async (): Promise<OnCallResult<{ schedule: ScheduleView; policy: PolicyView }>> => {
+    const { schedule, policy } = await db.transaction(async (tx) => {
+      await lockOnCall(tx, actor);
+      const [existing] = await tx.select({ id: escalationPolicies.id }).from(escalationPolicies).where(eq(escalationPolicies.projectId, actor.project.id)).limit(1);
+      if (existing) orRefuse(fail("conflict", "This project already has an escalation policy. Change it under Escalation policies."));
+      const [project] = await tx.select({ name: projects.name }).from(projects).where(and(eq(projects.id, actor.project.id), eq(projects.organizationId, actor.organizationId))).limit(1);
+      const name = project!.name.slice(0, 100);
+      const schedule = await insertSchedule(tx, actor, { ...rotation, name }, scheduleLimit, actor.project.id);
+      const onCall = { targetType: "schedule" as const, targetId: schedule.id, waitMinutes };
+      const policy = await insertPolicy(tx, actor, { name, steps: [onCall, { ...onCall, next: true }], repeatCount: 0, wholeProject: true, serviceIds: [] }, policyLimit);
+      return { schedule, policy };
+    });
+    await audit(actor, "on_call_schedule_created", "on_call_schedule", schedule.id, { name: schedule.name });
+    await audit(actor, "escalation_policy_created", "escalation_policy", policy.id, { name: policy.name });
+    return { ok: true, schedule: await scheduleDetail(actor, schedule), policy: (await toPolicyViews(actor, [policy]))[0]! };
+  }, "A schedule");
 }
 
 /** A page in progress keeps the steps it started with. */
@@ -605,7 +645,7 @@ export async function saveDefaultSettings(actor: OnCallActor, input: unknown): P
   return { ok: true, ...(await readSettings(actor)) };
 }
 
-/** Pages everyone the policy would page right now, marked as a test. Channels are tested on their own page. */
+/** Pages everyone the policy would page right now, marked as a test. Channels are tested on their own page, and a next person in turn when it is theirs. */
 export async function sendTestPage(actor: OnCallActor, policyId: string): Promise<OnCallResult<{ people: Person[] }>> {
   const refused = await gate(actor, "configure");
   if (refused) return refused;
@@ -613,8 +653,8 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   if (!policy) return fail("not_found", "Escalation policy not found");
   const people = new Map<string, Person>();
   const now = new Date();
-  for (const { targetType, targetId } of policy.steps) {
-    if (targetType === "channel") continue;
+  for (const { targetType, targetId, next } of policy.steps) {
+    if (targetType === "channel" || next) continue;
     const rotation = targetType === "schedule" ? await loadRotation(policy, targetId, now) : null;
     const userId = targetType === "user" ? targetId : rotation && onCallAt(rotation, now)?.userId;
     const person = userId && (await pageablePerson(actor.organizationId, actor.project.id, userId));
