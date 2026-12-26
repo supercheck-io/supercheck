@@ -541,6 +541,15 @@ describe("calendar", () => {
     await waitFor(() => expect(sent("DELETE")).toEqual([{ url: "/api/on-call/schedules/sch-1/covers/c-9", body: undefined }]));
   });
 
+  it("names the whole cover when newer cover splits it in the calendar", async () => {
+    calendar = shifts;
+    const whole = { id: "c-9", person: sam, startsAt: at(1, 9), endsAt: at(20, 9) };
+    show(<ScheduleCalendar schedule={{ ...viewer, covers: [whole] }} canCover currentUserId="me" />);
+    move("ArrowRight");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove cover" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(shiftRange(whole));
+  });
+
   it("moves by month and back to today, without actions in the past or for someone who cannot cover", async () => {
     calendar = shifts;
     const { unmount } = show(<ScheduleCalendar schedule={viewer} canCover currentUserId="me" />);

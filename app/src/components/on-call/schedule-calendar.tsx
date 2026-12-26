@@ -162,7 +162,8 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId }: { schedu
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Times are in your time zone, {zone}.{zone !== schedule.timezone && ` The schedule uses ${schedule.timezone}.`}</p>
-      {removing?.person && removing.coverId && <RemoveCover scheduleId={schedule.id} cover={{ ...removing, id: removing.coverId, person: removing.person }} currentUserId={currentUserId} onClose={() => setRemoving(null)} />}
+      {/* The whole cover: newer cover can split it into several shifts in the calendar. */}
+      {removing?.person && removing.coverId && <RemoveCover scheduleId={schedule.id} cover={schedule.covers.find((cover) => cover.id === removing.coverId) ?? { ...removing, id: removing.coverId, person: removing.person }} currentUserId={currentUserId} onClose={() => setRemoving(null)} />}
       {covering && <CoverDialog schedule={schedule} shift={covering} onClose={() => setCovering(null)} />}
     </section>
   );
