@@ -25,10 +25,10 @@ test.describe('Phone layout @core @ui', () => {
     await page.setViewportSize({ width: 390, height: 844 });
   });
 
-  test('the dashboard and the requirement form stay inside a 390px screen @critical', async ({ page }) => {
+  test('the Command Center and the requirement form stay inside a 390px screen @critical', async ({ page }) => {
     await page.goto('/');
     await waitForHydration(page);
-    await expect(page.getByTestId('metric-requirements')).toBeVisible();
+    await expect(page.getByTestId('top-line')).toBeVisible();
     expect(await pastTheRightEdge(page)).toEqual([]);
 
     await page.goto('/requirements/new');

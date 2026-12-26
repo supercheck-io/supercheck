@@ -1,6 +1,4 @@
 import type { ProjectSetupStatus, UserPersona } from "@/db/schema/project-setup";
-import type { Checklist } from "./checklist";
-import type { SetupFeatures } from "./features";
 import type { SetupDraft } from "./draft-schema";
 import type { SetupStepKey } from "./persona";
 
@@ -32,22 +30,10 @@ export interface SetupStateDto {
 }
 
 export interface SetupPermissions {
-  /** monitor:create: run the wizard, save the draft, take the lock. */
+  /** monitor:create: run setup, save the draft, take the lock. */
   canEdit: boolean;
-  /** project:update: repeat-until-ack card. */
+  /** project:update: take the setup lock over from someone else. */
   canUpdateProject: boolean;
-  /** sre_connector:configure: AI SRE step. */
-  canConfigureConnectors: boolean;
-  /** sre_service:create: the suggested service (the createSreService action checks it). */
-  canCreateServices: boolean;
-  /** invitation:create */
-  canInvite: boolean;
-  /** test:create */
-  canCreateTests: boolean;
-  /** status_page:create */
-  canCreateStatusPage: boolean;
-  /** notification:create */
-  canCreateNotification: boolean;
 }
 
 /** GET /api/projects/[id]/setup */
@@ -55,24 +41,12 @@ export interface SetupResponse {
   projectId: string;
   projectName: string;
   state: SetupStateDto;
-  checklist: Checklist;
-  features: SetupFeatures;
   permissions: SetupPermissions;
   /** Monitors the org can still add; null = no cap (self-hosted / unlimited). */
   monitorsRemaining: number | null;
-  /** AI test suggestions need a paid plan: true on a cloud trial, false when self-hosted. null = not computed (a write) or the plan lookup failed: the UI does not lock, the suggest route enforces the plan. */
-  aiTestsLocked: boolean | null;
   /** Shortest check interval (minutes) the org's plan allows; 1 when there is no trial restriction. */
   minIntervalMinutes: number;
   /** No monitors, tests, jobs or status pages yet. */
-  projectEmpty: boolean;
-}
-
-/** GET /api/projects/[id]/setup?summary=1: only what the sidebar needs. */
-export interface SetupSummary {
-  status: ProjectSetupStatus;
-  done: number;
-  total: number;
   projectEmpty: boolean;
 }
 
@@ -93,7 +67,7 @@ export interface SetupLockResponse {
   lock: SetupLockInfo;
 }
 
-/** GET|PUT /api/me/preferences. `seen` = the user answered or skipped the persona question. */
+/** GET|PUT /api/me/preferences. `seen` = the first setup page was answered or skipped. */
 export interface UserPreferencesDto {
   persona: UserPersona | null;
   seen: boolean;

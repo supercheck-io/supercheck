@@ -15,7 +15,7 @@ import { UserAvatar } from "@/components/ui/user-cell";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Moon, Sun, User, UserCog, UserRoundPen, Monitor } from "lucide-react";
+import { Moon, Sun, User, UserCog, Monitor } from "lucide-react";
 import { AccountDialog } from "@/components/account/account-dialog";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -107,9 +107,6 @@ export function NavUser() {
             <Link href="/connected-apps" data-testid="connected-apps-link"><ConnectedAppsIcon className="h-4 w-4 mr-2" />{NAV.connectedApps.title}</Link>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem asChild>
-          <Link href="/setup/welcome?change=1" data-testid="persona-menu-item"><UserRoundPen className="h-4 w-4 mr-2" />Change focus</Link>
-        </DropdownMenuItem>
         <DropdownMenuItem onClick={handleLogout} data-testid="sign-out-button">Log out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

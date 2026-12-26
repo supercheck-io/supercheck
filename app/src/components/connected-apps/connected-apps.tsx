@@ -55,7 +55,7 @@ function When({ value, fallback }: { value: string | null; fallback: string }) {
   return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{formatDistanceToNow(date, { addSuffix: true })}</time>;
 }
 
-// App tiles (a DESIGN.md exception): no status hues, and not orchid (this page) or sky (Dashboard).
+// App tiles (a DESIGN.md exception): no status hues, and not orchid (this page) or sky (Command Center).
 const MONOGRAM_TONES: TypeTone[] = ["teal", "cobalt", "aqua", "lime", "clay", "olive"];
 
 /** Same app name, same colour, on every load. */

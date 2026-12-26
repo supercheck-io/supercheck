@@ -7,7 +7,7 @@ import { useAccessPaused } from "@/components/subscription-guard";
 import { trialValues } from "@/lib/billing/trial-copy";
 
 /** The lists and create forms where a customer would otherwise only meet the server's refusal at the last click. */
-const NOTICE_ROUTES = /^\/(monitors|status-pages|jobs)(\/create(\/.*)?)?\/?$/;
+const NOTICE_ROUTES = /^\/(setup|monitors|status-pages|jobs)(\/create(\/.*)?)?\/?$/;
 
 const TITLES = {
   trial: "Your trial ended.",

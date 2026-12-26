@@ -9,6 +9,8 @@ jest.mock("@/hooks/use-requirements", () => ({
   useRequirementMutations: () => ({ deleteRequirement: { mutateAsync: jest.fn() } }),
   REQUIREMENT_LINKED_TESTS_QUERY_KEY: ["requirement-linked-tests"],
 }));
+let stats: { total: number; coveragePercent: number; atRiskCount: number } | undefined;
+jest.mock("@/hooks/use-requirements-stats", () => ({ useRequirementsStats: () => ({ data: stats }) }));
 jest.mock("@/hooks/use-tags", () => ({ useTags: () => ({ tags: [] }) }));
 jest.mock("@/hooks/use-rbac-permissions", () => ({
   useRequirementPermissions: () => ({
@@ -34,6 +36,22 @@ jest.mock("./requirement-test-columns", () => ({ createRequirementTestColumns: (
 jest.mock("./documents-list", () => ({ __esModule: true, default: () => null }));
 
 const base = { requirements: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn() };
+
+it("says how much is covered by passing tests, and what is at risk", () => {
+  useRequirementsMock.mockReturnValue(base);
+  const text = (next: typeof stats) => {
+    stats = next;
+    const view = render(<Requirements />);
+    const found = view.container.querySelector("h1")!.nextElementSibling!.textContent;
+    view.unmount();
+    stats = undefined;
+    return found;
+  };
+  expect(text({ total: 8, coveragePercent: 63, atRiskCount: 2 })).toBe("63% covered by passing tests, 2 high priority at risk");
+  expect(text({ total: 8, coveragePercent: 100, atRiskCount: 0 })).toBe("100% covered by passing tests");
+  expect(text({ total: 0, coveragePercent: 0, atRiskCount: 0 })).toBe("Manage requirements and their test coverage");
+  expect(text(undefined)).toBe("Manage requirements and their test coverage");
+});
 
 it("shows an error with Retry instead of an empty table when the load fails", () => {
   const refetch = jest.fn();

@@ -26,7 +26,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getSreCopilotChatHistories } from "@/actions/sre-ai";
 import { getSreIncidents } from "@/actions/sre-incidents";
 import { triggerMonacoPreload } from "@/components/monaco-prefetcher";
-import { fetchDashboard, getDashboardQueryKey } from "@/hooks/use-dashboard";
+import { fetchCommandCenter, getCommandCenterQueryKey } from "@/hooks/use-command-center";
 import { fetchOrgStats, ORG_STATS_QUERY_KEY } from "@/hooks/use-organization";
 import {
   getSreCopilotHistoriesQueryKey,
@@ -250,11 +250,9 @@ type RouteConfig = {
 function getRouteConfigs(projectId: string): Record<string, RouteConfig> {
   return {
     "/": {
-      // Must use the dashboard hook's key and fetcher: caching the raw payload
-      // here makes the normalized dashboard render crash.
-      queryKey: getDashboardQueryKey(projectId),
-      queryFn: () => fetchDashboard(projectId),
-      staleTime: 60000,
+      queryKey: getCommandCenterQueryKey(projectId),
+      queryFn: () => fetchCommandCenter(projectId),
+      staleTime: 10_000,
       // Same as the hook: a saved copy restored on the next full load would replace the server's data.
       persist: false,
     },

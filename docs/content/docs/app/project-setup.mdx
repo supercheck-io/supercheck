@@ -1,116 +1,88 @@
 ---
 title: Project setup
-description: Use the guided first run to set up monitors, alert channels and a status page for your project.
+description: Enter your website address, see its first result, and make Supercheck useful for your team in four steps.
 icon: Rocket
 ---
 
-**Project setup** takes a new project from empty to watched and creates everything in one step at the end. You can skip any step. It opens after sign-up and on **Create and set up** for a new project. Reopen it from <kbd>⌘</kbd> <kbd>K</kbd> or **Organization → Projects**.
+**Project setup** is one short form. It opens after sign-up and on **Create and set up** for a new project. You leave it with a website that is watched and an email address that gets the alerts.
 
-## Run the setup
+## Watch your first website
 
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Project setup steps diagram" tabIndex={0}>
-<div className="min-w-[72rem]">
+<div className="min-w-[56rem]">
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    A[Welcome: pick a focus] --> B[Your app]
-    B --> C[Alerts]
-    C --> D[Monitors]
-    D --> E[Status page]
-    E --> T[Requirements and tests, Beta]
-    T --> S[AI SRE]
-    S --> F[Review and create]
-    F --> G[Top bar: Setup guide]
+    A[Website address and alert email] --> B[First check runs]
+    B --> C[Result and response time]
+    C --> D[Command Center: four next steps]
+    D --> E[Explore more]
 ```
 
 </div>
 </div>
 
-![Project setup welcome step, where you choose what you will mostly do](/screenshots/project-setup.webp)
+![Project setup, where you enter the website to watch](/screenshots/project-setup.webp)
 
 <Steps>
 <Step>
-**Welcome.** Pick your focus. It reorders steps and never hides one.
+**Enter the address.** Use any public page. Private addresses are refused.
 </Step>
 <Step>
-**Your app.** Enter the URL and optionally choose **Scan**. The scan stores only codes, timings, paths and page titles. Private addresses are refused. A test account is saved at once as an encrypted [project secret](/docs/app/automate/variables).
+**Check the alert email.** It starts with your sign-up email. You can add Slack, Teams and [other channels](/docs/app/communicate/alerts) later.
 </Step>
 <Step>
-**Alerts.** Add [notification channels](/docs/app/communicate/alerts) and send a test alert. Choose **Save channel** for each one; without a saved channel nobody is told when a monitor goes down. Project admins can turn on **Repeat until acknowledged** (sets the reminder interval and, if the policy has no channels, adds yours) and **Also alert on warnings**.
-</Step>
-<Step>
-**Monitors.** Pick pages for uptime and SSL. Only the homepage starts ticked. Optionally add a [heartbeat](/docs/app/heartbeat).
-</Step>
-<Step>
-**Status page.** Publish a [status page](/docs/app/communicate/status-pages), keep it as a draft, or choose **I don't need a status page**.
-</Step>
-<Step>
-**Requirements and tests (Beta).** AI suggests [requirements](/docs/app/automate/requirements) from your scan, and each offers **Generate test**. **Suggest requirements** costs 1 AI credit, once per project per day, and the cost shows first. On a trial, AI suggestions are locked; skip the step and add requirements and tests by hand later.
-</Step>
-<Step>
-**AI SRE.** Connect GitHub, Sentry, Datadog, Grafana or Prometheus [connectors](/docs/app/investigate/connectors). Each shows **Connected** or **Saved, but the token was rejected**. Private-network tools use a private agent from **Organization → Private Agents**. Editors can add services but not connectors. Members who can do neither see **Ask a project admin**.
-</Step>
-<Step>
-**Review and create.** Check the list and create it all at once. **View** next to a monitor opens its page, where the first result appears. Copy a heartbeat's ping URL here, or reveal it later on the monitor.
+**Start checking.** The first check starts at once and the page shows its result. After that Supercheck checks every 5 minutes and emails you when the site stops working.
 </Step>
 </Steps>
 
-## Focus and sidebar
+No website yet? Choose **I don't have a website to check yet** to go to the Command Center. **Add a website** there opens the form again while the project is empty.
 
-**Review and create** is always last. Use **Change focus** in the user menu to switch.
+## If the first check fails
 
-| Focus | Steps start with |
+| You see | What it means | What you can do |
+|---|---|---|
+| **We can't find** the address | The name does not exist. Nothing is saved | Check the spelling |
+| **Your site answered with an error** | The server is there, but the page is not working, for example error 503 | **Check again**, **Continue** or **Change address** |
+| **Your site turned our check away** | A firewall or bot protection stopped the check, for example error 403 | [Allow Supercheck](/docs/app/monitor#allow-supercheck), or count that answer as working |
+| **We can't open your site** | No usable answer, for example a timeout or a bad certificate | **Check again**, **Continue** or **Change address** |
+
+Except when the address can't be found, the website stays watched and you get an email when it works.
+
+## Next steps in the Command Center
+
+A new project shows **Next steps** in its Command Center. Each one ticks itself when it is really done. While something is broken they fold to one line, and they come back when it is fixed.
+
+| Step | Done when |
 |---|---|
-| SRE and platform | App, Alerts, Monitors, AI SRE |
-| QA engineers | App, Tests |
-| Developers | Terminal commands and [coding-agent recipe](/docs/cli/after-ship-check) |
-| Engineering leaders | Invite your team |
-| Everything, or skipped | Default order |
+| **Send a test alert** | A test alert or a real alert was sent |
+| **Invite your team** | Someone else joined your organization |
+| **Set up on-call** | You sent a test page from [On-call](/docs/app/investigate/on-call) |
+| **Publish a status page** | A [status page](/docs/app/communicate/status-pages) is public |
 
-Focus only orders the setup steps. The sidebar is the same for everyone.
+You only see the steps your role and plan allow. **See the picture** shows again what happens when something breaks. **Explore more** links to tests, jobs, heartbeats, services, requirements, AI SRE and the command line.
 
-The sidebar groups pages into **Check** (Monitors, Tests, Jobs, Runs), **Respond** (Incidents, Copilot) and **Communicate** (Status Pages, Notifications). **Services**, **Requirements** and **Variables** sit in a folded **More** group that opens by itself on those pages.
-
-The sidebar also counts what needs attention: a red number next to **Monitors** (monitors down) and **Incidents** (open incidents), and a spinner with a number next to **Runs** (job runs running or queued). **Create** at the top opens a menu grouped the same way. **Search** (Cmd+K or Ctrl+K) opens the command menu to jump to pages and create actions.
-
-## Setup guide
-
-Until setup is finished or dismissed, the top bar shows a **Setup guide** button that opens the checklist in a side panel (on a screen at least 640px wide, it opens by itself once, the first time you reach the dashboard of a project that has not started setup; otherwise open it with the button), and the sidebar shows **Project setup** with a count such as `4/11` or `4/12`. **Hide guide** hides both for that project. Projects that already have monitors, tests, jobs or status pages see them only after you start setup.
-
-Ticks come from what exists: a monitor, notification channel, heartbeat, status page (or "I don't need one"), requirement, test, job, connector or private agent, service, another member or invitation and a [CLI token](/docs/cli/authentication). Items whose feature is off are hidden.
+The steps go away when all are done. **Explore more** stays at the bottom of the page. Projects already in use before do not get them.
 
 ## FAQ
 
 <Accordions>
 <Accordion title="Who can run setup?" id="roles">
 
-Editors and above can run setup. It opens by itself for organization owners and admins while the project is empty, and for anyone who can run it once setup is in progress. On a project that already has items and setup not started, **Project setup** offers **Start setup**.
-
-- Repeat reminders need a project admin. Editors see **Ask a project admin**.
-- In the AI SRE step, editors can add services but not connectors.
-- Viewers see a read-only checklist.
-- On first visit, everyone except organization owners and admins sees only the focus question.
-- One person runs setup at a time. A lock expires after 15 minutes without activity.
-
-The [CLI](/docs/cli) can create most of these items.
+Editors and above, while the project is empty. Everyone else goes to the Command Center. One person sets up a project at a time; a project admin can take over.
 
 </Accordion>
 <Accordion title="Do plan limits apply?" id="limits">
 
-Yes, as when creating by hand. Setup only adds items.
+Yes, as when you create a monitor by hand.
 
 </Accordion>
-<Accordion title="What if one item fails?" id="failure">
+<Accordion title="Can I open setup again?" id="again">
 
-The others stay created. Retry only that item.
-
-</Accordion>
-<Accordion title="Can I copy channels or connectors from another project?" id="copy">
-
-**Alerts** and **AI SRE** offer **Copy all alert channels** or **Copy all connectors**, up to 10 of each. Secrets are never shown. A same-named item is reused only if its settings match. Otherwise the copy is named `<name> (copied)`. Copies pass the same checks as by hand, and connectors stay read-only.
+While the project is empty and setup is not finished. After that, the link opens the Command Center; use **Create** in the sidebar to add more.
 
 </Accordion>
 </Accordions>

@@ -1,4 +1,4 @@
-import { MAX_DRAFT_BYTES, aiEndpointUrlSchema, parseSetupDraft, schemaError, stripUrl } from "./draft-schema";
+import { MAX_DRAFT_BYTES, aiEndpointUrlSchema, parseSetupDraft, stripUrl } from "./draft-schema";
 
 describe("parseSetupDraft", () => {
   it("accepts an empty or null draft", () => {
@@ -73,7 +73,7 @@ describe("setup field limits shared with the UI", () => {
     expect(parsed.success && parsed.data.monitors?.aiEndpoint?.url).toBe("https://x.openai.azure.com/openai/deployments/d/chat?api-version=2024-02-01");
     const odd = parseSetupDraft(ai({ url: "https://a.io/v1?api-version=sk-live-abc$def" }));
     expect(odd.success && odd.data.monitors?.aiEndpoint?.url).toBe("https://a.io/v1");
-    expect(schemaError(aiEndpointUrlSchema, "ftp://a.io")).toBe("Must be an http(s) URL");
+    expect(aiEndpointUrlSchema.safeParse("ftp://a.io").success).toBe(false);
   });
 });
 

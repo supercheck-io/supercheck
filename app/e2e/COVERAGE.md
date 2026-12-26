@@ -39,7 +39,7 @@ For `e2e-full.yml`, `target=staging` needs `expected_build_sha` and publishes on
 | Organizations and projects | Create, update, soft delete, roles | Org admin list and edit | |
 | Playwright and k6 runs, locations | Status, cancel, isolation, secret masked in k6 output | Run visibility and metadata | Secret masked in the Playwright report (unit tests) |
 | Requirements | CRUD, auth, coverage metadata | Create, edit, reload, delete | |
-| Dashboard and playground | Totals and a saved test | Metric cards, editor, templates, errors, write, run, save and reopen | |
+| Command Center and playground | Dashboard totals and a saved test | Top line, what is watched, signed-out visitor, editor, templates, errors, write, run, save and reopen | |
 | Notification channels | CRUD, redaction, validation, SSRF, auth | Channel persistence | External delivery |
 | Status pages | Page contracts, RSS, iCal | Page, component, incident and publish lifecycles, signed-out visitor | Subscriber delivery (needs a mailbox) |
 | CLI tokens, variables, secrets | One-time token, scope, redaction | Settings persistence | |

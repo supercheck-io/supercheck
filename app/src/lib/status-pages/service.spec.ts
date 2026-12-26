@@ -56,6 +56,7 @@ const insertWithinPlanLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({
   insertWithinPlanLimit: (...a: unknown[]) => insertWithinPlanLimit(...a),
   notInDeletedProject: () => "live-project-predicate",
+  PlanLimitBusyError: class extends Error {},
 }));
 const checkStatusPageLimit = jest.fn();
 const publishedPage = jest.fn((..._a: unknown[]) => "published-page-predicate");

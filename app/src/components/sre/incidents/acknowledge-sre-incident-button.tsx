@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { acknowledgeSreIncident } from "@/actions/sre-incident-lifecycle";
 import { Button } from "@/components/ui/button";
 import { ON_CALL_QUERY_KEY } from "@/hooks/use-on-call";
+import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
   getSreIncidentDetailQueryKey,
@@ -15,14 +16,15 @@ import {
   getSreIncidentsQueryKey,
 } from "@/lib/sre/query-keys";
 
-type Incident = { id: string; number: number; runId?: string };
+/** `number` names it when one of several was refused. */
+type Incident = { id: string; number?: number; runId?: string };
 
 /** Acknowledges exactly these incidents, one by one, and says which were refused. */
 function useAcknowledge() {
   const { projectId } = useProjectContext();
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
-  const acknowledge = async (incidents: Incident[]) => {
+  const acknowledge = async (incidents: Incident[], onAcknowledged?: () => void) => {
     setPending(true);
     const failed: string[] = [];
     let error: string | undefined;
@@ -45,16 +47,19 @@ function useAcknowledge() {
         ...incidents.flatMap(({ id }) => [getSreIncidentDetailQueryKey(projectId, id), getSreIncidentTimelineQueryKey(projectId, id)]),
         getSreIncidentsQueryKey(projectId),
         [...ON_CALL_QUERY_KEY, projectId],
+        DASHBOARD_QUERY_KEY,
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
+    onAcknowledged?.();
   };
   return { acknowledge, pending };
 }
 
-export function AcknowledgeSreIncidentButton({ incident }: { incident: Incident }) {
+/** `onAcknowledged` runs once the views are fresh. */
+export function AcknowledgeSreIncidentButton({ incident, onAcknowledged }: { incident: Incident; onAcknowledged?: () => void }) {
   const { acknowledge, pending } = useAcknowledge();
   return (
-    <Button size="sm" onClick={() => void acknowledge([incident])} disabled={pending}>
+    <Button size="sm" onClick={() => void acknowledge([incident], onAcknowledged)} disabled={pending}>
       {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
       Acknowledge
     </Button>

@@ -7,7 +7,7 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireAuthContext, isAuthError, authErrorResponse } from "@/lib/auth-context";
 
-/** Monitors that are down in the current project, for the sidebar badge (same count as the dashboard). */
+/** Monitors that are down in the current project, for the sidebar badge (same count as the Monitors page). */
 export async function GET() {
   try {
     const context = await requireAuthContext();

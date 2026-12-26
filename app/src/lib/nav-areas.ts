@@ -1,6 +1,6 @@
 import {
-  BellRing, Blocks, Boxes, Cable, CalendarClock, ChartColumn, ClipboardList, Code, Globe, History, PhoneCall,
-  RadioTower, Rocket, ShieldCheck, Siren, Sparkles, SquareLibrary, Tally4, Target, UserCog, Variable,
+  BellRing, Blocks, Boxes, Cable, CalendarClock, ClipboardList, Code, Globe, History, LayoutDashboard, PhoneCall,
+  RadioTower, ShieldCheck, Siren, Sparkles, SquareLibrary, Tally4, Target, UserCog, Variable,
   type LucideIcon,
 } from "lucide-react";
 
@@ -15,7 +15,7 @@ type NavEntry = { title: string; icon: LucideIcon; tone: NavTone };
 
 export const NAV = {
   // Home page, not a Respond tool: blue like the Automate test types.
-  dashboard: { title: "Dashboard", icon: ChartColumn, tone: TYPE_TONE.test.browser },
+  dashboard: { title: "Command Center", icon: LayoutDashboard, tone: TYPE_TONE.test.browser },
   incidents: { title: "Incidents", icon: Siren, tone: "respond" },
   onCall: { title: "On-call", icon: PhoneCall, tone: "respond" },
   services: { title: "Services", icon: Boxes, tone: TYPE_TONE.sre.service },
@@ -32,7 +32,6 @@ export const NAV = {
   runs: { title: "Runs", icon: ClipboardList, tone: "automate" },
   variables: { title: "Variables", icon: Variable, tone: "automate" },
   monitors: { title: "Monitors", icon: Globe, tone: "monitor" },
-  projectSetup: { title: "Project setup", icon: Rocket, tone: "organization" },
   organization: { title: "Organization", icon: UserCog, tone: "organization" },
   superAdmin: { title: "Super Admin", icon: ShieldCheck, tone: "superadmin" },
   // MCP OAuth clients, so orchid like the MCP monitor type.
