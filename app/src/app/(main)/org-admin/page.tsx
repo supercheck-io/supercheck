@@ -738,6 +738,8 @@ function OrgAdminDashboardContent() {
           isDefault: false,
         });
         invalidateProjects();
+        clearProjectsCache();
+        void refreshProjects(); // the project switcher keeps its own list
         invalidateStats();
         // The setup page switches the active project to the one in the query.
         if (openSetup && data.data?.id) router.push(`/setup?project=${encodeURIComponent(data.data.id)}`);
@@ -827,6 +829,8 @@ function OrgAdminDashboardContent() {
         setEditingProject(null);
         setNewProject({ name: "", description: "", isDefault: false });
         invalidateProjects();
+        clearProjectsCache();
+        void refreshProjects(); // the project switcher keeps its own list
       } else {
         toast.error(data.error || "Failed to update project");
       }
