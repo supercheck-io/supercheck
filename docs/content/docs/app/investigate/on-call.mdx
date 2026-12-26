@@ -15,7 +15,7 @@ flowchart TB
   Ack -->|No| Second[Step 2: page the next person]
   Second --> Ack2{Acknowledged in 10 minutes?}
   Ack2 -->|Yes| Stop
-  Ack2 -->|No| Admins[Repeat the steps, then email the project admins]
+  Ack2 -->|No| Admins[Repeat the steps, then page the project admins]
 
   classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
   classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
@@ -136,7 +136,7 @@ The **Paging** card on the incident shows who was paged, who is next and when. I
 
 ## Pages on your phone
 
-The Supercheck mobile app is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
+The mobile app works with Supercheck Cloud. It is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
 
 - It rings like an alarm, also in quiet hours and for projects you turned off.
 - It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.

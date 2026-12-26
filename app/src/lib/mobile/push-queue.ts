@@ -53,13 +53,14 @@ export async function enqueueIncidentPush(push: Omit<IncidentPush, "eventId">, e
 export async function scheduleReceiptCheck(tickets: SentTicket[]): Promise<void> {
   if (!tickets.length) return;
   try {
-    await (await openQueue()).add("receipts", { tickets }, {
+    const pushQueue = await openQueue();
+    await withRedisDeadline(await getRedisConnection(), () => pushQueue.add("receipts", { tickets }, {
       delay: RECEIPTS_AFTER_MS,
       attempts: 3,
       backoff: { type: "exponential", delay: 60_000 },
       removeOnComplete: true,
       removeOnFail: { age: 24 * 3600, count: 100 },
-    });
+    }));
   } catch (error) {
     queueLogger.warn({ err: error }, "Could not schedule a mobile push receipt check");
   }

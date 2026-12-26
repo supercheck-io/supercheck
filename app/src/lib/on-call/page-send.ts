@@ -63,7 +63,7 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
     const { sound, phoneText, ...content } = message;
     if (delivery.method !== "push") return email(person.email, await renderOnCallNoticeEmail(content));
     const now = new Date();
-    const about = { id: delivery.scheduleId ?? "test", projectId, title: content.title, body: phoneText ?? content.message, sound };
+    const about = { id: delivery.shiftStartsAt ? delivery.id : delivery.scheduleId ?? "test", projectId, title: content.title, body: phoneText ?? content.message, sound };
     return (await sendToPhones(await phonesOf(delivery, person.id), (phone) => buildOnCallNotice(phone, about, now), { onCallId: delivery.id })) ? "sent" : "failed";
   }
 

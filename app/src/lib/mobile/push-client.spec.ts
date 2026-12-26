@@ -1,5 +1,14 @@
 /** @jest-environment node */
 import { getPushReceipts, sendPushMessages, type PushMessage } from "./push-client";
+import { scheduleReceiptCheck } from "./push-queue";
+import { DEADLINE_MS } from "@/lib/security/redis-deadline";
+
+const mockAdd = jest.fn(() => new Promise(() => {}));
+jest.mock("bullmq", () => ({ ...jest.requireActual("bullmq"), Queue: jest.fn(() => ({ on: jest.fn(), add: mockAdd })) }));
+jest.mock("@/lib/queue", () => ({
+  getRedisConnection: jest.fn(async () => ({ status: "ready" })),
+  queueLogger: jest.requireActual("@/lib/logger/index").createLogger({ module: "queue-client" }),
+}));
 
 const fetchMock = jest.fn();
 const reply = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -45,4 +54,17 @@ it("reports a refused request by its code, never with a push token", async () =>
 it("leaves out tickets that have no receipt yet", async () => {
   fetchMock.mockResolvedValue(reply({ data: { a: { status: "ok" }, b: { status: "error", details: { error: "MessageRateExceeded" } } } }));
   expect([...(await getPushReceipts(["a", "b", "c"]))]).toEqual([["a", { ok: true }], ["b", { ok: false, code: "MessageRateExceeded", gone: false }]]);
+});
+
+it("finishes scheduling a receipt check even when the queue does not answer", async () => {
+  jest.useFakeTimers();
+  try {
+    const settled = jest.fn();
+    void scheduleReceiptCheck([{ ticketId: "a", deviceId: "phone", tokenHash: "hash" }]).then(settled);
+    await jest.advanceTimersByTimeAsync(DEADLINE_MS);
+    expect(mockAdd).toHaveBeenCalledWith("receipts", expect.anything(), expect.anything());
+    expect(settled).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });

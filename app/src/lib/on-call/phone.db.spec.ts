@@ -535,6 +535,22 @@ describe("shift notices and tests", () => {
     return id;
   }
 
+  it("gives planned shifts separate notification ids and ordinary shifts the same id", async () => {
+    await addPhone(people.sam);
+    const id = await schedule([people.sam]);
+    const plannedIds = [randomUUID(), randomUUID()];
+    const now = Date.now();
+    const notices = await mockDatabase.insert(onCallDeliveries).values([
+      ...plannedIds.map((id, i) => ({ id, kind: "upcoming" as const, shiftStartsAt: new Date(now + (i + 1) * 86_400_000) })),
+      { kind: "shift" as const },
+      { kind: "shift" as const },
+    ].map((notice) => ({ ...notice, organizationId: org, projectId: project, scheduleId: id, userId: people.sam, method: "push" as const }))).returning();
+    for (const notice of notices) expect(await sendDelivery(notice)).toBe("sent");
+    const notificationIds = [...plannedIds, id, id].map((id) => `on-call-${id}`);
+    expect(pushed().map(({ collapseId }) => collapseId)).toEqual(notificationIds);
+    expect(pushed().map(({ tag }) => tag)).toEqual(notificationIds);
+  });
+
   it("gives a loud notice when someone else gave the person cover, even after a notice within the hour", async () => {
     await addPhone(people.sam);
     const id = await schedule([people.sam]);

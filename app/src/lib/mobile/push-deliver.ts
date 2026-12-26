@@ -189,7 +189,7 @@ async function markUndelivered(tickets: SentTicket[], failed: Set<string>) {
   if (!failed.size) return;
   const notices = Map.groupBy(tickets.filter((ticket) => ticket.onCallId), (ticket) => ticket.onCallId!);
   const lost = [...notices].flatMap(([id, sent]) => (sent.every((ticket) => failed.has(ticket.ticketId)) ? [id] : []));
-  // shortcut: phones checked in different rounds are not added up, then the page stays "sent"; keep each receipt's result when that matters.
+  // shortcut: phones checked in different rounds are not added up, then the page stays "sent"; only the last ring is judged, so a page whose earlier rings arrived can still show as "failed"; keep each receipt's result when that matters.
   const pages = await db.select({ key: mobileAlerts.dedupeKey }).from(mobileDeliveries)
     .innerJoin(mobileAlerts, eq(mobileAlerts.id, mobileDeliveries.alertId))
     .where(sql`${mobileAlerts.dedupeKey} LIKE 'on-call:%' AND ${mobileDeliveries.alertId} IN (SELECT f.alert_id FROM mobile_deliveries f WHERE ${inArray(sql`f.ticket_id`, [...failed])})`)

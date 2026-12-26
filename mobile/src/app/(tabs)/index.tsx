@@ -27,7 +27,7 @@ export function verdict({ monitors, incidents }: Home, userId: string | undefine
   const incident = incidents?.open[0];
   if (incident) {
     const mine = incident.assigneeUserId !== null && incident.assigneeUserId === userId;
-    const handler = waitsForMe ? "It is waiting for you. Nobody has acknowledged it yet." : mine ? "You are handling it." : incident.assigneeName ? `${incident.assigneeName} is handling it.` : incident.acknowledgedAt ? "It is acknowledged." : "Nobody has acknowledged this yet.";
+    const handler = waitsForMe ? "You were paged. Nobody has acknowledged it yet." : mine ? "You are handling it." : incident.assigneeName ? `${incident.assigneeName} is handling it.` : incident.acknowledgedAt ? "It is acknowledged." : "Nobody has acknowledged this yet.";
     const watching = incident.displayStatus === "monitoring";
     return {
       tone: watching || (monitors && !down) ? "warning" : "failure",

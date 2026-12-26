@@ -483,7 +483,7 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText("All clear")).toBeNull();
   });
 
-  it("says the newest open incident is waiting for you, and does not list it a second time", async () => {
+  it("says you were paged for the newest open incident, and does not list it a second time", async () => {
     serve(ALL, {
       "/api/mobile/home": home({ incidents: { open: [row], resolved: [] } }),
       "/api/mobile/on-call": {
@@ -492,7 +492,7 @@ describe("On-call on the phone", () => {
       },
     });
     await show(<HomeScreen />);
-    expect(await screen.findByText("It is waiting for you. Nobody has acknowledged it yet.")).toBeTruthy();
+    expect(await screen.findByText("You were paged. Nobody has acknowledged it yet.")).toBeTruthy();
     expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
   });
 
