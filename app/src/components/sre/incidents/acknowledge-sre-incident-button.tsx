@@ -15,7 +15,7 @@ import {
   getSreIncidentsQueryKey,
 } from "@/lib/sre/query-keys";
 
-type Incident = { id: string; number: number };
+type Incident = { id: string; number: number; runId?: string };
 
 /** Acknowledges exactly these incidents, one by one, and says which were refused. */
 function useAcknowledge() {
@@ -28,7 +28,7 @@ function useAcknowledge() {
     let error: string | undefined;
     let done = "";
     for (const incident of incidents) {
-      const result = await acknowledgeSreIncident({ incidentId: incident.id }).catch(() => null);
+      const result = await acknowledgeSreIncident({ incidentId: incident.id, runId: incident.runId }).catch(() => null);
       if (result?.success) done = result.message;
       else {
         error = result?.error ?? "Failed to acknowledge incident";

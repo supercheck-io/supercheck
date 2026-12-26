@@ -15,12 +15,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
     if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
+    // The app sends the page run it showed.
+    const runId = z.string().guid().optional().safeParse(request.nextUrl.searchParams.get("runId") ?? undefined);
+    if (!runId.success) return NextResponse.json({ error: "Invalid run ID" }, { status: 400 });
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;
 
     const result = await acknowledgeIncident(
       { organizationId: auth.context.organizationId, projectId: auth.context.project.id, userId: auth.context.userId },
       parsedId.data,
+      runId.data,
     );
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.code === "not_found" ? 404 : result.code === "conflict" ? 409 : 400 });

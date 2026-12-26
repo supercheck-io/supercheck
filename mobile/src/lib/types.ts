@@ -149,7 +149,7 @@ export type OnCallSchedule = {
 export type OnCall = {
   /** Set by the app, not the server: this server has no on-call. */
   off?: boolean;
-  waiting: { id: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
+  waiting: { id: string; /** Missing from an older server. */ runId?: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
   schedules: OnCallSchedule[];
 };
 export type ScheduleDetail = { canCover: boolean; id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };

@@ -528,7 +528,7 @@ describe("On-call on the phone", () => {
 
   it("acknowledges all the incidents it shows, each in its own project, and names one that was refused", async () => {
     const waiting = [
-      { id: "i1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } },
+      { id: "i1", runId: "r1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } },
       { id: "i2", number: 2, title: "Payments failing", severity: "sev2", project: { id: "p2", name: "Billing" } },
     ];
     serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
@@ -545,7 +545,7 @@ describe("On-call on the phone", () => {
 
     await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge all" }));
     expect(await screen.findByText("Not acknowledged: #2. Open it and try again.")).toBeTruthy();
-    expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge", "/api/sre/incidents/i2/acknowledge"]);
+    expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge?runId=r1", "/api/sre/incidents/i2/acknowledge"]);
     expect(projects[0]).toContain("p1");
     expect(projects[1]).toContain("p2");
   });

@@ -213,7 +213,7 @@ export function useAcknowledgeAll() {
       const failed: string[] = [];
       for (const item of waiting.slice(0, 50)) {
         try {
-          await api(incidentPath(item.id, "acknowledge"), { method: "POST", projectId: item.project.id });
+          await api(`${incidentPath(item.id, "acknowledge")}${item.runId ? `?runId=${item.runId}` : ""}`, { method: "POST", projectId: item.project.id });
         } catch {
           failed.push(`#${item.number}`);
         }
