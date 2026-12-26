@@ -9,10 +9,10 @@ export class ApiError extends Error {
     super(message);
   }
 }
-/** No answer: no network, or the server cannot be reached. */
+/** No answer: no network, or the server cannot be reached. `slow`: it did not answer in time, so the network may be fine. */
 export class ConnectionError extends Error {
-  constructor() {
-    super("No connection. Check your network and try again.");
+  constructor(readonly slow = false) {
+    super(slow ? "Supercheck is taking too long to answer. Try again." : "No connection. Check your network and try again.");
   }
 }
 
@@ -25,7 +25,11 @@ async function send<T>(path: string, { method = "GET", body, projectId, signal }
   const session = getSession();
   const project = projectId ?? getPreferences().projectId;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let slow = false;
+  const timer = setTimeout(() => {
+    slow = true;
+    controller.abort();
+  }, TIMEOUT_MS);
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener("abort", abort);
@@ -50,7 +54,7 @@ async function send<T>(path: string, { method = "GET", body, projectId, signal }
     });
     answer = { ok: response.ok, status: response.status, body: await read(response) };
   } catch {
-    throw new ConnectionError();
+    throw new ConnectionError(slow);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);

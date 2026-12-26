@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { WifiOff } from "@/components/icons";
 import { Button, Empty, Txt } from "@/components/ui";
-import { ApiError, errorText } from "@/lib/api";
+import { ConnectionError, errorText } from "@/lib/api";
 import { moment } from "@/lib/format";
 import { useColors } from "@/lib/theme";
 
@@ -33,7 +33,7 @@ function StaleBar({ query }: { query: Query }) {
   const colors = useColors();
   const online = useOnline();
   if (!query.data || (online && !query.isError)) return null;
-  const reason = !online || !(query.error instanceof ApiError) ? "No connection" : "Could not update";
+  const reason = !online || (query.error instanceof ConnectionError && !query.error.slow) ? "No connection" : "Could not update";
   return (
     <View accessibilityLiveRegion="polite" style={[styles.stale, { backgroundColor: colors.warningWash }]}>
       <WifiOff size={16} color={colors.warningText} />

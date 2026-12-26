@@ -104,6 +104,19 @@ export async function registerDevice(): Promise<void> {
   queryClient.setQueryData<Me>(["me"], (me) => me && { ...me, device });
 }
 
+/**
+ * Calls `changed` when the system gives this phone another push token. Android also reports the token every time it is
+ * read, and registering reads it: acting on a token already seen would register again without end.
+ */
+export function onNewPushToken(changed: () => void) {
+  let seen: unknown;
+  return Notifications.addPushTokenListener(({ data }) => {
+    if (data === seen) return;
+    seen = data;
+    changed();
+  });
+}
+
 /** The first loud Android channel that Do Not Disturb still holds back. Each has its own switch in the phone's settings. */
 async function heldBackChannel(): Promise<string | undefined> {
   for (const id of ["page", "urgent"]) {

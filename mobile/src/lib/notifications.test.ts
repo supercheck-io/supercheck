@@ -5,7 +5,7 @@ import { Linking, Platform } from "react-native";
 
 import config from "../../app.config";
 import { api } from "@/lib/api";
-import { openAlertSettings, prepareNotifications, registerDevice, urgentAlertsAllowed } from "@/lib/notifications";
+import { onNewPushToken, openAlertSettings, prepareNotifications, registerDevice, urgentAlertsAllowed } from "@/lib/notifications";
 import { startSession } from "@/lib/session";
 
 jest.mock("expo-notifications", () => ({
@@ -19,6 +19,7 @@ jest.mock("expo-notifications", () => ({
   setNotificationChannelAsync: jest.fn(async () => null),
   setNotificationCategoryAsync: jest.fn(async () => null),
   setNotificationHandler: jest.fn(),
+  addPushTokenListener: jest.fn(),
 }));
 jest.mock("expo-application", () => ({ applicationId: "io.supercheck.app", nativeApplicationVersion: "1.0.0" }));
 jest.mock("expo-device", () => ({ isDevice: false }));
@@ -99,6 +100,22 @@ it("still reports Apple's own answer on an iPhone", async () => {
   (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true, canAskAgain: true, ios: { allowsCriticalAlerts: true } });
   await registerDevice();
   expect(reported()).toBe(true);
+});
+
+it("registers again for a new push token only, because Android reports the token on every read", () => {
+  let report!: (token: { data: string }) => void;
+  let token = "first";
+  (Notifications.addPushTokenListener as jest.Mock).mockImplementation((listener) => ((report = listener), { remove: jest.fn() }));
+  // Registering reads the token, which reports it once more.
+  const register = jest.fn(() => {
+    if (register.mock.calls.length < 10) report({ data: token });
+  });
+  onNewPushToken(register);
+  report({ data: token });
+  expect(register).toHaveBeenCalledTimes(1);
+  token = "second";
+  report({ data: token });
+  expect(register).toHaveBeenCalledTimes(2);
 });
 
 it("opens the settings of the channel that Do Not Disturb still holds back", async () => {

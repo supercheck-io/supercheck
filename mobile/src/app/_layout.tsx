@@ -8,7 +8,7 @@ import { AppState, Platform, useColorScheme } from "react-native";
 import { ToastProvider } from "@/components/toast";
 import { usePreviewFonts } from "@/lib/fonts";
 import { ACKNOWLEDGE, pushTarget, shownOnce } from "@/lib/notification-actions";
-import { registerDevice } from "@/lib/notifications";
+import { onNewPushToken, registerDevice } from "@/lib/notifications";
 import { openProject } from "@/lib/queries";
 import { queryClient } from "@/lib/query-client";
 import { useSession } from "@/lib/session";
@@ -63,7 +63,7 @@ function useDeviceRegistration(deviceId: string | undefined) {
       void registerDevice().catch(() => undefined);
     register();
     const active = AppState.addEventListener("change", (status) => status === "active" && register());
-    const token = Notifications.addPushTokenListener(register);
+    const token = onNewPushToken(register);
     return () => {
       active.remove();
       token.remove();

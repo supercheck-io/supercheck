@@ -82,7 +82,7 @@ export default function SettingsScreen() {
           <List>
             {health ? <Row first title={health.title} detail={health.text} lines={4} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
             {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} onPress={() => void fix()} /> : null}
-            <Row first={!health} title="Send a test alert" detail="Arrives in a few seconds" left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate()} />
+            <Row first={!health} title="Send a test alert" detail={test.isPending ? "Sending…" : "Arrives in a few seconds"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate()} />
             <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
           </List>
 

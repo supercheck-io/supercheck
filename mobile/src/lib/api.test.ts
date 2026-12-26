@@ -31,7 +31,7 @@ it("tells a refusal from a lost connection", async () => {
   fetchMock.mockResolvedValueOnce({ ok: true, status: 200, text: async () => Promise.reject(new Error("connection lost")) });
   await expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
   fetchMock.mockRejectedValueOnce(new TypeError("Network request failed"));
-  await expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
+  await expect(api("/api/x")).rejects.toMatchObject({ slow: false, message: "No connection. Check your network and try again." });
   expect(getSession()).toEqual(session);
 });
 
@@ -56,7 +56,7 @@ it("gives up on a server that does not answer, or stops halfway", async () => {
   fetchMock.mockImplementationOnce((_url, { signal }) => never(signal));
   fetchMock.mockImplementationOnce(async (_url, { signal }) => ({ ok: true, status: 200, text: () => never(signal) }));
   for (let attempt = 0; attempt < 2; attempt++) {
-    const request = expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
+    const request = expect(api("/api/x")).rejects.toMatchObject({ slow: true, message: "Supercheck is taking too long to answer. Try again." });
     await jest.advanceTimersByTimeAsync(20_000);
     await request;
   }
