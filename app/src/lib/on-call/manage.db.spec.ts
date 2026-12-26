@@ -592,6 +592,16 @@ it("lists people on call whose phone cannot wake them", async () => {
 describe("calendar", () => {
   const day = (n: number) => new Date(Date.now() + n * 86_400_000);
 
+  it("names who is on call now for a step that is overdue", async () => {
+    const schedule = ok(await createSchedule(actor(), { ...weekly, memberIds: [people.you] })).schedule;
+    ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
+    const id = await incident();
+    await onCallTick();
+    await client`UPDATE on_call_runs SET position = 0, next_step_at = now() - interval '3 minutes' WHERE incident_id = ${id}`;
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule.id}, ${people.sam}, now() - interval '1 minute', now() + interval '1 hour')`;
+    expect(ok(await incidentPaging(actor(), id)).paging!.next).toMatchObject({ name: "sam" });
+  });
+
   it("shows past and future days with cover that ended long ago, and only to its own project", async () => {
     const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Calendar" }));
     const [cover] = await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (uuidv7(), ${schedule.id}, ${people.sam}, ${day(-20).toISOString()}::timestamptz, ${day(-19).toISOString()}::timestamptz) RETURNING id`;

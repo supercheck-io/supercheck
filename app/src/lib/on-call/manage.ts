@@ -777,7 +777,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     let upcoming = run.position < run.steps.length * (run.repeatCount + 1) && !(await noNextPerson(run, run.position)) ? run.steps[run.position % run.steps.length]! : null;
     let target: string | null = null;
     if (upcoming?.targetType === "schedule") {
-      const { userId } = await scheduleTarget(run, upcoming, run.position, run.nextStepAt);
+      const { userId } = await scheduleTarget(run, upcoming, run.position, new Date(Math.max(run.nextStepAt.getTime(), Date.now())));
       target = userId ? ((await names([userId])).get(userId) ?? null) : null;
       // No next person and no step after it: the admins are paged then.
       if (upcoming.next && !userId && (run.position + 1) % run.steps.length === 0) upcoming = null;
