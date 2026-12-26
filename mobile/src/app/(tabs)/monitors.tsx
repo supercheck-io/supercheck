@@ -1,10 +1,11 @@
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
+import { ClipboardList } from "@/components/icons";
 import { MonitorRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
-import { Empty, List, Segments } from "@/components/ui";
+import { Empty, List, Row, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
 import { useMonitors } from "@/lib/queries";
 import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
@@ -17,6 +18,7 @@ const SHOWN = 100;
 
 export default function MonitorsScreen() {
   const colors = useColors();
+  const router = useRouter();
   const monitors = useMonitors();
   const { state } = useLocalSearchParams<{ state?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
@@ -42,6 +44,9 @@ export default function MonitorsScreen() {
       query={monitors}
       controls={
         <View style={styles.filters}>
+          <List>
+            <Row first title="Runs" detail="Results of your jobs" left={<ClipboardList size={20} color={colors.text} />} onPress={() => router.push("/runs")} />
+          </List>
           <TextInput
             accessibilityLabel="Search monitors"
             maxFontSizeMultiplier={MAX_TEXT_SCALE}

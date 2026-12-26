@@ -2,7 +2,7 @@ import { act, render, waitFor } from "@testing-library/react-native";
 
 import RootLayout from "@/app/_layout";
 
-const mockRouter = { push: jest.fn() };
+const mockRouter = { push: jest.fn(), dismissTo: jest.fn() };
 let mockTap: (response: unknown) => void;
 jest.mock("expo-router", () => {
   const Stack = Object.assign(() => null, { Screen: () => null, Protected: () => null });
@@ -32,7 +32,7 @@ it("opens the waiting list for a notification about several incidents, and the i
   await render(<RootLayout />);
   await waitFor(() => expect(mockTap).toBeDefined());
   await tap("a", { kind: "on_call" });
-  expect(mockRouter.push).toHaveBeenLastCalledWith("/on-call");
+  expect(mockRouter.dismissTo).toHaveBeenLastCalledWith("/on-call");
   await tap("b", { kind: "incident", projectId: mockProject, targetId: INCIDENT });
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/incident/[id]", params: { id: INCIDENT } });
 });

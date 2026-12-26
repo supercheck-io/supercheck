@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey 
 import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
-  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, OnCall, Page, PageStatus, Paging,
+  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, OnCall, OnCallSchedule, Page, PageStatus, Paging,
   Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity,
 } from "@/lib/types";
 
@@ -112,7 +112,25 @@ export const useRun = (id: string) =>
 export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: ({ signal }) => api<{ alerts: Alert[] }>("/api/mobile/alerts", { signal }) });
 
 /** Over all projects: a page can be about one that is not on screen. */
-export const useOnCall = () => useQuery({ queryKey: ["on-call"], queryFn: ({ signal }) => api<OnCall>("/api/mobile/on-call", { signal }), refetchInterval: LIVE });
+export const useOnCall = () =>
+  useQuery({
+    queryKey: ["on-call"],
+    // A server that does not know the address has no on-call: nobody can be waiting.
+    queryFn: ({ signal }) => api<OnCall>("/api/mobile/on-call", { signal }).catch((error: unknown): OnCall => {
+      if (error instanceof ApiError && error.status === 404) return { off: true, waiting: [], schedules: [] };
+      throw error;
+    }),
+    refetchInterval: LIVE,
+  });
+
+/** Every schedule of the project's organization, also those this person is not on. */
+export const useSchedules = (projectId: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ["on-call", "schedules", projectId],
+    queryFn: ({ signal }) => api<{ schedules: Pick<OnCallSchedule, "id" | "name" | "onCallNow">[] }>("/api/on-call/schedules", { projectId, signal }),
+    enabled: Boolean(projectId) && enabled,
+    refetchInterval: LIVE,
+  });
 
 const schedulePath = (id: string) => `/api/on-call/schedules/${encodeURIComponent(id)}`;
 export const useSchedule = (projectId: string, id: string) =>

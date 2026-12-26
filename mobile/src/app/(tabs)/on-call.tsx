@@ -11,7 +11,7 @@ import { WaitingList } from "@/components/waiting-list";
 import { shiftRange, shiftTime } from "@/lib/format";
 import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
 import { pageProblem, usePhone } from "@/lib/phone";
-import { useAcknowledgeAll, useOnCall, useProject } from "@/lib/queries";
+import { useAcknowledgeAll, useOnCall, useProject, useRefreshOnCall, useSchedules } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { OnCallSchedule } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
@@ -23,22 +23,31 @@ export default function OnCallScreen() {
   const query = useOnCall();
   const acknowledge = useAcknowledgeAll();
   const toast = useToast();
-  const { me } = useProject();
+  const { me, projectId } = useProject();
+  const refresh = useRefreshOnCall();
   const phone = usePhone();
   const now = useNow(30_000);
   const [handing, setHanding] = useState<Turn | null>(null);
   const data = query.data;
+  const all = useSchedules(projectId, Boolean(data && !data.off));
   const userId = me.data?.user.id;
   const device = me.data?.device;
   const problem = phone && device ? pageProblem(phone, device) : null;
   const { current, upcoming } = data ? turns(data, now) : { current: [], upcoming: [] };
   const projects = new Set(data?.schedules.map((schedule) => schedule.project.id)).size;
-  const open = ({ id, project }: OnCallSchedule) => router.push({ pathname: "/schedule/[id]", params: { id, projectId: project.id } });
+  const open = (id: string, inProject: string) => router.push({ pathname: "/schedule/[id]", params: { id, projectId: inProject } });
+  // Those this person is on first, then the organization's others, which open through the project on screen.
+  const mine = new Set(data?.schedules.map((schedule) => schedule.id));
+  const listed: (Pick<OnCallSchedule, "id" | "name" | "onCallNow"> & { project?: OnCallSchedule["project"] })[] = [
+    ...(data?.schedules ?? []),
+    ...(all.data?.schedules.filter((schedule) => !mine.has(schedule.id)) ?? []),
+  ];
+  const none = !listed.length && !data?.waiting.length && (all.data !== undefined || (me.data !== undefined && !projectId));
   /** The shift as the schedule has it: the end of a person's own row can be weeks away, or unknown. */
   const running = (turn: Turn) => turn.schedule.onCallNow;
 
   return (
-    <Screen query={query}>
+    <Screen top title="On-call" query={query} refresh={refresh}>
       {data?.waiting.length ? (
         <View style={styles.waiting}>
           <WaitingList waiting={data.waiting} />
@@ -72,18 +81,18 @@ export default function OnCallScreen() {
           />
         </List>
       ) : null}
-      {data?.schedules.length ? (
+      {listed.length ? (
         <>
           <Heading>Who is on call</Heading>
           <List>
-            {data.schedules.map((schedule, index) => (
+            {listed.map((schedule, index) => (
               <Row
                 key={schedule.id}
                 first={index === 0}
                 title={schedule.name}
-                detail={[schedule.onCallNow ? `${nameOf(schedule.onCallNow.person, userId)} until ${shiftTime(schedule.onCallNow.endsAt)}` : "Nobody is on call", projects > 1 ? schedule.project.name : ""].filter(Boolean).join(", ")}
+                detail={[schedule.onCallNow ? `${nameOf(schedule.onCallNow.person, userId)} until ${shiftTime(schedule.onCallNow.endsAt)}` : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ")}
                 left={<Dot color={schedule.onCallNow ? "success" : "failure"} />}
-                onPress={() => open(schedule)}
+                onPress={() => open(schedule.id, schedule.project?.id ?? projectId!)}
               />
             ))}
           </List>
@@ -94,12 +103,14 @@ export default function OnCallScreen() {
           <Heading>Your next shifts</Heading>
           <List>
             {upcoming.slice(0, 5).map((turn, index) => (
-              <Row key={`${turn.schedule.id}${turn.startsAt}`} first={index === 0} title={turn.endsAt ? shiftRange({ startsAt: turn.startsAt, endsAt: turn.endsAt }) : `From ${shiftTime(turn.startsAt)}`} detail={turn.schedule.name} onPress={() => open(turn.schedule)} />
+              <Row key={`${turn.schedule.id}${turn.startsAt}`} first={index === 0} title={turn.endsAt ? shiftRange({ startsAt: turn.startsAt, endsAt: turn.endsAt }) : `From ${shiftTime(turn.startsAt)}`} detail={turn.schedule.name} onPress={() => open(turn.schedule.id, turn.schedule.project.id)} />
             ))}
           </List>
         </>
       ) : null}
-      {data && !data.schedules.length && !data.waiting.length ? <Empty title="You are not on call" text="When someone adds you to an on-call schedule, your shifts appear here." /> : null}
+      {data?.off ? <Empty title="On-call is not available" text="This server does not offer on-call." /> : null}
+      {all.isError && !all.data ? <Empty title="Schedules could not be loaded" text="Pull down to try again." /> : null}
+      {!data?.off && none ? <Empty title="No on-call schedule yet" text="On-call alerts one person at a time until someone acknowledges an incident. An owner or admin sets it up on the web." /> : null}
       {handing && userId && running(handing) ? (
         <CoverSheet
           schedule={{ id: handing.schedule.id, name: handing.schedule.name, projectId: handing.schedule.project.id }}

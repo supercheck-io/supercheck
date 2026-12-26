@@ -19,8 +19,6 @@ export default function RunsScreen() {
   const rest = [...all.values()].filter((run) => !listed.has(run.id));
   return (
     <Screen
-      top
-      title="Runs"
       query={runs}
       refresh={() => home.refetch()}
       controls={
@@ -50,4 +48,4 @@ export default function RunsScreen() {
   );
 }
 
-const styles = StyleSheet.create({ filters: { marginBottom: 16 }, more: { marginTop: 14 } });
+const styles = StyleSheet.create({ filters: { marginTop: 12, marginBottom: 16 }, more: { marginTop: 14 } });

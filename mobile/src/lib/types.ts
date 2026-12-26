@@ -147,6 +147,8 @@ export type OnCallSchedule = {
   mine: { startsAt: string; endsAt: string | null; then: Person | null }[];
 };
 export type OnCall = {
+  /** Set by the app, not the server: this server has no on-call. */
+  off?: boolean;
   waiting: { id: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
   schedules: OnCallSchedule[];
 };

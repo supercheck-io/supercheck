@@ -119,7 +119,7 @@ export default function HomeScreen() {
                     title={current.length ? onCallText(shift) : `On call from ${shiftTime(shift.startsAt)}`}
                     detail={current.length > 1 ? `${thenText(shift)}. On call in ${plural(current.length, "schedule")}` : current.length ? thenText(shift) : shift.schedule.name}
                     left={<CalendarClock size={20} color={current.length ? colors.cyan : colors.mutedText} />}
-                    onPress={() => router.push("/on-call")}
+                    onPress={() => router.navigate("/on-call")}
                   />
                 ) : null}
               </List>

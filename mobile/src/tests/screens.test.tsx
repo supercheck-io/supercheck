@@ -4,9 +4,9 @@ import { useEffect, type ReactElement, type ReactNode } from "react";
 import { Dimensions } from "react-native";
 
 import IncidentsScreen from "@/app/(tabs)/incidents";
-import RunsScreen from "@/app/(tabs)/runs";
+import RunsScreen from "@/app/runs";
 import HomeScreen, { verdict } from "@/app/(tabs)/index";
-import OnCallScreen from "@/app/on-call";
+import OnCallScreen from "@/app/(tabs)/on-call";
 import ScheduleScreen from "@/app/schedule/[id]";
 import IncidentScreen from "@/app/incident/[id]";
 import SettingsScreen from "@/app/settings";
@@ -68,7 +68,7 @@ let mockResult: Record<string, unknown>;
 let mockHeaderRight: (() => ReactNode) | undefined;
 
 function serve(can: Permissions, rest: Record<string, unknown>) {
-  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), "/api/mobile/on-call": { waiting: [], schedules: [] }, ...rest };
+  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), "/api/mobile/on-call": { waiting: [], schedules: [] }, "/api/on-call/schedules": { schedules: [] }, ...rest };
 }
 function show(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
@@ -660,17 +660,56 @@ describe("On-call on the phone", () => {
     expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull();
   });
 
-  it("shows an error state and an empty state on the on-call screen", async () => {
-    serve(ALL, { "/api/mobile/on-call": undefined });
-    const errored = await show(<OnCallScreen />);
+  it("offers a retry when on-call cannot be loaded", async () => {
+    serve(ALL, {});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: never) => (url.endsWith("/api/mobile/on-call") ? { ok: false, status: 500, text: async () => "{}" } : answer(url, options)));
+    await show(<OnCallScreen />);
     expect(await screen.findByText("This could not be loaded")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    await errored.unmount();
+  });
 
-    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
+  it("says what on-call is and who sets it up when there is no schedule", async () => {
+    serve(ALL, {});
     await show(<OnCallScreen />);
-    expect(await screen.findByText("You are not on call")).toBeTruthy();
-    expect(screen.getByText("When someone adds you to an on-call schedule, your shifts appear here.")).toBeTruthy();
+    expect(await screen.findByText("No on-call schedule yet")).toBeTruthy();
+    expect(screen.getByText(/An owner or admin sets it up on the web/)).toBeTruthy();
+  });
+
+  it("shows who is on call to someone who is on no schedule", async () => {
+    const { onCallNow } = scheduleData();
+    serve(ALL, { "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow: { ...onCallNow!, person: { id: "sam", name: "Sam" } } }] } });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /Primary.*Sam until/ }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/schedule/[id]", params: { id: "s2", projectId: "p1" } });
+    expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+    expect(screen.queryByText("This phone will wake you")).toBeNull();
+  });
+
+  it("lists a schedule once, and keeps one's own when the others cannot be loaded", async () => {
+    const data = scheduleData();
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [data] }, "/api/on-call/schedules": { schedules: [{ id: "s1", name: "Payments", onCallNow: data.onCallNow }] } });
+    const view = await show(<OnCallScreen />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Payments.*until/ })).toHaveLength(1));
+    await view.unmount();
+
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [data] }, "/api/on-call/schedules": undefined });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("Schedules could not be loaded")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Payments.*until/ })).toBeTruthy();
+    expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+  });
+
+  it("warns nobody about on-call on a server that has none", async () => {
+    serve(ALL, { "/api/mobile/on-call": undefined });
+    const onCall = await show(<OnCallScreen />);
+    expect(await screen.findByText("On-call is not available")).toBeTruthy();
+    expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+    await onCall.unmount();
+
+    await show(<HomeScreen />);
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByText("On-call could not be loaded")).toBeNull();
   });
 
   it("shows who is being paged, passes to the next person and to someone else, and hides once acknowledged", async () => {
