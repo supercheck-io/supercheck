@@ -210,6 +210,48 @@ describe("who may do what", () => {
     expect(admin.map((person) => person.id)).not.toContain(stranger);
   });
 
+  it("counts organization viewers who cannot be on call, not responders through a project role or another organization", async () => {
+    const assigned = randomUUID();
+    const otherViewer = randomUUID();
+    try {
+      await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${assigned}, 'assigned', 'assigned@example.test', true, now(), now())`;
+      await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${assigned}, 'project_editor', now())`;
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${assigned}, 'project_admin', now())`;
+      await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${otherViewer}, 'otherViewer', 'other-viewer@example.test', true, now(), now())`;
+      await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherOrg}, ${otherViewer}, 'project_viewer', now())`;
+      const listed = ok(await listOnCallPeople(actor()));
+      expect(listed.viewersNotOnCall).toBe(1);
+      expect(listed.people.map((person) => person.id)).toContain(assigned);
+      expect(ok(await listOnCallPeople(actor("org_admin", foreignProject, otherOrg, otherViewer))).viewersNotOnCall).toBe(1);
+    } finally {
+      await client`DELETE FROM project_members WHERE user_id = ${assigned}`;
+      await client`DELETE FROM member WHERE user_id IN (${assigned}, ${otherViewer})`;
+      await client`DELETE FROM "user" WHERE id IN (${assigned}, ${otherViewer})`;
+    }
+  });
+
+  it("counts only live pending invitations of this organization", async () => {
+    const suffix = randomUUID();
+    const future = new Date(Date.now() + 86_400_000);
+    const past = new Date(Date.now() - 86_400_000);
+    const insert = (label: string, organizationId: string, status: string, expiresAt: Date) => client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id)
+      VALUES (${randomUUID()}, ${organizationId}, ${`${label}-${suffix}@example.test`}, 'project_editor', ${status}, ${expiresAt.toISOString()}::timestamptz, ${people.you})`;
+    try {
+      await Promise.all([
+        insert("live", org, "pending", future),
+        insert("expired-date", org, "pending", past),
+        insert("expired", org, "expired", future),
+        insert("cancelled", org, "cancelled", future),
+        insert("canceled", org, "canceled", future),
+        insert("accepted", org, "accepted", future),
+        insert("other-org", otherOrg, "pending", future),
+      ]);
+      expect(ok(await listOnCallPeople(actor())).pendingInvitations).toBe(1);
+    } finally {
+      await client`DELETE FROM invitation WHERE email LIKE ${`%${suffix}%`}`;
+    }
+  });
+
   it("needs a plan to add, not to delete", async () => {
     const { schedule } = ok(await createSchedule(actor(), weekly));
     mockSubscribed.mockRejectedValue(new (SubscriptionAccessDeniedError as unknown as new (m: string) => Error)("no plan"));

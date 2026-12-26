@@ -75,7 +75,7 @@ beforeEach(() => {
   assertCanView.mockReset();
   listOnCallSchedules.mockReset().mockResolvedValue({ ok: true, schedules: [] });
   listOnCallPolicies.mockReset().mockResolvedValue({ ok: true, policies: [], severities: [] });
-  listOnCallPeople.mockReset().mockResolvedValue({ ok: true, people: [] });
+  listOnCallPeople.mockReset().mockResolvedValue({ ok: true, people: [], viewersNotOnCall: 0, pendingInvitations: 0 });
   getIncidentPaging.mockReset().mockResolvedValue({ ok: true, paging: null });
 });
 
@@ -139,10 +139,10 @@ describe("MCP tools", () => {
     const people = [{ id: id(3), name: "Maya" }];
     listOnCallSchedules.mockResolvedValue({ ok: true, schedules });
     listOnCallPolicies.mockResolvedValue({ ok: true, policies, severities: ["sev1", "sev2"] });
-    listOnCallPeople.mockResolvedValue({ ok: true, people });
+    listOnCallPeople.mockResolvedValue({ ok: true, people, viewersNotOnCall: 2, pendingInvitations: 1 });
     const res = await handlers.get("get_on_call")!({});
     expect(assertCanView).toHaveBeenCalledWith(ctx, "sre_incident");
-    expect(res.structuredContent).toEqual({ schedules, policies, severities: ["sev1", "sev2"], people });
+    expect(res.structuredContent).toEqual({ schedules, policies, severities: ["sev1", "sev2"], people, viewersNotOnCall: 2, pendingInvitations: 1 });
     expect(listOnCallSchedules).toHaveBeenCalledWith(onCallActor);
     expect(listOnCallPolicies).toHaveBeenCalledWith(onCallActor);
     expect(listOnCallPeople).toHaveBeenCalledWith(onCallActor);
