@@ -81,7 +81,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
         </SectionTitle>
       </CardHeader>
       <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
-        {(live || (needsSomeone && paging.status === "exhausted")) && <p className="text-sm font-medium" role="status">{pagingText(paging, now, currentUserId)}</p>}
+        <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : "Paging has stopped."}</p>
         {pages.length > 0 && (
           <ol className="space-y-1.5 text-sm">
             {(all ? pages : pages.slice(-SHOWN)).map((page) => (

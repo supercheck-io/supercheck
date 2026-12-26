@@ -350,7 +350,7 @@ export async function renderOwnershipTransferEmail(params: {
 export async function renderOnCallNoticeEmail(params: OnCallNoticeEmailProps): Promise<RenderedEmail> {
   const component = OnCallNoticeEmail(params);
   return {
-    subject: params.title,
+    subject: `[Supercheck] ${params.title}`,
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

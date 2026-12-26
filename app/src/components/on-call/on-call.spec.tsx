@@ -314,7 +314,7 @@ describe("incident paging", () => {
     card({ needsSomeone: false });
     expect(within(await screen.findByTestId("incident-paging")).getByText("Sam")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Paging has stopped.");
   });
 
   it("a reader sees who is paged without the actions", async () => {
@@ -336,6 +336,7 @@ describe("incident paging", () => {
     expect(pagingText(paging({ next: { at: new Date(now - 1).toISOString(), type: "admins", name: null } as Paging["next"] }), now)).toBe("Paging Sam. Project admins now.");
     expect(pagingText(paging({ status: "exhausted", next: null }), now)).toBe("Every step was tried and nobody acknowledged.");
     expect(inMinutes(new Date(now + 1_000).toISOString(), now)).toBe("in 1 min");
+    expect(inMinutes(new Date(now + 30 * 60_000 + 15_000).toISOString(), now)).toBe("in 30 min");
   });
 });
 
@@ -538,7 +539,7 @@ describe("page log details", () => {
     };
     show(<PageLogPanel header={() => null} />);
     expect(await screen.findByText("Sending")).toBeInTheDocument();
-    for (const text of ["Not needed", "Reached nobody", "unknown", "Project admins", "Shift start", "Shift tomorrow", "Test", "custom", "Phone", "sms", "Channel", "Nobody", "You", "Sam"]) {
+    for (const text of ["Not needed", "Reached nobody", "unknown", "Project admins", "Shift start", "Shift coming up", "Test", "custom", "Phone", "sms", "Channel", "Nobody", "You", "Sam"]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
     expect(screen.getAllByText("Ops chat")).toHaveLength(2);

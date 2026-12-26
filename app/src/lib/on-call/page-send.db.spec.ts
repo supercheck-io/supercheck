@@ -140,7 +140,7 @@ describe("shift notices", () => {
   it("says when a shift starts the day before, and nothing when it was taken away or has started", async () => {
     await cover(owner, "20 hours", "30 hours");
     expect(await send({ kind: "upcoming", userId: owner, scheduleId: schedule })).toBe("sent");
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "You are on call soon", text: expect.stringMatching(/on call for Primary from .* until /) });
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] You are on call soon", text: expect.stringMatching(/on call for Primary from [^]* until [^]*Starts[^]*Ends/) });
     await cover(owner, "-1 hour", "30 hours");
     expect(await send({ kind: "upcoming", userId: owner, scheduleId: schedule })).toBe("cancelled");
     await client`DELETE FROM on_call_overrides`;
@@ -156,6 +156,6 @@ describe("shift notices", () => {
 
   it("marks a test as a test", async () => {
     await send({ kind: "test", userId: owner });
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "Test page", text: expect.stringContaining("This is a test") });
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] Test page", text: expect.stringContaining("This is a test") });
   });
 });

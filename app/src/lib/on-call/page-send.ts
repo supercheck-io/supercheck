@@ -129,11 +129,19 @@ async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail
   const forSchedule = name ? ` for ${name}` : "";
   const until = (shift: Shift) => { const end = offAt(rotation, shift); return end ? ` until ${at(end)}` : ""; };
   const current = onCallAt(rotation, now);
+  const fields = (shift: Shift) => {
+    const end = offAt(rotation, shift);
+    return [
+      ...(name ? [{ title: "Schedule", value: name }] : []),
+      { title: "Starts", value: at(shift.startsAt) },
+      ...(end ? [{ title: "Ends", value: at(end) }] : []),
+    ];
+  };
   if (delivery.kind === "upcoming") {
     const shift = shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
     if (!shift || current?.userId === userId) return null;
-    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url });
+    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, fields: fields(shift) });
   }
   if (current?.userId !== userId) return null;
-  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url });
+  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url, fields: fields(current) });
 }
