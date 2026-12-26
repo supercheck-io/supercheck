@@ -107,3 +107,28 @@ describe("member actions cell", () => {
     await waitFor(() => expect(putMock).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("a declined invitation", () => {
+  const invitation = { type: "invitation", id: "i1", email: "no@x.io", role: "project_viewer", status: "rejected", expiresAt: "2099-01-01T00:00:00Z", inviterName: "A", inviterEmail: "a@x.io" } as const;
+  const cell = (id: string, onUpdate = jest.fn()) => {
+    const column = createMemberColumns(onUpdate, [], "u1", "org_admin").find((c) => c.id === id)!;
+    render((column.cell as (ctx: unknown) => React.ReactElement)({ row: { original: invitation } }));
+  };
+
+  it("shows as Declined", () => {
+    cell("status");
+    expect(screen.getByText("Declined")).toBeInTheDocument();
+  });
+
+  it("can be cleared from the list, but not resent", async () => {
+    const onUpdate = jest.fn();
+    global.fetch = jest.fn(async () => ({ json: async () => ({ success: true }) })) as unknown as typeof fetch;
+    cell("actions", onUpdate);
+    fireEvent.keyDown(screen.getByLabelText("Open actions for no@x.io"), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "Remove from list" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Resend invitation" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove from list" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(global.fetch).toHaveBeenCalledWith("/api/organizations/members/invite/i1", { method: "DELETE" });
+  });
+});

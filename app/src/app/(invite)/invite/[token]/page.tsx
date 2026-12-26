@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Loader2, ArrowRight } from "lucide-react";
 import { FieldGroup, Field } from "@/components/ui/field";
@@ -41,6 +42,9 @@ export default function InvitePage({
   const [accepted, setAccepted] = useState<AcceptedData | null>(null);
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  const [declineError, setDeclineError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorTitle, setErrorTitle] = useState("Invalid invitation");
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -161,6 +165,30 @@ export default function InvitePage({
     }
   };
 
+  const handleDecline = async () => {
+    setDeclining(true);
+    setDeclineError(null);
+    try {
+      const response = await fetch(`/api/invite/${token}`, { method: "DELETE" });
+      const data = await response.json();
+      if (data.success) {
+        setDeclined(true);
+      } else if (data.code === "INVITE_UNAVAILABLE") {
+        setInviteDead(true);
+        setInvitation(null);
+        setErrorTitle("Invitation is no longer open");
+        setError(data.error);
+      } else {
+        setDeclineError(data.error || "Failed to decline invitation");
+      }
+    } catch (error) {
+      console.error("Error declining invitation:", error);
+      setDeclineError("Failed to decline invitation");
+    } finally {
+      setDeclining(false);
+    }
+  };
+
   const handleSignOut = async () => {
     setSignOutError(null);
     try {
@@ -198,6 +226,18 @@ export default function InvitePage({
             </Button>
           </Field>
         </FieldGroup>
+      </AuthCard>
+    );
+  }
+
+  if (declined) {
+    return (
+      <AuthCard footer={shouldShowLegalFooter ? <AuthLegal /> : undefined}>
+        <AuthHeader
+          status="success"
+          title="Invitation declined"
+          description={`You won't join ${invitation?.organizationName ?? "the organization"}. If you change your mind, an organization admin can send you a new invitation.`}
+        />
       </AuthCard>
     );
   }
@@ -297,8 +337,10 @@ export default function InvitePage({
             </AuthCallout>
           )}
 
+          {declineError && <AuthCallout variant="error">{declineError}</AuthCallout>}
+
           <Field className="flex gap-3">
-            <Button size="lg" onClick={handleAcceptInvitation} disabled={accepting} className="flex-1">
+            <Button size="lg" onClick={handleAcceptInvitation} disabled={accepting || declining} className="flex-1">
               {accepting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -311,9 +353,25 @@ export default function InvitePage({
                 </>
               )}
             </Button>
-            <Button size="lg" variant="outline" onClick={() => router.push("/")} className="flex-1">
-              Decline
-            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button size="lg" variant="outline" disabled={accepting || declining} className="flex-1">
+                  {declining ? "Declining..." : "Decline"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Decline this invitation?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This link will stop working. To join {invitation.organizationName} later, you will need a new invitation.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep invitation</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void handleDecline()}>Decline invitation</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </Field>
         </FieldGroup>
       </AuthCard>

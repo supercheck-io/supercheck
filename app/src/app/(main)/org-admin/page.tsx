@@ -9,6 +9,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { listedInvitations } from "@/lib/invitation-project-info";
 import { ListErrorState } from "@/components/shared/list-states";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1220,14 +1221,11 @@ function OrgAdminDashboardContent() {
                     | "project_editor"
                     | "project_viewer",
                 })),
-                ...(invitations || [])
-                  .filter(
-                    (i) => i.status === "pending" || i.status === "expired",
-                  )
+                ...listedInvitations(invitations || [], (members || []).map((m) => m.email))
                   .map((i) => ({
                     ...i,
                     type: "invitation" as const,
-                    status: i.status as "pending" | "expired",
+                    status: i.status as "pending" | "expired" | "rejected",
                   })),
               ]}
               onMemberUpdate={() => {

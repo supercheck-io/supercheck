@@ -21,7 +21,7 @@ jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(async ()
 jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isCloudHosted: () => false, isPolarEnabled: () => false }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 import { logAuditEvent } from "@/lib/audit-logger";
-import { POST } from "./route";
+import { DELETE, GET, POST } from "./route";
 
 const name = `invite_accept_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -136,5 +136,69 @@ describe("accepting an invitation to several projects", () => {
     await deletion;
     expect((await accepting).status).toBe(status);
     expect(await assigned()).toEqual(ids.slice(1, count));
+  });
+});
+
+const decline = (id: string, headers: Record<string, string> = {}) =>
+  DELETE(new NextRequest(`http://localhost/api/invite/${id}`, { method: "DELETE", headers }), { params: Promise.resolve({ token: id }) });
+
+describe("declining an invitation", () => {
+  it("ends it, so it cannot be declined or accepted again, and the address can be invited at once", async () => {
+    const { orgId, inviteId } = await seed(([a]) => [a]);
+    expect((await decline(inviteId)).status).toBe(200);
+    expect(await statusOf(inviteId)).toBe("rejected");
+    expect(logAuditEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "invitation_declined", organizationId: orgId, resourceId: inviteId }), expect.anything(), { strict: true });
+
+    for (const again of [await decline(inviteId), await accept(inviteId)]) {
+      expect(again.status).toBe(400);
+      expect(await again.json()).toEqual({ error: "This invitation was declined. An organization admin can send you a new one.", code: "INVITE_UNAVAILABLE" });
+    }
+    expect(await memberships()).toEqual([]);
+    const [first] = await mockDatabase.select().from(schema.invitation).where(eq(schema.invitation.id, inviteId));
+    await mockDatabase.insert(schema.invitation).values({
+      organizationId: orgId, email: first.email, role: first.role, status: "pending", inviterId: first.inviterId, expiresAt: first.expiresAt,
+    });
+  });
+
+  it("is not declined by opening the link or from another site", async () => {
+    const { inviteId } = await seed(([a]) => [a]);
+    await GET(new NextRequest(`http://localhost/api/invite/${inviteId}`), { params: Promise.resolve({ token: inviteId }) });
+    expect((await decline(inviteId, { origin: "https://evil.example" })).status).toBe(403);
+    expect(await statusOf(inviteId)).toBe("pending");
+  });
+
+  it.each(["accepted", "cancelled", "expired"] as const)("leaves one that is %s as it is", async (state) => {
+    const { inviteId } = await seed(([a]) => [a]);
+    await mockDatabase.update(schema.invitation)
+      .set(state === "expired" ? { expiresAt: new Date(Date.now() - 1000) } : { status: state })
+      .where(eq(schema.invitation.id, inviteId));
+    const response = await decline(inviteId);
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe("INVITE_UNAVAILABLE");
+    expect(await statusOf(inviteId)).toBe(state === "expired" ? "pending" : state);
+  });
+
+  it("answers 404 for an unknown and 400 for a malformed link", async () => {
+    expect((await decline(randomUUID())).status).toBe(404);
+    expect((await decline("nope")).status).toBe(400);
+  });
+
+  it("stays open when the record of it cannot be written", async () => {
+    const { inviteId } = await seed(([a]) => [a]);
+    (logAuditEvent as jest.Mock).mockRejectedValueOnce(new Error("no audit"));
+    jest.spyOn(console, "error").mockImplementationOnce(() => {});
+    expect((await decline(inviteId)).status).toBe(500);
+    expect(await statusOf(inviteId)).toBe("pending");
+  });
+
+  it("lets only one win when accept and decline arrive together", async () => {
+    for (let round = 0; round < 6; round++) {
+      const { inviteId } = await seed(([a]) => [a]);
+      const [accepted, declined] = await Promise.all(round % 2 ? [accept(inviteId), decline(inviteId)] : [decline(inviteId), accept(inviteId)].reverse());
+      expect([accepted.status, declined.status].sort()).toEqual([200, 400]);
+      expect(await statusOf(inviteId)).toBe(accepted.status === 200 ? "accepted" : "rejected");
+      expect(await memberships()).toHaveLength(accepted.status === 200 ? 1 : 0);
+    }
   });
 });

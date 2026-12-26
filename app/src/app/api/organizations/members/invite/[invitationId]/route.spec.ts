@@ -45,6 +45,19 @@ it("does not report a cancel as successful when the invitation was accepted mean
   expect((await DELETE(req("DELETE"), ctx)).status).toBe(409);
 });
 
+it.each([["rejected", 200], ["accepted", 400]])("clearing a %s invitation from the list answers %s", async (status, code) => {
+  (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ ...invite, status }] }) }) });
+  (db.update as jest.Mock).mockReset().mockReturnValue({ set: () => ({ where: () => ({ returning: async () => [{ id: ID }] }) }) });
+  expect((await DELETE(req("DELETE"), ctx)).status).toBe(code);
+  expect(db.update).toHaveBeenCalledTimes(code === 200 ? 1 : 0);
+});
+
+it("does not resend a declined invitation", async () => {
+  (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, status: "rejected" }] }) }) }) });
+  expect((await POST(req("POST"), ctx)).status).toBe(400);
+  expect(evalMock).not.toHaveBeenCalled();
+});
+
 it("keeps the project assignment text in a resent invitation email", async () => {
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   await POST(req("POST"), ctx);

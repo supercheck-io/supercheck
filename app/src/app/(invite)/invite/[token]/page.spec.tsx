@@ -172,4 +172,52 @@ describe("invite accept page", () => {
     act(() => { jest.advanceTimersByTime(4000); });
     expect(mockReload).not.toHaveBeenCalled();
   });
+
+  function mockDecline(status: number, body: Record<string, unknown>) {
+    global.fetch = jest.fn(async (_url: string, init?: { method?: string }) =>
+      init?.method === "DELETE"
+        ? { status, json: async () => body }
+        : { status: 200, json: async () => ({ success: true, data: { organizationName: "Acme", role: "project_editor", expiresAt: "2099-01-01T00:00:00Z" } }) },
+    ) as unknown as typeof fetch;
+  }
+  const declineCalls = () => (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method === "DELETE");
+  async function openDecline() {
+    render(<InvitePage params={Promise.resolve({ token: TOKEN })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    expect(await screen.findByRole("alertdialog", { name: "Decline this invitation?" })).toBeInTheDocument();
+  }
+
+  it("asks once before declining, and keeps the invitation when the answer is no", async () => {
+    mockDecline(200, { success: true });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Keep invitation" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(declineCalls()).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /accept invitation/i })).toBeEnabled();
+  });
+
+  it("says the invitation was declined and how to get a new one", async () => {
+    mockDecline(200, { success: true });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
+    expect(await screen.findByRole("heading", { name: "Invitation declined" })).toBeInTheDocument();
+    expect(screen.getByText(/an organization admin can send you a new invitation/)).toBeInTheDocument();
+    expect(declineCalls()).toEqual([[`/api/invite/${TOKEN}`, { method: "DELETE" }]]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("says when the invitation was already over", async () => {
+    mockDecline(400, { error: "Invitation has already been used or cancelled", code: "INVITE_UNAVAILABLE" });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
+    expect(await screen.findByRole("heading", { name: "Invitation is no longer open" })).toBeInTheDocument();
+  });
+
+  it("keeps the invitation on screen when declining fails", async () => {
+    mockDecline(500, { error: "Failed to decline invitation" });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
+    expect(await screen.findByText("Failed to decline invitation")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /accept invitation/i })).toBeEnabled();
+  });
 });

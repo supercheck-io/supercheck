@@ -18,6 +18,9 @@ import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { invitedProjectIds } from "@/lib/invitation-project-info";
 import { isUuid } from "@/lib/uuid";
 
+const DECLINED = "This invitation was declined. An organization admin can send you a new one.";
+const endedMessage = (status: string) => status === "rejected" ? DECLINED : "Invitation has already been used or cancelled";
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ token: string }> }
@@ -69,7 +72,7 @@ export async function GET(
     // Check if invitation is already used
     if (invite.status !== 'pending') {
       return NextResponse.json(
-        { error: 'Invitation has already been used or cancelled', code: 'INVITE_UNAVAILABLE' },
+        { error: endedMessage(invite.status), code: 'INVITE_UNAVAILABLE' },
         { status: 400 }
       );
     }
@@ -178,7 +181,7 @@ export async function POST(
     // Check if invitation is already used
     if (invite.status !== 'pending') {
       return NextResponse.json(
-        { error: 'Invitation has already been used or cancelled', code: 'INVITE_UNAVAILABLE' },
+        { error: endedMessage(invite.status), code: 'INVITE_UNAVAILABLE' },
         { status: 400 }
       );
     }
@@ -434,5 +437,50 @@ export async function POST(
       { error: 'Failed to accept invitation' },
       { status: 500 }
     );
+  }
+}
+
+/**
+ * Declines a pending invitation. The emailed link is enough: nobody needs an account to say no.
+ * Never reachable by opening the link (mail scanners do that), only by this method.
+ */
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ token: string }> }
+) {
+  const { token } = await context.params;
+  if (!isUuid(token)) return NextResponse.json({ error: "Invalid invitation token" }, { status: 400 });
+  const originError = requireSessionSameOrigin(request);
+  if (originError) return originError;
+
+  try {
+    const declined = await db.transaction(async (tx) => {
+      // Same guard as accepting, so of an accept and a decline at the same time only one wins.
+      const [invite] = await tx.update(invitation).set({ status: "rejected" })
+        .where(and(eq(invitation.id, token), eq(invitation.status, "pending"), gt(invitation.expiresAt, new Date())))
+        .returning({ organizationId: invitation.organizationId, email: invitation.email, role: invitation.role });
+      if (!invite) return false;
+      // No user on the record: the link proves access to the mailbox, not who clicked.
+      await logAuditEvent({
+        organizationId: invite.organizationId,
+        action: "invitation_declined",
+        resource: "invitation",
+        resourceId: token,
+        metadata: { declinedEmail: invite.email, declinedRole: invite.role },
+        success: true,
+      }, tx, { strict: true });
+      return true;
+    });
+    if (declined) return NextResponse.json({ success: true });
+
+    const [invite] = await db.select({ status: invitation.status }).from(invitation).where(eq(invitation.id, token)).limit(1);
+    if (!invite) return NextResponse.json({ error: "Invitation not found", code: "INVITE_UNAVAILABLE" }, { status: 404 });
+    return NextResponse.json(
+      { error: invite.status === "pending" ? "Invitation has expired" : endedMessage(invite.status), code: "INVITE_UNAVAILABLE" },
+      { status: 400 }
+    );
+  } catch (error) {
+    console.error("Error declining invitation:", safeErrorFields(error));
+    return NextResponse.json({ error: "Failed to decline invitation" }, { status: 500 });
   }
 }
