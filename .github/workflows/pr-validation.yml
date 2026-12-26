@@ -65,8 +65,8 @@ jobs:
             area cli '^cli/'
             area e2e '^app/e2e/'
             area tools '^tools/'
-            # The app has to know every channel and sound the server names.
-            area mobile '^(mobile/|app/src/lib/mobile/push-client\.ts$)'
+            # The app has to know every channel and sound the server names, and say the home page's words.
+            area mobile '^(mobile/|app/src/lib/mobile/push-client\.ts$|app/src/lib/command-center/(top-line|format)\.ts$)'
           } | tee -a "$GITHUB_OUTPUT" | {
             echo "## Changed areas"
             echo ""

@@ -1,11 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useEffect, type ReactElement, type ReactNode } from "react";
-import { Dimensions } from "react-native";
+import { AppState, Dimensions } from "react-native";
 
 import IncidentsScreen from "@/app/(tabs)/incidents";
 import RunsScreen from "@/app/runs";
-import HomeScreen, { verdict } from "@/app/(tabs)/index";
+import HomeScreen from "@/app/(tabs)/index";
 import OnCallScreen from "@/app/(tabs)/on-call";
 import ScheduleScreen from "@/app/schedule/[id]";
 import IncidentScreen from "@/app/incident/[id]";
@@ -20,6 +20,9 @@ import { stepTime } from "@/components/quiet-hours-sheet";
 import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { alertHealth } from "@/lib/phone";
+import { sentence } from "../../../app/src/lib/command-center/format";
+import { topLine } from "../../../app/src/lib/command-center/top-line";
+import { failedJob, input, LINES, worst } from "@/tests/top-lines";
 import { setPreferences, startSession } from "@/lib/session";
 import { shiftTime } from "@/lib/format";
 import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
@@ -49,6 +52,7 @@ const now = new Date().toISOString();
 const row = { id: "i1", number: 142, title: "Checkout fails", severity: "sev1", displayStatus: "triggered", acknowledgedAt: null, assigneeUserId: null, assigneeName: null, createdAt: now, resolvedAt: null } as const;
 const home = (change: Partial<Home> = {}): Home => ({
   at: now,
+  line: LINES.clear,
   monitors: { counts: { down: 0, up: 3, planned: 0, paused: 0, pending: 0 }, down: [] },
   incidents: { open: [], resolved: [] },
   failedJobs: [],
@@ -127,22 +131,107 @@ it("explains the incident limit only when truncated", async () => {
 });
 
 describe("Home", () => {
-  it("leads with the worst open incident and says who has it", () => {
-    expect(verdict(home({ incidents: { open: [row], resolved: [] } }), "me")).toMatchObject({ tone: "warning", title: "Checkout fails", text: "Nobody has acknowledged this yet.", incidentId: "i1" });
-    const handled = { ...row, assigneeUserId: "me", assigneeName: "Maya", acknowledgedAt: now };
-    expect(verdict(home({ incidents: { open: [handled], resolved: [] } }), "me").text).toBe("You are handling it.");
-    expect(verdict(home({ incidents: { open: [handled], resolved: [] } }), "sam").text).toBe("Maya is handling it.");
+  const show_ = async (change: Partial<Home>, rest: Record<string, unknown> = {}, can = ALL) => {
+    serve(can, { "/api/mobile/home": home(change), ...rest });
+    return show(<HomeScreen />);
+  };
+
+  it.each(Object.entries(LINES))("says the web's sentence for %s", async (_kind, line) => {
+    await show_({ line });
+    const words = (text: typeof line.title) => sentence(text, Date.parse(now));
+    expect(await screen.findByRole("header", { name: words(line.title) })).toBeTruthy();
+    expect(screen.getByText(words(line.state))).toBeTruthy();
+    expect(screen.getByText(words(line.text))).toBeTruthy();
   });
 
-  it("only says all is well when something is watched and nothing is wrong", () => {
-    const counts = { down: 0, up: 0, planned: 0, paused: 2, pending: 0 };
-    for (const state of ["pending", "planned"]) {
-      expect(verdict(home({ monitors: { counts: { ...counts, [state]: 1 }, down: [] } }), "me").tone).toBe("warning");
-    }
-    expect(verdict(home(), "me").state).toBe("All clear");
-    expect(verdict(home({ monitors: { counts, down: [] } }), "me").tone).toBe("warning");
-    expect(verdict(home({ monitors: { counts: { ...counts, down: 1 }, down: [{ id: "m", name: "API", type: "website", since: now }] } }), "me")).toMatchObject({ tone: "failure", title: "API is down" });
-    expect(verdict(home({ monitors: null }), "me").state).not.toBe("All clear");
+  it("shows who was paged and who is next, and acknowledges the page it showed", async () => {
+    await show_({ line: LINES.incident, incidents: { open: [row], resolved: [] } }, {
+      "/api/mobile/on-call": { waiting: [{ id: row.id, runId: "run9", number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }], schedules: [] },
+      "/api/sre/incidents/i1/acknowledge?runId=run9": {},
+    });
+    expect(await screen.findByLabelText("You, Paged just now")).toBeTruthy();
+    expect(screen.getByLabelText("Sam, Next, in 1 minute")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(screen.queryByText("Also open")).toBeNull();
+    expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
+    // The answer after it no longer offers the button, and the confirmation still comes.
+    answers["/api/mobile/home"] = home({ line: topLine(input(worst({ acknowledgedAt: now, assignee: { id: "me", name: "Maya" } }))), incidents: { open: [row], resolved: [] } });
+    await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+    expect(sent).toContainEqual(expect.objectContaining({ method: "POST", path: "/api/sre/incidents/i1/acknowledge?runId=run9" }));
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
+  it("says why when acknowledging fails without a connection", async () => {
+    await show_({ line: LINES.incident });
+    const button = await screen.findByRole("button", { name: "Acknowledge" });
+    fetchMock.mockRejectedValue(new TypeError("Network request failed"));
+    await fireEvent.press(button);
+    expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+  });
+
+  it("offers a viewer no Acknowledge", async () => {
+    await show_({ line: topLine(input({ ...worst(), can: { acknowledge: false, declare: false, createMonitor: false, runJobs: false } })) }, {}, NONE);
+    expect(await screen.findByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
+  it("says 1 thing to look at, not all clear, when only a job failed", async () => {
+    expect(LINES.job_failed.tone).toBe("warning");
+    await show_({ line: LINES.job_failed, failedJobs: [{ ...failedJob, status: "failed" }] });
+    expect(await screen.findByText("1 thing to look at")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Open the run" }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/run/[id]", params: { id: "r1" } });
+  });
+
+  it("leaves out what only the web can do", async () => {
+    await show_({ line: LINES.down });
+    expect(await screen.findByRole("button", { name: "Open the monitor" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Declare/ })).toBeNull();
+  });
+
+  it("is not live when the answer is late, and keeps the incident in the list", async () => {
+    let back: ((state: "active") => void)[] = [];
+    const listen = AppState.addEventListener as jest.Mock;
+    const listening = listen.getMockImplementation();
+    listen.mockImplementation((_, listener) => {
+      back.push(listener as never);
+      return { remove: () => undefined } as never;
+    });
+    await show_({ line: LINES.incident, incidents: { open: [row], resolved: [] } });
+    expect(await screen.findByRole("button", { name: "Acknowledge" })).toBeTruthy();
+    // Back after five minutes away, before a new answer arrived.
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5 * 60_000);
+    await act(async () => back.forEach((listener) => listener("active")));
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(screen.getByText("Open incidents")).toBeTruthy();
+    clock.mockRestore();
+    listen.mockImplementation(listening!);
+  });
+
+  it("is not live and not green when the phone is offline", async () => {
+    await show_({});
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    await act(async () => onlineManager.setOnline(false));
+    expect(screen.getByText("Not live")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "This page stopped updating just now" })).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+    await act(async () => onlineManager.setOnline(true));
+  });
+
+  it("works with an older server, without a sentence of its own", async () => {
+    await show_({ line: undefined, incidents: { open: [row], resolved: [] } });
+    expect(await screen.findByText("Open incidents")).toBeTruthy();
+    expect(screen.getByText(row.title)).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+
+  it("does not crash on a kind, tone or action it does not know", async () => {
+    await show_({ line: { ...LINES.clear, kind: "new" as never, tone: "new" as never, actions: [{ type: "new" } as never] } });
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "new" })).toBeNull();
   });
 
   it("says so when no alert can reach this phone, and only then", async () => {
@@ -467,11 +556,12 @@ describe("On-call on the phone", () => {
     await show(<HomeScreen />);
     expect(await screen.findByText("On-call could not be loaded")).toBeTruthy();
     expect(screen.queryByText("All clear")).toBeNull();
-    expect(screen.getByText("No open incidents in this project.")).toBeTruthy();
+    expect(screen.getByText("On-call could not be loaded. We keep trying.")).toBeTruthy();
   });
 
   it("shows a waiting incident from another project without saying all clear", async () => {
     serve(ALL, {
+      "/api/mobile/home": home({ line: topLine(input({ waiting: { data: { here: [], elsewhere: true } } })) }),
       "/api/mobile/on-call": {
         waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p2", name: "Billing" } }],
         schedules: [],
@@ -486,7 +576,7 @@ describe("On-call on the phone", () => {
 
   it("says you were paged for the newest open incident, and does not list it a second time", async () => {
     serve(ALL, {
-      "/api/mobile/home": home({ incidents: { open: [row], resolved: [] } }),
+      "/api/mobile/home": home({ line: topLine(input(worst())), incidents: { open: [row], resolved: [] } }),
       "/api/mobile/on-call": {
         waiting: [{ id: row.id, number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }],
         schedules: [],

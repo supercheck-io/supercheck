@@ -154,11 +154,16 @@ async function loadServices(context: AuthContext, monitorPart: Promise<Part<Moni
   });
 }
 
-/**
- * Everything the home page shows for one project, in one answer. The phone can take `line` from here, so both show
- * the same sentence for the same data.
- */
+/** Everything the home page shows for one project, in one answer. */
 export async function getCommandCenter(context: AuthContext, now = new Date()): Promise<CommandCenter> {
+  return (await readCommandCenter(context, now)).center;
+}
+
+/**
+ * The answer together with the rows behind it, so that the phone's Home reads nothing twice and shows the same
+ * sentence for the same data. `fixed`: the phone lists recently resolved incidents its own way.
+ */
+export async function readCommandCenter(context: AuthContext, now: Date, { fixed = true } = {}) {
   const can = (resource: Parameters<typeof checkPermissionWithContext>[0], action = "view") => checkPermissionWithContext(resource, action, context);
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
   const monitorsRead = part("monitors", can("monitor"), () => loadMonitors(context, now));
@@ -185,7 +190,7 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
     part("on-call", can("sre_incident"), () => onCallNow(context, now)),
     part("waiting incidents", true, () => getWaitingIncidents(context.userId)),
     part("services", can("sre_service"), () => loadServices(context, monitorsRead)),
-    part("fixed incidents", can("sre_incident"), () => loadFixed(context, now)),
+    part("fixed incidents", fixed && can("sre_incident"), () => loadFixed(context, now)),
   ]);
 
   const watched = read(monitorPart);
@@ -245,7 +250,7 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
   const works = Boolean(watched?.counts.up && incidents) && servicePart !== "failed" && !hurts && !worst && !unwell.length && !stopped && !unchecked.length && !watched!.counts.planned && !watched!.counts.pending;
   const list = (watched?.rows ?? []).map((row) => ({ id: row.id, name: row.name, type: row.type, state: row.state !== "paused" && watched!.staleIds.has(row.id) ? "unchecked" as const : row.state, lastCheckAt: iso(row.lastCheckAt) }));
 
-  return {
+  const center: CommandCenter = {
     at: now.toISOString(), userId: context.userId,
     project: input.project,
     line,
@@ -267,6 +272,7 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
     }).slice(0, MAX_PAGES) },
     fixed: fixedPart,
   };
+  return { center, monitors: monitorPart, jobs: jobPart, statusPages: pagePart };
 }
 
 /** One figure and one bar per day for the whole project, counted like the monitor pages. Null when this person may not see monitors. */

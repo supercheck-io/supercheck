@@ -1,56 +1,28 @@
+import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
-import { BellRing, CalendarClock, ChevronDown, CircleCheck, Settings } from "@/components/icons";
+import { BellRing, CalendarClock, ChevronDown, Settings } from "@/components/icons";
 import { PostStatusSheet } from "@/components/post-status-sheet";
 import { ProjectSheet } from "@/components/project-sheet";
 import { IncidentRow, MonitorRow, RunRow } from "@/components/rows";
-import { Screen } from "@/components/screen";
-import { Button, Dot, Empty, Heading, IconButton, List, Row, Txt } from "@/components/ui";
+import { Screen, useOnline } from "@/components/screen";
+import { useToast } from "@/components/toast";
+import { TopLineBanner, type BannerButton } from "@/components/top-line-banner";
+import { Dot, Empty, Heading, IconButton, List, Row, Txt } from "@/components/ui";
 import { WaitingList } from "@/components/waiting-list";
-import { plural, shiftTime, since } from "@/lib/format";
+import { plural, shiftTime } from "@/lib/format";
 import type { MonitorState } from "@/lib/labels";
 import { onCallText, thenText, turns } from "@/lib/on-call";
 import { alertHealth, pageProblem, usePhone } from "@/lib/phone";
-import { useHome, useOnCall, useProject, useRefreshOnCall } from "@/lib/queries";
-import { TOUCH, useColors, type ColorName } from "@/lib/theme";
-import type { Home, StatusPage } from "@/lib/types";
+import { useAcknowledge, useHome, useOnCall, useProject, useRefreshOnCall } from "@/lib/queries";
+import { TOUCH, useColors } from "@/lib/theme";
+import { NOT_LIVE_AFTER_MS, noOnCallLine, notLiveLine, updatingLine, type TopLineAction } from "@/lib/top-line";
+import type { StatusPage } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
 
-type Verdict = { tone: "failure" | "warning" | "success"; state: string; title: string; text: string; incidentId?: string };
-
-/** The one sentence that answers "is something wrong, and is somebody on it?". */
-/** `waitsForMe`: On-call asked this person to take the newest incident here. `waitingIn`: this project, when an incident of another one waits for this person. Then only this project is well, not everything. */
-export function verdict({ monitors, incidents }: Home, userId: string | undefined, waitingIn?: string, waitsForMe = false): Verdict {
-  const down = monitors?.counts.down ?? 0;
-  const incident = incidents?.open[0];
-  if (incident) {
-    const mine = incident.assigneeUserId !== null && incident.assigneeUserId === userId;
-    const handler = waitsForMe ? "You were paged. Nobody has acknowledged it yet." : mine ? "You are handling it." : incident.assigneeName ? `${incident.assigneeName} is handling it.` : incident.acknowledgedAt ? "It is acknowledged." : "Nobody has acknowledged this yet.";
-    const watching = incident.displayStatus === "monitoring";
-    return {
-      tone: watching || (monitors && !down) ? "warning" : "failure",
-      state: watching ? "Watching the fix" : `Open for ${since(incident.createdAt)}`,
-      title: incident.title,
-      text: handler,
-      incidentId: incident.id,
-    };
-  }
-  if (down) return { tone: "failure", state: "Down now", title: down === 1 ? `${monitors!.down[0]?.name ?? "A monitor"} is down` : `${plural(down, "monitor")} are down`, text: "No incident is open for this." };
-  const watched = monitors ? monitors.counts.up + monitors.counts.planned + monitors.counts.pending : 0;
-  if (monitors && !watched) return { tone: "warning", state: "Nothing is watched", title: "No monitor is running", text: monitors.counts.paused ? "All monitors in this project are paused." : "Create your first monitor on the web." };
-  // Never says that all is well about something this person may not see.
-  if (!monitors) return { tone: "success", state: "No open incidents", title: "Nobody has reported a problem", text: "You do not have access to this project's monitors." };
-  if (!monitors.counts.up) return monitors.counts.pending
-    ? { tone: "warning", state: "Waiting for checks", title: "No results yet", text: "Waiting for the first monitor check." }
-    : { tone: "warning", state: "Maintenance", title: "No monitor is running", text: "Monitoring is suspended during planned maintenance." };
-  if (waitingIn) return { tone: "success", state: "Nothing wrong here", title: `${waitingIn} is working`, text: "The incident above is in another project." };
-  return { tone: "success", state: "All clear", title: "Everything we watch is working", text: monitors.counts.pending ? `${plural(monitors.counts.pending, "monitor")} still waiting for a first check.` : "No open incidents." };
-}
-
 const TALLY: [Exclude<MonitorState, "pending">, string][] = [["down", "Down"], ["up", "Up"], ["planned", "Planned"], ["paused", "Paused"]];
-const WASH: Record<Verdict["tone"], [ColorName, ColorName]> = { failure: ["failureWash", "failureText"], warning: ["warningWash", "warningText"], success: ["successWash", "successText"] };
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -65,15 +37,50 @@ export default function HomeScreen() {
   // Without a fresh answer Home cannot know that a page is waiting.
   const unknown = isError;
   const refresh = useRefreshOnCall();
-  const time = useNow(30_000);
+  const time = useNow();
+  const online = useOnline();
+  const toast = useToast();
   const { current, upcoming } = onCall ? turns(onCall, time) : { current: [], upcoming: [] };
   const shift = current[0] ?? upcoming[0];
   const problem = phone && device && (current.length ? pageProblem(phone, device) : alertHealth(phone, device).reached ? null : { title: "This phone does not get alerts", text: "" });
   const data = home.data;
-  const newest = data?.incidents?.open[0]?.id;
-  const waiting = onCall?.waiting.filter((incident) => incident.id !== newest) ?? [];
-  const here = data && verdict(data, me.data?.user.id, waiting.length || unknown ? project?.name : undefined, onCall?.waiting.some((incident) => incident.id === newest));
-  const now = here && unknown && here.tone === "success" ? { ...here, text: "No open incidents in this project." } : here;
+  // Old news is never shown as news: offline or a failed read is not live, and an old answer is being updated.
+  const age = Math.max(0, time - home.dataUpdatedAt);
+  const late = data && (!online || home.isError) ? notLiveLine(data.at) : data && age > NOT_LIVE_AFTER_MS ? updatingLine(data.at) : null;
+  // An older server sends no sentence, and the phone has no rule of its own to make one.
+  const line = late ?? (unknown && data?.line?.tone === "success" ? noOnCallLine : data?.line);
+  // The server's clock moved on by the age of its answer, so a wrong clock on this phone does no harm.
+  const now = data ? Date.parse(data.at) + age : time;
+  const top = line?.actions.find((action) => action.type === "acknowledge" || action.type === "open_incident");
+  const topId = top && "incidentId" in top ? top.incidentId : undefined;
+  const waiting = onCall?.waiting.filter((incident) => incident.id !== topId) ?? [];
+  const acknowledge = useAcknowledge(topId ?? "", onCall?.waiting.find((incident) => incident.id === topId)?.runId);
+  const take = () =>
+    acknowledge.mutate(undefined, {
+      onSuccess: () => {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        toast.done("Acknowledged. Reminders stop.");
+      },
+      onError: toast.failed,
+    });
+  // What only the web can do is left out.
+  const button = (action: TopLineAction): BannerButton | null => {
+    switch (action.type) {
+      case "acknowledge": return { label: "Acknowledge", onPress: take, busy: acknowledge.isPending };
+      case "open_incident": return { label: "Open incident", onPress: () => router.push({ pathname: "/incident/[id]", params: { id: action.incidentId } }) };
+      case "open_monitor": return { label: "Open the monitor", onPress: () => router.push({ pathname: "/monitor/[id]", params: { id: action.monitorId } }) };
+      case "open_monitors": return { label: "Open monitors", onPress: () => router.navigate("/monitors") };
+      case "open_maintenance": return { label: "Show planned monitors", onPress: () => router.navigate({ pathname: "/monitors", params: { state: "planned" } }) };
+      case "open_run": return { label: "Open the run", onPress: () => router.push({ pathname: "/run/[id]", params: { id: action.runId } }) };
+      case "open_schedule": return { label: "Open the schedule", onPress: () => router.push({ pathname: "/schedule/[id]", params: { id: action.scheduleId, projectId: project!.id } }) };
+      default: return null;
+    }
+  };
+  const open = data?.incidents?.open ?? [];
+  const others = open.filter((incident) => incident.id !== topId);
+  const down = data?.monitors?.counts.down ?? 0;
+  const hurts = down > 0 || open.some((incident) => incident.displayStatus !== "monitoring");
+  const works = !open.length && !down && Boolean(data?.monitors?.counts.up) && line?.kind !== "checks_stopped" && line?.kind !== "service";
   const header = (
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Project ${project?.name ?? ""}. Switch project`} onPress={() => setPicking(true)} style={styles.project}>
@@ -96,18 +103,10 @@ export default function HomeScreen() {
   }
   return (
     <Screen top header={header} query={project ? home : me} refresh={refresh}>
-      {data && now ? (
+      {data ? (
         <>
           {waiting.length ? <View style={styles.waiting}><WaitingList waiting={waiting} /></View> : null}
-          <View style={[styles.verdict, { backgroundColor: colors[WASH[now.tone][0]] }]}>
-            <View style={styles.state}>
-              {now.tone === "success" ? <CircleCheck size={17} color={colors.successText} /> : <Dot color={now.tone} />}
-              <Txt kind="strong" color={WASH[now.tone][1]}>{now.state}</Txt>
-            </View>
-            <Txt kind="title" accessibilityRole="header">{now.title}</Txt>
-            <Txt style={styles.verdictText}>{now.text}</Txt>
-            {now.incidentId ? <Button primary label="Open incident" onPress={() => router.push({ pathname: "/incident/[id]", params: { id: now.incidentId! } })} style={styles.open} /> : null}
-          </View>
+          {line ? <TopLineBanner line={line} now={now} userId={me.data?.user.id} buttons={line.actions.flatMap((action) => button(action) ?? [])} /> : null}
           {problem || shift || unknown ? (
             <View style={styles.silent}>
               <List>
@@ -144,10 +143,10 @@ export default function HomeScreen() {
               })}
             </View>
           ) : null}
-          {(data.incidents?.open.length ?? 0) > 1 ? (
+          {others.length ? (
             <>
-              <Heading>Also open</Heading>
-              <List>{data.incidents!.open.slice(1).map((incident, index) => <IncidentRow key={incident.id} incident={incident} first={index === 0} />)}</List>
+              <Heading>{topId ? "Also open" : "Open incidents"}</Heading>
+              <List>{others.map((incident, index) => <IncidentRow key={incident.id} incident={incident} first={index === 0} />)}</List>
             </>
           ) : null}
           {data.monitors?.down.length ? (
@@ -167,15 +166,15 @@ export default function HomeScreen() {
               <Heading>{data.statusPages.length === 1 ? "Your status page" : "Your status pages"}</Heading>
               <List>
                 {data.statusPages.map((page, index) => {
-                  const untold = !page.incident && now.tone === "failure";
-                  const stale = Boolean(page.incident) && now.tone === "success";
+                  const untold = !late && !page.incident && hurts;
+                  const stale = !late && Boolean(page.incident) && works;
                   return (
                     <Row
                       key={page.id}
                       first={index === 0}
                       title={page.incident?.name ?? "No incident posted"}
                       detail={untold ? `Customers do not know about this yet, ${page.name}` : stale ? `Tell customers it is fixed, ${page.name}` : page.name}
-                      left={<Dot color={page.incident || untold ? "warning" : "success"} />}
+                      left={<Dot color={page.incident || untold ? "warning" : late ? "mutedText" : "success"} />}
                       onPress={can.postStatus ? () => setPosting(page) : undefined}
                     />
                   );
@@ -196,7 +195,7 @@ export default function HomeScreen() {
         <PostStatusSheet
           page={posting}
           updateOf={posting.incident}
-          incident={data?.incidents?.open[0] ?? null}
+          incident={open.find((incident) => incident.id === topId) ?? open[0] ?? null}
           onClose={() => setPosting(null)}
         />
       ) : null}
@@ -210,10 +209,6 @@ const styles = StyleSheet.create({
   project: { flexDirection: "row", alignItems: "center", gap: 9, flexShrink: 1, minHeight: TOUCH },
   projectName: { flexShrink: 1 },
   logo: { width: 26, height: 26 },
-  verdict: { marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 22 },
-  state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
-  verdictText: { marginTop: 8 },
-  open: { marginTop: 16 },
   waiting: { marginBottom: 14 },
   silent: { marginTop: 18 },
   tally: { flexDirection: "row", marginTop: 18 },

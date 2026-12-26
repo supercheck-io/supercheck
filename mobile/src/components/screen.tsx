@@ -9,7 +9,7 @@ import { ConnectionError, errorText } from "@/lib/api";
 import { moment } from "@/lib/format";
 import { useColors } from "@/lib/theme";
 
-const useOnline = () => useSyncExternalStore((change) => onlineManager.subscribe(change), () => onlineManager.isOnline(), () => true);
+export const useOnline = () => useSyncExternalStore((change) => onlineManager.subscribe(change), () => onlineManager.isOnline(), () => true);
 
 type Query = Pick<UseQueryResult<unknown>, "data" | "error" | "isError" | "dataUpdatedAt" | "refetch" | "isPending">;
 

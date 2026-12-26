@@ -1,3 +1,5 @@
+import type { TopLine } from "@/lib/top-line";
+
 /** What the server sends. The mobile routes are in app/src/app/api/mobile, the others are the public API. */
 export type Severity = "sev1" | "sev2" | "sev3" | "sev4";
 export type IncidentStatus = "triggered" | "acknowledged" | "investigating" | "fixing" | "monitoring" | "resolved";
@@ -40,6 +42,8 @@ export type IncidentRow = {
 export type StatusPage = { id: string; name: string; incident: { id: string; name: string; status: PageStatus } | null };
 export type Home = {
   at: string;
+  /** Missing from an older server. */
+  line?: TopLine;
   monitors: {
     counts: { down: number; up: number; planned: number; paused: number; pending: number };
     down: { id: string; name: string; type: MonitorType; since: string | null }[];

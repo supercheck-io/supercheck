@@ -224,7 +224,9 @@ export function useAcknowledgeAll() {
   });
 }
 
-export const useAcknowledge = (id: string) => useProjectMutation((_: void, projectId) => api(incidentPath(id, "acknowledge"), { method: "POST", projectId }));
+/** `runId`: the page run on screen, so that an old screen never takes a newer alarm. */
+export const useAcknowledge = (id: string, runId?: string) =>
+  useProjectMutation((_: void, projectId) => api(`${incidentPath(id, "acknowledge")}${runId ? `?runId=${runId}` : ""}`, { method: "POST", projectId }));
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */

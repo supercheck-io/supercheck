@@ -36,7 +36,7 @@ import { onCallAt } from "@/lib/on-call/rotation";
 import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
-import { getMobileHome } from "./home";
+import { getMobileHome } from "./home-screen";
 import { getMobileIncident } from "./incident";
 import type { PushMessage } from "./push-client";
 import { pushTokenHash } from "./push-client";

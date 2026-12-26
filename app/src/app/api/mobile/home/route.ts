@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authErrorResponse, isAuthError, requireAuthContext } from "@/lib/auth-context";
-import { getMobileHome } from "@/lib/mobile/home";
+import { getMobileHome } from "@/lib/mobile/home-screen";
 
 /** Everything on the mobile app's Home screen for the current project. */
 export async function GET() {

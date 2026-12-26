@@ -18,7 +18,7 @@ const mockLapsed = jest.fn();
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: () => mockLapsed() }));
 
 import type { AuthContext } from "@/lib/auth-context";
-import { getMobileHome } from "@/lib/mobile/home";
+import { getMobileHome } from "@/lib/mobile/home-screen";
 import { getCommandCenter, getProjectUptime } from "./load";
 import { sentence } from "./format";
 
@@ -516,4 +516,21 @@ it.each(["triggered", "verifying"] as const)("reads no large table from end to e
   expect(plans.filter((plan) => large.test(plan))).toEqual([]);
   // One screen, every 30 seconds: a query per monitor or per service would show here.
   expect(queries.length).toBeLessThanOrEqual(35);
+});
+
+it("gives the phone the web's sentence and its lists from the same read", async () => {
+  const down = await addMonitor("Checkout", { status: "down" });
+  await addMonitor("Search");
+  await addSchedule("Payments", [me, sam]);
+  const incident = await addIncident("Checkout fails");
+  await affects(incident, down);
+  await page(incident, me);
+  for (const role of ["org_owner", "project_viewer"]) {
+    const phone = await getMobileHome(context(org, role), NOW);
+    expect(phone.line).toEqual((await load(org, role)).line);
+    expect(phone.line.actions.some((action) => action.type === "acknowledge")).toBe(role === "org_owner");
+    expect(phone.line.pager?.length).toBeGreaterThan(0);
+    expect(phone.monitors).toMatchObject({ counts: { up: 1, down: 1 }, down: [{ id: down, name: "Checkout" }] });
+    expect(phone.incidents?.open.map((row) => row.id)).toEqual([incident]);
+  }
 });
