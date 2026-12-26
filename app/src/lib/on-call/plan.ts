@@ -25,9 +25,9 @@ export async function onCallLimit(organizationId: string, kind: keyof typeof NOU
 /**
  * True when the plan of organization `o` includes on-call: a paid plan or a running trial, the rules of `hasPaidAccess`
  * and `isTrialActive`. Answered by Postgres alone, so an outage of the billing provider never stops a page.
+ * The limits are left out on purpose: they are for creating, and a wrong number there must not silence anyone.
  */
 export const onCallIncluded = (): SQL => !isPolarEnabled() ? sql`true` : sql`(
   (coalesce(o.polar_customer_id, '') <> '' AND o.subscription_plan IN ('plus', 'pro')
-    AND (o.subscription_status IN ('active', 'past_due') OR (o.subscription_status = 'canceled' AND o.subscription_ends_at > now()))
-    AND NOT EXISTS (SELECT 1 FROM plan_limits pl WHERE pl.plan = o.subscription_plan AND pl.max_on_call_schedules = 0))
+    AND (o.subscription_status IN ('active', 'past_due') OR (o.subscription_status = 'canceled' AND o.subscription_ends_at > now())))
   OR EXISTS (SELECT 1 FROM execution_entitlements e WHERE e.organization_id = o.id AND e.expires_at > now()))`;
