@@ -151,7 +151,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
       {removing ? (
         <Sheet
           title={removing.person?.id === userId ? "Remove your cover?" : `Remove cover by ${removing.person?.name ?? "this person"}?`}
-          text={`${shiftRange(removing)}. The rotation, or other cover, applies again for this time.`}
+          text={`${shiftRange(schedule.covers.find((item) => item.id === removing.coverId) ?? removing)}. The rotation, or other cover, applies again for this time.`}
           onClose={() => setRemoving(null)}
         >
           <Button
