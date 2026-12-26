@@ -1,3 +1,4 @@
+import { channelsOptional } from "@/lib/incident-settings";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { liveJob } from "@/lib/deletion/visibility";
 import { duplicateNameError } from "@/lib/name-conflict";
@@ -476,15 +477,13 @@ export async function POST(request: NextRequest) {
     // Validate alert configuration if enabled
     let validatedProviderIds: string[] = [];
     if (jobData.alertConfig?.enabled) {
-      // Check if at least one notification provider is selected
       if (
-        !jobData.alertConfig.notificationProviders ||
-        jobData.alertConfig.notificationProviders.length === 0
+        !jobData.alertConfig.notificationProviders?.length && !channelsOptional(jobData.alertConfig, "job")
       ) {
         return NextResponse.json(
           {
             error:
-              "At least one notification channel must be selected when alerts are enabled",
+              "Select a notification channel or enable incidents for failures or timeouts",
           },
           { status: 400 }
         );
@@ -495,7 +494,7 @@ export async function POST(request: NextRequest) {
         process.env.MAX_JOB_NOTIFICATION_CHANNELS || "10",
         10
       );
-      if (jobData.alertConfig.notificationProviders.length > maxJobChannels) {
+      if ((jobData.alertConfig.notificationProviders?.length ?? 0) > maxJobChannels) {
         return NextResponse.json(
           {
             error: `You can only select up to ${maxJobChannels} notification channels`,
@@ -506,7 +505,7 @@ export async function POST(request: NextRequest) {
 
       // Check if at least one alert type is selected
       const alertTypesSelected = [
-        jobData.alertConfig.alertOnFailure,
+        jobData.alertConfig.alertOnFailure ?? true,
         jobData.alertConfig.alertOnSuccess,
         jobData.alertConfig.alertOnTimeout,
       ].some(Boolean);
@@ -872,15 +871,15 @@ export async function PUT(request: Request) {
     });
     if (nameError) return NextResponse.json({ success: false, error: nameError }, { status: 409 });
 
-    const requestedProviderIds = jobData.alertConfig?.notificationProviders ?? [];
-    let validatedUpdateProviderIds: string[] = [];
-    if (requestedProviderIds.length > 0) {
+    let updateAlertConfig = jobData.alertConfig;
+    if (updateAlertConfig?.notificationProviders?.length) {
       try {
-        validatedUpdateProviderIds = await validateNotificationProviderOwnership({
-          providerIds: requestedProviderIds,
+        const notificationProviders = await validateNotificationProviderOwnership({
+          providerIds: updateAlertConfig.notificationProviders,
           organizationId,
           projectId: project.id,
         });
+        updateAlertConfig = { ...updateAlertConfig, notificationProviders };
       } catch {
         return NextResponse.json(
           { success: false, error: "Invalid or unauthorized notification provider IDs" },
@@ -959,9 +958,7 @@ export async function PUT(request: Request) {
         ...(scheduleOmitted || descriptionOmitted || alertsOmitted ? { expectedUpdatedAt: existingJob[0].updatedAt?.toISOString() ?? null } : {}),
         cronSchedule: effectiveCron || undefined,
         tests: jobData.tests.map((test) => ({ id: test.id })),
-        alertConfig: jobData.alertConfig
-          ? { ...jobData.alertConfig, notificationProviders: validatedUpdateProviderIds }
-          : alertsOmitted ? existingJob[0].alertConfig ?? undefined : undefined,
+        alertConfig: alertsOmitted ? existingJob[0].alertConfig ?? undefined : updateAlertConfig ?? undefined,
       },
       { userId: context.userId, project, organizationId, orgPendingDeletion: context.orgPendingDeletion, inherited: { cronSchedule: scheduleOmitted, description: descriptionOmitted, alertConfig: alertsOmitted } },
     );

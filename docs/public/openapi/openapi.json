@@ -20044,6 +20044,7 @@
       },
       "JobAlertConfig": {
         "type": "object",
+        "description": "Job alerts are off by default. With alerts enabled, you can omit notificationProviders when incidents are on and alertOnFailure (on by default) or alertOnTimeout is on.",
         "properties": {
           "enabled": {
             "type": "boolean"

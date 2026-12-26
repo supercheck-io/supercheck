@@ -42,7 +42,7 @@ import {
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { findServiceForSource } from "@/lib/sre/source-service";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { incidentsEnabled, jobIncidentsEnabled } from "@/lib/incident-settings";
 import { isAttemptedAlertStatus } from "@/lib/alert-escalation";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
 import { alertSeverity, isMoreSevere, type SreSeverity } from "@/lib/sre/alert-severity";
@@ -62,19 +62,20 @@ const logger = createLogger({ module: "sre-background-alert-triage" }) as {
   error: (data: unknown, message?: string) => void;
 };
 
+const failureFields = z.object({
+  sourceId: z.string().guid(),
+  message: z.string().max(2000),
+  firedAt: z.string().datetime(),
+});
+const sourceFailureSchema = z.discriminatedUnion("sourceType", [
+  failureFields.extend({ sourceType: z.literal("monitor"), type: z.literal("monitor_failure") }),
+  failureFields.extend({ sourceType: z.literal("job"), type: z.enum(["job_failed", "job_timeout"]) }),
+]);
+
 // Keep in sync with SreAlertTriageQueueJob in worker/src/monitor/services/sre-alert-triage-queue.service.ts.
 const backgroundTriageJobSchema = z.union([
   z.object({ alertHistoryId: z.string().guid() }),
-  z.object({
-    // A failure with no alert row: the monitor has no channel, or alerts are off.
-    sourceFailure: z.object({
-      sourceType: z.literal("monitor"),
-      sourceId: z.string().guid(),
-      type: z.literal("monitor_failure"),
-      message: z.string().max(2000),
-      firedAt: z.string().datetime(),
-    }),
-  }),
+  z.object({ sourceFailure: sourceFailureSchema }),
   z.object({
     sourceRecovery: z.object({
       sourceType: z.enum(["monitor", "job"]),
@@ -253,30 +254,30 @@ async function processSourceRecovery(recovery: {
   return { skipped: true as const, reason: "recovery_handled" as const };
 }
 
-type SourceFailureInput = { sourceId: string; type: string; message: string; firedAt: string };
+type SourceFailureInput = z.infer<typeof sourceFailureSchema>;
 
 /** Shapes a source failure like the alert_history row the incident logic reads (id is null: there is none). */
 async function syntheticFailureAlert(failure: SourceFailureInput) {
-  const [monitor] = await db
+  const isJob = failure.sourceType === "job";
+  const table = isJob ? jobs : monitors;
+  const [source] = await db
     .select({
-      name: monitors.name,
-      organizationId: monitors.organizationId,
-      projectId: monitors.projectId,
-      alertConfig: monitors.alertConfig,
-      status: monitors.status,
-      enabled: monitors.enabled,
+      name: table.name,
+      organizationId: table.organizationId,
+      projectId: table.projectId,
+      alertConfig: table.alertConfig,
+      ...(!isJob && { status: monitors.status, enabled: monitors.enabled }),
     })
-    .from(monitors)
-    .where(and(eq(monitors.id, failure.sourceId), liveMonitor()))
+    .from(table)
+    .where(and(eq(table.id, failure.sourceId), isJob ? liveJob() : liveMonitor()))
     .limit(1);
-  // Only a monitor that opted in to incidents without alerts, or one that alerts with incidents on, opens one here.
-  if (!monitor || !incidentsEnabled(monitor.alertConfig)) return undefined;
+  if (!source || !(isJob ? jobIncidentsEnabled(source.alertConfig) : incidentsEnabled(source.alertConfig))) return undefined;
   return {
     id: null as string | null,
-    targetType: "monitor" as string | null,
-    target: monitor.name,
-    monitorId: failure.sourceId as string | null,
-    jobId: null as string | null,
+    targetType: failure.sourceType,
+    target: source.name,
+    monitorId: isJob ? null : failure.sourceId,
+    jobId: isJob ? failure.sourceId : null,
     type: failure.type,
     message: failure.message,
     status: "sent" as string,
@@ -284,16 +285,16 @@ async function syntheticFailureAlert(failure: SourceFailureInput) {
     sentAt: new Date(failure.firedAt) as Date | null,
     observedAt: null as Date | null,
     deliveryMetadata: null as AlertDeliveryMetadata | null,
-    monitorName: monitor.name as string | null,
-    monitorOrganizationId: monitor.organizationId as string | null,
-    monitorProjectId: monitor.projectId as string | null,
-    monitorAlertConfig: monitor.alertConfig,
-    monitorStatus: monitor.status as string | null,
-    monitorEnabled: monitor.enabled as boolean | null,
-    jobName: null as string | null,
-    jobAlertConfig: null,
-    jobOrganizationId: null as string | null,
-    jobProjectId: null as string | null,
+    monitorName: isJob ? null : source.name,
+    monitorOrganizationId: isJob ? null : source.organizationId,
+    monitorProjectId: isJob ? null : source.projectId,
+    monitorAlertConfig: isJob ? null : source.alertConfig,
+    monitorStatus: source.status ?? null,
+    monitorEnabled: source.enabled ?? null,
+    jobName: isJob ? source.name : null,
+    jobAlertConfig: isJob ? source.alertConfig : null,
+    jobOrganizationId: isJob ? source.organizationId : null,
+    jobProjectId: isJob ? source.projectId : null,
   };
 }
 

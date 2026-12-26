@@ -28,7 +28,7 @@ const originalFetch = global.fetch;
 describe.each([
   { name: "Playwright", Wizard: JobCreationWizard, drafts: { "playwright-job-draft:p1": draft } },
   { name: "k6", Wizard: JobCreationWizardK6, drafts: { "k6-job-draft:p1": draft, "k6-job-test-draft:p1": test } },
-])("$name job wizard", ({ Wizard, drafts }) => {
+])("$name job wizard", ({ Wizard, drafts, name }) => {
   beforeEach(() => {
     for (const [key, value] of Object.entries(drafts)) sessionStorage.setItem(key, JSON.stringify(value));
   });
@@ -38,6 +38,8 @@ describe.each([
   });
 
   it("shows the entered details and the tests again after Back, and creates the job with them", async () => {
+    const alertConfig = { enabled: true, notificationProviders: [], alertOnFailure: true, incidentEnabled: true };
+    sessionStorage.setItem(`${name.toLowerCase()}-job-alert-draft:p1`, JSON.stringify(alertConfig));
     const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, job: { id: "j1" } }) });
     global.fetch = fetchMock as unknown as typeof fetch;
     render(<Wizard />);
@@ -53,7 +55,7 @@ describe.each([
     fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create Job" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ name: "Nightly", tests: [{ id: "t1" }] });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ name: "Nightly", alertConfig, tests: [{ id: "t1" }] });
   });
 
   it("hydrates without a mismatch when the browser has a saved draft", async () => {

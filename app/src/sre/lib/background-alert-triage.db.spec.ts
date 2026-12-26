@@ -124,6 +124,7 @@ async function incidents() {
     .select({
       id: schema.sreIncidents.id,
       number: schema.sreIncidents.incidentNumber,
+      alertCount: schema.sreIncidents.alertCount,
       status: schema.sreIncidents.status,
       severity: schema.sreIncidents.severity,
       resolvedAt: schema.sreIncidents.resolvedAt,
@@ -267,6 +268,21 @@ const sourceRecovery = (at: Date, job = false) =>
   processSreBackgroundAlertTriageJob({
     sourceRecovery: { sourceType: job ? "job" : "monitor", sourceId: job ? jobId : monitorId, recoveredAt: at.toISOString() },
   });
+
+it.each([true, false])("counts channel-free job failures once and respects autoResolveIncident=%s", async (autoResolveIncident) => {
+  await mockDatabase.update(schema.jobs).set({
+    alertConfig: { enabled: true, notificationProviders: [], alertOnFailure: true, alertOnTimeout: true, autoResolveIncident },
+  } as never).where(eq(schema.jobs.id, jobId));
+  const signal = (type: string, at: number) => processSreBackgroundAlertTriageJob({
+    sourceFailure: { sourceType: "job", sourceId: jobId, type, message: "failed", firedAt: minutes(at).toISOString() },
+  });
+  await signal("job_failed", 0);
+  await signal("job_failed", 0);
+  await signal("job_timeout", 12);
+  expect(await incidents()).toMatchObject([{ status: "triggered", alertCount: 2 }]);
+  await sourceRecovery(minutes(15), true);
+  expect(await incidents()).toMatchObject([{ status: autoResolveIncident ? "resolved" : "triggered" }]);
+});
 
 it("auto-resolves on a worker recovery signal with no recovery alert recorded", async () => {
   await alert("monitor_failure", minutes(0));

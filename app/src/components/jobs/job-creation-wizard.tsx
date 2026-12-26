@@ -1,5 +1,6 @@
 "use client";
 
+import { channelsOptional } from "@/lib/incident-settings";
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateJob } from "./create-job";
@@ -208,14 +209,12 @@ function JobCreationSteps() {
   const handleAlertsNext = () => {
     // Validate alert configuration before proceeding
     if (alertConfig.enabled) {
-      // Check if at least one notification provider is selected
       if (
-        !alertConfig.notificationProviders ||
-        alertConfig.notificationProviders.length === 0
+        !alertConfig.notificationProviders?.length && !channelsOptional(alertConfig, "job")
       ) {
         toast.error("Validation Error", {
           description:
-            "At least one notification channel must be selected when alerts are enabled",
+            "Select a notification channel or enable incidents for failures or timeouts",
         });
         return;
       }

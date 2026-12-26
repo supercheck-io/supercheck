@@ -27,6 +27,7 @@ import {
   and,
   or,
   ne,
+  notExists,
   notInArray,
   isNull,
   not,
@@ -48,6 +49,14 @@ import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-execut
 // All new code should import directly from '../../db/db.constants'.
 export { DB_PROVIDER_TOKEN };
 export { isTransientDbError };
+
+type JobAlertClaim = {
+  jobId: string;
+  runId: string;
+  observedAt?: Date;
+  redelivery?: boolean;
+  shouldAlert: (state: { sent: number; lastSentAt: Date | null }) => boolean;
+};
 
 @Injectable()
 export class DbService implements OnModuleInit {
@@ -714,10 +723,11 @@ export class DbService implements OnModuleInit {
       at && nonFailingRun(sql`min(${endedAt})`, sql`${endedAt} > ${at}`);
     // An alert belongs to the streak its run finished in: a redelivered one is sent much later, maybe after a pass.
     const alertAt = sql`coalesce(${alertHistory.observedAt}, ${alertHistory.sentAt})`;
-    const perProvider = await database
+    const perProvider = database
       .select({
+        incidentOnly: sql<boolean>`false`,
         sent: sql<number>`count(*)::int`,
-        lastSentAt: sql<Date>`max(${alertHistory.sentAt})`,
+        lastSentAt: sql<Date | null>`max(${alertHistory.sentAt})`,
       })
       .from(alertHistory)
       .where(
@@ -739,13 +749,97 @@ export class DbService implements OnModuleInit {
         ),
       )
       .groupBy(alertHistory.provider);
-    return {
-      sent: Math.max(0, ...perProvider.map((row) => row.sent)),
-      lastSentAt: perProvider.reduce<Date | null>((latest, row) => {
-        const at = new Date(row.lastSentAt);
-        return !latest || at > latest ? at : latest;
-      }, null),
-    };
+    // A channel-free alert belongs to the run and has no delivery row.
+    const incidents = database
+      .select({
+        incidentOnly: sql<boolean>`true`,
+        sent: sql<number>`count(*)::int`,
+        lastSentAt: sql<Date | null>`max(${endedAt})`,
+      })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.jobId, jobId),
+          sql`${runs.metadata} @> '{"jobIncidentClaimed":true}'::jsonb`,
+          // A channel added before redelivery can take over this run's alert.
+          notExists(
+            database
+              .select({ id: alertHistory.id })
+              .from(alertHistory)
+              .where(
+                and(
+                  eq(alertHistory.jobId, runs.jobId),
+                  eq(alertHistory.runId, runs.id),
+                  inArray(alertHistory.type, ['job_failed', 'job_timeout']),
+                ),
+              ),
+          ),
+          sql`${endedAt} > coalesce((${since}), '-infinity'::timestamptz)`,
+          until
+            ? sql`${endedAt} < coalesce((${until}), 'infinity'::timestamptz)`
+            : undefined,
+          excludeRunId ? sql`${runs.id} <> ${excludeRunId}` : undefined,
+        ),
+      );
+    const counts = await perProvider.unionAll(incidents);
+    let delivered = 0;
+    let incidentOnly = 0;
+    let lastSentAt: Date | null = null;
+    for (const row of counts) {
+      if (row.incidentOnly) incidentOnly = row.sent;
+      else delivered = Math.max(delivered, row.sent);
+      if (!row.lastSentAt) continue;
+      const at = new Date(row.lastSentAt);
+      if (!lastSentAt || at > lastSentAt) lastSentAt = at;
+    }
+    return { sent: delivered + incidentOnly, lastSentAt };
+  }
+
+  private async canClaimJobAlert(
+    tx: Pick<typeof this.db, 'select' | 'execute'>,
+    input: JobAlertClaim,
+  ) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`job-alert:${input.jobId}`}, 0))`,
+    );
+    return input.shouldAlert(
+      await this.queryJobAlertStreak(
+        input.jobId,
+        tx,
+        input.runId,
+        input.redelivery ? input.observedAt : undefined,
+      ),
+    );
+  }
+
+  async claimJobIncident(input: JobAlertClaim): Promise<boolean> {
+    const { jobId, runId } = input;
+    return this.db.transaction(async (tx) => {
+      if (!(await this.canClaimJobAlert(tx, input))) return false;
+      const claimed = await tx
+        .update(runs)
+        .set({
+          metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || '{"jobIncidentClaimed":true}'::jsonb`,
+        })
+        .where(
+          and(
+            eq(runs.id, runId),
+            eq(runs.jobId, jobId),
+            input.redelivery
+              ? undefined
+              : sql`${runs.metadata}->>'jobIncidentClaimed' is distinct from 'true'`,
+          ),
+        )
+        .returning({ id: runs.id });
+      return claimed.length > 0;
+    });
+  }
+
+  async releaseJobIncident(jobId: string, runId: string): Promise<void> {
+    await this.db
+      .update(runs)
+      .set({ metadata: sql`${runs.metadata} - 'jobIncidentClaimed'` })
+      .where(and(eq(runs.jobId, jobId), eq(runs.id, runId)));
   }
 
   /**
@@ -756,35 +850,18 @@ export class DbService implements OnModuleInit {
    * left. Returns provider id -> alert row id for the claimed ones.
    * Throws when the database cannot be used, so the caller decides whether to send unreserved.
    */
-  async claimJobAlertSlots(input: {
-    jobId: string;
-    runId: string;
-    type: 'job_failed' | 'job_timeout';
-    providerIds: string[];
-    message: string;
-    jobName: string;
-    /** When the failed run finished: the clock incident recovery compares, unlike sentAt (the claim time). */
-    observedAt?: Date;
-    redelivery?: boolean;
-    shouldAlert: (state: { sent: number; lastSentAt: Date | null }) => boolean;
-  }): Promise<Map<string, string>> {
+  async claimJobAlertSlots(
+    input: JobAlertClaim & {
+      type: 'job_failed' | 'job_timeout';
+      providerIds: string[];
+      message: string;
+      jobName: string;
+    },
+  ): Promise<Map<string, string>> {
     const { jobId, runId, type, providerIds, message, jobName } = input;
     return this.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`job-alert:${jobId}`}, 0))`,
-      );
-      if (
-        !input.shouldAlert(
-          await this.queryJobAlertStreak(
-            jobId,
-            tx,
-            runId,
-            input.redelivery ? input.observedAt : undefined,
-          ),
-        )
-      ) {
+      if (!(await this.canClaimJobAlert(tx, input)))
         return new Map<string, string>();
-      }
       const claimed = await tx
         .insert(alertHistory)
         .values(

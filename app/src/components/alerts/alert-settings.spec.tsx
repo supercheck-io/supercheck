@@ -120,6 +120,14 @@ describe("AlertSettings incidents block (extended)", () => {
 describe("AlertSettings job incident toggle", () => {
   const toggle = () => screen.queryByLabelText("Open an incident when this alerts");
 
+  it("requires a channel only when the selected alerts cannot open incidents", () => {
+    const value = { ...base, notificationProviders: [], alertOnFailure: false, alertOnTimeout: true };
+    render(<AlertSettings value={value} context="job" />);
+    expect(screen.queryByText(/Select a notification channel or/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Open an incident when this alerts"));
+    expect(screen.getByText(/Select a notification channel or/)).toBeInTheDocument();
+  });
+
   it("hides the toggle for a job with no failure or timeout alert", () => {
     render(<AlertSettings value={{ ...base, alertOnFailure: false, alertOnTimeout: false }} context="job" />);
     expect(toggle()).not.toBeInTheDocument();

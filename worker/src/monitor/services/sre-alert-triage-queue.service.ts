@@ -18,10 +18,11 @@ export type SreSourceRecovery = {
 };
 
 /** A failure to track as an incident when no alert row exists (no channels, or alerts off). */
-export type SreSourceFailure = {
-  sourceType: 'monitor';
+export type SreSourceFailure = (
+  | { sourceType: 'monitor'; type: 'monitor_failure' }
+  | { sourceType: 'job'; type: 'job_failed' | 'job_timeout' }
+) & {
   sourceId: string;
-  type: 'monitor_failure';
   message: string;
   /** ISO timestamp of the failing check. */
   firedAt: string;
@@ -81,7 +82,7 @@ export class SreAlertTriageQueueService implements OnModuleDestroy {
   }
 
   /**
-   * Tell the app a monitor failed so it opens or updates its incident without any delivered alert.
+   * Tell the app a monitor or job failed so it opens or updates its incident without any delivered alert.
    * The incident is deduplicated app-side by source and type, like one opened from an alert row.
    */
   async enqueueSourceFailure(failure: SreSourceFailure): Promise<boolean> {

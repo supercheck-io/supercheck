@@ -91,6 +91,16 @@ describe("EditJob save", () => {
     await waitFor(() => expect(mockUpdateJob).toHaveBeenCalledWith(expect.objectContaining({ name: "Nightly updated", description: "" }), "p1"));
   });
 
+  it("keeps incidents enabled without a channel", async () => {
+    mockUpdateJob.mockResolvedValue({ success: true, job: {} });
+    const alertConfig = { enabled: true, notificationProviders: [], incidentEnabled: true };
+    const initial = { ...job, alertConfig };
+    await saveEditedJob(initial);
+    await waitFor(() => expect(mockUpdateJob).toHaveBeenCalledWith(expect.objectContaining({
+      alertConfig: expect.objectContaining(alertConfig),
+    }), "p1"));
+  });
+
   it("sends an Auto incident severity as null, so a stored one is cleared", async () => {
     mockUpdateJob.mockResolvedValue({ success: true, job: { id: "j1" } });
 

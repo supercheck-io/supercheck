@@ -350,6 +350,28 @@ describe("Jobs route regressions", () => {
     expect(mockDb.transaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { failureThreshold: 3 },
+    { failureThreshold: 3, notificationProviders: [] },
+    { failureThreshold: 3, notificationProviders: ["provider-1"] },
+  ])(
+    "PUT /api/jobs preserves the distinction between omitted and cleared channels for %j",
+    async (alertConfig) => {
+      const id = "00000000-0000-4000-8000-000000000005";
+      const stored = { id, projectId: "project-1", organizationId: "org-1", jobType: "playwright", alertConfig: { enabled: true, notificationProviders: ["n1"] } };
+      mockDb.select
+        .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [stored] }) }) })
+        .mockReturnValueOnce({ from: () => ({ where: async () => [{ id: TEST_ID, type: "browser" }] }) });
+      (updateJob as jest.Mock).mockResolvedValue({ success: true, job: { id } });
+      const response = await PUT(new Request("https://example.com/api/jobs", {
+        method: "PUT",
+        body: JSON.stringify({ id, name: "Nightly", tests: [{ id: TEST_ID }], alertConfig }),
+      }));
+      expect(response.status).toBe(200);
+      expect((updateJob as jest.Mock).mock.calls[0][0].alertConfig).toStrictEqual(alertConfig);
+    },
+  );
+
   it("PUT /api/jobs updates through updateJob (scheduler, guards) and ignores a client status", async () => {
     const jobId = "00000000-0000-4000-8000-000000000005";
     mockDb.select
@@ -483,7 +505,7 @@ describe("Jobs route regressions", () => {
     expect(mockDb.transaction).not.toHaveBeenCalled();
   });
 
-  it("POST /api/jobs records who created the job", async () => {
+  it.each([undefined, { enabled: true }, { enabled: true, notificationProviders: [], alertOnFailure: false, alertOnTimeout: true }])("POST /api/jobs records who created the job with alerts %j", async (alertConfig) => {
     const chain: Record<string, unknown> = {};
     for (const method of ["from", "where", "orderBy", "limit"]) chain[method] = () => chain;
     chain.then = (resolve: (v: unknown[]) => unknown) => Promise.resolve([{ id: TEST_ID, type: "browser" }]).then(resolve);
@@ -493,7 +515,7 @@ describe("Jobs route regressions", () => {
     const response = await POST(new NextRequest("http://localhost/api/jobs", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Nightly", tests: [{ id: TEST_ID }] }),
+      body: JSON.stringify({ name: "Nightly", tests: [{ id: TEST_ID }], alertConfig }),
     }));
 
     expect(response.status).toBe(200);
@@ -510,6 +532,12 @@ describe("Jobs route regressions", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name: "J", description: "d", cronSchedule: "0 * * * *", tests: [{ id: TEST_ID }], ...extra }),
     }));
+
+    it.each([{ enabled: true, incidentEnabled: false }, { enabled: true, alertOnFailure: false, alertOnSuccess: true }])("requires a channel for %j", async (alertConfig) => {
+      const response = await post({ alertConfig });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toContain("notification channel");
+    });
 
     it("checks job:create permission before the subscription", async () => {
       mockCheckPermissionWithContext.mockReturnValue(false);
