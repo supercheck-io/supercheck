@@ -11,6 +11,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Added
 
 - **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. When one outage opens many incidents, each person is paged once for all of them. On-call is available in the app, the `supercheck on-call` commands and MCP.
+- **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. You can use that step in your own escalation policies too.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
 - **Next steps on the dashboard.** A new project now shows four steps on its dashboard: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
 - **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.

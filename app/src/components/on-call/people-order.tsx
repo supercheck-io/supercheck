@@ -2,7 +2,6 @@
 
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 
-import { personName } from "@/components/on-call/format";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UserCell } from "@/components/ui/user-cell";
@@ -21,6 +20,7 @@ export function PeopleOrder({ id, members, onChange, people, candidates, current
   detail?: (index: number) => string | undefined;
 }) {
   const others = candidates.filter((person) => !members.some((member) => member.id === person.id));
+  const label = (person: Person) => (person.id === currentUserId ? `${person.name} (you)` : person.name);
   const move = (index: number, by: number) => {
     const next = [...members];
     [next[index], next[index + by]] = [next[index + by]!, next[index]!];
@@ -34,7 +34,7 @@ export function PeopleOrder({ id, members, onChange, people, candidates, current
             <li key={member.id} className="flex items-center gap-1 py-1.5 pl-3 pr-1.5">
               <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">{index + 1}</span>
               <div className="min-w-0 flex-1">
-                <UserCell name={personName(member, currentUserId)} userId={member.id} />
+                <UserCell name={label(member)} userId={member.id} />
                 {detail?.(index) && <p className="text-xs text-muted-foreground">{detail(index)}</p>}
               </div>
               <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Move ${member.name} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
@@ -47,7 +47,7 @@ export function PeopleOrder({ id, members, onChange, people, candidates, current
       {/* Always empty: picking someone adds them to the list above. */}
       <Select value="" onValueChange={(picked) => { const person = others.find((p) => p.id === picked); if (person) onChange([...members, person]); }} disabled={others.length === 0}>
         <SelectTrigger id={id} className="w-full"><SelectValue placeholder={people.isLoading ? "Loading people..." : people.error ? "People could not be loaded" : others.length ? "Add a person" : "Everyone is on the list"} /></SelectTrigger>
-        <SelectContent>{others.map((person) => <SelectItem key={person.id} value={person.id}>{personName(person, currentUserId)}</SelectItem>)}</SelectContent>
+        <SelectContent>{others.map((person) => <SelectItem key={person.id} value={person.id}>{label(person)}</SelectItem>)}</SelectContent>
       </Select>
     </>
   );

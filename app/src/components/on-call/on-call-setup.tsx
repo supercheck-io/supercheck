@@ -129,14 +129,14 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
             </fieldset>
             <div className="space-y-2">
               <Label htmlFor="os-wait">3. If nobody answers in</Label>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Input id="os-wait" type="number" inputMode="numeric" min={1} max={1440} className="w-20" value={wait} onChange={(event) => setWait(event.target.value)} />
+              <div className="flex items-center gap-2 text-sm">
+                <Input id="os-wait" type="number" inputMode="numeric" min={1} max={1440} className="w-20 shrink-0" value={wait} onChange={(event) => setWait(event.target.value)} />
                 <span>minutes, also page the next person in turn.</span>
               </div>
             </div>
             {!blocker && (
               <Alert variant="info" role="status">
-                <AlertTitle>If {projectName} breaks now</AlertTitle>
+                <AlertTitle className="leading-snug">If {projectName} breaks now</AlertTitle>
                 <AlertDescription>
                   {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once. If nobody answers in {waitText}, {members[1]
                     ? `${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin gets an email.`
@@ -221,7 +221,7 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
         {onlyEmail && (
           <Alert variant="warning">
             <Mail className="h-4 w-4" />
-            <AlertTitle>Only email can reach {you ? "you" : now.person.name} so far</AlertTitle>
+            <AlertTitle className="leading-snug">Only email can reach {you ? "you" : now.person.name} so far</AlertTitle>
             <AlertDescription>An email may not wake {you ? "you" : "them"} at night. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
           </Alert>
         )}
