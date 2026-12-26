@@ -4,6 +4,9 @@ import React, { useEffect, useState, useMemo, useCallback, useRef } from "react"
 import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NewIncidentAction } from "@/components/sre/incidents/new-incident-action";
+import { CheckNowButton } from "@/components/monitors/check-now-button";
+import { OpenIncidentLink } from "@/components/monitors/open-incident-link";
+import type { OpenMonitorIncident } from "@/lib/sre/incident-resources";
 import { MonitorMaintenanceBar, maintenanceEndLabel } from "@/components/maintenance/maintenance-windows-panel";
 import { useMaintenanceWindows, type MaintenanceWindowItem } from "@/hooks/use-maintenance-windows";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -157,6 +160,8 @@ export type MonitorWithResults = Monitor & {
   recentResults?: MonitorResultItem[];
   /** Days of raw check results the organization keeps; undefined when unknown. `onPlan` is false when billing is off. */
   resultRetention?: { days: number; onPlan: boolean };
+  /** Open incidents of this monitor, most severe first; null when the person may not view incidents. */
+  openIncidents?: OpenMonitorIncident[] | null;
 };
 
 interface MonitorDetailClientProps {
@@ -1283,6 +1288,7 @@ export function MonitorDetailClient({
                       </button>
                     )}
                 </div>
+                {!isNotificationView && monitor.openIncidents && <OpenIncidentLink incidents={monitor.openIncidents} />}
                 {/* Needs project context, which the notification view has none of. */}
                 {!isNotificationView && <MonitorTagList monitorId={monitor.id} />}
               </div>
@@ -1399,6 +1405,18 @@ export function MonitorDetailClient({
               {/* Action buttons - only show if user has manage permissions and not notification view */}
               {!isNotificationView && (
                 <>
+                  {permissionsReady && canEditMonitor && !isHeartbeat && (
+                    <CheckNowButton
+                      key={monitor.id}
+                      monitorId={monitor.id}
+                      disabledReason={monitor.status === "paused" || monitor.enabled === false ? "This monitor is paused. Resume it first." : undefined}
+                      onResult={() => {
+                        invalidateMonitorCaches(queryClient, monitor.id);
+                        router.refresh();
+                      }}
+                    />
+                  )}
+
                   <Button
                     variant="outline"
                     size="sm"
@@ -1431,7 +1449,10 @@ export function MonitorDetailClient({
                     <span className="hidden 2xl:inline">{monitor.status === "paused" ? "Resume" : "Pause"}</span>
                   </Button>
 
-                  <NewIncidentAction variant="detail" defaults={{ monitorId: monitor.id }} />
+                  {/* An open incident is shown under the name instead; null means the person may not view incidents. */}
+                  {monitor.openIncidents === null || monitor.openIncidents?.length ? null : (
+                    <NewIncidentAction variant="detail" defaults={{ monitorId: monitor.id }} />
+                  )}
                   {/* Its "In maintenance" banner is shown under the name instead. */}
                   <div className="shrink-0 empty:hidden [&_[data-testid=maintenance-banner]]:hidden">
                     <MonitorMaintenanceBar monitorId={monitor.id} />

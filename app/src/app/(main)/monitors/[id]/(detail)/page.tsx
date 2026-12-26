@@ -4,6 +4,7 @@ import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireProjectContext } from "@/lib/project-context";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { heartbeatSummary } from "@/lib/heartbeat/state";
+import { findOpenIncidentsByMonitor } from "@/lib/sre/incident-resources";
 import { Metadata } from "next";
 import { cache } from "react";
 import { MonitorDetailClient, MonitorWithResults, MonitorResultItem } from "@/components/monitors/monitor-detail-client";
@@ -83,13 +84,18 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
     if (monitor.projectId !== project.id) return null;
     const permissionScope = { organizationId: monitor.organizationId, projectId: monitor.projectId };
     // Retention is read alongside the permission checks; it is only used after the view check passes.
-    const [canView, canUpdate, resultRetention] = await Promise.all([
+    const [canView, canUpdate, canViewIncidents, resultRetention] = await Promise.all([
       hasPermissionForUser(userId, "monitor", "view", permissionScope),
       hasPermissionForUser(userId, "monitor", "update", permissionScope),
+      hasPermissionForUser(userId, "sre_incident", "view", permissionScope),
       getRawResultRetention(monitor.organizationId),
     ]);
     if (!canView) return null;
 
+    // null: this person may not view incidents, so nothing about them is sent.
+    const openIncidents = canViewIncidents
+      ? (await findOpenIncidentsByMonitor(permissionScope, [monitor.id])).get(monitor.id) ?? []
+      : null;
 
     // Map DB results to MonitorResultItem structure for charts only
     const mappedRecentResults: MonitorResultItem[] = recentResultsData.map((r) => ({
@@ -131,6 +137,7 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
       projectName: monitor.projectName || undefined,
       heartbeat: heartbeatSummary({ ...monitor, frequencyMinutes }),
       resultRetention,
+      openIncidents,
     };
 
     return transformedMonitor;
