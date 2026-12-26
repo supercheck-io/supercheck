@@ -257,12 +257,6 @@ export function createProjectColumns(): ColumnDef<Project>[] {
                 <Edit3 className={`mr-2 h-3.5 w-3.5 ${ACTION_ICON.edit}`} />
                 Edit project
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href={`/setup?project=${project.id}`}>
-                  <Rocket className="mr-2 h-3.5 w-3.5" />
-                  Project setup
-                </Link>
-              </DropdownMenuItem>
               {onManageLocations && (
                 <DropdownMenuItem onClick={() => onManageLocations(project)}>
                   <MapPin className="mr-2 h-3.5 w-3.5" />

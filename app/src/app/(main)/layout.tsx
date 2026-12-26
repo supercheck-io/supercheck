@@ -7,7 +7,6 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { ParallelThreads } from "@/components/parallel-threads";
-import { SetupGuideButton } from "@/components/setup/setup-guide";
 import { BreadcrumbProvider } from "@/components/breadcrumb-context";
 import { BreadcrumbDisplay } from "@/components/breadcrumb-display";
 import { JobProvider } from "@/components/jobs/job-context";
@@ -34,9 +33,6 @@ import { PostHogBrowser } from "@/components/analytics/posthog-browser";
 import { getAnalyticsBrowserConfig } from "@/lib/analytics/config";
 import { getImpersonationStatus } from "@/lib/impersonation-status";
 import { getUserPreferences } from "@/lib/setup/setup-state";
-import { getSetupSummary } from "@/lib/setup/summary";
-import { resolveSetupFeatures } from "@/lib/setup/features";
-import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
 import { withDeadline } from "@/lib/with-deadline";
 import { getTrialSummary } from "@/lib/execution/trial-limits";
 import { TrialBanner } from "@/components/trial-banner";
@@ -144,32 +140,14 @@ export default async function MainLayout({
     // signed-in user with an organization is known.
     const projectsPromise = getSelectableProjects(user.id);
     const currentProjectPromise = getCurrentProjectContext();
-    // The sidebar's setup badge, for the project being rendered, once that project is known.
-    const userId = user.id;
-    const setupSummaryPromise = resolveSetupFeatures({ aiConfigured: isAIProviderConfigured() }).setup
-      ? withDeadline(currentProjectPromise
-          .then(async (project) =>
-            project &&
-            checkPermissionWithContext("project", "view", {
-              userId,
-              organizationId: project.organizationId,
-              orgPendingDeletion,
-              project: { id: project.id, userRole: project.userRole },
-            })
-              ? { projectId: project.id, summary: await getSetupSummary(project.organizationId, project.id, userId) }
-              : undefined,
-          )
-          .catch(() => undefined), OPTIONAL_SEED_DEADLINE_MS, undefined)
-      : Promise.resolve(undefined);
     // Settled inside the try below; this only avoids an unhandled rejection while role/trial resolve.
     // (getCurrentProjectContext swallows its own errors, so it needs no such guard.)
     projectsPromise.catch(() => undefined);
-    const [role, trial, impersonation, preferences, setupSummary] = await Promise.all([
+    const [role, trial, impersonation, preferences] = await Promise.all([
       rolePromise,
       trialPromise,
       impersonationPromise,
       preferencesPromise,
-      setupSummaryPromise,
     ]);
     // A failed role lookup must not tell an owner to ask an owner: the organization row carries the role too.
     isOrgOwner = (role === undefined ? org.role : role) === Role.ORG_OWNER;
@@ -186,7 +164,6 @@ export default async function MainLayout({
       bootstrap.impersonation = { isImpersonating: impersonation.isImpersonating, impersonatedUser: impersonation.impersonatedUser };
     }
     bootstrap.preferences = preferences;
-    bootstrap.setupSummary = setupSummary;
     if (needsSpendingCapRole) {
       showSpendingCap = role === Role.ORG_ADMIN || role === Role.ORG_OWNER;
       canEditSpendingCap = role === Role.ORG_OWNER;
@@ -286,7 +263,6 @@ export default async function MainLayout({
                     <div className="flex shrink-0 items-center gap-1 px-2 sm:gap-4 sm:px-4">
                       {/* From md up the sidebar has its own Search entry that opens this palette. */}
                       <CommandSearch {...commandSearchCapabilities} className="md:hidden" />
-                      <SetupGuideButton />
                       <div className="hidden xl:block">
                         <ParallelThreads />
                       </div>

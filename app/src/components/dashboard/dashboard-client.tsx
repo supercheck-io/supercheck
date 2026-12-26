@@ -23,7 +23,7 @@ import {
   RefreshCw,
   ChevronDown,
 } from "lucide-react";
-import { Suspense, use, useMemo, useSyncExternalStore } from "react";
+import { Suspense, use, useMemo, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,6 +45,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { FirstStepsPanel, firstStepsSummary, useVisibleFirstSteps } from "@/components/first-run/first-steps-panel";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { HealthInfo } from "@/components/dashboard/health-info";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -286,8 +287,13 @@ export function DashboardClient({ seed }: { seed: Promise<DashboardSeed | null> 
   // without comparing server and browser clocks. The cache is cleared on any account change, so cached data
   // is the signed-in user's. Cold path: wait for the server's read, so the browser does not request the same
   // data in parallel.
-  const cached = queryClient.getQueryCache().find({ queryKey: getDashboardQueryKey(projectId), exact: true });
-  if (cached?.state.data !== undefined && !cached.isStaleByTime(DASHBOARD_STALE_MS)) {
+  // Decided once per visit: switching between the two paths would remount the page after every server action
+  // on it, and lose what is open in the next steps.
+  const [warm] = useState(() => {
+    const cached = queryClient.getQueryCache().find({ queryKey: getDashboardQueryKey(projectId), exact: true });
+    return cached?.state.data !== undefined && !cached.isStaleByTime(DASHBOARD_STALE_MS);
+  });
+  if (warm) {
     return <DashboardView seed={null} refreshOnMount />;
   }
   return (
@@ -311,6 +317,8 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
   const { data: dashboardData, isLoading: queryLoading, isRestoring, error: queryError } = useDashboard(seed, { refreshOnMount });
   const { data: requirementsStats, isLoading: requirementsLoading, isError: requirementsFailed } = useRequirementsStats();
   const { data: incidentsResult, isLoading: incidentsLoading } = useOpenIncidents();
+  const projectId = useProjectContext().currentProject?.id ?? null;
+  const firstSteps = useVisibleFirstSteps(projectId);
   const hasData = dashboardData !== undefined && dashboardData !== null;
   const loading = !isMounted || isRestoring || (!hasData && queryLoading);
   const error = queryError?.message ?? null;
@@ -366,7 +374,12 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
     };
   }, [dashboardData]);
 
-  if (loading) {
+  // Nothing to chart yet: one site at most, and no tests or jobs.
+  const stats = dashboardData?.stats;
+  const dayOne = Boolean(stats && stats.tests === 0 && stats.jobs === 0 && stats.runs === 0 && stats.monitors <= 1);
+
+  // A new project waits for its next steps, so empty charts do not show first.
+  if (loading || (dayOne && firstSteps === undefined)) {
     return <DashboardSkeleton />;
   }
 
@@ -431,13 +444,14 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
   }
 
   return (
-    <div data-fit-viewport className="overflow-hidden lg:flex lg:min-h-[560px] lg:flex-1 lg:flex-col">
+    // With the next steps on top the page scrolls instead of fitting the window.
+    <div data-fit-viewport={firstSteps ? undefined : true} className={cn("overflow-hidden", !firstSteps && "lg:flex lg:min-h-[560px] lg:flex-1 lg:flex-col")}>
       <PageBreadcrumbs items={breadcrumbs} />
-      <Card className="shadow-sm m-4 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-        <CardContent className="space-y-4 overflow-hidden p-6 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+      <Card className={cn("shadow-sm m-4", !firstSteps && "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col")}>
+        <CardContent className={cn("space-y-4 overflow-hidden p-6", !firstSteps && "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col")}>
           <PageHeader
-            title="Project Dashboard"
-            description="Overview of project's health, and key insights."
+            title={firstSteps ? "Dashboard" : "Project Dashboard"}
+            description={firstSteps ? firstStepsSummary(firstSteps) : "Overview of project's health, and key insights."}
             icon={NAV.dashboard.icon}
             tone={NAV.dashboard.tone}
             actions={
@@ -535,7 +549,8 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
             }
           />
 
-          <DashboardOverview
+          {firstSteps && projectId ? <FirstStepsPanel projectId={projectId} steps={firstSteps} /> : null}
+          {firstSteps && dayOne ? null : <DashboardOverview
             dashboardData={dashboardData}
             chartData={chartData}
             requirementsStats={requirementsStats}
@@ -543,7 +558,7 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
             requirementsFailed={requirementsFailed}
             incidentsResult={incidentsResult}
             incidentsLoading={incidentsLoading}
-          />
+          />}
         </CardContent>
       </Card>
     </div>

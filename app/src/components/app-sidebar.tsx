@@ -32,7 +32,6 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
-import { useProjectSetupSummary } from "@/hooks/use-project-setup";
 
 // Sidebar navigation data. Check and More mix areas, so each item carries its own NAV tone.
 const data = {
@@ -79,7 +78,6 @@ type SidebarProps = React.ComponentProps<typeof Sidebar>;
 
 /** Setup progress and live counts. Absent (null, zero) renders the plain sidebar. */
 interface SidebarPrefs {
-  setupBadge: string | null;
   badges: SidebarBadges;
 }
 
@@ -96,22 +94,16 @@ export function AppSidebar(props: AppSidebarProps) {
   return hasQueryClient ? (
     <AppSidebarWithPrefs {...props} />
   ) : (
-    <AppSidebarView {...props} prefs={{ setupBadge: null, badges: NO_BADGES }} />
+    <AppSidebarView {...props} prefs={{ badges: NO_BADGES }} />
   );
 }
 
 function AppSidebarWithPrefs(props: AppSidebarProps) {
-  const { setupFeatures } = useAppConfig();
-  const projectId = useProjectContextSafe()?.currentProject?.id ?? null;
-  const { data: setup } = useProjectSetupSummary(setupFeatures.setup ? projectId : null);
-  // Same rule as the top-bar Setup guide: in progress, or not started on a project that is still empty (so an upgrade does not nag existing projects).
-  const open = setup && (setup.status === "in_progress" || (setup.status === "not_started" && setup.projectEmpty));
   const badges = useSidebarBadges();
   return (
     <AppSidebarView
       {...props}
       prefs={{
-        setupBadge: open ? `${setup.done}/${setup.total}` : null,
         badges,
       }}
     />
@@ -192,9 +184,6 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   // Dashboard is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
     { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon, tone: NAV.dashboard.tone },
-    ...(prefs.setupBadge
-      ? [{ title: NAV.projectSetup.title, url: "/setup", icon: NAV.projectSetup.icon, tone: NAV.projectSetup.tone, badge: prefs.setupBadge }]
-      : []),
   ];
   const counted = (items: MenuItem[], url: string, count: MenuItem["count"]) =>
     items.map((item) => (item.url === url ? { ...item, count } : item));

@@ -107,9 +107,6 @@ export function NavUser() {
             <Link href="/connected-apps" data-testid="connected-apps-link"><ConnectedAppsIcon className="h-4 w-4 mr-2" />{NAV.connectedApps.title}</Link>
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem asChild>
-          <Link href="/setup/welcome?change=1" data-testid="persona-menu-item"><UserRoundPen className="h-4 w-4 mr-2" />Change focus</Link>
-        </DropdownMenuItem>
         <DropdownMenuItem onClick={handleLogout} data-testid="sign-out-button">Log out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

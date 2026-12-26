@@ -25,8 +25,7 @@ export type FreshCreator = {
 
 /**
  * Signs up a brand-new user (new organization, default project, org_owner) through the real
- * sign-up page. Project setup state and the persona question are per user and per project, so a
- * fresh creator is the only way to reach the untouched welcome and wizard. Needs sign-up enabled,
+ * sign-up page. Setup opens only on an empty project, so a fresh creator is the only way to reach it. Needs sign-up enabled,
  * as on any local self-hosted app; the accounts are throwaway and live in that app's database.
  */
 export async function signUpFreshCreator(browser: Browser, baseURL: string, label: string): Promise<FreshCreator> {
@@ -108,7 +107,7 @@ async function listRows(request: APIRequestContext, url: string) {
   return res.ok() ? rows(await res.json()) : [];
 }
 
-/** Deletes everything the wizard creates in the fresh creator's project. Safe to call twice. */
+/** Deletes everything setup creates in the fresh creator's project. Safe to call twice. */
 export async function purgeCreatedItems(request: APIRequestContext): Promise<void> {
   for (const [list, remove] of [
     ['/api/status-pages', '/api/status-pages'],
@@ -126,33 +125,26 @@ export async function monitorNames(request: APIRequestContext): Promise<string[]
   return (await listRows(request, '/api/monitors?limit=100')).map((row) => row.name ?? '');
 }
 
-/** Welcome question: pick a persona card by its title and start. */
-export async function chooseProfile(page: Page, title: string): Promise<void> {
-  const welcome = page.getByTestId('setup-welcome');
-  await expect(welcome).toBeVisible({ timeout: 30_000 });
+export const firstRunForm = (page: Page) => page.getByTestId('first-run-form');
+
+/** Fills in the one setup form and sends it. */
+export async function startChecking(page: Page, address: string): Promise<void> {
+  const form = firstRunForm(page);
+  await expect(form).toBeVisible({ timeout: 30_000 });
   await waitForHydration(page);
-  await welcome.getByRole('radio', { name: new RegExp(title) }).click();
-  await welcome.getByRole('button', { name: 'Start setup' }).click();
-  await expect(page.getByTestId('setup-wizard')).toBeVisible();
-}
-
-export const stepButton = (page: Page, key: string) => page.getByTestId(`setup-step-${key}`);
-export const wizard = (page: Page) => page.getByTestId('setup-wizard');
-
-/** Wait until the step rail shows `key` as the current step. */
-export async function expectStep(page: Page, key: string): Promise<void> {
-  await expect(stepButton(page, key)).toHaveAttribute('aria-current', 'step');
+  await form.getByLabel('Website address').fill(address);
+  await form.getByRole('button', { name: /^(Start checking|Try again)$/ }).click();
 }
 
 /**
- * Jump to a step through the rail. The AI steps sit between the others only when a provider is
- * configured (the CI app has a stand-in one), so flows that do not care about them jump past them.
+ * Shows the setup form for a project that is already in use, for screenshots: only the answer that says
+ * the project is new is changed.
  */
-export async function goToStep(page: Page, key: string): Promise<void> {
-  await stepButton(page, key).click();
-  await expectStep(page, key);
-}
-
-export async function next(page: Page, name: 'Continue' | 'Skip this step' = 'Continue'): Promise<void> {
-  await wizard(page).getByRole('button', { name, exact: true }).click();
+export async function showSetupForm(page: Page): Promise<void> {
+  await page.route(/\/api\/projects\/[^/]+\/setup$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, projectEmpty: true, state: { ...body.state, status: 'not_started', draft: {} } } });
+  });
 }

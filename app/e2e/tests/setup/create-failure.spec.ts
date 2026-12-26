@@ -2,16 +2,7 @@ import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { test } from '../../fixtures/access';
 
 import { captureFixturePage } from '../../fixtures/checkpoint.fixture';
-import {
-  chooseProfile,
-  expectStep,
-  goToStep,
-  monitorNames,
-  next,
-  purgeCreatedItems,
-  SIGN_UP_GATED, signUpFreshCreator,
-  wizard,
-} from '../../utils/setup-test-data';
+import { firstRunForm, monitorNames, purgeCreatedItems, SIGN_UP_GATED, signUpFreshCreator, startChecking } from '../../utils/setup-test-data';
 
 test.describe('Project setup create failure @setup', SIGN_UP_GATED, () => {
   let context: BrowserContext;
@@ -35,22 +26,14 @@ test.describe('Project setup create failure @setup', SIGN_UP_GATED, () => {
     await context.close();
   });
 
-  test('a failed monitor shows its error and Retry, the other item stays created, Retry succeeds without duplicates @critical', async () => {
-    await chooseProfile(page, 'SRE and platform');
-    await expectStep(page, 'app');
-    await wizard(page).getByLabel('App URL').fill('https://example.com');
-    await next(page);
-    await expectStep(page, 'alerts');
-    await next(page, 'Skip this step');
-
-    // Homepage (ticked by default) plus one more page: two monitors to create.
-    await expectStep(page, 'monitors');
-    await wizard(page).getByLabel('Add a page path').fill('/pricing');
-    await wizard(page).getByRole('button', { name: 'Add page' }).click();
-    await expect(wizard(page).getByRole('checkbox')).toHaveCount(2);
-    await goToStep(page, 'statusPage');
-    await next(page, 'Skip this step');
-    await goToStep(page, 'review');
+  test('an address that does not exist saves nothing, and a failed create can be tried again without duplicates @critical', async () => {
+    // Names under .invalid never exist (RFC 2606).
+    await startChecking(page, 'harborgoods.invalid');
+    const address = firstRunForm(page).getByLabel('Website address');
+    await expect(address).toHaveAccessibleDescription(/can't find harborgoods\.invalid/, { timeout: 30_000 });
+    await expect(address).toBeFocused();
+    expect(await monitorNames(page.request)).toEqual([]);
+    expect(await (await page.request.get('/api/notification-providers')).json()).toEqual([]);
 
     // Fail the first monitor POST only; the list GET (with a query string) never matches.
     let failed = 0;
@@ -59,24 +42,12 @@ test.describe('Project setup create failure @setup', SIGN_UP_GATED, () => {
       failed += 1;
       await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Injected failure' }) });
     });
-
-    const review = page.getByTestId('setup-review');
-    await review.getByRole('button', { name: 'Create 2 items' }).click();
-
-    const first = page.getByTestId('setup-create-item-0');
-    const second = page.getByTestId('setup-create-item-1');
-    await expect(first).toContainText('Failed', { timeout: 60_000 });
-    await expect(first).toContainText('Injected failure');
-    await expect(second).toContainText('Created', { timeout: 60_000 });
-    expect(await monitorNames(page.request)).toHaveLength(1);
-
-    await first.getByRole('button', { name: 'Retry' }).click();
-    await expect(first).toContainText('Created', { timeout: 60_000 });
-    await expect(first.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await startChecking(page, 'https://example.com');
+    await expect(firstRunForm(page).getByRole('alert')).toContainText('Injected failure', { timeout: 30_000 });
+    await startChecking(page, 'https://example.com');
+    await expect(firstRunForm(page)).toHaveCount(0, { timeout: 60_000 });
     expect(failed).toBe(1);
-
-    const names = await monitorNames(page.request);
-    expect(names).toHaveLength(2);
-    expect(new Set(names).size).toBe(2);
+    expect(await monitorNames(page.request)).toHaveLength(1);
+    expect(await (await page.request.get('/api/notification-providers')).json()).toHaveLength(1);
   });
 });

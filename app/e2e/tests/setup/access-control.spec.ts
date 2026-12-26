@@ -11,6 +11,8 @@ const setupCalls = (projectId: string) => [
   { method: 'GET', url: `/api/projects/${projectId}/setup` },
   { method: 'PUT', url: `/api/projects/${projectId}/setup`, data: { status: 'in_progress' } },
   { method: 'POST', url: `/api/projects/${projectId}/setup/lock`, data: { lockToken: randomUUID() } },
+  { method: 'POST', url: `/api/projects/${projectId}/setup/address`, data: { url: 'https://example.com/' } },
+  { method: 'GET', url: `/api/projects/${projectId}/first-steps` },
   { method: 'POST', url: `/api/projects/${projectId}/setup/scan`, data: { url: 'https://example.com/' } },
   { method: 'POST', url: `/api/projects/${projectId}/setup/suggest-requirements`, data: {} },
 ];

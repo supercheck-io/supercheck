@@ -19,7 +19,7 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({
 import {
   claimAiRun,
   claimLock,
-  getChecklistCounts,
+  isProjectEmpty,
   getSetupState,
   getUserPreferences,
   monitorsRemaining,
@@ -267,53 +267,23 @@ describe("user preferences", () => {
   });
 });
 
-describe("getChecklistCounts", () => {
-  it("counts only the project's rows, in one query", async () => {
-    const id = () => uuidv7();
-    const [monId, hbId, delId, pageId, jobId, delJobId, otherJob] = [id(), id(), id(), id(), id(), id(), id()];
-    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target) VALUES
-      (${monId}, ${orgA}, ${projA}, 'm', 'http_request', 'https://a.io'),
-      (${hbId}, ${orgA}, ${projA}, 'hb', 'heartbeat', 'hb'),
-      (${id()}, ${orgA}, ${projA2}, 'other project', 'http_request', 'https://b.io'),
-      (${id()}, ${orgB}, ${projB}, 'other org', 'http_request', 'https://c.io')`;
-    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, deleting_at) VALUES (${delId}, ${orgA}, ${projA}, 'gone', 'http_request', 'https://d.io', now())`;
-    await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config) VALUES
-      (${id()}, ${orgA}, ${projA}, 'n', 'email', '{}'::jsonb), (${id()}, ${orgA}, ${projA2}, 'n', 'email', '{}'::jsonb)`;
-    await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES
-      (${pageId}, ${orgA}, ${projA}, 's', ${`s${randomUUID().slice(0, 8)}`}), (${id()}, ${orgB}, ${projB}, 's', ${`s${randomUUID().slice(0, 8)}`})`;
-    // An archived page does not count as a status page.
-    await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (${id()}, ${orgA}, ${projA}, 'old', ${`s${randomUUID().slice(0, 8)}`}, 'archived')`;
-    await client`INSERT INTO tests (id, organization_id, project_id, title, script, type) VALUES (${id()}, ${orgA}, ${projA}, 't', 's', 'browser'), (${id()}, ${orgB}, ${projB}, 't', 's', 'browser')`;
-    await client`INSERT INTO jobs (id, organization_id, project_id, name) VALUES (${jobId}, ${orgA}, ${projA}, 'j'), (${otherJob}, ${orgB}, ${projB}, 'j')`;
-    await client`INSERT INTO jobs (id, organization_id, project_id, name, deleting_at) VALUES (${delJobId}, ${orgA}, ${projA}, 'gone', now())`;
-    await client`INSERT INTO sre_services (id, organization_id, project_id, name) VALUES (${id()}, ${orgA}, ${projA}, 'svc'), (${id()}, ${orgA}, ${projA}, 'merged-svc'), (${id()}, ${orgB}, ${projB}, 'x')`;
-    await client`UPDATE sre_services SET status = 'merged' WHERE name = 'merged-svc'`;
-    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${id()}, ${orgA}, ${u1}, 'org_owner', now()), (${id()}, ${orgB}, ${u2}, 'org_owner', now())`;
-    await client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id) VALUES
-      (${id()}, ${orgA}, 'p@example.com', 'project_viewer', 'pending', now() + interval '1 day', ${u1}),
-      (${id()}, ${orgA}, 'e@example.com', 'project_viewer', 'pending', now() - interval '1 day', ${u1}),
-      (${id()}, ${orgA}, 'a@example.com', 'project_viewer', 'accepted', now() + interval '1 day', ${u1})`;
-    await client`INSERT INTO apikey (id, user_id, project_id, key, enabled, created_at, updated_at) VALUES
-      (${id()}, ${u1}, ${projA}, 'h1', true, now(), now()),
-      (${id()}, ${u1}, ${projA2}, 'h2', true, now(), now())`;
-    await client`INSERT INTO apikey (id, user_id, project_id, job_id, key, enabled, created_at, updated_at) VALUES (${id()}, ${u1}, ${projA}, ${jobId}, 'h3', true, now(), now())`;
-    // A disabled and an expired CLI token do not count.
-    await client`INSERT INTO apikey (id, user_id, project_id, key, enabled, created_at, updated_at) VALUES (${id()}, ${u1}, ${projA}, 'h4', false, now(), now())`;
-    await client`INSERT INTO apikey (id, user_id, project_id, key, enabled, expires_at, created_at, updated_at) VALUES (${id()}, ${u1}, ${projA}, 'h5', true, now() - interval '1 day', now(), now())`;
-    // Agents usable for connectors here: this project's or org-wide. Runner-only, disabled and other projects' do not count.
-    await client`INSERT INTO private_agents (id, organization_id, project_id, name, status, supports_sre_connectors) VALUES
-      (${id()}, ${orgA}, NULL, 'org-wide', 'connected', true),
-      (${id()}, ${orgA}, NULL, 'runner-only', 'connected', false),
-      (${id()}, ${orgA}, ${projA}, 'disabled', 'disabled', true),
-      (${id()}, ${orgA}, ${projA2}, 'other project', 'connected', true),
-      (${id()}, ${orgB}, NULL, 'other org', 'connected', true)`;
+describe("isProjectEmpty", () => {
+  it("looks only at live rows of this project in this organization", async () => {
+    const [monitorId, goneId] = [uuidv7(), uuidv7()];
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target) VALUES (${uuidv7()}, ${orgA}, ${projA2}, 'other project', 'http_request', 'https://b.io')`;
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, deleting_at) VALUES (${goneId}, ${orgA}, ${projA}, 'gone', 'http_request', 'https://d.io', now())`;
+    await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (${uuidv7()}, ${orgA}, ${projA}, 'old', ${`s${randomUUID().slice(0, 8)}`}, 'archived')`;
+    // An alert channel alone is what a failed first try leaves behind.
+    await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config) VALUES (${uuidv7()}, ${orgA}, ${projA}, 'n', 'email', '{}'::jsonb)`;
+    expect(await isProjectEmpty(orgA, projA)).toBe(true);
 
-    expect(await getChecklistCounts(orgA, projA)).toEqual({
-      monitors: 2, heartbeatMonitors: 1, notificationProviders: 1, statusPages: 1, requirements: 0, tests: 1, jobs: 1,
-      connectorsOrAgents: 1, services: 1, membersAndInvites: 2, cliTokens: 1, pushDevices: 0,
-    });
-    // Wrong org for the project sees nothing project-scoped.
-    expect(await getChecklistCounts(orgB, projA)).toMatchObject({ monitors: 0, tests: 0, jobs: 0, services: 0, connectorsOrAgents: 1, cliTokens: 0 });
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target) VALUES (${monitorId}, ${orgA}, ${projA}, 'm', 'http_request', 'https://a.io')`;
+    expect(await isProjectEmpty(orgA, projA)).toBe(false);
+    expect(await isProjectEmpty(orgB, projA)).toBe(true);
+    await client`DELETE FROM monitors WHERE id = ${monitorId}`;
+
+    await client`INSERT INTO tests (id, organization_id, project_id, title, script, type) VALUES (${uuidv7()}, ${orgA}, ${projA}, 't', 's', 'browser')`;
+    expect(await isProjectEmpty(orgA, projA)).toBe(false);
   });
 });
 
