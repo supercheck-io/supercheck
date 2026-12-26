@@ -156,7 +156,7 @@ export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {
   status: string;
   position: number;
-  pagedNow: { person: Person | null; channel: { name: string } | null } | null;
+  pagedNow: { person: Person | null; channel: { name: string } | null; /** Told without an alarm. */ quiet?: true } | null;
   next: { at: string; type: "schedule" | "user" | "channel" | "admins"; name: string | null } | null;
 };
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

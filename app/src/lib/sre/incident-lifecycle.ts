@@ -739,10 +739,10 @@ const RECOVERABLE_TITLES = ["Monitor Failure", "Job Failed", "Job Timeout", "Mon
 // `_` and `%` are LIKE wildcards; alert types such as monitor_failure contain `_`.
 const likeLiteral = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
-export const recoverableTrigger = () =>
+export const recoverableTrigger = (alert: Record<"dedupKey" | "title", AnyPgColumn> = sreAlertEvents) =>
   or(
-    ...RECOVERABLE_ALERT_TYPES.map((type) => sql`${sreAlertEvents.dedupKey} like ${`%:${likeLiteral(type)}`}`),
-    ...RECOVERABLE_TITLES.map((title) => sql`${sreAlertEvents.title} like ${`%: ${likeLiteral(title)}`}`),
+    ...RECOVERABLE_ALERT_TYPES.map((type) => sql`${alert.dedupKey} like ${`%:${likeLiteral(type)}`}`),
+    ...RECOVERABLE_TITLES.map((title) => sql`${alert.title} like ${`%: ${likeLiteral(title)}`}`),
   );
 
 const linkedSourceMatch = (source: SourceRef) =>

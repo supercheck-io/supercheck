@@ -34,7 +34,8 @@ export function PageStatus({ page }: { page: Page }) {
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";
 export const methodText = (page: Page) => page.method === null ? "-" : METHOD[page.method] ?? page.method;
 
-const reason = (page: Page) => page.reason ?? ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" })[page.kind] ?? page.kind;
+const reason = (page: Page) => page.reason ?? (page.quiet ? page.note! : `${why(page)}${page.note ? `. ${page.note}` : ""}`);
+const why = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" } as Record<string, string>)[page.kind] ?? page.kind;
 
 const columns: ColumnDef<Page>[] = [
   { accessorKey: "at", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTimestamp(row.original.sentAt ?? row.original.at)}</span> },

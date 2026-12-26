@@ -89,6 +89,8 @@ describe("on-call events", () => {
     [{ state: "failed", retrying: true, assigneeUserId: "u1" }, "Page to Sam could not be sent", "Supercheck keeps trying.", true],
     [{ state: "escalated_now" }, "Moved to the next escalation step", null, false],
     [{ state: "passed", assigneeUserId: "u1" }, "Page passed to Sam", null, false],
+    [{ state: "told_quietly" }, "Told the on-call person without an alarm", "It is failing again soon after they acknowledged it. It rings if it stays open.", false],
+    [{ state: "paged", step: 1, again: true }, "Paged the on-call person", "Step 1. The incident opened again.", false],
     [{ state: "paging_held" }, "Paging paused", "Checks are paused or in maintenance.", false],
     [{ state: "hold_expired" }, "Paging stopped", "Checks were paused or in maintenance for too long.", false],
     [{ state: "exhausted", emailed: 2 }, "Nobody acknowledged the pages", "Every step was tried. Emailing 2 project admins.", true],

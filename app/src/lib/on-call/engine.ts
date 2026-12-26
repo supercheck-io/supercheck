@@ -6,7 +6,7 @@
  */
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 
-import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, sreIncidents, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -14,6 +14,7 @@ import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
+import { isUpdate, lastRun, quietUntil, type LastRun } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
@@ -106,6 +107,42 @@ async function alreadyPaged(tx: Tx, runId: string, position: number, userId: str
   return Boolean(row);
 }
 
+/** The check failed again soon after this person acknowledged it: they are told once, without an alarm. False when it has to ring. */
+async function keepQuiet(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean> {
+  if (!last.acknowledgedBy) return false;
+  let target: Target | undefined;
+  for (const step of run.steps) if ((target = await resolveTarget(tx, run, step, now)).reachable) break;
+  if (!target?.reachable || target.userId !== last.acknowledgedBy || !(await quietUntil(run.id, last.acknowledgedBy, tx))) return false;
+  const [told] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries).where(and(eq(onCallDeliveries.runId, run.id), isNull(onCallDeliveries.position))).limit(1);
+  if (!told) {
+    const [incident] = await tx.select({ severity: sreIncidents.severity }).from(sreIncidents).where(eq(sreIncidents.id, run.incidentId));
+    await tx.insert(onCallDeliveries).values(await messagesTo([last.acknowledgedBy], { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", scheduleId: target.scheduleId, severity: incident!.severity }, tx));
+    await note(tx, run.incidentId, { state: "told_quietly", assigneeUserId: last.acknowledgedBy });
+  }
+  // Every pass looks again: a hand-over or a rise in severity rings at once.
+  await tx.update(onCallRuns).set({ nextStepAt: sql`now() + interval '10 seconds'` }).where(eq(onCallRuns.id, run.id));
+  return true;
+}
+
+/** Goes on where the last run was. The step that still waits pages its person again, since their phone said it was over, but its wait does not start again. True when there is nothing more to do now. */
+async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean> {
+  run.position = last.position;
+  if (!last.waiting) return false;
+  const position = last.position - 1;
+  const step = run.steps[position % run.steps.length]!;
+  const target: Target = last.passedTo
+    ? { userId: last.passedTo, reachable: Boolean(await pageablePerson(run.organizationId, run.projectId, last.passedTo, tx)) }
+    : await resolveTarget(tx, run, step, now);
+  const channelId = await existing(tx, "notification_providers", target.channelId);
+  // Nobody to wait for: the next step is due.
+  if (!target.reachable || !(target.userId ?? channelId)) return false;
+  const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page" as const, position, scheduleId: target.scheduleId };
+  await tx.insert(onCallDeliveries).values(target.userId ? await messagesTo([target.userId], message, tx) : [{ ...message, channelId, method: "chat" }]);
+  await note(tx, run.incidentId, { state: "paged", again: true, step: (position % run.steps.length) + 1, ...(target.userId ? { assigneeUserId: target.userId } : { channels: [{ providerId: channelId }] }) });
+  await tx.update(onCallRuns).set({ position: last.position, nextStepAt: sql`${last.nextStepAt}::timestamptz` }).where(eq(onCallRuns.id, run.id));
+  return true;
+}
+
 /** The longest the next step waits for this one's phone page to go out or be tried twice. Longer than a claim, so a page whose app died is sent by another. */
 const FIRST_PAGE_WAIT = sql`interval '3 minutes'`;
 
@@ -142,6 +179,13 @@ async function takeStep(skip: string[]): Promise<boolean> {
       await tx.insert(onCallDeliveries).values({ ...ids, kind: "page", method: "email", status: "cancelled" });
       await note(tx, due.incidentId, { state: "hold_expired" });
       return true;
+    }
+    if (due.position === 0) {
+      const before = await lastRun(tx, due.id);
+      if (before && (await keepQuiet(tx, due, before, now))) return true;
+      if (before?.goOn && (await goOn(tx, due, before, now))) return true;
+      // It rings from here: an update that comes later would cut the alarm off.
+      await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
     }
     const last = due.steps.length * (due.repeatCount + 1);
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
@@ -235,7 +279,7 @@ async function cancelStale() {
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
       AND (NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runOpen(sql`d.run_id`)})
-        OR (d.method = 'push' AND d.kind = 'page' AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = d.run_id AND ${stepStillRuns})))`);
+        OR (d.method = 'push' AND d.kind = 'page' AND d.position IS NOT NULL AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = d.run_id AND ${stepStillRuns})))`);
 }
 
 const notIn = (ids: string[]) => ids.length ? sql`${onCallDeliveries.id} <> ALL(${`{${ids.join(",")}}`}::uuid[])` : undefined;
@@ -264,10 +308,10 @@ async function claimDelivery(lane: Lane): Promise<Batch | undefined> {
   const batch = await claimNext<Batch>(
     async (tx, skip) => (await tx.select().from(onCallDeliveries).where(and(isDue, skip)).orderBy(turn, onCallDeliveries.retryAt).limit(1))[0],
     async (tx, seed) => {
-      if (seed.kind === "page" && seed.userId) return claimPages(tx, seed);
-      // Channels, admins, shift notices and tests always get their own message: this one, or the next that no other sender is taking.
+      if (seed.kind === "page" && seed.userId && !isUpdate(seed)) return claimPages(tx, seed);
+      // Channels, admins, quiet updates, shift notices and tests always get their own message: this one, or the next that no other sender is taking.
       const due = tx.$with("due").as(tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
-        .where(and(isDue, sql`(${onCallDeliveries.kind} <> 'page' OR ${onCallDeliveries.userId} IS NULL)`)).orderBy(turn, onCallDeliveries.retryAt).limit(1).for("update", { skipLocked: true }));
+        .where(and(isDue, sql`(${onCallDeliveries.kind} <> 'page' OR ${onCallDeliveries.userId} IS NULL OR ${onCallDeliveries.position} IS NULL)`)).orderBy(turn, onCallDeliveries.retryAt).limit(1).for("update", { skipLocked: true }));
       const pages = await tx.with(due).update(onCallDeliveries)
         .set({ attempts: sql`${onCallDeliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
         .where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`).returning();
@@ -392,11 +436,12 @@ async function deliver(batch: Batch): Promise<void> {
     // Acknowledged, passed on or over since they were claimed: the message left them out.
     await save(tried.filter((page) => !batch.pages.includes(page)), "cancelled", false);
   } else {
-    const again = unreachable ? tried.filter((page) => lastResort || page.attempts < MAX_ATTEMPTS) : [];
+    // An update that did not go out is not tried again: the phone rings instead.
+    const again = unreachable && !isUpdate(claimed[0]!) ? tried.filter((page) => lastResort || page.attempts < MAX_ATTEMPTS) : [];
     await save(tried.filter((page) => !again.includes(page)), "failed", false);
     await save(again, "failed", true);
   }
-  if (claimed[0]!.kind !== "page" || !claimed[0]!.userId) return;
+  if (claimed[0]!.kind !== "page" || !claimed[0]!.userId || isUpdate(claimed[0]!)) return;
   batch.pages = outcome === "sent" ? batch.pages : claimed;
   await afterSend(batch, outcome === "sent").catch((error) => logger.error({ err: error, deliveryId: claimed[0]!.id }, "On-call pages that waited were not released; they go out when their wait ends"));
 }
@@ -413,8 +458,8 @@ async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeo
       await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz`, joinedId }).where(and(ownClaim(delivery, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`));
       const saved = await tx.update(onCallDeliveries).set({
         status: "sent", sentAt: sql`now()`, joinedId,
-        // The admins' phones ring once. Theirs too are told later who has it.
-        ...(delivery.method === "push" && run ? { ringAt: delivery.kind === "page" ? ringAgainAt : sql`'infinity'::timestamptz` } : {}),
+        // The admins' phones ring once, and an update does not. Those too are told later who has it.
+        ...(delivery.method === "push" && run ? { ringAt: delivery.kind === "page" && delivery.position !== null ? ringAgainAt : sql`'infinity'::timestamptz` } : {}),
       }).where(mine).returning({ id: onCallDeliveries.id });
       // The wait is for an answer to this message, so it counts from now. Not when someone chose "Escalate now" meanwhile
       // (clock_timestamp: this transaction may have begun before theirs), or when someone else got the page of this step.
@@ -422,7 +467,9 @@ async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeo
         const wait = run.steps[delivery.position % run.steps.length]!.waitMinutes;
         await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` })
           .where(and(eq(onCallRuns.id, run.id), eq(onCallRuns.status, "paging"), eq(onCallRuns.position, delivery.position + 1), sql`${onCallRuns.nextStepAt} > clock_timestamp()`,
-            sql`NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = ${run.id}::uuid AND d.position = ${delivery.position} AND d.status = 'sent' AND d.id <> ${delivery.id}::uuid)`));
+            sql`NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = ${run.id}::uuid AND d.position = ${delivery.position} AND d.status = 'sent' AND d.id <> ${delivery.id}::uuid)`,
+            // Paged again after a reopen: that wait began with the first page. Written in the same transaction, so with the same time.
+            sql`NOT EXISTS (SELECT 1 FROM sre_incident_timeline_events t JOIN on_call_deliveries d ON d.id = ${delivery.id}::uuid WHERE t.incident_id = ${run.incidentId}::uuid AND t.created_at = d.created_at AND t.event_data->>'again' = 'true')`));
       }
       return;
     }
@@ -433,6 +480,7 @@ async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeo
         ...(unreachable && run && delivery.method === "push" && delivery.kind === "page" ? { ringAt: ringAgainAt } : {}),
       })
       .where(mine).returning({ id: onCallDeliveries.id });
+    if (saved.length && run && isUpdate(delivery)) await tx.update(onCallRuns).set({ nextStepAt: sql`now()` }).where(and(eq(onCallRuns.id, run.id), eq(onCallRuns.status, "paging"), eq(onCallRuns.position, 0)));
     if (!saved.length || !run || delivery.position === null) return;
     // The timeline said this person was paged. Once per message, also for one that is still tried. A phone comes on top of the email, which has its own note.
     if (delivery.method !== "push" && (retry ? delivery.attempts === MAX_ATTEMPTS : delivery.attempts <= MAX_ATTEMPTS || delivery.kind === "page")) {

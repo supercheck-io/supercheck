@@ -425,13 +425,15 @@ describe("severities of the organization", () => {
 describe("page log", () => {
   it("lists pages with their result and the numbers", async () => {
     replies["/api/on-call/pages?limit=200"] = {
-      pages: [page({ incident: { id: "i-1", number: 12, title: "Checkout is down" } }), page({ id: "d-2", status: "failed", kind: "fallback", person: me }), page({ id: "d-3", joinedIncidentNumber: 12 })],
+      pages: [page({ incident: { id: "i-1", number: 12, title: "Checkout is down" } }), page({ id: "d-2", status: "failed", kind: "fallback", person: me }), page({ id: "d-3", joinedIncidentNumber: 12 }), page({ id: "d-4", step: 2, note: "Failing again" }), page({ id: "d-5", step: null, quiet: true, note: "Failing again, told without an alarm" })],
       stats: { acknowledged: 3, medianAcknowledgeMinutes: 4.4, people: [{ ...sam, pages: 5, nightPages: 2 }] },
     };
     show(<PageLogPanel header={() => null} />);
     expect(await screen.findByRole("link", { name: "#12 Checkout is down" })).toHaveAttribute("href", "/incidents/i-1");
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.getByText("Sent together with #12")).toBeInTheDocument();
+    expect(screen.getByText("Step 2. Failing again")).toBeInTheDocument();
+    expect(screen.getByText("Failing again, told without an alarm")).toBeInTheDocument();
     expect(screen.getByText("4 min")).toBeInTheDocument();
     expect(screen.getByText("Pages per person: Sam 5 (2 at night)")).toBeInTheDocument();
   });
@@ -450,6 +452,15 @@ describe("incident paging", () => {
     expect(screen.getByRole("button", { name: "About paging" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Escalate now" }));
     await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/sre/incidents/i-1/paging", body: { action: "escalate", position: 1 } }]));
+  });
+
+  it("says who was told without an alarm, and when it rings", async () => {
+    const told = page({ step: null, quiet: true, note: "Failing again, told without an alarm" });
+    answer(paging({ position: 0, pagedNow: told, pages: [told], next: { at: new Date(now + 4 * 60_000 + 5_000).toISOString(), type: "user", name: "Sam" } }));
+    card();
+    expect(await screen.findByText(/^Sam was told without an alarm\. Sam in \d min\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Failing again, told without an alarm")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Escalate now" })).toBeNull();
   });
 
   it("once acknowledged keeps the pages but offers no action, even before the run has ended", async () => {
