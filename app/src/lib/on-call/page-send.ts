@@ -17,7 +17,7 @@ import { db } from "@/utils/db";
 import type { Delivery } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
-import { openPages, rootIncident, type Batch, type OpenPage } from "./page-group";
+import { groupOf, openPages, type Batch, type OpenPage } from "./page-group";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -59,14 +59,15 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   if (userId && !person) return "failed";
   if (person && delivery.kind === "page") {
     // Claimed a moment ago, but someone may have acknowledged or passed one on, or its step ended, meanwhile.
-    const open = await openPages(delivery, delivery.method === "push" ? batch.root : undefined, batch.pages.map((page) => page.id));
+    const open = await openPages(delivery, delivery.method === "push" ? groupOf(batch) : undefined, batch.pages.map((page) => page.id));
     batch.pages = batch.pages.filter((page) => open.some((row) => row.id === page.id));
     const [first] = batch.pages;
     if (!first) return "cancelled";
     if (delivery.method === "push") {
       const phones = await phonesOf(delivery, person.id);
-      const tag = (await rootIncident(batch.root ?? first.id))?.id;
-      return (await pagePhones(delivery, phones, open, { tag, quiet: batch.quiet })) ? "sent" : "failed";
+      // Quiet only while another incident of the group rings: that one may have been answered since the claim.
+      if (batch.quiet && !open.some((row) => row.rings && !batch.pages.some((page) => page.id === row.id))) Object.assign(batch, { root: undefined, first: undefined, joined: false, quiet: false });
+      return (await pagePhones(delivery, phones, open, { tag: groupOf(batch), quiet: batch.quiet })) ? "sent" : "failed";
     }
     if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(waitingEmail(open, batch.joined)));
     runId = first.runId;
@@ -97,7 +98,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   // Acknowledged, resolved or reopened since this message was claimed.
   if (!incident) return "cancelled";
   if (person && delivery.method === "push") {
-    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, incidentId: incident.id }], { admins: true })) ? "sent" : "failed";
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, incidentId: incident.id }], { tag: runId, admins: true })) ? "sent" : "failed";
   }
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
@@ -136,7 +137,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
 type Shown = Omit<OpenPage, "rings">;
 
 /** One notification for these pages, about the most severe one. False when no phone can get it. */
-async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, quiet = false, admins = false }: { tag?: string; quiet?: boolean; admins?: boolean }): Promise<boolean> {
+async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, quiet = false, admins = false }: { tag: string; quiet?: boolean; admins?: boolean }): Promise<boolean> {
   if (!phones.length) return false;
   const about = (page: Shown): AlertContent => ({
     kind: "incident", event: "paged", projectId: to.projectId, targetId: page.incidentId, title: page.title,
@@ -171,17 +172,14 @@ async function ring(page: Delivery, root: string): Promise<void> {
   const open: OpenPage[] = [];
   for (const row of await openPages(page, root)) if (!(await pagingHeld(row.incidentId, now))) open.push(row);
   if (!open.some((row) => row.rings)) return;
-  await pagePhones(page, await phonesOf(page, person.id), open, { tag: (await rootIncident(root))?.id });
+  await pagePhones(page, await phonesOf(page, person.id), open, { tag: root });
 }
 
 /** Tells the phones of someone who was paged who has the incident now, without a sound. While others of its group wait, the notification shows those instead. */
 export async function sendHandled(page: Delivery, root: string): Promise<void> {
   if (!page.userId) return;
-  const first = await rootIncident(root);
-  // Opened again since: that has its own alert, which this one would replace.
-  if (first?.reopened) return;
   const left = page.kind === "page" ? await openPages(page, root) : [];
-  if (left.length) return void (await pagePhones(page, await phonesOf(page, page.userId), left, { tag: first?.id, quiet: true }));
+  if (left.length) return void (await pagePhones(page, await phonesOf(page, page.userId), left, { tag: root, quiet: true }));
   const [incident] = await db
     .select({ id: sreIncidents.id, projectId: sreIncidents.projectId, title: sreIncidents.title, status: sreIncidents.status, acknowledgedAt: sreIncidents.acknowledgedAt, byId: sreIncidents.acknowledgedByUserId, by: user.name })
     .from(onCallRuns)
@@ -194,7 +192,7 @@ export async function sendHandled(page: Delivery, root: string): Promise<void> {
     : !incident.acknowledgedAt ? { text: "You are no longer needed for this", hidden: "You are no longer needed" }
     : incident.byId === page.userId ? { text: "You have it", hidden: "You have it" }
     : { text: `${incident.by ?? "Someone"} has it`, hidden: "Someone has it" };
-  await sendToPhones(await phonesOf(page, page.userId), (phone) => buildHandledMessage(phone, incident, outcome, first?.id));
+  await sendToPhones(await phonesOf(page, page.userId), (phone) => buildHandledMessage(phone, incident, outcome, root));
 }
 
 async function email(to: string, message: RenderedEmail): Promise<SendOutcome> {

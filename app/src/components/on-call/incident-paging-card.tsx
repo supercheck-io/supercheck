@@ -6,6 +6,7 @@ import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
 
 import { inMinutes, personName } from "@/components/on-call/format";
 import { methodText, paged, PageStatus } from "@/components/on-call/page-log-panel";
+import { AcknowledgeAllButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
 import { Button } from "@/components/ui/button";
@@ -31,8 +32,9 @@ export function pagingText(paging: Paging, now: number, currentUserId?: string):
 }
 
 /** Who is being paged for this incident, who is next, and the pages so far. Nothing without the beta or before the first page. */
-export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
+export function IncidentPagingCard({ incidentId, number, needsSomeone, canUpdate }: {
   incidentId: string;
+  number: number;
   /** Open and not acknowledged. The incident says so, not the run: the run ends up to 15 seconds later. */
   needsSomeone: boolean;
   canUpdate: boolean;
@@ -94,6 +96,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
                 <li key={other.id}><Link href={`/incidents/${other.id}`} className="block truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={other.title}>#{other.number} {other.title}</Link></li>
               ))}
             </ul>
+            {canUpdate && <AcknowledgeAllButton incidents={[{ id: incidentId, number }, ...paging.others]} />}
           </div>
         ) : null}
         {pages.length > 0 && (

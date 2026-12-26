@@ -61,7 +61,7 @@ const HIDDEN: Record<MobileAlertKind, string> = {
 };
 
 /** The notification for one phone, following its own settings. */
-export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date, group?: { count: number; tag?: string; quiet: boolean }): PushMessage {
+export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date, group?: { count: number; tag: string; quiet: boolean }): PushMessage {
   // Someone on call agreed to be woken: no setting of the phone holds their page back.
   const onCall = alert.event === "paged";
   const urgent = onCall || (isUrgent(alert.severity) && !alert.calm);
@@ -92,7 +92,7 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
 }
 
 /** Replaces the page on a phone, without a sound: someone else has the incident, or it is over. */
-export function buildHandledMessage(device: AlertDevice & { pushToken: string }, incident: { id: string; projectId: string; title: string }, outcome: { text: string; hidden: string }, tag = incident.id): PushMessage {
+export function buildHandledMessage(device: AlertDevice & { pushToken: string }, incident: { id: string; projectId: string; title: string }, outcome: { text: string; hidden: string }, tag: string): PushMessage {
   const id = `incident-${tag}`;
   return {
     to: device.pushToken,

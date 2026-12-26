@@ -106,13 +106,19 @@ async function alreadyPaged(tx: Tx, runId: string, position: number, userId: str
   return Boolean(row);
 }
 
+/** The longest the next step waits for this one's phone page to go out or be tried twice. Longer than a claim, so a page whose app died is sent by another. */
+const FIRST_PAGE_WAIT = sql`interval '3 minutes'`;
+
 /** Takes the next step of one due run: pages its target, or the first later one that reaches someone. False when none is due. */
 async function takeStep(skip: string[]): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [due] = await tx
       .select()
       .from(onCallRuns)
-      .where(and(eq(onCallRuns.status, "paging"), sql`${onCallRuns.nextStepAt} <= now()`, skip.length ? sql`${onCallRuns.id} <> ALL(${`{${skip.join(",")}}`}::uuid[])` : undefined))
+      .where(and(eq(onCallRuns.status, "paging"), sql`${onCallRuns.nextStepAt} <= now()`,
+        // A phone is not paged for a step that is over, so a page nobody could send yet would be lost.
+        sql`(${onCallRuns.nextStepAt} <= now() - ${FIRST_PAGE_WAIT} OR NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = ${onCallRuns.id} AND d.position = ${onCallRuns.position} - 1
+          AND d.kind = 'page' AND d.method = 'push' AND d.status = 'pending' AND d.attempts <= 1))`, skip.length ? sql`${onCallRuns.id} <> ALL(${`{${skip.join(",")}}`}::uuid[])` : undefined))
       .orderBy(onCallRuns.nextStepAt)
       .limit(1)
       .for("update", { skipLocked: true });
@@ -333,10 +339,13 @@ async function runHeld(runId: string): Promise<boolean> {
   return Boolean(run && (await pagingHeld(run.incidentId, new Date())));
 }
 
+/** This row, as long as nobody else claimed it or paged this person anew: `retry_at` is different for each claim. A Date has no microseconds. */
+const ownClaim = (page: Delivery, status: "pending" | "cancelled" = "pending") => and(eq(onCallDeliveries.id, page.id), eq(onCallDeliveries.status, status), sql`date_trunc('milliseconds', ${onCallDeliveries.retryAt}) = ${page.retryAt.toISOString()}::timestamptz`);
+
 /** Drops a page that is too old, puts off one that maintenance holds now, and says whether this one goes out. */
 async function mayGo(page: Delivery, batch: Batch): Promise<boolean> {
   if (!page.runId) return true;
-  const mine = and(eq(onCallDeliveries.id, page.id), eq(onCallDeliveries.status, "pending"));
+  const mine = ownClaim(page);
   // Retries end within minutes, so one this old was held. It still goes out while its run may page.
   if (Date.now() - page.createdAt.getTime() >= MAX_AGE_DAYS * DAY_MS) {
     const [recent] = await db.execute(sql`SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${page.runId}::uuid AND ${runFresh}`);
@@ -345,8 +354,8 @@ async function mayGo(page: Delivery, batch: Batch): Promise<boolean> {
       return false;
     }
   }
-  // Maintenance may have begun since the first attempt, or since a page joined another. Not checked on the first: the step was, and a page someone passes on goes out anyway. A held one never counts as first again.
-  if ((page.attempts > 1 || batch.joined) && (await runHeld(page.runId))) {
+  // Maintenance may have begun since the step. A page someone passes on goes out anyway, once. A held one is not new again, or it would go along with the next message.
+  if ((page.attempts > 1 || !batch.passed) && (await runHeld(page.runId))) {
     await db.update(onCallDeliveries).set({ attempts: Math.max(page.attempts - 1, 1), retryAt: sql`now() + interval '1 minute'` }).where(mine);
     return false;
   }
@@ -398,13 +407,13 @@ async function deliver(batch: Batch): Promise<void> {
 /** A failed write is only logged: the claim runs out and the message goes again, better twice than never. */
 async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeof sendDelivery>>, { retry, unreachable, joinedId }: { retry: boolean; unreachable: boolean; joinedId: string | null }): Promise<void> {
   await db.transaction(async (tx) => {
-    const mine = and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "pending"));
+    const mine = ownClaim(delivery);
     if (outcome === "cancelled") return void (await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(mine));
     // The run first, as its own statement: when two messages of one step fail together, the second sees the first as failed.
     const [run] = delivery.runId ? await tx.select().from(onCallRuns).where(eq(onCallRuns.id, delivery.runId)).for("update") : [];
     if (outcome === "sent") {
       // Passed on while it was being sent: that phone did ring, so it is told later who has it.
-      await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz`, joinedId }).where(and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`));
+      await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz`, joinedId }).where(and(ownClaim(delivery, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`));
       const saved = await tx.update(onCallDeliveries).set({
         status: "sent", sentAt: sql`now()`, joinedId,
         // The admins' phones ring once. Theirs too are told later who has it.
@@ -480,7 +489,8 @@ export async function escalateRun(scope: OnCallScope, incidentId: string, positi
   return db.transaction(async (tx) => {
     const run = await lockRun(tx, scope, incidentId, and(eq(onCallRuns.position, position), gt(onCallRuns.position, 0), sql`${onCallRuns.nextStepAt} > now()`));
     if (!run) return false;
-    await tx.update(onCallRuns).set({ nextStepAt: sql`now()` }).where(eq(onCallRuns.id, run.id));
+    // Someone chose not to wait, not for a page on its way either.
+    await tx.update(onCallRuns).set({ nextStepAt: sql`now() - ${FIRST_PAGE_WAIT}` }).where(eq(onCallRuns.id, run.id));
     await note(tx, incidentId, { state: "escalated_now" }, scope.userId);
     return true;
   });

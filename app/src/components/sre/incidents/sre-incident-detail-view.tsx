@@ -205,7 +205,7 @@ export function SreIncidentDetailView({
             </div>
           </div>
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-            {needsAck && <AcknowledgeSreIncidentButton incidentId={incident.id} number={incident.incidentNumber} />}
+            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber }} />}
             {needsResolve && (
               <Button size="sm" onClick={() => setResolveOpen(true)}>
                 <Check className="h-4 w-4" />
@@ -285,7 +285,7 @@ export function SreIncidentDetailView({
               hidden={activeTab !== "overview"}
               className="mt-0 flex min-w-0 flex-col gap-4 focus-visible:ring-inset focus-visible:ring-offset-0 data-[state=inactive]:hidden"
             >
-              <IncidentPagingCard incidentId={incident.id} needsSomeone={open && !incident.acknowledgedAt} canUpdate={permissions.canUpdate} />
+              <IncidentPagingCard incidentId={incident.id} number={incident.incidentNumber} needsSomeone={open && !incident.acknowledgedAt} canUpdate={permissions.canUpdate} />
               {/* The resolution is in the Resolved activity row and the post-mortem; the Summary card is the one paragraph here. */}
               <IncidentAiSummaryCard
                 rootCauseSummary={incident.rootCauseSummary ?? detail.triageSummary ?? null}
