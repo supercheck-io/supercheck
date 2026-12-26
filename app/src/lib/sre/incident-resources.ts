@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { union } from "drizzle-orm/pg-core";
 
-import { monitors, sreIncidentResources, sreIncidents, sreServiceResources, sreServices } from "@/db/schema";
+import { monitors, sreAlertEvents, sreIncidentAlerts, sreIncidentResources, sreIncidents, sreServiceResources, sreServices, user } from "@/db/schema";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 
@@ -149,4 +150,67 @@ export async function listIncidentResources(
     ...services.map((row) => ({ type: "service" as const, id: row.id, name: row.name })),
     ...found.map((row) => ({ type: "monitor" as const, id: row.id, name: row.name })),
   ];
+}
+
+export type OpenMonitorIncident = {
+  id: string;
+  title: string;
+  severity: typeof sreIncidents.$inferSelect.severity;
+  assignee: { id: string; name: string; image: string | null } | null;
+};
+
+/**
+ * Open incidents per monitor, most severe first, then oldest. An incident belongs to a monitor when one of its
+ * alerts came from it, or when it lists the monitor as affected (a declared incident has no alert). A monitor
+ * without an open incident has no entry. The caller checks that the person may view incidents.
+ */
+export async function findOpenIncidentsByMonitor(
+  scope: { organizationId: string; projectId: string },
+  monitorIds: string[],
+): Promise<Map<string, OpenMonitorIncident[]>> {
+  const byMonitor = new Map<string, OpenMonitorIncident[]>();
+  if (monitorIds.length === 0) return byMonitor;
+  // A union, so an incident with several alerts of one monitor counts once.
+  const links = union(
+    db
+      .select({ monitorId: sreAlertEvents.sourceId, incidentId: sreIncidentAlerts.incidentId })
+      .from(sreIncidentAlerts)
+      .innerJoin(sreAlertEvents, eq(sreAlertEvents.id, sreIncidentAlerts.alertEventId))
+      .where(and(
+        eq(sreAlertEvents.organizationId, scope.organizationId),
+        eq(sreAlertEvents.projectId, scope.projectId),
+        eq(sreAlertEvents.sourceType, "monitor"),
+        inArray(sreAlertEvents.sourceId, monitorIds),
+        ne(sreIncidentAlerts.role, "red_herring"),
+      )),
+    db
+      .select({ monitorId: sreIncidentResources.resourceId, incidentId: sreIncidentResources.incidentId })
+      .from(sreIncidentResources)
+      .where(and(eq(sreIncidentResources.resourceType, "monitor"), inArray(sreIncidentResources.resourceId, monitorIds))),
+  ).as("links");
+  const rows = await db
+    .select({
+      monitorId: links.monitorId,
+      id: sreIncidents.id,
+      title: sreIncidents.title,
+      severity: sreIncidents.severity,
+      assigneeId: user.id,
+      assigneeName: user.name,
+      assigneeImage: user.image,
+    })
+    .from(links)
+    .innerJoin(sreIncidents, eq(sreIncidents.id, links.incidentId))
+    .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
+    .where(and(
+      eq(sreIncidents.organizationId, scope.organizationId),
+      eq(sreIncidents.projectId, scope.projectId),
+      ne(sreIncidents.status, "resolved"),
+    ))
+    .orderBy(sreIncidents.severity, sreIncidents.createdAt);
+  for (const { monitorId, assigneeId, assigneeName, assigneeImage, ...incident } of rows) {
+    const list = byMonitor.get(monitorId!) ?? [];
+    list.push({ ...incident, assignee: assigneeId ? { id: assigneeId, name: assigneeName!, image: assigneeImage } : null });
+    byMonitor.set(monitorId!, list);
+  }
+  return byMonitor;
 }
