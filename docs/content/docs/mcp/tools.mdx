@@ -10,7 +10,7 @@ Every connection lists every tool. Read tools always work. Incident, maintenance
 |---|---|
 | `readOnlyHint: true` | All read tools |
 | `destructiveHint: true` | Every optional tool, because it changes data, mutes alerts or sends notifications. AI apps can ask you to confirm first |
-| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live connectors |
+| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live connectors |
 
 An argument a tool does not know is refused with an error that names it.
 
@@ -21,7 +21,7 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | Scope | Permission on the approval screen | Tools | Your role must also allow |
 |---|---|---|---|
 | `mcp:read` | Read (always on) | The read tools below | Viewing that resource type |
-| `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `add_incident_note`, `update_incident`, `save_incident_postmortem`, `update_incident_resources`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
+| `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `add_incident_note`, `update_incident`, `save_incident_postmortem`, `update_incident_resources`, `escalate_incident`, `pass_incident_page`, `add_on_call_cover`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
 | `mcp:sre` | AI SRE (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
 
 ## Read tools
@@ -52,6 +52,8 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `get_maintenance_window` | monitors | `id` | `title`, `description`, `state`, `scope`, `recurrence`, `timezone`, `startsOn`, `endsOn`, `localStartTime`, `durationMinutes`, `weekdays`, `monthDay`, current occurrence, `targets`, `onStatusPage` |
 | `list_notification_channels` | notifications | `limit`, `cursor` | `id`, `name`, `type`, `preset` (webhooks only), `enabled`, `health`. Never configuration, URLs or credentials |
 | `get_incident_policy` | project | none | `channelIds`, `renotifyUnackedMinutes` (first reminder), `renotifyRepeatMinutes`, `renotifyMax`, `escalateAfterMinutes`, `escalateChannelId` or `escalateUserId`, `emailServiceOwnersOnSev12`, `autoInvestigateOnOpen`, `autoInvestigateEnabledAt`. IDs only. Change it in the app or with `supercheck incident policy set` |
+| `get_on_call` | incidents | none | `schedules` (who is on call now, who is next, cover, and the projects that use each shared schedule), `policies` (the project's steps, repeats and what they are used for), `severities` (which severities page people) and `people` who can be on call (`inProject`: whether they can work on this project's incidents; otherwise only through a schedule) |
+| `get_incident_paging` | incidents | `id` | Who is being paged now, who is next and when, and every page so far. `paging` is `null` when nobody was paged; `sent` means the message left Supercheck, not that someone saw it |
 | `list_investigations` | investigations | `limit`, `cursor`, `incidentId` | `id`, `incidentId`, `agentType`, `status`, start, end, `durationMs`, `confidenceScore` |
 | `get_investigation` | investigations | `id` | Root-cause hypothesis and recommendations. For an evidence brief run, `briefSummary` is the brief's text (`null` for other runs) |
 | `prepare_local_authoring` | project | none | CLI commands to create or edit tests, requirements and status pages (this server does not author tests) |
@@ -78,11 +80,15 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `update_incident` | `mcp:incidents:write` | update incidents | `id` plus any of `status`, `title`, `severity`, `primaryServiceId` | Edits like the Supercheck editor. To resolve, use `resolve_incident` |
 | `save_incident_postmortem` | `mcp:incidents:write` | update incidents | `id`, `sections` (`summary`, `impact`, `timeline`, `root_cause`, `contributing_factors`, `follow_ups`; up to 4000 characters each), optional `expectedUpdatedAt` | Saves the post-mortem of a resolved incident. A section left out is saved empty. Pass the `updatedAt` you read (`null` only if none existed) to fail with a conflict if someone changed it since; without it the save overwrites |
 | `update_incident_resources` | `mcp:incidents:write` | update incidents | `id`, `addServiceIds`, `addMonitorIds`, `removeServiceIds`, `removeMonitorIds` | Changes the services and monitors the incident affects, like `supercheck incident resources`. Refused for a resolved incident |
+| `escalate_incident` | `mcp:incidents:write` | update incidents | `id`, `position` | Pages the next step of the incident's escalation policy now instead of waiting. Reaches a real person: only when the user asked. Pass `position` from `get_incident_paging` so a step that ran in between is not skipped. `conflict` means nobody is being paged or paging already moved on |
+| `pass_incident_page` | `mcp:incidents:write` | update incidents | `id`, `userId` | Pages someone else for this incident now and starts the current wait again. Reaches a real person: only when the user asked. Take `userId` from `people` in `get_on_call` (one with `inProject: true`) |
+| `add_on_call_cover` | `mcp:incidents:write` | update incidents | `scheduleId`, `userId`, `startsAt`, `endsAt` | Puts someone on call for that time instead of the rotation; they are paged during it. Times are ISO 8601 with an offset. Take ids from `get_on_call`. Returns the updated `schedule` |
 | `triage_incident` | `mcp:sre` | investigate incidents | `incidentId` | Starts AI triage; returns `investigationRunId` |
 | `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live connectors also need connector investigate permission |
 | `generate_incident_brief` | `mcp:sre` | investigate incidents | `incidentId` | Generates an evidence brief; returns `investigationRunId`. Read the text from `get_investigation` (`briefSummary`) when the run completes |
 
 - Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post. Change it in Supercheck.
+- On-call schedules are shared by the organization's projects; escalation policies belong to the project. Changing cover on a schedule this project does not use needs an organization owner or admin.
 - Write tools behave like the dashboard, with the same notifications, timelines and checks (AI SRE enabled, plan, daily AI limit, rate limits). Completed `mcp:sre` investigations count toward the investigation allowance.
 - AI starts return `accepted: true` and the `investigationRunId` at once, or `conflict` if a run of that kind is already in progress (including a second call at the same moment). Poll `get_investigation` with that id.
 - Copilot chat is not available over MCP.

@@ -1,4 +1,5 @@
 import { getMaintenanceWindow, listMaintenanceWindows } from "@/lib/maintenance/windows";
+import { incidentPaging, listOnCallPeople, listPolicies, listSchedules } from "@/lib/on-call/manage";
 import { WEBHOOK_PRESET_IDS } from "@/lib/notification-providers/webhook-presets";
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { RUN_STATUS_FILTERS, runCancelledSql, runStatusCondition } from "@/lib/run-status-filter";
@@ -43,7 +44,7 @@ import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } fro
 import { getServiceHealth } from "@/lib/sre/service-health";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
-import { safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
+import { redactedJson, safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
 import { listDeployments, DEPLOYMENT_LIST_LIMIT } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
@@ -516,6 +517,19 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { policy: { ...policy, autoInvestigateEnabledAt: iso(autoInvestigateEnabledAt) } };
   });
 
+  const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
+  tool("get_on_call", "Get on-call: each schedule with who is on call now, who is next, any cover and the projects that use it (schedules are shared by the organization), the project's escalation policies (steps, repeats, what they are used for), which severities page people, and who can be on call (inProject false: only through a schedule)." + UNTRUSTED, "sre_incident", {}, async () => {
+    const [schedules, policies, people] = await Promise.all([listSchedules(onCallActor), listPolicies(onCallActor), listOnCallPeople(onCallActor)]);
+    if (!schedules.ok) throw new McpToolFailure(schedules.code, schedules.error);
+    if (!policies.ok) throw new McpToolFailure(policies.code, policies.error);
+    if (!people.ok) throw new McpToolFailure(people.code, people.error);
+    return redactedJson({ schedules: schedules.schedules, policies: policies.policies, severities: policies.severities, people: people.people });
+  });
+  tool("get_incident_paging", "Get who is being paged for an incident, who is next and when, and every page so far. paging is null when nobody was paged. Sent means the message left Supercheck, not that someone saw it." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
+    const result = await incidentPaging(onCallActor, id);
+    if (!result.ok) throw new McpToolFailure(result.code, result.error);
+    return redactedJson({ paging: result.paging });
+  });
   tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Omit state for every window; filter by state (active, scheduled, past) only when asked, or by a monitor or a service it covers." + UNTRUSTED, "monitor",
     { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().guid().optional(), serviceId: z.string().guid().optional() },
     async ({ state, monitorId, serviceId }) => {

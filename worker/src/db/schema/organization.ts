@@ -77,6 +77,10 @@ export const organization = pgTable('organization', {
   deletionRequestedAt: timestamp('deletion_requested_at', {
     withTimezone: true,
   }),
+  onCallPageSeverities: text('on_call_page_severities')
+    .array()
+    .notNull()
+    .default(['sev1', 'sev2']),
   memberUnits: integer('member_units'),
   polarWebhookTimestamp: timestamp('polar_webhook_timestamp', {
     withTimezone: true,

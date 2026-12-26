@@ -8,6 +8,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Added
 
+- **On-call commands.** Manage shared organization schedules, cover, project escalation policies and paging with `supercheck on-call` and `supercheck incident paging/escalate/pass`. Projects can inherit the organization’s default severities. Config deploys and teardown preserve shared schedules.
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
 - **More fields in `monitor update`.** `--port` and `--protocol` change a port check, and `--test-id` links a synthetic monitor to another test.
 - **Service names in `maintenance`.** `--service` takes a service name or ID in `maintenance create`, `update` and `list`.
@@ -27,6 +28,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Terminal control characters.** Names from the server are printed without terminal control characters.
 - **Ctrl+C during `deploy`.** The change in progress is finished and saved before the CLI stops, so the next deploy continues where this one ended. Before, that deploy stopped with `UNMANAGED_RESOURCE`. Press Ctrl+C again to stop at once.
 - **Resources deleted and made again in the app.** `diff` and `deploy` stop when a resource of the same name exists under another ID. Before, `deploy` made a second monitor, or failed with `409` every time.
 - **`UNMANAGED_RESOURCE` says what to do.** The error shows the ID of the existing resource and where to put it.

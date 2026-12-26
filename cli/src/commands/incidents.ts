@@ -9,6 +9,7 @@ import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
 import { resolveIncidentId } from '../utils/incidents.js'
 import { serviceResolver } from '../utils/services.js'
+import { resolveOnCall } from './on-call.js'
 
 type IncidentEnvelope = { incidents: Record<string, unknown>[]; truncated?: boolean }
 
@@ -274,6 +275,41 @@ incidentCommand.command('ack <id>')
     if (data.alreadyAcknowledged === true) logger.info(typeof data.message === 'string' ? data.message : 'Incident was already acknowledged')
     else logger.success('Incident acknowledged')
     outputDetail(data)
+  })
+
+type PagingState = { status: string; position: number } & Record<string, unknown>
+const pagingPath = (id: string) => `/api/sre/incidents/${encodeURIComponent(id)}/paging`
+const fetchPaging = async (id: string) => (await withSpinner('Fetching paging', () => withRouteCheck(() => createAuthenticatedClient().get<{ paging: PagingState | null }>(pagingPath(id))))).data.paging
+
+incidentCommand.command('paging <id>')
+  .description('Show who is being paged for an incident, who is next, and every page so far')
+  .action(async (id: string) => {
+    const paging = await fetchPaging(await resolveIncidentId(id))
+    if (paging) outputDetail(paging)
+    else outputDetail({ status: 'not_paged', pages: [] })
+  })
+
+incidentCommand.command('escalate <id>')
+  .description('Page the next step now instead of waiting. Sends a real page')
+  .action(async (id: string) => {
+    id = await resolveIncidentId(id)
+    const paging = await fetchPaging(id)
+    if (paging?.status !== 'paging') throw new CLIError('Nobody is being paged for this incident.', ExitCode.ConfigError)
+    // The step read above goes along, so a step that ran in between is not skipped.
+    await withSpinner('Escalating incident', () => withRouteCheck(() => createAuthenticatedClient().post(pagingPath(id), { action: 'escalate', position: paging.position }, { retries: 0 })))
+    logger.success('Moving to the next step')
+    outputDetail({ id, escalated: true })
+  })
+
+incidentCommand.command('pass <id>')
+  .description('Page someone else for this incident now. Sends a real page')
+  .requiredOption('--to <person>', 'Who to page, by name or UUID (supercheck on-call people)')
+  .action(async (id: string, options: { to: string }) => {
+    id = await resolveIncidentId(id)
+    const userId = await resolveOnCall('person', options.to, { inProject: true })
+    await withSpinner('Passing the page', () => withRouteCheck(() => createAuthenticatedClient().post(pagingPath(id), { action: 'pass', userId }, { retries: 0 })))
+    logger.success(`Page passed to ${options.to}`)
+    outputDetail({ id, passedTo: userId })
   })
 
 incidentCommand.command('resources <id>')

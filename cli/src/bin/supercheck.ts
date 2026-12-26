@@ -41,6 +41,7 @@ import { incidentCommand } from '../commands/incidents.js'
 import { serviceCommand } from '../commands/services.js'
 import { deploymentsCommand } from '../commands/deployments.js'
 import { maintenanceCommand } from '../commands/maintenance.js'
+import { onCallCommand } from '../commands/on-call.js'
 import { statusIncidentCommand } from '../commands/status-incidents.js'
 import { sreCommand } from '../commands/sre.js'
 import { analyticsCommand } from '../commands/analytics.js'
@@ -199,6 +200,7 @@ program.addCommand(incidentCommand)
 program.addCommand(serviceCommand)
 program.addCommand(deploymentsCommand)
 program.addCommand(maintenanceCommand)
+program.addCommand(onCallCommand)
 program.addCommand(statusIncidentCommand)
 program.addCommand(sreCommand)
 program.addCommand(analyticsCommand)

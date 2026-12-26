@@ -20,7 +20,7 @@ describe("DELETE /api/notification-providers/[id] audit", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     let call = 0;
-    // 1st select loads the provider, then the monitor and job usage counts.
+    // 1st select loads the provider, then the monitor, job and on-call policy counts.
     mockSelect.mockImplementation(() => {
       const rows = call++ === 0 ? [provider] : [{ usageCount: 0 }];
       const chain: Record<string, unknown> = { from: () => chain, innerJoin: () => chain, where: async () => rows };
@@ -49,5 +49,18 @@ describe("DELETE /api/notification-providers/[id] audit", () => {
     });
     expect((await DELETE(request(), { params: Promise.resolve({ id }) })).status).toBe(400);
     expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it("keeps a channel that an on-call policy pages", async () => {
+    let call = 0;
+    mockSelect.mockImplementation(() => {
+      const rows = [[provider], [{ usageCount: 0 }], [{ usageCount: 0 }], [{ usageCount: 1 }]][call++];
+      const chain: Record<string, unknown> = { from: () => chain, innerJoin: () => chain, where: async () => rows };
+      return chain;
+    });
+    const response = await DELETE(request(), { params: Promise.resolve({ id }) });
+    expect(response.status).toBe(400);
+    expect((await response.json()).details).toMatch(/on-call policy/);
+    expect(mockDelete).not.toHaveBeenCalled();
   });
 });

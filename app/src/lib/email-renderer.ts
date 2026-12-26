@@ -21,6 +21,8 @@ import {
   IncidentUpdateEmail,
   incidentUpdateSubject,
   type IncidentUpdateEmailProps,
+  OnCallNoticeEmail,
+  type OnCallNoticeEmailProps,
   TestEmail,
   UsageNotificationEmail,
   usageNotificationTitle,
@@ -340,6 +342,15 @@ export async function renderOwnershipTransferEmail(params: {
   const component = OwnershipTransferEmail(params);
   return {
     subject: ownershipTransferSubject(params),
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+export async function renderOnCallNoticeEmail(params: OnCallNoticeEmailProps): Promise<RenderedEmail> {
+  const component = OnCallNoticeEmail(params);
+  return {
+    subject: `[Supercheck] ${params.title}`,
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

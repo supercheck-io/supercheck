@@ -72,6 +72,7 @@ describe("Used by and Last test", () => {
     expect(channelUsageText({ monitors: 2, jobs: 1, policy: true })).toBe("2 monitors, 1 job, incident policy");
     expect(channelUsageText({ monitors: 0, jobs: 0, policy: true })).toBe("Incident policy");
     expect(channelUsageText({ monitors: 1, jobs: 0, policy: false })).toBe("1 monitor");
+    expect(channelUsageText({ monitors: 1, jobs: 0, policy: false, onCall: true })).toBe("1 monitor, on-call policy");
     expect(channelUsageText({ monitors: 0, jobs: 0, policy: false })).toBeUndefined();
     render(<>{cellOf("usage")(ctx(channel({ usage: { monitors: 0, jobs: 3, policy: false } })))}</>);
     expect(screen.getByText("3 jobs")).toBeInTheDocument();

@@ -53,7 +53,7 @@ describe("AppSidebar", () => {
     expect(groups()).toEqual(["ungrouped", "Check", "Respond", "Communicate", "More", "Settings"]);
     expect(screen.getAllByTestId("group-ungrouped")[0].textContent).toBe("Dashboard");
     expect(screen.getByTestId("group-Check").textContent).toBe("MonitorsTestsJobsRuns");
-    expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsCopilot");
+    expect(screen.getByTestId("group-Respond").textContent).toBe("IncidentsOn-callCopilot");
     expect(screen.getByTestId("group-Communicate").textContent).toBe("Status PagesNotifications");
     expect(screen.getByTestId("group-More").textContent).toBe("ServicesRequirementsVariables");
     expect(screen.getAllByTestId("help-menu")).toHaveLength(1);

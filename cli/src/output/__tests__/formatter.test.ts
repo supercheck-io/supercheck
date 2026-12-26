@@ -13,6 +13,10 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals'
 // Mock logger before imports
 const mockOutput = jest.fn<(...args: unknown[]) => void>()
 const mockInfo = jest.fn<(...args: unknown[]) => void>()
+const hasControl = (text: string) => Array.from(text).some((char) => {
+  const code = char.codePointAt(0) ?? 0
+  return (code < 0x20 && code !== 0x09 && code !== 0x0a) || (code >= 0x7f && code <= 0x9f)
+})
 
 jest.unstable_mockModule('../../utils/logger.js', () => ({
   logger: {
@@ -337,6 +341,27 @@ describe('Formatter', () => {
     outputDetail({ accepted: true, investigationRunId: 'run-1' })
     outputDetail({ id: undefined, summary: 'report' })
     expect(mockOutput.mock.calls.map((call) => call[0])).toEqual(['test-1', 'run-1'])
+  })
+
+  it('strips terminal control sequences from server text in tables and detail, leaving JSON unchanged', () => {
+    const title = 'Outage \x1b[31mred\x1b[0m \x1b]52;c;ZGF0YQ==\x07\x07'
+    const data = [{ title, tags: ['one\x1b[32m', 'two\x07'] }]
+    output(data)
+    const rendered = String(mockOutput.mock.calls[0][0])
+    expect(rendered).toContain('Outage')
+    expect(hasControl(rendered)).toBe(false)
+
+    mockOutput.mockClear()
+    outputDetail({ title })
+    const detail = mockOutput.mock.calls.map((call) => String(call[0])).join('\n')
+    expect(detail).toContain('Outage')
+    expect(hasControl(detail)).toBe(false)
+
+    mockOutput.mockClear()
+    setOutputFormat('json')
+    output(data)
+    expect(JSON.parse(String(mockOutput.mock.calls[0][0]))).toEqual(data)
+    setOutputFormat('table')
   })
 
 })

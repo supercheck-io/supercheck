@@ -44,6 +44,7 @@ const data = {
   ],
   Respond: [
     { title: NAV.incidents.title, url: "/incidents", icon: NAV.incidents.icon },
+    { title: NAV.onCall.title, url: "/on-call", icon: NAV.onCall.icon },
     { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
   ],
   Communicate: [

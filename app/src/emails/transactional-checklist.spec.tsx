@@ -6,6 +6,7 @@ import {
   IncidentNotificationEmail,
   IncidentUpdateEmail,
   MonitorAlertEmail,
+  OnCallNoticeEmail,
   OrganizationDeletionEmail,
   OrganizationInvitationEmail,
   OwnershipTransferEmail,
@@ -44,6 +45,8 @@ const templates: Array<[string, React.ReactElement]> = [
   ["ownership-transfer-new-owner", <OwnershipTransferEmail key="14" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://app.io/org-admin" />],
   ["ownership-transfer-previous-owner", <OwnershipTransferEmail key="15" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://app.io/org-admin" />],
   ["incident-update", <IncidentUpdateEmail key="12" event="created" incidentNumber={15} title="Checkout failing" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/i" occurredAt={at} />],
+  ["on-call-notice", <OnCallNoticeEmail key="17" title="You are on call now" message="You are on call for Primary until Monday." url="https://app.io/on-call" fields={[{ title: "Schedule", value: "Primary" }]} />],
+  ["on-call-test-page", <OnCallNoticeEmail key="18" title="Test page" message="This is a test." url="https://app.io/on-call" />],
   [
     "monitor-alert",
     <MonitorAlertEmail key="13" title="Monitor Down - API" message="API is down" type="failure" footer="" fields={[{ title: "Time", value: "Mon, 23 Nov 2026 10:15:00 UTC" }]} resourceUrl="https://app.io/notification-monitor/m" resourceLabel="Open monitor" incidentsUrl="https://app.io/incidents" manageUrl="https://app.io/notifications" />,
@@ -81,6 +84,13 @@ describe.each(templates)("%s follows the transactional email checklist", (_name,
   it("has one primary button at most (exactly one when it asks for an action) and only absolute web links", () => {
     expect(primaryButtons(html)).toHaveLength(_name === "test-email" ? 0 : 1);
     for (const href of hrefs(html)) expect(href).toMatch(/^https?:\/\//);
+  });
+
+  it("centres the primary button in its own padded section", () => {
+    for (const button of primaryButtons(html)) {
+      const cell = /<table[^>]*style="([^"]*)"[^>]*><tbody><tr><td>$/.exec(html.slice(0, html.indexOf(button)))?.[1] ?? "";
+      expect(cell).toContain("text-align:center");
+    }
   });
 
   it("uses no emoji and no exclamation marks", () => {

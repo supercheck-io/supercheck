@@ -82,6 +82,28 @@ export default defineConfig({
       tests: ['_supercheck_/playwright/homepage-check.019a1234-abcd-7000-8000-000000000001.pw.ts'],
     },
   ],
+  onCallSchedules: [
+    {
+      name: 'Primary',
+      timezone: 'Europe/Berlin',
+      rotation: 'weekly',
+      handoffTime: '09:00',
+      handoffWeekday: 1,
+      memberIds: ['019c22b5-6df9-79b7-b415-db8317b1bd0b', '019c22b5-6df9-79b7-b415-db8317b1bd0c'],
+    },
+  ],
+  escalationPolicies: [
+    {
+      name: 'Production',
+      steps: [
+        { targetType: 'schedule', targetId: 'Primary', waitMinutes: 5 },
+        { targetType: 'user', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0d', waitMinutes: 10 },
+        { targetType: 'channel', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0e', waitMinutes: 15 },
+      ],
+      repeatCount: 1,
+      wholeProject: true,
+    },
+  ],
   statusPages: [
     {
       name: 'Example Status',
@@ -335,6 +357,36 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 | `externalId` | `string` | ID in an external tracker (max 255 characters) |
 | `externalUrl` | `string` | `http://` or `https://` URL in an external tracker |
 | `tests` | `string[]` | Linked tests, referenced like a job's `tests` (file path or UUID, not a bare file name; max 100). Omit to leave remote links unchanged; `[]` unlinks all |
+
+</Accordion>
+<Accordion title="onCallSchedules[] and escalationPolicies[]" id="oncall">
+
+Schedules belong to the organization and every project can use them. Escalation policies belong to the project. `pull` writes the schedules this project's escalation policies use; `deploy --delete` and `destroy` never delete a schedule.
+
+Remote schedules and policies are compared only when the config has an `onCallSchedules` or `escalationPolicies` key. A schedule or channel step in a policy takes the name of a resource in this config or its UUID. A person is a UUID from `supercheck on-call people`, and `serviceIds` are service UUIDs. Cover and the severities that page people are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
+
+**`onCallSchedules[]`**
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Database UUID (present for existing resources, omit for new) |
+| `name` | `string` | Schedule name (1-100 characters, unique in the organization) |
+| `timezone` | `string` | IANA time zone, such as `Europe/Berlin` (max 64 characters) |
+| `rotation` | `string` | `daily` or `weekly` |
+| `handoffTime` | `string` | Local time of the handoff, `HH:MM` (24-hour) |
+| `handoffWeekday` | `number` | Weekly only: `0` (Sunday) to `6` (Saturday). Required for a weekly rotation, not allowed for a daily one |
+| `memberIds` | `string[]` | User UUIDs in the order they take over, 1-50, each person once |
+
+**`escalationPolicies[]`**
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Database UUID (present for existing resources, omit for new) |
+| `name` | `string` | Policy name (1-100 characters) |
+| `steps` | `object[]` | 1-5 steps. `targetType` is `schedule`, `channel` or `user`; `targetId` is the name in this config or UUID for a schedule or channel, or the user UUID for a person; `waitMinutes` is how long the step waits for an acknowledgement before the next, 1-1440 |
+| `repeatCount` | `number` | How many more times all steps run after the last one, 0-5. Default 1 on create; omit to leave unchanged on update |
+| `wholeProject` | `boolean` | Use the policy for every incident whose service has no policy of its own. Only one policy can set it |
+| `serviceIds` | `string[]` | Service UUIDs that use the policy, up to 500, each once and in only one policy |
 
 </Accordion>
 <Accordion title="statusPages[]" id="statuspages">

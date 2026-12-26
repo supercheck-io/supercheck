@@ -9,6 +9,7 @@ import { checkSreEvidenceBriefRateLimit, checkSreIncidentUpdateRateLimit, checkS
 import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-incident";
 import { findOpenSimilarIncidents } from "@/lib/sre/similar-incidents";
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
+import { addCover, escalateNow, passTo } from "@/lib/on-call/manage";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { editIncident, INCIDENT_EDITABLE_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
@@ -26,7 +27,7 @@ import { STALE_RUN_AFTER_MS } from "@/sre/lib/stale-run-recovery";
 import { db } from "@/utils/db";
 import { assertCan, type McpCallContext } from "./context";
 import { MCP_INCIDENTS_WRITE_SCOPE, MCP_SRE_SCOPE, UNTRUSTED } from "./config";
-import { safeText } from "./redact";
+import { redactedJson, safeText } from "./redact";
 
 const logger = createLogger({ module: "mcp-sre-tools" }) as { error: (data: unknown, message?: string) => void };
 
@@ -136,6 +137,28 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifying,
     { id: idArg, assigneeUserId: idArg.nullable(), role: z.enum(["assignee", "commander"]).default("assignee") },
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
+  const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
+  tool("escalate_incident", "Page the next step of the incident's escalation policy now instead of waiting. Reaches a real person: only when the user asked. Pass the position from get_incident_paging, so a step that ran in between is not skipped. A conflict means nobody is being paged, or paging already moved on." + UNTRUSTED, notifying,
+    { id: idArg, position: z.number().int().min(1).max(1000) },
+    async ({ id, position }) => {
+      const result = await escalateNow(onCallActor, id, position);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return { escalated: true };
+    });
+  tool("pass_incident_page", "Page someone else for this incident now. Reaches a real person: only when the user asked. Take the user id from the people in get_on_call." + UNTRUSTED, notifying,
+    { id: idArg, userId: idArg },
+    async ({ id, userId }) => {
+      const result = await passTo(onCallActor, id, userId);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return { passed: true };
+    });
+  tool("add_on_call_cover", "Put someone on call for a while instead of the schedule's rotation. They are paged during that time. Take the ids from get_on_call." + UNTRUSTED, notifying,
+    { scheduleId: idArg, userId: idArg, startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }) },
+    async ({ scheduleId, ...cover }) => {
+      const result = await addCover(onCallActor, scheduleId, cover);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return redactedJson({ schedule: result.schedule });
+    });
   tool("create_incident", "Declare an incident by hand, for an outage no monitor caught (for example a user report). Sends the project's incident notifications. Optionally list affected services and monitors: their next alerts join this incident. It never posts to a public status page." + UNTRUSTED,
     { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true, destructive: true },
     {

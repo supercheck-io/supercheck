@@ -9,6 +9,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: jest.fn(async
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn(), update: jest.fn() } }));
 jest.mock("@/lib/security/password-reset-cleanup", () => ({ revokeUserApiCredentials: jest.fn() }));
+jest.mock("@/lib/on-call/shift-changes", () => ({ leaveSchedules: jest.fn(async () => undefined) }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 jest.mock("@/lib/deletion/org-state");
 jest.mock("@/lib/deletion/organization", () => {
@@ -22,8 +23,9 @@ import { db } from "@/utils/db";
 import { getCurrentUser } from "@/lib/session";
 import { logAdminEvent } from "@/lib/audit-logger";
 import { pruneAvatars } from "@/lib/user-avatar";
-import { session, verification } from "@/db/schema";
+import { session, user, verification } from "@/db/schema";
 import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup";
+import { leaveSchedules } from "@/lib/on-call/shift-changes";
 import { DELETE, POST, PUT } from "./route";
 // The deletion transaction locks the user's memberships, then checks for sole ownership again.
 const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }), limit: async () => [] }) }) });
@@ -58,6 +60,26 @@ it("removes the user's verification rows (trusted devices, second-factor challen
   const response = await DELETE(new NextRequest("http://localhost/api/admin/users/target"), { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
   expect(response.status).toBe(200);
   expect(deleted).toContain(verification);
+});
+it("removes the user from on-call schedules inside the transaction before deleting the user row", async () => {
+  const events: string[] = [];
+  const ID = "0c11ab1e-7460-5139-b3b8-920f69f95082";
+  jest.mocked(leaveSchedules).mockImplementationOnce(async () => { events.push("leave"); });
+  let txSeen: unknown;
+  (db.transaction as jest.Mock).mockImplementation(async (fn) => {
+    const tx = {
+      select: noMemberships,
+      delete: (table: unknown) => { events.push(table === user ? "delete-user" : "delete-other"); return { where: async () => undefined }; },
+      update: () => ({ set: () => ({ where: async () => undefined }) }),
+    };
+    txSeen = tx;
+    return fn(tx);
+  });
+  const response = await DELETE(new NextRequest("http://localhost/api/admin/users/target"), { params: Promise.resolve({ id: ID }) });
+  expect(response.status).toBe(200);
+  expect(leaveSchedules).toHaveBeenCalledWith(txSeen, ID);
+  expect(events.indexOf("leave")).toBeGreaterThanOrEqual(0);
+  expect(events.indexOf("leave")).toBeLessThan(events.indexOf("delete-user"));
 });
 it("does not claim deletion when the transaction fails", async () => {
   (db.transaction as jest.Mock).mockRejectedValue(new Error("rollback"));

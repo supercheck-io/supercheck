@@ -310,6 +310,27 @@ describe("telemetry retention purge", () => {
     expect([newestOldC1, onlyOldC2, oldQueued, recent].every(([x]) => left.has(x))).toBe(true);
   });
 
+  it("on-call deliveries: deletes rows older than 90 days, keeping pending and newer ones", async () => {
+    const [org, proj] = [id(), id()];
+    const delivery = (status: string, days: number) => {
+      const did = id();
+      return [
+        did,
+        `INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, method, status, created_at) VALUES ('${did}','${org}','${proj}','test','email','${status}',${ago(days)})`,
+      ] as const;
+    };
+    const oldSent = delivery("sent", 91);
+    const oldPending = delivery("pending", 91);
+    const recentSent = delivery("sent", 89);
+    const recentPending = delivery("pending", 1);
+    await seed([oldSent, oldPending, recentSent, recentPending].map(([, s]) => s));
+    expect(rule("on_call_deliveries").defaultDays).toBe(90);
+    expect(await purge("on_call_deliveries")).toBe(1);
+    const left = await ids("on_call_deliveries");
+    expect(left.has(oldSent[0])).toBe(false);
+    expect([oldPending[0], recentSent[0], recentPending[0]].every((x) => left.has(x))).toBe(true);
+  });
+
   it("incident history cascades from its parent and is not covered by any rule", async () => {
     expect(TELEMETRY_RETENTION_RULES.map((r) => r.table)).not.toEqual(
       expect.arrayContaining(["sre_incident_timeline_events"]),

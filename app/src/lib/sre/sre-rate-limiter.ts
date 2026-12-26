@@ -290,6 +290,17 @@ export async function checkMaintenanceWriteRateLimit(userId: string): Promise<Sr
   return result.unavailable ? { allowed: true, remaining: 1 } : result;
 }
 
+/** On-call changes: 30 per minute per user. Fails open: moving a page on must work while Redis is down. */
+export async function checkOnCallWriteRateLimit(userId: string): Promise<SreRateLimitResult> {
+  const result = await checkSreRateLimit(`on-call-write:${userId}`, 30, 60 * 1000);
+  return result.unavailable ? { allowed: true, remaining: 1 } : result;
+}
+
+/** Test pages email real people: 5 per 10 minutes per project. Closed while Redis is down. */
+export async function checkOnCallTestRateLimit(projectId: string): Promise<SreRateLimitResult> {
+  return checkSreRateLimit(`on-call-test:${projectId}`, 5, 10 * 60 * 1000);
+}
+
 /**
  * Rate limit investigation feedback submissions.
  * Per-user, per-investigation run: max 20 per 10 minutes.

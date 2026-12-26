@@ -1,4 +1,5 @@
 import { redact } from '../utils/redact.js'
+import { terminalText } from '../utils/script.js'
 import Table from 'cli-table3'
 import wrapAnsi from 'wrap-ansi'
 import pc, { colorEnabled } from '../utils/colors.js'
@@ -195,7 +196,7 @@ function formatStatus(status: string): string {
 }
 
 function safeStringify(value: unknown): string {
-  try { return JSON.stringify(value) ?? String(value) } catch { return '[unserializable]' }
+  try { return terminalText(JSON.stringify(value) ?? String(value)) } catch { return '[unserializable]' }
 }
 
 function formatValue(value: unknown, column?: OutputColumn, row?: Record<string, unknown>): string {
@@ -217,7 +218,7 @@ function formatValue(value: unknown, column?: OutputColumn, row?: Record<string,
     if (value.length > 0 && typeof value[0] === 'object' && value[0] !== null) {
       return safeStringify(value)
     }
-    return value.join(', ')
+    return terminalText(value.join(', '))
   }
 
   if (typeof value === 'number') {
@@ -228,7 +229,7 @@ function formatValue(value: unknown, column?: OutputColumn, row?: Record<string,
 
   if (typeof value === 'object') return safeStringify(value)
 
-  const strValue = String(value)
+  const strValue = terminalText(String(value))
 
   const dateForString = maybeFormatDate(strValue, column?.key)
   if (dateForString) return dateForString
@@ -305,7 +306,7 @@ function summarizeArray(_key: string, items: unknown[]): string {
 
   // For simple arrays of primitives, join them
   if (typeof items[0] !== 'object' || items[0] === null) {
-    return items.join(', ')
+    return terminalText(items.join(', '))
   }
 
   // For arrays of objects, show count + a summary of identifiable fields
@@ -314,7 +315,7 @@ function summarizeArray(_key: string, items: unknown[]): string {
     const obj = item as Record<string, unknown>
     // Try common identifier fields
     const name = obj.name ?? obj.title ?? obj.key ?? obj.id
-    if (name) previews.push(String(name))
+    if (name) previews.push(terminalText(String(name)))
   }
 
   const countStr = `${items.length} ${items.length === 1 ? 'item' : 'items'}`

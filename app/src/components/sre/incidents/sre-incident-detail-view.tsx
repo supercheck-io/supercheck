@@ -6,6 +6,7 @@ import { Check, ChevronLeft, CircleCheck, FileText, LayoutDashboard, Loader2, Mo
 
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 import type { SreServiceListItem } from "@/actions/sre-services";
+import { IncidentPagingCard } from "@/components/on-call/incident-paging-card";
 import { AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { EditSreIncidentDialog } from "@/components/sre/incidents/edit-sre-incident-dialog";
 import { IncidentAiSummaryCard, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
@@ -284,6 +285,7 @@ export function SreIncidentDetailView({
               hidden={activeTab !== "overview"}
               className="mt-0 flex min-w-0 flex-col gap-4 focus-visible:ring-inset focus-visible:ring-offset-0 data-[state=inactive]:hidden"
             >
+              <IncidentPagingCard incidentId={incident.id} needsSomeone={open && !incident.acknowledgedAt} canUpdate={permissions.canUpdate} />
               {/* The resolution is in the Resolved activity row and the post-mortem; the Summary card is the one paragraph here. */}
               <IncidentAiSummaryCard
                 rootCauseSummary={incident.rootCauseSummary ?? detail.triageSummary ?? null}

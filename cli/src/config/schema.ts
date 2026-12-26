@@ -248,6 +248,42 @@ export const requirementDefinitionSchema = z.object({
   tests: z.array(z.string()).max(100).optional(),
 }).strict()
 
+// --- On-call ---
+
+const idSchema = z.string().guid().toLowerCase()
+const allDifferent = (ids: string[]) => new Set(ids).size === ids.length
+
+export const onCallScheduleDefinitionSchema = z.object({
+  /** Database UUID. Present for existing resources, omitted for new ones. */
+  id: idSchema.optional(),
+  name: z.string().trim().min(1).max(100),
+  timezone: z.string().trim().min(1).max(64).refine(isValidTimeZone, 'Unknown time zone'),
+  rotation: z.enum(['daily', 'weekly']),
+  handoffTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM'),
+  /** Weekly only: 0 is Sunday. */
+  handoffWeekday: z.number().int().min(0).max(6).optional(),
+  /** User ids in the order they take over (`supercheck on-call people`). */
+  memberIds: z.array(idSchema).min(1).max(50).refine(allDifferent, 'List each person once'),
+}).strict().refine((schedule) => (schedule.rotation === 'weekly') === (schedule.handoffWeekday !== undefined), {
+  path: ['handoffWeekday'], error: 'A weekly rotation needs handoffWeekday, and a daily one cannot have it',
+})
+
+export const escalationPolicyDefinitionSchema = z.object({
+  /** Database UUID. Present for existing resources, omitted for new ones. */
+  id: idSchema.optional(),
+  name: z.string().trim().min(1).max(100),
+  steps: z.array(z.discriminatedUnion('targetType', [
+    /** `targetId`: the UUID, or the name of a schedule or notification provider in this config. */
+    z.object({ targetType: z.enum(['schedule', 'channel']), targetId: z.string().trim().min(1), waitMinutes: z.number().int().min(1).max(1440) }).strict(),
+    z.object({ targetType: z.literal('user'), targetId: idSchema, waitMinutes: z.number().int().min(1).max(1440) }).strict(),
+  ])).min(1).max(5),
+  /** How many more times all steps run when nobody acknowledges. */
+  repeatCount: z.number().int().min(0).max(5).optional(),
+  /** Use it for every incident whose service has no policy of its own. */
+  wholeProject: z.boolean().optional(),
+  serviceIds: z.array(idSchema).max(500).refine(allDifferent, 'List each service once').optional(),
+}).strict()
+
 // --- Project, API, Defaults ---
 
 export const projectConfigSchema = z.object({
@@ -277,6 +313,12 @@ export const supercheckConfigSchema = z.object({
   statusPages: z.array(statusPageDefinitionSchema, { error: 'statusPages must be an inline array; glob patterns are not supported' }).optional(),
   jobs: z.array(jobDefinitionSchema).optional(),
   requirements: z.array(requirementDefinitionSchema).optional(),
+  onCallSchedules: z.array(onCallScheduleDefinitionSchema).optional(),
+  // A project and a service each use one policy; two claims would swap it back and forth on every deploy.
+  escalationPolicies: z.array(escalationPolicyDefinitionSchema)
+    .refine((policies) => policies.filter((policy) => policy.wholeProject).length <= 1, 'Only one escalation policy can have wholeProject: true')
+    .refine((policies) => allDifferent(policies.flatMap((policy) => policy.serviceIds ?? [])), 'A service can be in the serviceIds of only one escalation policy')
+    .optional(),
   notificationProviders: z.array(notificationProviderDefinitionSchema).optional(),
   variables: z.array(variableDefinitionSchema).optional(),
   tags: z.array(tagDefinitionSchema).optional(),
@@ -296,8 +338,17 @@ export type K6TestConfig = z.infer<typeof k6TestConfigSchema>
 export type MonitorDefinition = z.infer<typeof monitorDefinitionSchema>
 export type JobDefinition = z.infer<typeof jobDefinitionSchema>
 export type RequirementDefinition = z.infer<typeof requirementDefinitionSchema>
+export type OnCallScheduleDefinition = z.infer<typeof onCallScheduleDefinitionSchema>
+export type EscalationPolicyDefinition = z.infer<typeof escalationPolicyDefinitionSchema>
 export type StatusPageDefinition = z.infer<typeof statusPageDefinitionSchema>
 export type StatusPageComponentDefinition = z.infer<typeof statusPageComponentDefinitionSchema>
 export type NotificationProviderDefinition = z.infer<typeof notificationProviderDefinitionSchema>
 export type VariableDefinition = z.infer<typeof variableDefinitionSchema>
 export type TagDefinition = z.infer<typeof tagDefinitionSchema>
+
+/** The kinds only some configs manage. A kind the config leaves out is never compared or pruned. */
+export const managedKinds = (config: SupercheckConfig) => ({
+  requirements: config.requirements !== undefined,
+  onCallSchedules: config.onCallSchedules !== undefined,
+  escalationPolicies: config.escalationPolicies !== undefined,
+})

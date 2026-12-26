@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 
@@ -46,6 +46,10 @@ jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({
   IncidentAssigneePicker: ({ label = "Assignee", assigneeName }: { label?: string; assigneeName: string | null }) => (
     <div>{label}: {assigneeName ?? "Unassigned"}</div>
   ),
+}));
+
+jest.mock("@/components/on-call/incident-paging-card", () => ({
+  IncidentPagingCard: ({ needsSomeone, canUpdate }: { needsSomeone: boolean; canUpdate: boolean }) => <div data-testid="paging" data-can-update={canUpdate}>{needsSomeone ? "live" : "over"}</div>,
 }));
 
 jest.mock("@/components/sre/incidents/acknowledge-sre-incident-button", () => ({
@@ -194,6 +198,23 @@ describe("SreIncidentDetailView", () => {
     render(<SreIncidentDetailView detail={detail} services={[]} initialTab="investigation" />);
     expect(screen.getByText("Mock AI investigation panel")).toHaveAttribute("data-has-service", "true");
   });
+  it("treats paging as live only while the incident is open and not acknowledged", () => {
+    const live = (change: Partial<ReturnType<typeof detailFixture>["incident"]>) => {
+      const detail = detailFixture();
+      Object.assign(detail.incident, change);
+      const { unmount } = render(<SreIncidentDetailView detail={detail} services={[]} />);
+      const text = screen.getByTestId("paging").textContent;
+      unmount();
+      return text;
+    };
+    expect(live({})).toBe("live");
+    render(<SreIncidentDetailView detail={detailFixture()} services={[]} />);
+    expect(screen.getByTestId("paging")).toHaveAttribute("data-can-update", "true");
+    cleanup();
+    expect(live({ acknowledgedAt: new Date() })).toBe("over");
+    expect(live({ status: "resolved" })).toBe("over");
+  });
+
   it("hides resolution after the incident is resolved", () => {
     const detail = detailFixture();
     detail.incident.status = "resolved";

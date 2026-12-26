@@ -23,6 +23,7 @@ import { checkAdminRateLimit } from '@/lib/session-security';
 import { pruneAvatars } from '@/lib/user-avatar';
 import { readOrgPendingOn } from '@/lib/deletion/org-state';
 import { OrganizationMembershipChangedError, requestOrganizationDeletion, soleMemberOrganizations } from '@/lib/deletion/organization';
+import { leaveSchedules } from '@/lib/on-call/shift-changes';
 import { isImpersonatedSession } from '@/lib/rbac/middleware';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -347,6 +348,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
       // 4. Delete user — CASCADE handles: session, account, member,
       //    project_members, invitation.inviterId
+      await leaveSchedules(tx, userId);
       await tx.delete(user).where(eq(user.id, userId));
 
       // Same transaction as the deletion: both commit or neither does.

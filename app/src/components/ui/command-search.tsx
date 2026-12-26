@@ -57,6 +57,7 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
     heading: "Respond",
     items: [
       { id: "incidents", url: "/incidents" },
+      { id: "onCall", url: "/on-call" },
       { id: "copilot", url: "/copilot" },
     ],
   },

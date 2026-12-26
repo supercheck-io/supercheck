@@ -59,8 +59,8 @@ type LifecycleResult<T extends object = object> =
 
 type IncidentRef = { id: string; incidentNumber: number; title: string };
 
-const ORG_WIDE_ROLES = ["org_owner", "org_admin"];
-const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
+export const ORG_WIDE_ROLES = ["org_owner", "org_admin"];
+export const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
 
 /**
  * Users who may be given an incident: org owners/admins (all projects) and
@@ -70,8 +70,9 @@ export async function listAssignableUsers(
   organizationId: string,
   projectId: string,
   executor: Executor = db,
-  onlyUserId?: string,
+  only?: string | string[],
 ) {
+  const onlyIds = typeof only === "string" ? [only] : only;
   const rows = await executor
     .select({
       id: user.id,
@@ -90,7 +91,7 @@ export async function listAssignableUsers(
     .where(
       and(
         eq(member.organizationId, organizationId),
-        onlyUserId ? eq(member.userId, onlyUserId) : undefined,
+        onlyIds ? inArray(member.userId, onlyIds) : undefined,
         or(
           inArray(member.role, ORG_WIDE_ROLES),
           // lower-of-two: the org role must also allow writes
@@ -102,7 +103,7 @@ export async function listAssignableUsers(
       ),
     )
     .orderBy(asc(user.name))
-    .limit(200);
+    .limit(onlyIds ? onlyIds.length : 200);
   return rows;
 }
 
@@ -822,15 +823,15 @@ export const incidentHasFailingCheck = () =>
  * True when an alert opened this incident and every check behind it is paused, disabled or deleted. An alert from anything
  * but a monitor or job (a webhook) cannot be switched off here, so it always counts.
  */
-export async function incidentChecksSwitchedOff(incidentId: string): Promise<boolean> {
-  const counting = db
+export async function incidentChecksSwitchedOff(incidentId: string, executor: Executor = db): Promise<boolean> {
+  const counting = executor
     .select({ id: sreIncidentAlerts.id })
     .from(sreIncidentAlerts)
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
     .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
     .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(notInArray(sreAlertEvents.sourceType, ["monitor", "job"]), sourceStillCounts())));
-  const [off] = await db
+  const [off] = await executor
     .select({ id: sreIncidents.id })
     .from(sreIncidents)
     .where(and(eq(sreIncidents.id, incidentId), openedByAlert(), not(exists(counting))))

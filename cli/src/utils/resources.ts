@@ -128,6 +128,19 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
     }
   }
 
+  for (const schedule of config.onCallSchedules ?? []) {
+    resources.push({ id: schedule.id, type: 'onCallSchedule', name: schedule.name, definition: { ...schedule } })
+  }
+
+  for (const policy of config.escalationPolicies ?? []) {
+    resources.push({
+      id: policy.id,
+      type: 'escalationPolicy',
+      name: policy.name,
+      definition: { ...policy, ...(policy.serviceIds ? { serviceIds: [...policy.serviceIds].sort() } : {}) },
+    })
+  }
+
   const files = discoverFiles(cwd, testPatterns(config))
   for (const file of files) {
     const script = readFileContent(file.absolutePath)
@@ -421,6 +434,26 @@ function normalizeJobTestsToIds(tests: string[] | undefined): string[] | undefin
   })
 }
 
+type Named = { id: string; name: string }
+/** The parts of the on-call API answers that a config holds. */
+export interface RemoteOnCallSchedule extends Named { timezone: string; rotation: string; handoffTime: string; handoffWeekday: number | null; members: Named[] }
+export interface RemoteEscalationPolicy extends Named { steps: Array<{ targetType: string; targetId: string; waitMinutes: number }>; repeatCount: number; wholeProject: boolean; services: Named[] }
+
+/** Also what `pull` writes, so pull -> diff is stable. */
+export const onCallScheduleToDefinition = ({ id, name, timezone, rotation, handoffTime, handoffWeekday, members }: RemoteOnCallSchedule): Record<string, unknown> => ({
+  id, name, timezone, rotation, handoffTime,
+  ...(rotation === 'weekly' && handoffWeekday !== null ? { handoffWeekday } : {}),
+  memberIds: members.map((member) => member.id),
+})
+export const escalationPolicyToDefinition = ({ id, name, steps, repeatCount, wholeProject, services }: RemoteEscalationPolicy): Record<string, unknown> => ({
+  id, name,
+  steps: steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })),
+  repeatCount, wholeProject,
+  serviceIds: services.map((service) => service.id).sort(),
+})
+export const fetchOnCallSchedules = async (client: ReturnType<typeof getApiClient>) => (await client.get<{ schedules: RemoteOnCallSchedule[] }>('/api/on-call/schedules')).data.schedules ?? []
+export const fetchEscalationPolicies = async (client: ReturnType<typeof getApiClient>) => (await client.get<{ policies: RemoteEscalationPolicy[] }>('/api/on-call/policies')).data.policies ?? []
+
 /** Requirement as the single-item API returns it (tags are names, `testIds` is the linked set). */
 export interface RemoteRequirement {
   id: string
@@ -533,14 +566,15 @@ export async function fetchStatusPagesWithComponents(
 
 /**
  * Fetch remote resources from the Supercheck API.
- */
-/**
+ *
  * `requirements: false` leaves remote requirements out entirely, so a config without `requirements[]` (written before
- * requirements were managed as code) never plans to prune requirements created in the dashboard.
+ * requirements were managed as code) never plans to prune requirements created in the dashboard. The on-call kinds are
+ * left out unless asked for, for the same reason.
  */
+
 export async function fetchRemoteResources(
   client: ReturnType<typeof getApiClient>,
-  { requirements = true }: { requirements?: boolean } = {},
+  { requirements = true, onCallSchedules = false, escalationPolicies = false }: { requirements?: boolean; onCallSchedules?: boolean; escalationPolicies?: boolean } = {},
 ): Promise<RemoteResource[]> {
   const resources: RemoteResource[] = []
 
@@ -622,6 +656,14 @@ export async function fetchRemoteResources(
     }
   } catch (err) { logFetchError('status-pages', err) }
 
+  if (onCallSchedules) try {
+    for (const schedule of await fetchOnCallSchedules(client)) resources.push({ id: schedule.id, type: 'onCallSchedule', name: schedule.name, raw: onCallScheduleToDefinition(schedule) })
+  } catch (err) { logFetchError('on-call schedules', err) }
+
+  if (escalationPolicies) try {
+    for (const policy of await fetchEscalationPolicies(client)) resources.push({ id: policy.id, type: 'escalationPolicy', name: policy.name, raw: escalationPolicyToDefinition(policy) })
+  } catch (err) { logFetchError('escalation policies', err) }
+
   return resources
 }
 
@@ -650,6 +692,8 @@ export function getApiEndpoint(type: string): string {
     case 'notificationProvider': return '/api/notification-providers'
     case 'statusPage': return '/api/status-pages'
     case 'requirement': return '/api/requirements'
+    case 'onCallSchedule': return '/api/on-call/schedules'
+    case 'escalationPolicy': return '/api/on-call/policies'
     default: throw new Error(`Unknown resource type: ${type}`)
   }
 }
