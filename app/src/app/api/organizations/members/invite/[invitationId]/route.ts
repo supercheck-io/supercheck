@@ -136,9 +136,10 @@ export async function DELETE(
 
     const invite = existingInvitation[0];
 
-    if (invite.status !== "pending") {
+    // A declined one can be cleared from the Members list the same way.
+    if (invite.status !== "pending" && invite.status !== "rejected") {
       return NextResponse.json(
-        { error: "Only pending invitations can be cancelled" },
+        { error: "Only pending or declined invitations can be cancelled" },
         { status: 400 }
       );
     }
@@ -147,7 +148,7 @@ export async function DELETE(
     const [cancelled] = await db
       .update(invitation)
       .set({ status: "cancelled" })
-      .where(and(eq(invitation.id, resolvedParams.invitationId), eq(invitation.status, "pending")))
+      .where(and(eq(invitation.id, resolvedParams.invitationId), eq(invitation.status, invite.status)))
       .returning({ id: invitation.id });
     if (!cancelled) {
       return NextResponse.json(
@@ -166,6 +167,7 @@ export async function DELETE(
       metadata: {
         cancelledEmail: invite.email,
         cancelledRole: invite.role,
+        previousStatus: invite.status,
       },
       success: true,
     });

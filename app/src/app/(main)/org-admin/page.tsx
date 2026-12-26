@@ -1220,15 +1220,11 @@ function OrgAdminDashboardContent() {
                     | "project_editor"
                     | "project_viewer",
                 })),
-                ...(invitations || [])
-                  .filter(
-                    (i) => i.status === "pending" || i.status === "expired",
-                  )
-                  .map((i) => ({
-                    ...i,
-                    type: "invitation" as const,
-                    status: i.status as "pending" | "expired",
-                  })),
+                ...(invitations || []).map((i) => ({
+                  ...i,
+                  type: "invitation" as const,
+                  status: i.status as "pending" | "expired" | "rejected",
+                })),
               ]}
               onMemberUpdate={() => {
                 invalidateMembers();

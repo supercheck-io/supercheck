@@ -70,7 +70,8 @@ export function MemberTableToolbar<TData>({
     switch (status) {
       case 'active': return CheckCircle;
       case 'pending': return Clock;
-      case 'expired': return XCircle;
+      case 'expired':
+      case 'rejected': return XCircle;
       default: return CheckCircle;
     }
   };
@@ -91,6 +92,7 @@ export function MemberTableToolbar<TData>({
       case 'active': return 'Active';
       case 'pending': return 'Pending Invitation';
       case 'expired': return 'Expired Invitation';
+      case 'rejected': return 'Declined Invitation';
       default: return status.charAt(0).toUpperCase() + status.slice(1);
     }
   };
