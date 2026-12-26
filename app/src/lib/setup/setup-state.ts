@@ -224,10 +224,10 @@ export async function releaseLock(organizationId: string, projectId: string, use
 }
 
 /** No live monitor or job, no test and no status page (archived ones do not count). */
-export async function isProjectEmpty(organizationId: string, projectId: string): Promise<boolean> {
+export async function isProjectEmpty(organizationId: string, projectId: string, executor: Pick<typeof db, "execute"> = db): Promise<boolean> {
   const o = organizationId;
   const p = projectId;
-  const [row] = await db.execute<{ used: boolean }>(sql`
+  const [row] = await executor.execute<{ used: boolean }>(sql`
     SELECT EXISTS (SELECT 1 FROM monitors m WHERE m.organization_id = ${o} AND m.project_id = ${p} AND ${liveMonitor("m")})
       OR EXISTS (SELECT 1 FROM tests t WHERE t.organization_id = ${o} AND t.project_id = ${p})
       OR EXISTS (SELECT 1 FROM jobs j WHERE j.organization_id = ${o} AND j.project_id = ${p} AND ${liveJob("j")})
