@@ -1271,9 +1271,9 @@ describe('MonitorAlertService', () => {
         },
       };
       const key = 'location_stale:apac:1';
-      await ctx.service.sendWarning(site as never, 'location_stale', 'r', key);
+      await ctx.service.sendWarning(site, 'location_stale', 'r', key);
       await ctx.service.sendWarning(
-        site as never,
+        site,
         'location_stale',
         'r',
         `${key}:recovered`,
