@@ -44,14 +44,20 @@ export function onCallAt(r: Rotation, at: Date): Shift | null {
   if (!active && r.memberIds.every(away)) return null;
   const index = active ? 0 : rotationIndex(r, at);
   let { startsAt, endsAt } = active ?? { startsAt: handoff(r, index), endsAt: handoff(r, index + 1) };
+  // Cover by someone who cannot be paged: whoever they cover for is still off, so it is the next person's turn.
+  const lost = !active && r.overrides.some((o) => o.startsAt <= at && o.endsAt > at);
   // Newer cover, or any cover for a rotation shift, cuts the time around `at`.
-  for (const other of overrides.slice(cover + 1)) {
+  for (const other of active ? overrides.slice(cover + 1) : r.overrides) {
     if (other.startsAt > at && other.startsAt < endsAt) endsAt = other.startsAt;
     if (other.endsAt <= at && other.endsAt > startsAt) startsAt = other.endsAt;
+    if (!active && other.startsAt <= at && other.endsAt > at) {
+      if (other.startsAt > startsAt) startsAt = other.startsAt;
+      if (other.endsAt < endsAt) endsAt = other.endsAt;
+    }
   }
   const turn = mod(index, r.memberIds.length);
-  const member = [...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)].find((id) => !away(id));
-  return { userId: active?.userId ?? member!, startsAt, endsAt, override: Boolean(active), coverId: active?.id };
+  const [first, second] = [...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)].filter((id) => !away(id));
+  return { userId: active?.userId ?? ((lost && second) || first!), startsAt, endsAt, override: Boolean(active), coverId: active?.id };
 }
 
 /** Every shift from the one at `from` until `to`. */

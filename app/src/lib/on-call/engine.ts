@@ -4,9 +4,9 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, eq, gt, gte, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, gte, sql, type SQL } from "drizzle-orm";
 
-import { onCallDeliveries, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { onCallDeliveries, onCallRuns, onCallSchedules, organization, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -179,7 +179,8 @@ async function announceShift(): Promise<boolean> {
       await tx.update(onCallSchedules).set({ announcedUserId: null, nextCheckAt: sql`now() + interval '1 hour'` }).where(eq(onCallSchedules.id, schedule.id));
       return true;
     }
-    const rotation = await loadRotation({ organizationId: schedule.organizationId, projectId: null }, schedule.id, now, tx);
+    // Who is really paged: people without access to any of these projects are passed over.
+    const rotation = await loadRotation({ organizationId: schedule.organizationId, projectId: usedBy.map((project) => project.id) }, schedule.id, now, tx);
     const shift = rotation && onCallAt(rotation, now);
     // Not again soon after the last one: cover added and removed over and over must not flood anyone.
     const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number) => {

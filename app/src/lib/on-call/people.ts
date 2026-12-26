@@ -8,9 +8,12 @@ type Executor = Pick<typeof db, "select">;
 /** `projectIds` is null for owners and admins, who work on every project. */
 export type Responder = { id: string; name: string; email: string; projectIds: string[] | null };
 
-/** Whether they can be paged for this project, or for any project when it is null. */
-export const canRespond = (person: Responder, projectId: string | null) =>
-  person.projectIds === null || (projectId ? person.projectIds.includes(projectId) : person.projectIds.length > 0);
+/** One project, at least one of several, or null for any project of the organization. */
+export type ProjectScope = string | string[] | null;
+
+/** Whether they can be paged for it. */
+export const canRespond = ({ projectIds }: Responder, project: ProjectScope) =>
+  projectIds === null || (project === null ? projectIds.length > 0 : [project].flat().some((id) => projectIds.includes(id)));
 
 /** Everyone in the organization, or those of `userIds`, who can act on incidents somewhere and is not banned. Same roles as `listAssignableUsers`. */
 export async function listResponders(organizationId: string, userIds?: string[], executor: Executor = db): Promise<Responder[]> {
@@ -33,9 +36,9 @@ export async function listResponders(organizationId: string, userIds?: string[],
     .filter((person) => canRespond(person, null));
 }
 
-/** Those of `userIds` who can be paged for this project, or for any project of the organization when it is null. */
-export async function pageablePeople(organizationId: string, projectId: string | null, userIds: string[], executor: Executor = db) {
-  return (await listResponders(organizationId, userIds, executor)).filter((person) => canRespond(person, projectId));
+/** Those of `userIds` who can be paged for it. */
+export async function pageablePeople(organizationId: string, project: ProjectScope, userIds: string[], executor: Executor = db) {
+  return (await listResponders(organizationId, userIds, executor)).filter((person) => canRespond(person, project));
 }
 
 /** The person, when they can be paged for this project; else null. */

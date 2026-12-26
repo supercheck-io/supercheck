@@ -163,10 +163,20 @@ describe("people who can no longer be paged", () => {
     expect(order(without("priya"))).toEqual(["you", "sam", "you", "you"]);
   });
 
-  it("ignores cover by them, and names nobody when everyone is gone", () => {
+  it("gives cover by them to the person after the one they cover for, only while it lasts", () => {
     const cover = [{ userId: "priya", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") }];
-    expect(onCallAt({ ...without("priya"), overrides: cover }, at("2026-12-26T00:00:00Z"))).toMatchObject({ userId: "you", override: false, endsAt: at("2026-12-28T08:00:00Z") });
+    const r = { ...without("priya"), overrides: cover };
+    expect(onCallAt(r, at("2026-12-24T00:00:00Z"))).toMatchObject({ userId: "you", override: false, endsAt: cover[0]!.startsAt });
+    expect(onCallAt(r, at("2026-12-26T00:00:00Z"))).toMatchObject({ userId: "sam", override: false, startsAt: cover[0]!.startsAt, endsAt: cover[0]!.endsAt });
+    expect(onCallAt(r, at("2026-12-27T00:00:00Z"))).toMatchObject({ userId: "you", override: false, startsAt: cover[0]!.endsAt, endsAt: at("2026-12-28T08:00:00Z") });
+    // Nobody else is left: better the person who is off than nobody.
+    expect(onCallAt({ ...r, unavailable: new Set(["priya", "sam"]) }, at("2026-12-26T00:00:00Z"))).toMatchObject({ userId: "you" });
+  });
+
+  it("names nobody when everyone is gone", () => {
+    const cover = [{ userId: "priya", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") }];
     expect(onCallAt(without("you", "sam", "priya"), at("2026-12-26T00:00:00Z"))).toBeNull();
     expect(shiftsBetween({ ...without("you", "sam", "priya"), overrides: cover }, at("2026-12-22T00:00:00Z"), at("2027-01-19T00:00:00Z"))).toEqual([]);
   });
+
 });

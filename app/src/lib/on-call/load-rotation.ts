@@ -3,7 +3,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import { onCallOverrides, onCallScheduleMembers, onCallSchedules } from "@/db/schema";
 import { db } from "@/utils/db";
 
-import { pageablePeople } from "./people";
+import { pageablePeople, type ProjectScope } from "./people";
 import type { Rotation } from "./rotation";
 
 /** Longer than any shift, so cover that ended during the current one still says when it really began. */
@@ -11,10 +11,10 @@ const PAST_COVER_MS = 8 * 86_400_000;
 
 /**
  * A schedule of the organization with its members, its cover around and after `from`, and who of them cannot be paged
- * for `projectId`, or for any project when that is null; null when the schedule is gone. In a transaction the schedule is locked, so its times and its members are of one save.
+ * for `projectId`; null when the schedule is gone. In a transaction the schedule is locked, so its times and its members are of one save.
  */
 export async function loadRotation(
-  scope: { organizationId: string; projectId: string | null },
+  scope: { organizationId: string; projectId: ProjectScope },
   scheduleId: string,
   from: Date,
   executor: Pick<typeof db, "select"> = db,

@@ -65,7 +65,11 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
             {schedule.usedBy.filter((project) => project.skipped.length > 0).map((project) => (
               <Alert key={project.id} variant="warning" className="mt-3">
                 <TriangleAlert className="h-4 w-4" />
-                <AlertDescription>{project.skipped.map((member) => personName(member, currentUserId)).join(", ")} cannot work on incidents in {project.name}. In their turn, its pages go to the next person.</AlertDescription>
+                <AlertDescription>
+                  {schedule.members.every((member) => [...project.skipped, ...schedule.unavailable].some((away) => away.id === member.id))
+                    ? `Nobody in this rotation can work on incidents in ${project.name}. Add someone who can, or its pages skip this schedule.`
+                    : `${project.skipped.map((member) => personName(member, currentUserId)).join(", ")} cannot work on incidents in ${project.name}. In their turn, its pages go to the next person.`}
+                </AlertDescription>
               </Alert>
             ))}
             {schedule.members.length > 0 && (

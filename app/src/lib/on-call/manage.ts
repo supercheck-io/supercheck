@@ -1,6 +1,6 @@
 /** Schedules, cover, escalation policies and the page log. Shared by the pages, the API and MCP: each call checks permission and scope itself.
  * Schedules and the default severities belong to the organization; policies, their severities and the page log to a project. */
-import { and, asc, count, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -639,11 +639,15 @@ export type OnCallStats = { acknowledged: number; medianAcknowledgeMinutes: numb
 export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallResult<{ pages: PageView[]; stats: OnCallStats }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
+  const rows = Math.min(Math.max(limit, 1), 200);
   // A shift notice goes out once, however many projects use the schedule, and belongs in the log of each.
-  const sharedNotice = sql`(${onCallDeliveries.kind} IN ('shift', 'upcoming') AND EXISTS (SELECT 1 FROM ${escalationPolicies} WHERE ${escalationPolicies.projectId} = ${actor.project.id}::uuid
-    AND ${escalationPolicies.steps} @> jsonb_build_array(jsonb_build_object('targetType', 'schedule', 'targetId', ${onCallDeliveries.scheduleId}::text))))`;
-  const [list, [ack], people] = await Promise.all([
-    pages(and(or(eq(onCallDeliveries.projectId, actor.project.id), sharedNotice), eq(onCallDeliveries.organizationId, actor.organizationId)), Math.min(Math.max(limit, 1), 200)),
+  const sharedNotice = and(ne(onCallDeliveries.projectId, actor.project.id), inArray(onCallDeliveries.kind, ["shift", "upcoming"]), sql`${onCallDeliveries.scheduleId} IN (SELECT (step->>'targetId')::uuid
+    FROM ${escalationPolicies}, jsonb_array_elements(${escalationPolicies.steps}) AS step WHERE ${escalationPolicies.projectId} = ${actor.project.id}::uuid AND step->>'targetType' = 'schedule')`);
+  const organizationPages = eq(onCallDeliveries.organizationId, actor.organizationId);
+  const [own, shared, [ack], people] = await Promise.all([
+    // Two queries, so that each can use an index.
+    pages(and(eq(onCallDeliveries.projectId, actor.project.id), organizationPages), rows),
+    pages(and(sharedNotice, organizationPages), rows),
     // Whatever way the run ended: an answer after the last step counts too. Only the current opening, since acknowledged_at is its own.
     db.execute<{ n: number; median: number | null }>(sql`
       SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM i.acknowledged_at - r.opened_at) / 60)::float AS median
@@ -657,7 +661,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
       GROUP BY u.id, u.name ORDER BY pages DESC, u.name LIMIT 50`),
   ]);
   return {
-    ok: true, pages: list,
+    ok: true, pages: [...own, ...shared].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, rows),
     stats: {
       acknowledged: ack!.n, medianAcknowledgeMinutes: ack!.median === null ? null : Math.round(ack!.median * 10) / 10,
       people: people.map((row) => ({ id: row.id, name: row.name, pages: row.pages, nightPages: row.night })),
