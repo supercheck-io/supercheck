@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MonitorForm } from "./monitor-form";
 
 let testType = "agent";
-const alertProps: { current?: { value: { failureThreshold: number; incidentSeverity?: string }; agentTest: boolean; onChange: (c: unknown) => void } } = {};
+const alertProps: { current?: { value: { failureThreshold: number; incidentSeverity?: string }; agentTest: boolean; sourceId?: string; onChange: (c: unknown) => void } } = {};
 
 jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
 jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
@@ -60,7 +60,7 @@ describe("monitor form on an agent test", () => {
     testType = "browser";
     await openAlertsOnCreate();
     expect(alertProps.current?.agentTest).toBe(false);
-    expect(alertProps.current?.value.failureThreshold).toBe(1);
+    expect(alertProps.current?.value.failureThreshold).toBe(2);
     expect(alertProps.current?.value.incidentSeverity).toBeUndefined();
     testType = "agent";
   });
@@ -75,7 +75,7 @@ describe("monitor form on an agent test", () => {
     await screen.findByTestId("alert-settings");
     testType = "agent";
     expect(alertProps.current?.agentTest).toBe(false);
-    expect(alertProps.current?.value.failureThreshold).toBe(1);
+    expect(alertProps.current?.value.failureThreshold).toBe(2);
     expect(alertProps.current?.value.incidentSeverity).toBeUndefined();
   });
 
@@ -85,5 +85,13 @@ describe("monitor form on an agent test", () => {
     await screen.findByTestId("alert-settings");
     expect(alertProps.current?.value.failureThreshold).toBe(1);
     expect(alertProps.current?.value.incidentSeverity).toBeUndefined();
+  });
+
+  it("keeps 1 failure for a stored monitor that has no alert settings", async () => {
+    render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} alertConfig={null} />);
+    fireEvent.click(screen.getByRole("button", { name: /Configure Alerts/ }));
+    await screen.findByTestId("alert-settings");
+    expect(alertProps.current?.value.failureThreshold).toBe(1);
+    expect(alertProps.current?.sourceId).toBe("m1");
   });
 });

@@ -355,6 +355,10 @@ export function canInvestigateSre(role: Role): boolean {
   return hasPermission(role, "sre_investigation", "investigate");
 }
 
+export function canConfigureOnCall(role: Role): boolean {
+  return hasPermission(role, "sre_incident", "configure");
+}
+
 export function canUseSreLiveConnectorTools(role: Role): boolean {
   return hasPermission(role, "sre_connector", "investigate");
 }

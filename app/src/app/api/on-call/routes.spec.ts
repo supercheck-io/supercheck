@@ -11,7 +11,7 @@ jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: jest.fn(async (_org: string, message: string) => NextResponse.json({ error: message }, { status: 403 })),
 }));
 jest.mock("@/lib/on-call/manage", () => Object.fromEntries(
-  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
+  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings", "whoIsPagedFor"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
 ));
 
 import * as manage from "@/lib/on-call/manage";
@@ -24,6 +24,7 @@ import { GET as calendar } from "./schedules/[id]/calendar/route";
 import { PATCH } from "./schedules/[id]/route";
 import { GET, POST } from "./schedules/route";
 import { PUT as saveDefaultSettings } from "./settings/default/route";
+import { GET as whoIsPaged } from "./who-is-paged/route";
 
 const ID = "01A00000-0000-7000-8000-000000000001";
 const params = (values: Record<string, string>) => ({ params: Promise.resolve(values) });
@@ -49,6 +50,12 @@ it("asks for the right permission and passes the caller, ids and body on", async
   expect(manage.pageLog).toHaveBeenCalledWith(context, 10);
   await calendar(request("GET", undefined, "http://localhost/x?from=2026-12-01T00:00:00.000Z"), params({ id: ID }));
   expect(manage.scheduleCalendar).toHaveBeenCalledWith(context, ID.toLowerCase(), { from: "2026-12-01T00:00:00.000Z", to: undefined });
+});
+
+it("asks who is paged as someone who may see incidents, with the query as sent", async () => {
+  expect((await whoIsPaged(request("GET", undefined, `http://localhost/x?severity=sev2&monitorId=${ID}`), params({}))).status).toBe(200);
+  expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "view" }]);
+  expect(manage.whoIsPagedFor).toHaveBeenCalledWith(context, { severity: "sev2", monitorId: ID });
 });
 
 it("stops at a missing sign-in, another site, a bad id and a bad body", async () => {

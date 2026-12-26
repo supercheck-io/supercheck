@@ -28,17 +28,25 @@ export const raisedWithin = (interval: string) => sql`EXISTS (SELECT 1 FROM sre_
         WHERE t.incident_id = i.id AND t.created_at > now() - ${interval}::interval AND t.event_data->>'state' = 'incident_updated'
           AND t.event_data->'current'->>'severity' < t.event_data->'previous'->>'severity')`;
 
+/** Which policy pages, for real incidents and for who-is-paged.ts: the service's own (`s`) before the project's (`np`). `ep` is null when none does. */
+export const policyJoins = (projectId: SQL, serviceId: SQL) => sql`
+    LEFT JOIN notification_policies np ON np.project_id = ${projectId}
+    LEFT JOIN sre_services s ON s.id = ${serviceId} AND s.project_id = ${projectId}
+    LEFT JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = ${projectId}`;
+/** The policy was in use at that time. Null, so not true, when it was never switched on. */
+export const policyInUseAt = (time: SQL) => sql`(ep.id IS NOT NULL AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${time})`;
+/** The project's own severities, or else the organization's default, whichever policy is used. */
+export const severityPages = (severity: SQL) => sql`(${severity} = ANY(coalesce(np.page_severities, o.on_call_page_severities)))`;
+
 /** FROM and WHERE for every incident that should page and has no run in this open period. */
 export const incidentsToPage = sql`
     FROM sre_incidents i
     JOIN organization o ON o.id = i.organization_id
     JOIN projects p ON p.id = i.project_id AND p.status <> 'deleted'
-    LEFT JOIN notification_policies np ON np.project_id = i.project_id
-    LEFT JOIN sre_services s ON s.id = i.primary_service_id AND s.project_id = i.project_id
-    JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = i.project_id
+    ${policyJoins(sql`i.project_id`, sql`i.primary_service_id`)}
     WHERE i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
       AND ${notInPendingOrganization(sql`o.id`)}
-      AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
-      AND i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities))
+      AND ${policyInUseAt(openedAt)}
+      AND ${severityPages(sql`i.severity`)}
       AND (${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;

@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import type { CalendarShiftView, IncidentPaging, OnCallSettings, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
 import { PROJECT_HEADER } from "@/lib/project-header";
+import type { WhoIsPaged } from "@/lib/on-call/who-is-paged";
+import type { SreSeverity } from "@/lib/sre/alert-severity";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
 export const ON_CALL_QUERY_KEY = ["on-call"] as const;
@@ -28,11 +30,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
-function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchInterval?: number | false } = {}) {
+function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchInterval?: number | false; init?: RequestInit } = {}) {
   const { projectId } = useProjectContext();
   return useQuery({
     queryKey: [...ON_CALL_QUERY_KEY, projectId, path],
-    queryFn: () => request<T>(path),
+    queryFn: () => request<T>(path, options.init),
     enabled: (options.enabled ?? true) && Boolean(projectId),
     staleTime: 10_000,
     refetchOnMount: true,
@@ -52,6 +54,13 @@ export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallSta
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Array<Person & { inProject: boolean; emailOnly?: boolean }> }>("/api/on-call/people", { enabled, refetchInterval: false });
 export const useIncidentPaging = (incidentId: string, options: { enabled: boolean; live: boolean }) =>
   useOnCallQuery<{ paging: Paging | null }>(`/api/sre/incidents/${incidentId}/paging`, { enabled: options.enabled, refetchInterval: options.live ? 10_000 : false });
+
+/** Who an incident of this severity would page first. Off without a severity. Refused when another project was opened since: its answer would name the wrong person. */
+export function useWhoIsPaged(severity: SreSeverity | undefined, source: { monitorId?: string; jobId?: string }) {
+  const openedProjectId = useOpenedProjectId();
+  const query = new URLSearchParams(Object.entries({ severity, ...source }).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  return useOnCallQuery<{ who: WhoIsPaged }>(`/api/on-call/who-is-paged?${query}`, { enabled: Boolean(severity), init: openedProjectId ? { headers: { [PROJECT_HEADER]: openedProjectId } } : undefined });
+}
 
 /** One write at a time: `save` shows the result and refreshes every on-call view. Resolves to the response, or null when it failed. */
 export function useOnCallSave() {

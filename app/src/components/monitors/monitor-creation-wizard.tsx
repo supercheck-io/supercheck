@@ -26,7 +26,7 @@ import { useAvailableLocations } from "@/hooks/use-locations";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateMonitorCaches } from "./monitor-actions";
 import { Loader2, SaveIcon } from "lucide-react";
-import { presetFailureThreshold } from "./ai-endpoint-fields";
+import { newMonitorFailureThreshold } from "@/lib/alert-thresholds";
 import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -154,7 +154,7 @@ function MonitorCreationWizardContent() {
       alertOnFailure: true,
       alertOnRecovery: true,
       alertOnSslExpiration: false,
-      failureThreshold: 1,
+      failureThreshold: newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
       recoveryThreshold: 1,
       ...(isHeartbeat && {
         incidentEnabled: true,
@@ -185,9 +185,8 @@ function MonitorCreationWizardContent() {
   );
   const [isCreating, setIsCreating] = useState(false);
   // Restored wizard state (sessionStorage) already carries the preset default, so it is not applied again.
-  // MCP monitors start with a 2-failure threshold and sev2 incidents; applied once, later edits are never overwritten.
+  // MCP monitors start with sev2 incidents; applied once, later edits are never overwritten.
   const mcpDefaultsAppliedRef = useRef((monitorData as { type?: string } | undefined)?.type === "mcp_server");
-  const presetThresholdAppliedRef = useRef((monitorData as { preset?: string } | undefined)?.preset === "ai_endpoint");
 
   // Cleanup on unmount - only if not creating
   useEffect(() => {
@@ -317,19 +316,10 @@ function MonitorCreationWizardContent() {
     setMonitorData(formData);
     setApiData(monitorApiData);
 
-    const preset = presetFailureThreshold({
-      aiPreset: (formData as { preset?: string }).preset === "ai_endpoint",
-      applied: presetThresholdAppliedRef.current,
-      threshold: alertConfig.failureThreshold,
-    });
-    presetThresholdAppliedRef.current = preset.applied;
-    if (preset.threshold !== alertConfig.failureThreshold) setAlertConfig({ ...alertConfig, failureThreshold: preset.threshold });
-
     if (formData.type === "mcp_server" && !mcpDefaultsAppliedRef.current) {
       mcpDefaultsAppliedRef.current = true;
       setAlertConfig((current) => ({
         ...current,
-        failureThreshold: current.failureThreshold === 1 ? 2 : current.failureThreshold,
         incidentEnabled: current.incidentEnabled ?? true,
         incidentSeverity: current.incidentSeverity ?? "sev2",
       }));

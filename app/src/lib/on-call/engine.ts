@@ -78,7 +78,8 @@ async function lockIfNeeded(tx: Tx, runId: string): Promise<boolean> {
 
 type Target = { userId?: string | null; channelId?: string; scheduleId?: string; reachable: boolean };
 
-async function resolveTarget(tx: Tx, run: Run, step: EscalationStep, now: Date): Promise<Target> {
+/** Who a step pages at `now`. Shared with who-is-paged.ts, which must not name someone this passes over. */
+export async function resolveTarget(tx: Pick<Tx, "select">, run: Pick<Run, "organizationId" | "projectId">, step: EscalationStep, now: Date): Promise<Target> {
   // A disabled or deleted channel fails when it is sent, which moves the page on.
   if (step.targetType === "channel") return { channelId: step.targetId, reachable: true };
   let userId: string | null = step.targetId;
