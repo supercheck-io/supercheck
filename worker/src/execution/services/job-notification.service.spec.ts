@@ -127,6 +127,68 @@ describe('JobNotificationService', () => {
     }
   });
 
+  // [failure alerts, timeout alerts, selected channels, incident of a failed run, incident of a timed-out run]
+  // The alert settings show who is paged by this table: app/src/components/alerts/alert-settings.spec.tsx.
+  const JOB_INCIDENT_CONTRACT: Array<
+    [
+      boolean,
+      boolean,
+      'on' | 'off' | 'unreadable',
+      string | null,
+      string | null,
+    ]
+  > = [
+    [true, true, 'on', 'job_failed', 'job_timeout'],
+    [true, false, 'on', 'job_failed', 'job_failed'],
+    [false, true, 'on', null, 'job_timeout'],
+    [false, false, 'on', null, null],
+    [true, true, 'off', null, null],
+    [true, true, 'unreadable', null, null],
+  ];
+
+  it.each(JOB_INCIDENT_CONTRACT)(
+    'opens job incidents as the alert settings say: failures %s, timeouts %s, channel %s',
+    async (alertOnFailure, alertOnTimeout, channel, failed, timedOut) => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      for (const [finalStatus, type] of [
+        ['failed', failed],
+        ['timeout', timedOut],
+      ] as const) {
+        const {
+          service,
+          dbService,
+          notificationService,
+          sreAlertTriageQueueService,
+        } = createService();
+        Object.assign((await dbService.getJobById()).alertConfig, {
+          alertOnFailure,
+          alertOnTimeout,
+        });
+        // The query leaves out channels that are off, and fails when one cannot be decrypted.
+        if (channel === 'off')
+          dbService.getNotificationProviders.mockResolvedValue([]);
+        if (channel === 'unreadable')
+          dbService.getNotificationProviders.mockRejectedValue(
+            new Error('cannot decrypt'),
+          );
+        await service.handleJobNotifications({
+          jobId: 'job-1',
+          runId: 'run-1',
+          finalStatus,
+          durationSeconds: 1,
+        });
+        expect(
+          notificationService.sendNotificationToMultipleProviders.mock.calls.map(
+            ([, payload]) => payload.type,
+          ),
+        ).toEqual(type ? [type] : []);
+        expect(
+          sreAlertTriageQueueService.enqueueAlertHistoryRows,
+        ).toHaveBeenCalledTimes(type ? 1 : 0);
+      }
+    },
+  );
+
   describe('paging resolve on recovery', () => {
     const passedRun = {
       jobId: 'job-1',

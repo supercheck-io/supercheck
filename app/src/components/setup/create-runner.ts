@@ -1,3 +1,4 @@
+import { newMonitorFailureThreshold } from "@/lib/alert-thresholds";
 import { AI_WARN_FIRST_TOKEN_DEFAULT_MS, warningKindsForMonitorType } from "@/lib/alerts/warning-kinds";
 import { SETUP_LIMITS, type SetupDraft } from "@/lib/setup/draft-schema";
 import type { SetupFeatures } from "@/lib/setup/features";
@@ -146,7 +147,9 @@ export function buildCreateItems(draft: SetupDraft, opts: BuildOptions): CreateI
   const alertConfig = (type: string, extra: { ssl?: boolean; aiEndpoint?: boolean } = {}) => {
     // Explicit, so the server's incident default for a create without alertConfig does not reach onboarding monitors;
     // heartbeat and MCP re-apply it for {enabled:false}, so incidentEnabled:false is sent too.
-    if (providerIds.length === 0) return { enabled: false, incidentEnabled: false };
+    // Sent with alerts off too: it counts once someone turns them on.
+    const failureThreshold = newMonitorFailureThreshold(type);
+    if (providerIds.length === 0) return { enabled: false, incidentEnabled: false, failureThreshold };
     const kinds = warnings ? warningKindsForMonitorType(type, { aiEndpoint: extra.aiEndpoint }).filter((kind) => !needsLimit.has(kind)) : [];
     return {
       enabled: true,
@@ -154,7 +157,7 @@ export function buildCreateItems(draft: SetupDraft, opts: BuildOptions): CreateI
       alertOnFailure: true,
       alertOnRecovery: true,
       ...(extra.ssl ? { alertOnSslExpiration: true } : {}),
-      failureThreshold: 1,
+      failureThreshold,
       recoveryThreshold: 1,
       ...(kinds.length ? { warnings: Object.fromEntries(kinds.map((kind) => [kind, true])) } : {}),
     };

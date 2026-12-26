@@ -120,10 +120,9 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   if (person) {
     return email(person.email, await renderIncidentUpdateEmail({ event, incidentNumber: incident.number, title, incidentUrl: url, ...shared }));
   }
-  const [channel] = channelId ? await listPolicyProviders(organizationId, projectId, [channelId]) : [];
+  const channel = channelId ? await pageableChannel(organizationId, projectId, channelId) : null;
   if (!channel) return "failed";
-  const config = decryptNotificationProviderConfig(channel.config, channel.projectId ?? undefined);
-  if (isPagingWebhook(channel.type, config as Record<string, unknown>)) return "failed";
+  const { config } = channel;
   const sent = await sendToProvider({ type: channel.type, config }, {
     title: `Incident #${incident.number} needs someone now`,
     text: `[${incident.severity.toUpperCase()}] Incident #${incident.number} needs someone now: ${title}`,
@@ -137,6 +136,14 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
   });
   return sent ? "sent" : "failed";
+}
+
+/** The channel, when a page can go to it: on, in this project and not a paging service. Else null. */
+export async function pageableChannel(organizationId: string, projectId: string, channelId: string) {
+  const [channel] = await listPolicyProviders(organizationId, projectId, [channelId]);
+  if (!channel) return null;
+  const config = decryptNotificationProviderConfig(channel.config, channel.projectId ?? undefined);
+  return isPagingWebhook(channel.type, config as Record<string, unknown>) ? null : { type: channel.type, config };
 }
 
 type Shown = Omit<OpenPage, "rings" | "soundedAs" | "alarm">;

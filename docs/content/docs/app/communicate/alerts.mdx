@@ -280,7 +280,7 @@ Only `CRITICAL` opens and `RECOVERY` resolves an incident. `{{victorOpsMessageTy
 
 ## Alert types
 
-Each failure alert also opens an incident unless you turn that off in the check's **Incidents** settings. See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
+Each failure alert also opens an incident unless you turn that off in the check's **Incidents** settings. The line under **Severity** there says who the incident pages first, or why nobody is paged. See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
 
 <Tabs items={['Monitors', 'Jobs']}>
 <Tab value="Monitors">
@@ -311,6 +311,16 @@ A down MCP monitor, including a rejected login, is a normal **Failure** and open
 ### Thresholds
 
 **Failure Threshold** is the consecutive failures before the first failure alert. **Recovery Threshold** is the consecutive healthy checks before the recovery alert. Both accept 1–5 in the app and 1–100 in the API. A recovery alert is sent only when the outage reached the Failure Threshold, including when failure alerts are off; an outage that stayed below it gets none.
+
+A new monitor starts at different thresholds, depending on where you create it:
+
+| Created in | Failure Threshold |
+|---|---|
+| The app | 2, so a short blip does not alert. The alert comes one check later than with 1 |
+| The API, CLI or config-as-code | 1, or 2 for MCP server monitors |
+| Anywhere, as a heartbeat monitor | Always 1: one missed ping is one failure |
+
+Existing monitors keep their value.
 
 Example with Failure Threshold 3 and Recovery Threshold 2:
 

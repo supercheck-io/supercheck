@@ -27,6 +27,7 @@ import {
   FormSheetTrigger,
 } from "@/components/ui/form-sheet";
 import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
+import { incidentTriggers, PagingLine } from "@/components/alerts/paging-line";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
@@ -42,9 +43,10 @@ import {
 } from "@/db/schema";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
-import { canCreateNotifications } from "@/lib/rbac/client-permissions";
+import { canConfigureOnCall, canCreateNotifications } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { alertSeverity } from "@/lib/sre/alert-severity";
 import { WARNING_KINDS, hasWarningOn, warningKindsForMonitorType } from "@/lib/alerts/warning-kinds";
 
 interface AlertSettingsProps {
@@ -60,6 +62,8 @@ interface AlertSettingsProps {
   /** Synthetic monitor on an agent test: also lists the agent warning. */
   agentTest?: boolean;
   sslCheckEnabled?: boolean;
+  /** The saved monitor or job: its service can have its own escalation policy. */
+  sourceId?: string;
 }
 
 interface NotificationProvider {
@@ -67,6 +71,8 @@ interface NotificationProvider {
   name?: string;
   type: NotificationProviderType;
   config: NotificationProviderConfig;
+  isEnabled?: boolean;
+  configUnavailable?: boolean;
 }
 
 const defaultConfig: AlertConfig = {
@@ -93,11 +99,13 @@ export function AlertSettings({
   aiEndpoint = false,
   agentTest = false,
   sslCheckEnabled = false,
+  sourceId,
 }: AlertSettingsProps) {
   const { maxJobNotificationChannels, maxMonitorNotificationChannels } =
     useAppConfig();
   const [providers, setProviders] = useState<NotificationProvider[]>([]);
   const [loading, setLoading] = useState(true);
+  const [providersFailed, setProvidersFailed] = useState(false);
   const [isProviderDialogOpen, setIsProviderDialogOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8; // 4 columns * 2 rows
@@ -139,10 +147,12 @@ export function AlertSettings({
         } else {
           console.error("Failed to fetch notification providers");
           setProviders([]);
+          setProvidersFailed(true);
         }
       } catch (error) {
         console.error("Error loading notification providers:", error);
         setProviders([]);
+        setProvidersFailed(true);
       } finally {
         setLoading(false);
       }
@@ -298,9 +308,29 @@ export function AlertSettings({
     context === "monitor"
       ? incidentsEnabled(config)
       : config.incidentEnabled !== false;
+  const triggers = incidentTriggers(config, context, monitorType === "website" && sslCheckEnabled, chosen);
+  const autoSeverities = [...new Set(triggers.map(({ severity }) => severity))];
+  // A timeout counts as a failure while its own alert is off.
+  const failures = context === "job" && !config.alertOnTimeout ? "failures, timeouts included" : "failures";
+  const autoHelp = triggers
+    .map(({ type, severity }) => `${severity.toUpperCase()} for ${type === "job_timeout" ? "timeouts" : type === "ssl_expiring" ? "an SSL certificate that is about to expire" : failures}`)
+    .join(" and ") || `${alertSeverity("monitor_failure").toUpperCase()} for failures`;
+  const worksWithoutChannel = context === "monitor" && channelsOptional(config);
   const warningKinds = context === "monitor" && monitorType ? warningKindsForMonitorType(monitorType, { aiEndpoint, agentTest }) : [];
   // A heartbeat counts one missed run as one failure, so thresholds do not apply.
   const showThresholds = monitorType !== "heartbeat";
+
+  const pagingLine = (
+    <PagingLine
+      incidentsOn={incidentsOn}
+      triggers={triggers}
+      severity={config.incidentSeverity}
+      channels={!config.enabled || !config.notificationProviders?.length ? "ready" : loading ? "loading" : providersFailed ? "failed" : "ready"}
+      context={context}
+      sourceId={sourceId}
+      canConfigure={canConfigureOnCall(normalizedRole)}
+    />
+  );
 
   return (
     <Card>
@@ -499,7 +529,7 @@ export function AlertSettings({
                     updateConfig({ failureThreshold: parseInt(value) })
                   }
                 >
-                  <SelectTrigger id="failure-threshold">
+                  <SelectTrigger id="failure-threshold" aria-describedby={context === "monitor" ? "failure-threshold-help" : undefined}>
                     <SelectValue placeholder="Select threshold" />
                   </SelectTrigger>
                   <SelectContent>
@@ -510,6 +540,11 @@ export function AlertSettings({
                     <SelectItem value="5">5 failures</SelectItem>
                   </SelectContent>
                 </Select>
+                {context === "monitor" && (
+                  <p id="failure-threshold-help" className="text-xs text-muted-foreground">
+                    2 avoids alerts for short blips, but alerts one check later than 1.
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label
@@ -629,7 +664,7 @@ export function AlertSettings({
               ) : (
                 <div>
                   {providers.length === 0 ? (
-                    <div className="text-center py-6 border-2 border-dashed border-muted-foreground/25 rounded-lg">
+                    <div className="text-center px-4 py-6 border-2 border-dashed border-muted-foreground/25 rounded-lg">
                       <div className="flex flex-col items-center space-y-3">
                         <Bell className="h-8 w-8 text-muted-foreground" />
                         <div>
@@ -637,8 +672,9 @@ export function AlertSettings({
                             No notification channels configured
                           </p>
                           <p className="text-xs text-muted-foreground mt-1 mb-4 text-center">
-                            Create a notification channel first to receive
-                            alerts
+                            {worksWithoutChannel
+                              ? "Incidents and paging work without a channel. Create one to also get alerts by email or chat."
+                              : "Create a notification channel first to receive alerts"}
                           </p>
                         </div>
                         {/* <Button
@@ -795,14 +831,15 @@ export function AlertSettings({
               }
             />
           </div>
+          {!incidentsOn && pagingLine}
           {incidentsOn && (
             <>
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="flex items-center gap-2">
                   <Label htmlFor="incident-severity" className="text-sm">
                     Severity
                   </Label>
-                  <InfoPopover label="About incident severity" title="Severity" description="Auto picks SEV1 to SEV4 from the alert; choose a level to always use it." contentClassName="w-80" />
+                  <InfoPopover label="About incident severity" title="Severity" description={`Auto uses ${autoHelp}. Choose a level to always use it.`} contentClassName="w-80" />
                 </div>
                 <Select
                   value={config.incidentSeverity ?? "auto"}
@@ -815,11 +852,11 @@ export function AlertSettings({
                     })
                   }
                 >
-                  <SelectTrigger id="incident-severity" className="w-32">
+                  <SelectTrigger id="incident-severity" className="w-auto min-w-32">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="auto">Auto</SelectItem>
+                    <SelectItem value="auto">Auto{autoSeverities.length > 0 && ` (${autoSeverities.map((severity) => severity.toUpperCase()).join(" or ")})`}</SelectItem>
                     <SelectItem value="sev1">SEV1</SelectItem>
                     <SelectItem value="sev2">SEV2</SelectItem>
                     <SelectItem value="sev3">SEV3</SelectItem>
@@ -827,6 +864,7 @@ export function AlertSettings({
                   </SelectContent>
                 </Select>
               </div>
+              {pagingLine}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-2">
