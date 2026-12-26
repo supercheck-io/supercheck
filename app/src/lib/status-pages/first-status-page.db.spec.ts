@@ -15,7 +15,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const mockLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkStatusPageLimit: () => mockLimit() }));
 
-import { getOrCreateFirstStatusPage, type StatusPageServiceContext } from "./service";
+import { getOrCreateFirstStatusPage, updateStatusPageSettings, type StatusPageServiceContext } from "./service";
 
 const name = `first_page_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -100,13 +100,28 @@ it.each(["an empty draft", "a draft with only this site"])("leaves %s of someone
 
 it("prefers its own page over an older draft, and asks for review once that shows more", async () => {
   const own = await get();
-  await client`UPDATE status_pages SET created_at = now() + interval '1 day' WHERE id = ${own.id}`;
+  await client`UPDATE status_pages SET created_at = now() + interval '1 day', updated_at = now() + interval '1 day' WHERE id = ${own.id}`;
   await addDraft();
   expect(await get()).toEqual(own);
   const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (${randomUUID()}, ${own.id}, 'Internal') RETURNING id`;
   expect(await get()).toEqual({ ...own, review: true });
   await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${component.id}, ${await addMonitor()})`;
   expect(await get()).toEqual({ ...own, review: true });
+});
+
+it.each([
+  ["its text was edited", async (id: string) => expect(await updateStatusPageSettings(ctx, id, { headline: "Internal notes" })).toMatchObject({ ok: true })],
+  ["its component was renamed", async (id: string) => void (await client`UPDATE status_page_components SET name = 'Secret project' WHERE status_page_id = ${id}`)],
+  ["its component got a description", async (id: string) => void (await client`UPDATE status_page_components SET description = 'Internal' WHERE status_page_id = ${id}`)],
+  ["another person made it", async () => {
+    const [other] = await mockDatabase.insert(schema.user).values({ name: "Sam", email: `${randomUUID()}@example.com`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() }).returning();
+    ctx = { ...ctx, userId: other.id };
+  }],
+])("asks for review when %s", async (_name, change) => {
+  const own = await get();
+  await change(own.id);
+  expect(await get()).toEqual({ id: own.id, review: true });
+  expect(await pages()).toHaveLength(1);
 });
 
 it("makes a new page after its own was deleted", async () => {
