@@ -2,6 +2,8 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 
+import { onCallIncluded } from "./plan";
+
 /**
  * True while the incident of run `r` still needs someone, in the open period the run belongs to. An exhausted run
  * counts: its message to the admins may still be on its way.
@@ -45,8 +47,8 @@ export const stepHeld = sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
 
 export const expiredHold = sql`(r.status = 'paging' AND NOT ${runFresh} AND ${stepHeld})`;
 
-/** FROM and WHERE for every incident that should page and has no run in this open period. */
-export const incidentsToPage = sql`
+/** FROM and WHERE for every incident that should page and has no run in this open period. A plan that ends stops new pages; one in progress goes on. */
+export const incidentsToPage = () => sql`
     FROM sre_incidents i
     JOIN organization o ON o.id = i.organization_id
     JOIN projects p ON p.id = i.project_id AND p.status <> 'deleted'
@@ -54,7 +56,7 @@ export const incidentsToPage = sql`
     LEFT JOIN sre_services s ON s.id = i.primary_service_id AND s.project_id = i.project_id
     JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = i.project_id
     WHERE i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
-      AND ${notInPendingOrganization(sql`o.id`)}
+      AND ${notInPendingOrganization(sql`o.id`)} AND ${onCallIncluded()}
       AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
       AND i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities))
       AND ${fresh(openedAt)}

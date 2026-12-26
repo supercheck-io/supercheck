@@ -47,7 +47,7 @@ async function openRuns() {
   await db.execute(sql`
     INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
     SELECT uuidv7(), i.organization_id, i.project_id, i.id, ${openedAt}, ep.id, ep.steps, ep.repeat_count
-    ${incidentsToPage}
+    ${incidentsToPage()}
     ORDER BY ${openedAt} LIMIT ${MAX_PER_TICK}
     ON CONFLICT (incident_id, opened_at) DO NOTHING`);
 }

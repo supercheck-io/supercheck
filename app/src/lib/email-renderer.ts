@@ -21,6 +21,9 @@ import {
   IncidentUpdateEmail,
   incidentUpdateSubject,
   type IncidentUpdateEmailProps,
+  OnCallEndingEmail,
+  onCallEndingSubject,
+  type OnCallEndingEmailProps,
   OnCallNoticeEmail,
   type OnCallNoticeEmailProps,
   TestEmail,
@@ -351,6 +354,15 @@ export async function renderOnCallNoticeEmail(params: OnCallNoticeEmailProps): P
   const component = OnCallNoticeEmail(params);
   return {
     subject: `[Supercheck] ${params.title}`,
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+export async function renderOnCallEndingEmail(params: OnCallEndingEmailProps): Promise<RenderedEmail> {
+  const component = OnCallEndingEmail(params);
+  return {
+    subject: onCallEndingSubject(params.endsAt),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };
