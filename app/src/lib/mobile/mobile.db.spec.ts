@@ -17,6 +17,7 @@ jest.mock("@/utils/db", () => ({
 // The real better-auth instance eagerly binds the DB at import time.
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/session", () => ({}));
+jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 const mockSession = jest.fn();
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
@@ -30,6 +31,9 @@ jest.mock("@/lib/mobile/push-client", () => ({
 
 import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
+import { loadRotation } from "@/lib/on-call/load-rotation";
+import { onCallAt } from "@/lib/on-call/rotation";
+import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
 import { getMobileHome } from "./home";
@@ -877,6 +881,38 @@ describe("screens", () => {
   });
 });
 
+/** A daily schedule that started yesterday, so the second person is on call today. */
+async function addSchedule(memberIds: string[]) {
+  const [schedule] = await mockDatabase.insert(schema.onCallSchedules).values({
+    organizationId: org.id, name: "Primary", timezone: "UTC", rotation: "daily", handoffTime: "00:00",
+    anchorDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+  }).returning();
+  await mockDatabase.insert(schema.onCallScheduleMembers).values(memberIds.map((userId, position) => ({ scheduleId: schedule.id, userId, position })));
+  return schedule;
+}
+
+it("tells a lost shift by email and on the phone, at most three times an hour", async () => {
+  await addPhone(owner);
+  const schedule = await addSchedule([owner]);
+  await mockDatabase.insert(schema.escalationPolicies).values({
+    organizationId: org.id, projectId: org.projectId, name: "Checkout", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }],
+  });
+  const second = await addUser("Second", org.id, "org_owner");
+  for (let i = 0; i < 4; i += 1) {
+    await mockDatabase.transaction(async (tx) => {
+      const now = new Date();
+      const endsAt = new Date(now.getTime() + 3_600_000);
+      const tell = await watchShifts(tx as unknown as Parameters<typeof watchShifts>[0], schedule, second, now);
+      const [cover] = await tx.insert(schema.onCallOverrides).values({ scheduleId: schedule.id, userId: second, startsAt: now, endsAt }).returning();
+      await tell(now, endsAt);
+      await tx.delete(schema.onCallOverrides).where(eq(schema.onCallOverrides.id, cover.id));
+    });
+  }
+  const rows = await mockDatabase.select().from(schema.onCallDeliveries);
+  expect(rows.every((row) => row.kind === "removed" && row.userId === owner)).toBe(true);
+  expect(rows.map((row) => row.method).sort()).toEqual(["email", "email", "email", "push", "push", "push"]);
+});
+
 describe("deleting an account", () => {
   const remove = (userId: string, confirmedOrganizationIds: string[] = []) =>
     deleteUserAccount({ userId, actorUserId: userId, confirmedOrganizationIds, deletedOrganizationIds: [], onOrganizationRequested: async () => {}, audit: async () => {} });
@@ -901,6 +937,18 @@ describe("deleting an account", () => {
     expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(0);
     expect(await mockDatabase.select().from(schema.mobileDevices)).toHaveLength(0);
     expect((await mockDatabase.select().from(schema.jobs))[0].createdByUserId).toBeNull();
+  });
+
+  it("keeps whoever is on call when someone else on the schedule is deleted", async () => {
+    const second = await addUser("Second", org.id, "org_owner");
+    const schedule = await addSchedule([viewer, owner, second]);
+    const onCall = async () => {
+      const now = new Date();
+      return onCallAt((await loadRotation({ organizationId: org.id, projectId: null }, schedule.id, now))!, now)?.userId;
+    };
+    expect(await onCall()).toBe(owner);
+    expect(await remove(viewer)).toEqual({ ok: true });
+    expect(await onCall()).toBe(owner);
   });
 
   it("keeps the account when ownership was transferred to it after the check", async () => {
