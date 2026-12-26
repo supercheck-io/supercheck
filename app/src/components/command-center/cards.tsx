@@ -95,6 +95,7 @@ export function AlsoOpenCard({ alsoOpen, userId, now }: { alsoOpen: CommandCente
         {alsoOpen.jobsFailed && <Row icon={TriangleAlert} iconClass="text-warning" title="Failed jobs could not be loaded" note="We keep trying." />}
       </List>
       {alsoOpen.more && <More href="/incidents">All open incidents</More>}
+      {alsoOpen.moreJobs && <More href="/jobs">All jobs</More>}
     </Card>
   );
 }
@@ -180,7 +181,7 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
         )}
         {onCall.kind === "direct" && (
           onCall.names.length
-            ? onCall.names.map((person) => <Row key={person} icon={PhoneCall} title={person} note="Paged for every incident, without a schedule" />)
+            ? onCall.names.map((person) => <Row key={person} icon={PhoneCall} title={person} note="Paged without a schedule" />)
             : <Row icon={PhoneOff} title="No person is paged" note="The escalation policy only sends to channels." />
         )}
         {onCall.kind === "turns" && onCall.turns.map((turn) => {

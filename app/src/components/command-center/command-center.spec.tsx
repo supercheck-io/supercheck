@@ -40,7 +40,7 @@ const incidentLine: TopLine = {
 const monitor = { id: "m1", name: "Website", type: "website", state: "up" as const, lastCheckAt: ago(1) };
 const answer = (over: Partial<Data> = {}): Data => ({
   at: new Date().toISOString(), userId: "me", project, line: clear, broken: false, elsewhere: { data: [] },
-  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, jobsFailed: false },
+  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: false },
   monitors: { data: { counts: { up: 5, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list: [monitor] } },
   services: { data: { total: 0, list: [] } },
   onCall: { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: { id: "me", name: "Me" }, until: null, next: null }] } },
@@ -104,8 +104,14 @@ it("says that the page could not be loaded, offers to try again, and recovers", 
   current = null;
   await show(null);
   expect(await screen.findByText("This page could not be loaded")).toBeInTheDocument();
-  current = answer();
+  let reply!: (value: unknown) => void;
+  fetchMock.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }));
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  // It stays while it is tried again, and does not go back to a placeholder.
+  await waitFor(() => expect(reply).toBeDefined());
+  expect(screen.getByText("This page could not be loaded")).toBeInTheDocument();
+  current = answer();
+  await act(async () => reply({ ok: true, json: async () => current }));
   expect(await screen.findByText("Everything we watch is working")).toBeInTheDocument();
 });
 
@@ -198,7 +204,7 @@ describe("no answer", () => {
 
 it("keeps the page when parts fail, and names each one", async () => {
   uptime = "failed";
-  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, jobsFailed: true } });
+  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: true } });
   await show();
   expect(line()).toHaveTextContent("All clear");
   expect(card("on-call")).toHaveTextContent("On-call could not be loadedSomeone may be waiting for you.");
@@ -229,7 +235,7 @@ it("lists what else is open, by incident, monitor and job", async () => {
   current = answer({
     alsoOpen: {
       incidents: [{ id: "i2", title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
-      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, jobsFailed: false,
+      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, moreJobs: true, jobsFailed: false,
     },
   });
   await show();
@@ -238,6 +244,7 @@ it("lists what else is open, by incident, monitor and job", async () => {
     "Search is slowSEV3. Sam Ortiz has it, open for 1 hourInvestigating", "Nightly backup is downFor 5 hours. No incident is open for itDown", "Sign-in tests failedLast run, 22 minutes agoOpen run of Sign-in tests",
   ]);
   expect(screen.getByRole("link", { name: "All open incidents" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute("href", "/jobs");
 });
 
 it("shows services instead of monitors, and that nothing was checked", async () => {
@@ -262,7 +269,7 @@ describe("on call", () => {
     ["nobody, until the next turn", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: ago(-30), next: { id: "sam", name: "Sam Ortiz" } }] } }, "Nobody[Uu]ntil .*, then Sam Ortiz"],
     ["several schedules by name", { data: { kind: "turns", turns: ["Primary", "Backup"].map((schedule) => ({ scheduleId: schedule, schedule, now: { id: "sam", name: "Sam Ortiz" }, until: ago(-30), next: { id: "me", name: "Me" } })) } }, "Sam OrtizPrimary. Until .*, then youSam OrtizBackup. Until"],
     ["nothing set up", { data: { kind: "none", canSetUp: true } }, "Nobody is on callIncidents send alerts, but wake nobody.Set up on-call"],
-    ["people without a schedule", { data: { kind: "direct", names: ["Sam Ortiz"] } }, "Sam OrtizPaged for every incident"],
+    ["people without a schedule", { data: { kind: "direct", names: ["Sam Ortiz"] } }, "Sam OrtizPaged without a schedule"],
     ["channels only", { data: { kind: "direct", names: [] } }, "No person is paged"],
     ["on-call off", { data: { kind: "off", channels: ["Email address", "Slack channel"] } }, "Alerts go toEmail addressSlack channel"],
     ["on-call off without a channel", { data: { kind: "off", channels: [] } }, "No channel is set up"],
@@ -321,6 +328,31 @@ describe("a new project", () => {
     current = answer({ monitors: one });
     await show();
     expect(screen.queryByTestId("top-line")).toBeNull();
+  });
+  it.each<[string, Partial<Data>, string]>([
+    ["the monitors could not be read", { monitors: "failed", line: { ...clear, key: "unknown", kind: "unknown", tone: "warning" } }, "what-we-watch"],
+    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, jobsFailed: false } }, "also-open"],
+    ["who is on call could not be read", { monitors: one, onCall: "failed" }, "on-call"],
+  ])("never hides behind its steps that %s", async (_name, over, id) => {
+    steps = first;
+    current = answer(over);
+    await show();
+    expect(card(id)).toBeInTheDocument();
+  });
+  it("does not wait for them while something is broken", async () => {
+    steps = undefined;
+    current = answer({ monitors: one, line: incidentLine, broken: true });
+    await show();
+    expect(line()).toHaveTextContent("Checkout is failing");
+  });
+  it("does not read the same good news twice when they arrive", async () => {
+    steps = undefined;
+    await show();
+    steps = first;
+    current = answer({ at: new Date(Date.now() + 1_000).toISOString() });
+    await act(async () => { await client.refetchQueries(); });
+    await waitFor(() => expect(line()).toHaveTextContent("example.com is up"));
+    expect(announced()).toBe("");
   });
   it("shows them above the cards when more is watched", async () => {
     steps = first;

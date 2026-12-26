@@ -10,7 +10,7 @@ const everything = { acknowledge: true, declare: true, createMonitor: true, runJ
 const viewer = { acknowledge: false, declare: false, createMonitor: false, runJobs: false };
 
 type Monitors = Extract<TopLineInput["monitors"], { data: unknown }>["data"];
-const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], planned: { names: [], until: null }, ...over } });
+const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], unchecked: [], planned: { names: [], until: null }, ...over } });
 const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
   data: {
     worst: { id: "i1", title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
@@ -56,7 +56,10 @@ describe("the sentence of each version of the page", () => {
       ["success", "Nothing wrong here", "Storefront is working", "The incident above is in another project."], []],
     ["checks stopped", { monitors: watched({ stoppedSince: at(-18) }) },
       ["warning", "No fresh results", "Checks have not run for 18 minutes", "We can't say if your sites work right now. This is usually a problem at Supercheck, not at your sites."], ["system_status"]],
-    ["on-call could not be loaded", { waiting: "failed" }, ["success", "All clear", "Everything we watch is working", "No open incidents in this project."], []],
+    ["on-call could not be loaded", { waiting: "failed" }, ["neutral", "No problem found so far", "Everything we watch is working", "On-call could not be loaded. We keep trying."], []],
+    ["failed jobs and on-call could not be loaded", { failedJobs: "failed", nobodyOnCall: "failed" }, ["neutral", "No problem found so far", "Everything we watch is working", "Failed jobs and on-call could not be loaded. We keep trying."], []],
+    ["one check is overdue", { monitors: watched({ unchecked: [{ id: "m1", name: "Website" }] }) }, ["warning", "1 thing to look at", "Website has no fresh result", "Its last check is too old to say if it works."], ["open_monitor"]],
+    ["several checks are overdue", { monitors: watched({ unchecked: [{ id: "m1", name: "Website" }, { id: "m2", name: "API" }] }) }, ["warning", "2 things to look at", "2 monitors have no fresh result", "Their last checks are too old to say if they work."], ["open_monitors"]],
   ])("%s", (_name, over, expected, buttons) => {
     const line = topLine({ ...base, ...over });
     expect(say(line)).toEqual(expected);
@@ -112,6 +115,19 @@ describe("never says more than is known", () => {
   it("does not say that it works again while a monitor is still down", () => {
     const line = topLine({ ...base, incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 1, total: 2, closesItself: true } }) });
     expect(say(line).slice(2)).toEqual(["Checkout is failing", "A fix is in place, and we are checking that it holds."]);
+  });
+  it.each([["a check is overdue", { unchecked: [{ id: "m1", name: "Website" }] }], ["a monitor still waits", { counts: { ...counts, pending: 1 } }]])("does not say that everything else works while %s", (_name, over) => {
+    const lines = [{ failedJobs: { data: [job] } }, { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null } }, { monitors: watched({ ...over, counts: { ...counts, ...("counts" in over ? over.counts : {}), planned: 1 } }) }]
+      .map((rest) => topLine({ ...base, monitors: watched(over), ...rest }));
+    expect(lines.map((line) => `${sentence(line.title, NOW)} ${sentence(line.text, NOW)}`).join(" ")).not.toMatch(/everything/i);
+  });
+  it("keeps what is still unknown when a new project has steps left, and does not call that news", () => {
+    const steps = { done: 0, total: 4, site: "example.com" };
+    for (const over of [{ failedJobs: "failed" as const }, { monitors: watched({ counts: { ...counts, pending: 1 } }) }]) {
+      const line = topLine({ ...base, ...over });
+      expect(withFirstSteps(line, steps)).toBe(line);
+    }
+    expect(withFirstSteps(topLine(base), steps).key).toBe(topLine(base).key);
   });
   it("says when who was paged is not known, and when everyone was", () => {
     expect(say(topLine({ ...base, incident: incident({}, { paging: "failed" }) }))[3]).toBe("Nobody has acknowledged it yet. Who was paged could not be loaded.");

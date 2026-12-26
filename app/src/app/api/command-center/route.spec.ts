@@ -49,3 +49,11 @@ describe.each([["home", home, mockHome], ["uptime", uptime, mockUptime]])("GET %
     expect(JSON.stringify((console.error as jest.Mock).mock.calls)).not.toContain("secret-value");
   });
 });
+
+it("does not tell a CLI token about the person's other projects", async () => {
+  mockAuth.mockResolvedValue({ ...context, isCliAuth: true });
+  mockCan.mockReturnValue(true);
+  mockHome.mockClear();
+  expect((await home()).status).toBe(403);
+  expect(mockHome).not.toHaveBeenCalled();
+});

@@ -1,8 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 
-import { escalationPolicies, notificationProviders, onCallSchedules, user } from "@/db/schema";
+import { escalationPolicies, notificationPolicies, notificationProviders, onCallSchedules, sreServices, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { loadRotation } from "@/lib/on-call/load-rotation";
+import { pageablePeople } from "@/lib/on-call/people";
 import { shiftsBetween } from "@/lib/on-call/rotation";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { lapsedWriteBlock } from "@/lib/sre/lapsed-org-gate";
@@ -18,7 +19,14 @@ const LOOK_AHEAD_MS = 30 * 86_400_000;
 export async function onCallNow(context: AuthContext, now: Date): Promise<{ part: OnCallNow; nextAt: string | null }> {
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
   const policies = await db.select({ steps: escalationPolicies.steps }).from(escalationPolicies)
-    .where(and(eq(escalationPolicies.organizationId, scope.organizationId), eq(escalationPolicies.projectId, scope.projectId)));
+    .where(and(
+      eq(escalationPolicies.organizationId, scope.organizationId), eq(escalationPolicies.projectId, scope.projectId),
+      // One that is only saved, and used by neither the project nor a service, pages nobody.
+      or(
+        inArray(escalationPolicies.id, db.select({ id: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, scope.projectId))),
+        inArray(escalationPolicies.id, db.select({ id: sreServices.escalationPolicyId }).from(sreServices).where(eq(sreServices.projectId, scope.projectId))),
+      ),
+    ));
   const targets = (type: string) => [...new Set(policies.flatMap((policy) => policy.steps.filter((step) => step.targetType === type).map((step) => step.targetId)))];
   const names = async (ids: string[]) => new Map(ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((row) => [row.id, row.name]) : []);
 
@@ -41,8 +49,8 @@ export async function onCallNow(context: AuthContext, now: Date): Promise<{ part
       .where(and(eq(onCallSchedules.organizationId, scope.organizationId), inArray(onCallSchedules.id, ids))).orderBy(onCallSchedules.name).limit(MAX_TURNS)
     : [];
   if (!schedules.length) {
-    const people = targets("user");
-    return { part: { kind: "direct", names: [...(await names(people)).values()] }, nextAt: null };
+    const people = await pageablePeople(scope.organizationId, scope.projectId, targets("user"));
+    return { part: { kind: "direct", names: people.map((person) => person.name) }, nextAt: null };
   }
 
   const turns = [];

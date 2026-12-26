@@ -6,7 +6,7 @@ export type Moment = { at: string; as: "ago" | "for" | "in" | "clock" };
 export type Words = Array<string | Moment>;
 
 export type TopLineKind =
-  | "not_live" | "checks_stopped" | "incident" | "watching" | "down" | "unknown" | "nothing_watched" | "pending" | "planned" | "nobody_on_call" | "job_failed" | "clear";
+  | "not_live" | "checks_stopped" | "incident" | "watching" | "down" | "unknown" | "nothing_watched" | "pending" | "planned" | "nobody_on_call" | "job_failed" | "unchecked" | "clear";
 export type TopLineTone = "failure" | "warning" | "success" | "planned" | "neutral";
 
 export type TopLineAction =
@@ -66,13 +66,15 @@ export type TopLineInput = {
     stoppedSince: string | null;
     /** Down, and part of no open incident. */
     down: DownMonitor[];
+    /** Stored as up or waiting, but their check is overdue: they may not count as working. */
+    unchecked: Array<{ id: string; name: string }>;
     planned: { names: string[]; until: string | null };
   }>;
   /** The worst open incident, with its paging and the state of its monitors. */
   incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; closesItself: boolean } } | null>;
   failedJobs: Part<Array<{ jobId: string; jobName: string; runId: string; at: string }>>;
   /** Set while this project has schedules and nobody is on any of them. */
-  nobodyOnCall: { scheduleId: string; canCover: boolean; nextAt: string | null } | null;
+  nobodyOnCall: { scheduleId: string; canCover: boolean; nextAt: string | null } | "failed" | null;
   /** Incidents where this person was asked and nobody has answered, in this project (ids) and in others. */
   waiting: Part<{ here: string[]; elsewhere: boolean }>;
 };
@@ -149,7 +151,7 @@ function downLine(input: TopLineInput, down: DownMonitor[]): TopLine {
   };
 }
 
-/** In this order: checks stopped, the worst incident, down without an incident, nothing watched, planned work, nobody on call, a failed job, all clear. */
+/** In this order: checks stopped, the worst incident, down without an incident, nothing watched, planned work, nobody on call, a failed job, one check overdue, all clear. */
 export function topLine(input: TopLineInput): TopLine {
   const monitors = input.monitors && input.monitors !== "failed" ? input.monitors.data : null;
   const incident = input.incident && input.incident !== "failed" ? input.incident.data : null;
@@ -187,13 +189,15 @@ export function topLine(input: TopLineInput): TopLine {
     };
   }
 
+  const unchecked = monitors?.unchecked ?? [];
+  const allUp = Boolean(counts && !counts.pending && !unchecked.length);
   if (counts?.planned) {
     const { names, until } = monitors!.planned;
     const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
     return {
       key: "planned", kind: "planned", tone: "planned", state: ["Planned work"],
       title: until ? [`${subject} in planned work until `, { at: until, as: "clock" }] : [`${subject} in planned work`],
-      text: [`${counts.up ? "Everything else is working. " : ""}Nobody is paged for this work.`], actions: [{ type: "open_maintenance" }],
+      text: [`${counts.up && allUp ? "Everything else is working. " : ""}Nobody is paged for this work.`], actions: [{ type: "open_maintenance" }],
     };
   }
   if (counts && !counts.up) {
@@ -201,19 +205,19 @@ export function topLine(input: TopLineInput): TopLine {
   }
 
   const jobs = input.failedJobs && input.failedJobs !== "failed" ? input.failedJobs.data : [];
-  const but = monitors ? "Everything is up, but " : "";
+  const but = allUp ? "Everything is up, but " : "";
   const first = (text: string) => (but ? text : text[0]!.toUpperCase() + text.slice(1));
-  if (input.nobodyOnCall) {
+  if (input.nobodyOnCall && input.nobodyOnCall !== "failed") {
     const { scheduleId, canCover, nextAt } = input.nobodyOnCall;
     return {
       key: "nobody_on_call", kind: "nobody_on_call", tone: "warning", state: ["1 thing to look at"], title: [but + first("nobody is on call")],
-      text: nextAt ? ["The next turn starts ", { at: nextAt, as: "clock" }, "."] : ["An incident would page nobody."],
+      text: nextAt ? ["The next turn starts ", { at: nextAt, as: "clock" }, "."] : ["No turn is planned in the next 30 days."],
       actions: [...(canCover ? [{ type: "add_cover", scheduleId } as const] : []), { type: "open_schedule", scheduleId }],
     };
   }
   if (jobs.length) {
     const [job] = jobs as [(typeof jobs)[number]];
-    const working = monitors ? " Everything we watch is working." : "";
+    const working = allUp ? " Everything we watch is working." : "";
     return {
       key: `job_failed:${jobs.map((failed) => failed.runId).join()}`, kind: "job_failed", tone: "warning", state: [`${plural(jobs.length, "thing")} to look at`],
       title: [but + (jobs.length === 1 ? `${job.jobName} failed` : `${jobs.length} jobs failed`)],
@@ -222,19 +226,34 @@ export function topLine(input: TopLineInput): TopLine {
     };
   }
 
-  // Also when it is not known whether another project waits: then only this project is well, not everything.
-  const onlyHere = input.waiting === "failed" || (input.waiting?.data.elsewhere ?? false);
-  const elsewhere = input.waiting !== "failed" && onlyHere;
+  if (unchecked.length) {
+    const one = unchecked.length === 1 ? unchecked[0]! : null;
+    return {
+      key: `unchecked:${unchecked.map((monitor) => monitor.id).sort().join()}`, kind: "unchecked", tone: "warning", state: [`${plural(unchecked.length, "thing")} to look at`],
+      title: [one ? `${one.name} has no fresh result` : `${unchecked.length} monitors have no fresh result`], text: [one ? "Its last check is too old to say if it works." : "Their last checks are too old to say if they work."],
+      actions: one ? [{ type: "open_monitor", monitorId: one.id }] : [{ type: "open_monitors" }],
+    };
+  }
+  const elsewhere = input.waiting !== "failed" && (input.waiting?.data.elsewhere ?? false);
   if (!monitors) {
     return { key: "clear:no_monitors", kind: "clear", tone: "neutral", state: ["No open incidents"], title: ["Nobody has reported a problem"], text: ["You do not have access to this project's monitors."], actions: [] };
   }
   const waitingFirst = counts!.pending ? `${plural(counts!.pending, "monitor")} still ${counts!.pending === 1 ? "waits" : "wait"} for a first check.` : null;
+  // What is up may be said; that nothing else needs you may not.
+  const lost = [...(input.failedJobs === "failed" ? ["Failed jobs"] : []), ...(input.nobodyOnCall === "failed" || input.waiting === "failed" ? ["On-call"] : [])];
+  if (lost.length) {
+    return {
+      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: ["Everything we watch is working"],
+      text: [`${lost.join(" and ").replace("and O", "and o")} could not be loaded. We keep trying.`], actions: [],
+    };
+  }
   if (elsewhere) {
     return { key: "clear:elsewhere", kind: "clear", tone: "success", state: ["Nothing wrong here"], title: [`${input.project.name} is working`], text: ["The incident above is in another project."], actions: [] };
   }
   return {
-    key: "clear", kind: "clear", tone: "success", state: ["All clear"], title: ["Everything we watch is working"],
-    text: [waitingFirst ?? (input.incident === null ? "You do not have access to this project's incidents." : onlyHere ? "No open incidents in this project." : "No open incidents.")],
+    // Only the plain one makes room for a new project's own words.
+    key: waitingFirst ? "clear:waiting" : input.incident === null ? "clear:no_incidents" : "clear", kind: "clear", tone: "success", state: ["All clear"], title: ["Everything we watch is working"],
+    text: [waitingFirst ?? (input.incident === null ? "You do not have access to this project's incidents." : "No open incidents.")],
     actions: [],
   };
 }
@@ -258,10 +277,10 @@ export function updatingLine(lastAt: string): TopLine {
 
 const LEFT = ["", "One step makes", "Two steps make", "Three steps make", "Four steps make"];
 
-/** A new project's "all clear" says what is watched and what is left to set up. Bad news stays as it is. */
+/** A new project's "all clear" says what is watched and what is left to set up. Bad news stays as it is, and so does the key: it is the same news. */
 export function withFirstSteps(line: TopLine, steps: { done: number; total: number; site: string | null }): TopLine {
   if (line.kind !== "clear" || line.key !== "clear") return line;
   const left = steps.total - steps.done;
-  if (!left) return { ...line, key: "clear:set_up", text: [steps.total === 4 ? "Alerts, team, on-call and status page are set up." : "Everything is set up."] };
-  return { ...line, key: "clear:first_steps", title: steps.site ? [`${steps.site} is up`] : line.title, text: [`${LEFT[left]} this useful for your whole team.`] };
+  if (!left) return { ...line, text: [steps.total === 4 ? "Alerts, team, on-call and status page are set up." : "Everything is set up."] };
+  return { ...line, title: steps.site ? [`${steps.site} is up`] : line.title, text: [`${LEFT[left]} this useful for your whole team.`] };
 }

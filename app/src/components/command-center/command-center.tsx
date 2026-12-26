@@ -136,14 +136,18 @@ function View({ seed }: { seed: CommandCenterSeed | null }) {
   const { data } = query;
   const retry = { busy: query.isFetching, run: () => void query.refetch() };
 
-  if (!mounted || (!data && !query.isError && query.fetchStatus !== "paused")) return <Loading />;
+  // A first read that failed once stays "could not be loaded" while it is tried again.
+  if (!mounted || (!data && !query.errorUpdateCount && query.fetchStatus !== "paused")) return <Loading />;
   if (!data) {
     return <Frame project={currentProject?.name}><TopLineBanner line={notLiveLine(null)} now={tick} userId={null} retry={retry} /></Frame>;
   }
   const total = data.monitors && data.monitors !== "failed" ? Object.values(data.monitors.data.counts).reduce((sum, count) => sum + count, 0) : 0;
   const services = data.services && data.services !== "failed" ? data.services.data.total : 0;
-  // One site at most: the first days. The steps then take the place of the cards.
-  const small = total <= 1 && services === 0;
+  const { alsoOpen } = data;
+  const quiet = !data.broken && ["clear", "nothing_watched", "pending"].includes(data.line.kind) && !alsoOpen.jobs.length && !alsoOpen.jobsFailed
+    && ![data.monitors, data.services, data.onCall, data.statusPages, data.fixed, data.elsewhere].includes("failed");
+  // One site at most and nothing to report: the first days. The steps then take the place of the cards.
+  const small = quiet && total <= 1 && services === 0;
   if (small && steps === undefined) return <Loading />;
 
   const age = Math.max(0, tick - query.dataUpdatedAt);
@@ -175,7 +179,7 @@ function Parts({ data, now, retry, steps, progress, small, projectId, canCreate 
   small: boolean; projectId: string; canCreate: boolean;
 }) {
   // Setup waits while something is broken.
-  if (steps && small && !data.broken) return <FirstStepsPanel projectId={projectId} steps={steps} />;
+  if (steps && small) return <FirstStepsPanel projectId={projectId} steps={steps} />;
 
   const { alsoOpen, monitors, services, onCall, statusPages, fixed } = data;
   const has = <T,>(part: { data: T } | "failed" | null): T | null => (part && part !== "failed" ? part.data : null);

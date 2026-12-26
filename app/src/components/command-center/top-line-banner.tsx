@@ -23,7 +23,7 @@ const TONE: Record<TopLineTone, { box: string; state: string }> = {
 };
 const ICON: Record<TopLineKind, LucideIcon> = {
   not_live: WifiOff, checks_stopped: Clock, incident: Siren, watching: Eye, down: CircleX, unknown: TriangleAlert, nothing_watched: Globe,
-  pending: Clock, planned: Wrench, nobody_on_call: TriangleAlert, job_failed: TriangleAlert, clear: CircleCheck,
+  pending: Clock, planned: Wrench, nobody_on_call: TriangleAlert, job_failed: TriangleAlert, unchecked: Clock, clear: CircleCheck,
 };
 
 function ActionButton({ action, main, setupHref, onAcknowledged }: { action: TopLineAction; main: boolean; setupHref: string; onAcknowledged: () => void }) {

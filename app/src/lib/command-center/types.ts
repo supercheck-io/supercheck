@@ -30,6 +30,7 @@ export interface CommandCenter {
     jobs: Array<{ jobId: string; jobName: string; runId: string; at: string }>;
     /** More incidents are open than are listed. */
     more: boolean;
+    moreJobs: boolean;
     jobsFailed: boolean;
   };
   monitors: Part<{ counts: { up: number; down: number; planned: number; paused: number; pending: number }; lastCheckAt: string | null; stopped: boolean; list: WatchedMonitor[] }>;

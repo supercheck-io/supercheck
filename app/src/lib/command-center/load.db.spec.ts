@@ -86,10 +86,14 @@ async function addService(name: string, monitorIds: string[], place = org) {
   if (monitorIds.length) await mockDatabase.insert(schema.sreServiceResources).values(monitorIds.map((resourceId) => ({ serviceId: row!.id, resourceType: "monitor" as const, resourceId })));
   return row!.id;
 }
+async function addPolicy(steps: Array<{ targetType: "schedule" | "user"; targetId: string; waitMinutes: number }>, place = org, useIt = true) {
+  const [policy] = await mockDatabase.insert(schema.escalationPolicies).values({ ...scope(place), name: randomUUID(), steps }).returning();
+  if (useIt) await mockDatabase.insert(schema.notificationPolicies).values({ ...scope(place), escalationPolicyId: policy!.id });
+}
 async function addSchedule(name: string, members: string[], place = org, useIt = true) {
   const [row] = await mockDatabase.insert(schema.onCallSchedules).values({ organizationId: place.id, name, timezone: "UTC", rotation: "weekly", handoffTime: "09:00", anchorDate: ago(60 * 24 * 3).toISOString().slice(0, 10) }).returning();
   if (members.length) await mockDatabase.insert(schema.onCallScheduleMembers).values(members.map((userId, position) => ({ scheduleId: row!.id, userId, position })));
-  if (useIt) await mockDatabase.insert(schema.escalationPolicies).values({ ...scope(place), name: `${name} policy`, steps: [{ targetType: "schedule", targetId: row!.id, waitMinutes: 5 }] });
+  await addPolicy([{ targetType: "schedule", targetId: row!.id, waitMinutes: 5 }], place, useIt);
   return row!.id;
 }
 async function page(incidentId: string, userId: string, place = org) {
@@ -195,13 +199,13 @@ describe("checks stopped", () => {
   });
   it("is not said for one slow monitor, a silent heartbeat, or a paused project", async () => {
     await addMonitor("late", { lastCheckAt: ago(18) });
-    const fresh = await addMonitor("fresh");
-    expect((await load()).line.kind).toBe("clear");
+    await addMonitor("fresh");
+    // Only that one is not known to work.
+    expect(title(await load())).toBe("late has no fresh result");
     await mockDatabase.delete(schema.monitors);
     await addMonitor("backup", { type: "heartbeat", lastCheckAt: ago(600), frequencyMinutes: 1440 });
     await addMonitor("paused", { status: "paused", lastCheckAt: ago(600) });
     expect((await load()).line.kind).toBe("clear");
-    expect(fresh).toBeTruthy();
   });
 });
 
@@ -216,6 +220,9 @@ it("names planned work and when it ends, and counts a down monitor in it as plan
   const home = await load();
   expect(home.line.title).toEqual(["Website is in planned work until ", { at: ends.toISOString(), as: "clock" }]);
   expect(data(home.monitors).counts).toMatchObject({ up: 1, down: 0, planned: 1 });
+  // With two windows open it is not known which one ends the work on this monitor.
+  await mockDatabase.insert(schema.maintenanceWindows).values({ ...scope(org), title: "Other", scope: "monitors", recurrence: "once", timezone: "UTC", localStartTime: "00:00", durationMinutes: 90, startsOn: NOW.toISOString().slice(0, 10), occurrenceStartsAt: ago(30), occurrenceEndsAt: new Date(ends.getTime() + 60 * 60_000) });
+  expect((await load()).line.title).toEqual(["Website is in planned work"]);
 });
 
 describe("on call", () => {
@@ -229,6 +236,17 @@ describe("on call", () => {
     if (part.kind !== "turns") return;
     expect(part.turns.map((turn) => [turn.schedule, turn.now?.name, turn.next?.name])).toEqual([["Primary", "Me", "Sam Ortiz"]]);
     expect(Date.parse(part.turns[0]!.until!)).toBeGreaterThan(NOW.getTime());
+  });
+  it("does not name anyone for a policy that nothing uses", async () => {
+    await addSchedule("Primary", [], org, false);
+    const home = await load();
+    expect(data(home.onCall)).toEqual({ kind: "none", canSetUp: true });
+    expect(home.line.kind).toBe("clear");
+  });
+  it("names people without a schedule, but not one who left", async () => {
+    await addPolicy([me, sam].map((targetId) => ({ targetType: "user", targetId, waitMinutes: 5 })));
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, sam));
+    expect(data((await load()).onCall)).toEqual({ kind: "direct", names: ["Me"] });
   });
   it("has no end for someone who is alone", async () => {
     await addSchedule("Primary", [me]);
@@ -271,6 +289,10 @@ it("reminds of a status page without an update while something is broken, and of
   expect(await problem()).toEqual([]);
   await mockDatabase.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, monitor));
   expect(await problem()).toEqual(["still_open"]);
+  // Without a fresh check nobody knows that it works again.
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(60) }).where(eq(schema.monitors.id, monitor));
+  expect(await problem()).toEqual([]);
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(1) }).where(eq(schema.monitors.id, monitor));
   await mockDatabase.update(schema.incidents).set({ status: "resolved" });
   expect(await problem()).toEqual([]);
 });
@@ -294,6 +316,23 @@ it("keeps the other parts when one fails, and is not green without incidents", a
     expect(data(home.onCall).kind).toBe("none");
   } finally {
     await client`ALTER TABLE sre_incidents RENAME COLUMN gone TO root_cause_summary`;
+  }
+});
+
+it("keeps the incident when who was paged and what it affects cannot be read", async () => {
+  await affects(await addIncident("Checkout is failing"), await addMonitor("site", { status: "down" }));
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  await client`ALTER TABLE on_call_runs RENAME TO gone_runs`;
+  await client`ALTER TABLE sre_incident_resources RENAME TO gone_resources`;
+  try {
+    const home = await load();
+    expect(title(home)).toBe("Checkout is failing");
+    expect(sentence(home.line.text, NOW.getTime())).toContain("Who was paged could not be loaded.");
+    // It may be part of that incident, so it is not called a second problem.
+    expect(home.alsoOpen.monitors).toEqual([]);
+  } finally {
+    await client`ALTER TABLE gone_runs RENAME TO on_call_runs`;
+    await client`ALTER TABLE gone_resources RENAME TO sre_incident_resources`;
   }
 });
 
