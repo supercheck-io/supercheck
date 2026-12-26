@@ -56,7 +56,7 @@ describe("the sentence of each version of the page", () => {
       ["warning", "1 thing to look at", "Everything is up, but Acme status still shows a problem", "Close the update there when it is over."], ["open_status_page"]],
     ["updates are open on two pages", { openUpdates: { data: [{ id: "sp1", name: "Acme status" }, { id: "sp2", name: "Docs" }] } },
       ["warning", "2 things to look at", "Everything is up, but 2 status pages still show a problem", "Close the updates there when it is over."], ["open_status_pages"]],
-    ["services and status pages could not be loaded", { services: "failed", openUpdates: "failed", waiting: "failed" }, ["neutral", "No problem found so far", "Everything we watch is working", "Services, status pages and on-call could not be loaded. We keep trying."], []],
+    ["services and status pages could not be loaded", { services: "failed", openUpdates: "failed", waiting: "failed" }, ["neutral", "No problem found so far", "No monitor is down", "Services, status pages and on-call could not be loaded. We keep trying."], []],
     ["nothing watched", { monitors: watched({ counts: { ...counts, up: 0 } }) },
       ["neutral", "Nothing is watched yet", "Add the first thing to watch", "A website, an API or a nightly script. The first result takes a few seconds."], ["add_website", "add_other"]],
     ["a viewer sees an incident", { can: viewer, incident: incident({}, { paging: paged(PRIYA) }) },
@@ -133,6 +133,11 @@ describe("never says more than is known", () => {
   it.each([["a check is overdue", { unchecked: [{ id: "m1", name: "Website" }] }], ["a monitor still waits", { counts: { ...counts, pending: 1 } }]])("does not say that everything else works while %s", (_name, over) => {
     const lines = [{ failedJobs: { data: [job] } }, { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null } }, { monitors: watched({ ...over, counts: { ...counts, ...("counts" in over ? over.counts : {}), planned: 1 } }) }]
       .map((rest) => topLine({ ...base, monitors: watched(over), ...rest }));
+    expect(lines.map((line) => `${sentence(line.title, NOW)} ${sentence(line.text, NOW)}`).join(" ")).not.toMatch(/everything/i);
+  });
+  it("does not say that everything works while services could not be read", () => {
+    const lines = [{ failedJobs: { data: [job] } }, { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null } }, { openUpdates: { data: [{ id: "sp1", name: "Acme status" }] } }, { monitors: watched({ counts: { ...counts, planned: 1 } }) }, {}]
+      .map((over) => topLine({ ...base, services: "failed", ...over }));
     expect(lines.map((line) => `${sentence(line.title, NOW)} ${sentence(line.text, NOW)}`).join(" ")).not.toMatch(/everything/i);
   });
   it("keeps what is still unknown when a new project has steps left, and does not call that news", () => {

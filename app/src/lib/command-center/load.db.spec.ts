@@ -247,6 +247,12 @@ it("is not clear while a status page still shows a problem, also on the sixth pa
   expect(data((await load()).statusPages)).toHaveLength(5);
 });
 
+it("does not say that it works again while nothing is checked", async () => {
+  await addMonitor("site", { status: "paused" });
+  await addStatusPage("Acme status", "investigating");
+  expect(data((await load()).statusPages)).toEqual([]);
+});
+
 it("does not call a page sent before it is", async () => {
   await addMonitor("site");
   const incident = await addIncident("Checkout is failing");
@@ -477,9 +483,11 @@ it("gives one uptime figure over all days, and no bar for a day without checks",
   expect((await getProjectUptime(context(otherOrg), NOW))!.percent).toBeNull();
 });
 
-it("reads no large table from end to end in a database with many projects", async () => {
+it.each(["triggered", "verifying"] as const)("reads no large table from end to end in a database with many projects, with a %s incident", async (status) => {
   const mine = await Promise.all(Array.from({ length: 20 }, (_, index) => addMonitor(`site ${index}`, index ? {} : { status: "down" })));
-  await affects(await addIncident("Checkout is failing"), mine[0]!);
+  const incident = await addIncident("Checkout is failing", { status });
+  await affects(incident, mine[0]!);
+  await addAlert({ sourceId: mine[0] }, incident);
   await addService("Checkout", mine.slice(0, 5));
   await addSchedule("Primary", [me, sam]);
   // Many small projects, so that ours is a small share of every table.
@@ -491,17 +499,20 @@ it("reads no large table from end to end in a database with many projects", asyn
   await client`INSERT INTO sre_service_resources (id, service_id, resource_type, resource_id) SELECT gen_random_uuid(), id, 'monitor', gen_random_uuid() FROM sre_services WHERE organization_id = ${otherOrg.id}`;
   await client`INSERT INTO jobs (id, organization_id, project_id, name) SELECT gen_random_uuid(), organization_id, id, 'j' || n FROM projects, generate_series(1, 5) n WHERE organization_id = ${otherOrg.id}`;
   await client`INSERT INTO runs (id, job_id, project_id, status, completed_at) SELECT gen_random_uuid(), id, project_id, 'failed', now() FROM jobs, generate_series(1, 10) n`;
+  await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, title, status, fired_at) SELECT id, organization_id, project_id, id::text, 'monitor', 'a', 'resolved', now() FROM sre_incidents WHERE organization_id = ${otherOrg.id}`;
+  await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id) SELECT gen_random_uuid(), id, id FROM sre_alert_events WHERE organization_id = ${otherOrg.id}`;
   await client`ANALYZE`;
 
   const queries: Array<{ text: string; params: unknown[] }> = [];
   const plain = mockDatabase;
   mockDatabase = drizzle(client, { schema, logger: { logQuery: (text, params) => { queries.push({ text, params }); } } });
   const home = await load().finally(() => { mockDatabase = plain; });
-  expect(home.line.kind).toBe("incident");
+  expect(home.line.kind).toBe(status === "verifying" ? "watching" : "incident");
+  expect(queries.some(({ text }) => text.includes("autoResolveIncident"))).toBe(status === "verifying");
 
   const plans = await Promise.all(queries.filter(({ text }) => /^\s*(select|with)/i.test(text)).map(async ({ text, params }) =>
     (await client.unsafe(`EXPLAIN ${text}`, params as never[])).map((row) => row["QUERY PLAN"]).join("\n")));
-  const large = /Seq Scan on (monitors|sre_incidents|sre_incident_resources|sre_services|sre_service_resources|jobs|runs)\b/;
+  const large = /Seq Scan on (monitors|sre_incidents|sre_incident_resources|sre_services|sre_service_resources|sre_alert_events|sre_incident_alerts|jobs|runs)\b/;
   expect(plans.filter((plan) => large.test(plan))).toEqual([]);
   // One screen, every 30 seconds: a query per monitor or per service would show here.
   expect(queries.length).toBeLessThanOrEqual(35);

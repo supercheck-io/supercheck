@@ -212,7 +212,8 @@ export function topLine(input: TopLineInput): TopLine {
   }
 
   const unchecked = monitors?.unchecked ?? [];
-  const allUp = Boolean(counts && !counts.pending && !unchecked.length);
+  // A service can fail while its monitors are up.
+  const allUp = Boolean(counts && !counts.pending && !unchecked.length && input.services !== "failed");
   if (counts?.planned) {
     const { names, until } = monitors!.planned;
     const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
@@ -276,7 +277,7 @@ export function topLine(input: TopLineInput): TopLine {
   ];
   if (lost.length) {
     return {
-      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: ["Everything we watch is working"],
+      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: [input.services === "failed" ? "No monitor is down" : "Everything we watch is working"],
       text: [`${upper([lost.slice(0, -1).join(", "), lost.at(-1)].filter(Boolean).join(" and "))} could not be loaded. We keep trying.`], actions: [],
     };
   }

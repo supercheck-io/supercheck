@@ -242,7 +242,7 @@ export async function getCommandCenter(context: AuthContext, now = new Date()): 
   const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || down.length > 0;
   const stopped = line.kind === "checks_stopped";
   // Every monitor has a fresh result and is up, so a status page that still shows a problem is behind.
-  const works = Boolean(watched && incidents) && !hurts && !worst && !unwell.length && !stopped && !unchecked.length && !watched!.counts.planned && !watched!.counts.pending;
+  const works = Boolean(watched?.counts.up && incidents) && servicePart !== "failed" && !hurts && !worst && !unwell.length && !stopped && !unchecked.length && !watched!.counts.planned && !watched!.counts.pending;
   const list = (watched?.rows ?? []).map((row) => ({ id: row.id, name: row.name, type: row.type, state: row.state !== "paused" && watched!.staleIds.has(row.id) ? "unchecked" as const : row.state, lastCheckAt: iso(row.lastCheckAt) }));
 
   return {
