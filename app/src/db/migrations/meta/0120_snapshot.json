@@ -1,6 +1,6 @@
 {
-  "id": "3ed0acf5-d94a-487c-b3e7-d76d983f5118",
-  "prevId": "3fc006aa-337c-4fff-a860-1a65dee49742",
+  "id": "b1d0a71e-e36a-4d40-b98e-a4576b586e7d",
+  "prevId": "3ed0acf5-d94a-487c-b3e7-d76d983f5118",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4613,6 +4613,12 @@
         },
         "on_call_ending_notified_for": {
           "name": "on_call_ending_notified_for",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "on_call_ended_notified_at": {
+          "name": "on_call_ended_notified_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

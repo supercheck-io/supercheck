@@ -1,6 +1,6 @@
 {
-  "id": "d54fb06f-fc6b-474d-ae3c-2ba46c87d404",
-  "prevId": "9e166af5-51c6-47ae-b3f1-2068ea816c68",
+  "id": "3fc006aa-337c-4fff-a860-1a65dee49742",
+  "prevId": "d54fb06f-fc6b-474d-ae3c-2ba46c87d404",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -25645,6 +25645,18 @@
         "ring_at": {
           "name": "ring_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "joined_id": {
+          "name": "joined_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "severity": {
+          "name": "severity",
+          "type": "varchar(10)",
           "primaryKey": false,
           "notNull": false
         },

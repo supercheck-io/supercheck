@@ -1,6 +1,6 @@
 {
-  "id": "3fc006aa-337c-4fff-a860-1a65dee49742",
-  "prevId": "d54fb06f-fc6b-474d-ae3c-2ba46c87d404",
+  "id": "3ed0acf5-d94a-487c-b3e7-d76d983f5118",
+  "prevId": "3fc006aa-337c-4fff-a860-1a65dee49742",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4610,6 +4610,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{sev1,sev2}'"
+        },
+        "on_call_ending_notified_for": {
+          "name": "on_call_ending_notified_for",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "deletion_requested_at": {
           "name": "deletion_requested_at",
@@ -13628,6 +13634,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 500
+        },
+        "max_on_call_schedules": {
+          "name": "max_on_call_schedules",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 0
+        },
+        "max_escalation_policies": {
+          "name": "max_escalation_policies",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 0
         },
         "custom_domains": {
           "name": "custom_domains",
