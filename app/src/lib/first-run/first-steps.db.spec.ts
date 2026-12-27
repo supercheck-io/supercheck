@@ -218,7 +218,7 @@ describe("ticks", () => {
     ["nobody is invited", null, false, 1],
     ["an invitation is waiting", { status: "pending", expires: "1 day" }, true, 2],
     ["the invitation expired", { status: "pending", expires: "-1 day" }, false, 1],
-    ["the invitation was cancelled", { status: "canceled", expires: "1 day" }, false, 1],
+    ["the invitation was cancelled", { status: "cancelled", expires: "1 day" }, false, 1],
   ])("ticks the team step when someone was asked: %s", async (_case, invite, done, used) => {
     await setState("in_progress");
     if (invite) await client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id) VALUES (${uuidv7()}, ${orgA}, 'new@example.com', 'project_viewer', ${invite.status}, now() + ${invite.expires}::interval, ${u1})`;
