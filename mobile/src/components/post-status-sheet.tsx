@@ -30,10 +30,12 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
   const toast = useToast();
   const post = usePostStatus();
   const components = usePageComponents(updateOf ? undefined : page.id);
-  // An update stays at the step the post is at until someone picks another.
+  // An update stays at the step the post is at, also when that changes meanwhile, until someone picks another.
   const start = updateOf?.status ?? "investigating";
-  const [status, setStatus] = useState<PageStatus>(start);
-  const [message, setMessage] = useState(TEMPLATES[start]);
+  const [chosen, setChosen] = useState<PageStatus | null>(null);
+  const status = chosen ?? start;
+  const [written, setWritten] = useState<string | null>(null);
+  const message = written ?? TEMPLATES[status];
   const [name, setName] = useState(incident?.title ?? "");
   const [picked, setPicked] = useState<string[]>([]);
   const parts = components.data?.components;
@@ -43,8 +45,8 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
 
   const choose = (next: PageStatus) => {
     // Words the person wrote stay.
-    if (Object.values(TEMPLATES).includes(message) || !message.trim()) setMessage(TEMPLATES[next]);
-    setStatus(next);
+    if (!message.trim()) setWritten(null);
+    setChosen(next);
   };
   const send = () =>
     post.mutate(
@@ -70,7 +72,7 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
           <Segments label="Status" options={OPTIONS.slice(0, 2)} value={status} onChange={choose} />
         </>
       )}
-      <Field label="Message" value={message} onChangeText={setMessage} multiline maxLength={5000} />
+      <Field label="Message" value={message} onChangeText={setWritten} multiline maxLength={5000} />
       {updateOf ? null : (
         <View style={styles.affected}>
           <Txt kind="small" color="mutedText">What is affected</Txt>

@@ -718,6 +718,23 @@ describe("one message per event for alert-triggered incidents", () => {
     expect(params).not.toContainEqual(reopenedAt.toISOString());
   });
 
+  it.each([
+    ["the check that failed, not the one that opened the incident", { monitorId: "mon-2", outageKey: "o-9", runId: null }, "mon-2", "mon-1"],
+    ["every channel told about that failure, also just before this row", { monitorId: "mon-1", outageKey: null, runId: null, observedAt: new Date("2026-01-01T10:00:00.000Z"), sentAt: new Date("2026-01-01T10:00:09.000Z") }, "2026-01-01T10:00:00.000Z", "2026-01-01T10:00:09.000Z"],
+  ])("judges a new outage's delivery by %s", async (_, row, looksAt, notAt) => {
+    chains.length = 0;
+    selectQueue.push([incident], people, [{ ...source[0], dedupKey: "project-1:monitor:mon-1:monitor_failure" }], [row], [{ status: "sent" }], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "reopened", automatic: true, triggerAlertHistoryId: "018f0000-0000-7000-8000-0000000000aa", triggerAlertType: "monitor_failure" } as never);
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    const params = chains
+      .filter((node) => node.where.mock.calls.length)
+      .map((node) => new PgDialect().sqlToQuery(node.where.mock.calls[0][0]).params)
+      .find((p: unknown[]) => p.includes("monitor_failure"));
+    expect(params).toContainEqual(looksAt);
+    expect(params).not.toContainEqual(notAt);
+    expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+  });
+
   it("posts created to channels when every alert delivery failed", async () => {
     await run({ event: "created" }, [{ status: "failed" }]);
     expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
