@@ -1170,7 +1170,8 @@ describe("info icons", () => {
   it("explains how the parts of on-call fit together, with a link to the docs", async () => {
     show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     const help = await open("About on-call");
-    expect(help).toHaveTextContent("Shared by every project in the organization.");
+    expect(help).toHaveTextContent("On-call decides who is woken when something breaks.");
+    expect(screen.getByText("Who is woken when an incident needs someone")).toBeInTheDocument();
     expect(within(help).getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "https://supercheck.io/docs/app/investigate/on-call");
   });
 
