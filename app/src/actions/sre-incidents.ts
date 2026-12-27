@@ -1849,6 +1849,8 @@ export async function createSreIncidentFromAlert(
       void announceSystemTransition(organizationId, project.id, result.incident.id, "reopened", {
         assigneeUserId: result.reopenedAssigneeUserId,
         discriminator: alert.id,
+        triggerAlertHistoryId: alert.id,
+        triggerAlertType: alert.type,
       }).catch((error) => logger.warn({ error, incidentId: result.incident.id }, "Reopen announcement failed"));
     }
 

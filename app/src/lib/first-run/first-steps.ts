@@ -61,8 +61,14 @@ async function loadAlertChannel(o: string, p: string, preferred: string[]) {
     .limit(50);
   const row = rows.find((r) => preferred.includes(r.id)) ?? rows[0];
   if (!row) return { channelId: null, address: null };
-  const { emails } = decryptNotificationProviderConfig(row.config, p) as { emails?: unknown };
-  return { channelId: row.id, address: typeof emails === "string" ? emails : null };
+  try {
+    const { emails } = decryptNotificationProviderConfig(row.config, p) as { emails?: unknown };
+    return { channelId: row.id, address: typeof emails === "string" ? emails : null };
+  } catch (error) {
+    // Settings that cannot be read only cost the address, not all the steps.
+    console.error("Error reading an email channel for the first steps:", error);
+    return { channelId: row.id, address: null };
+  }
 }
 
 /**

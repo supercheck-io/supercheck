@@ -242,5 +242,8 @@ describe("ticks", () => {
     const channel = await add("priya@example.com");
     await setState("completed", await addMonitor("site", projA, orgA, { alert: { notificationProviders: [channel] } }));
     expect((await getFirstSteps(context())).alert).toEqual({ done: false, channelId: channel, address: "priya@example.com" });
+    // The steps still show when its settings cannot be read.
+    await client`UPDATE notification_providers SET config = '{"encrypted":true,"version":1,"payload":"broken"}'::jsonb WHERE id = ${channel}`;
+    expect((await getFirstSteps(context())).alert).toEqual({ done: false, channelId: channel, address: null });
   });
 });

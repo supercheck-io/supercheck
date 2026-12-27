@@ -205,6 +205,18 @@ describe('pull output and local file effects', () => {
     expect(text).not.toContain('Other project schedule')
   })
 
+  it('writes a schedule once when the config names it without its id', async () => {
+    const primary = { id: '019a0000-0000-7000-8000-000000000021', name: 'Primary', timezone: 'UTC', rotation: 'daily', handoffTime: '09:00' }
+    const configPath = resolve(cwd, 'supercheck.config.ts')
+    existingConfig = { configPath, config: { project: { organization: 'org', project: 'project' }, onCallSchedules: [{ name: 'Primary' }] } }
+    resources['/api/on-call/schedules'] = [primary]
+    resources['/api/on-call/policies'] = [{ id: '019a0000-0000-7000-8000-000000000022', name: 'Production', steps: [{ targetType: 'schedule', targetId: primary.id, waitMinutes: 5 }] }]
+    await pull('--config-only', '--force')
+    const text = readFileSync(configPath, 'utf8')
+    expect(text.match(/Primary/g)).toHaveLength(1)
+    expect(text.split('onCallSchedules')[1]!.split('escalationPolicies')[0]).toContain(primary.id)
+  })
+
   it.each([403, 404])('refuses to rewrite on-call config when on-call answers %s', async (status) => {
     const configPath = resolve(cwd, 'supercheck.config.ts')
     existingConfig = { configPath, config: { project: { organization: 'org', project: 'project' }, escalationPolicies: [{ name: 'Production' }] } }

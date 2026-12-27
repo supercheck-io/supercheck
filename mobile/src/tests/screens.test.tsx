@@ -553,6 +553,15 @@ describe("Incident", () => {
     expect(screen.queryByRole("button", { name: "Post update" })).toBeNull();
   });
 
+  it.each([["monitoring", "monitoring"], ["identified", "identified"], ["investigating", "investigating"]] as const)("keeps a public post that is %s where it is", async (was, status) => {
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), statusPageIncidents: [{ id: "p1", statusPageId: "page", statusPageName: "Shop", status: was, deliverNotifications: true }] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+    await fireEvent.press((await screen.findAllByRole("button", { name: "Post update" }))[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents/p1/updates", body: { status } });
+  });
+
   it("posts to the status page without emailing anyone unless asked", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/status-pages/page/components": { components: [{ id: "c1", name: "Checkout", status: "operational" }, { id: "c2", name: "Search", status: "operational" }] } });
     await show(<IncidentScreen />);

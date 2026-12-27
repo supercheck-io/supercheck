@@ -560,7 +560,7 @@ describe("createSreIncidentFromAlert join/reopen rules", () => {
     jest.mocked(reopenRecentlyAutoResolved).mockResolvedValueOnce({ incidentId: "inc-old", ...ref, assigneeUserId: "u-9", alreadyTriaged: false, stale: false });
     const result = await createSreIncidentFromAlert({ alertHistoryId: "00000000-0000-4000-8000-000000000009" });
     expect(result).toMatchObject({ success: true, existing: true, incident: { id: "inc-old", incidentNumber: 4 } });
-    expect(announceSystemTransition).toHaveBeenCalledWith("org-1", "project-1", "inc-old", "reopened", expect.objectContaining({ assigneeUserId: "u-9" }));
+    expect(announceSystemTransition).toHaveBeenCalledWith("org-1", "project-1", "inc-old", "reopened", expect.objectContaining({ assigneeUserId: "u-9", triggerAlertHistoryId: "alert-1", triggerAlertType: "monitor_failure" }));
   });
 
   it("does not reopen for an alert older than the reopen window, but still joins an open incident", async () => {

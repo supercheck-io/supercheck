@@ -142,7 +142,7 @@ export default function IncidentScreen() {
       {data && sheet === "assign" ? <AssignSheet data={data} userId={me.data?.user.id} onClose={() => setSheet(null)} /> : null}
       {data && sheet === "resolve" ? <ResolveSheet data={data} down={down} onClose={() => setSheet(null)} /> : null}
       {page && incident && sheet === "post" ? (
-        <PostStatusSheet page={page} updateOf={linked ? { id: linked.id, name: incident.title } : null} incident={incident} onClose={() => setSheet(null)} />
+        <PostStatusSheet page={page} updateOf={linked ? { id: linked.id, name: incident.title, status: linked.status } : null} incident={incident} onClose={() => setSheet(null)} />
       ) : null}
     </Screen>
   );

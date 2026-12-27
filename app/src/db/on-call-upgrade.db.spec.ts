@@ -12,7 +12,7 @@ import postgres from "postgres";
 const run = promisify(execFile);
 const APP_ROOT = path.resolve(__dirname, "../..");
 const MIGRATIONS = path.join(APP_ROOT, "src/db/migrations");
-const files = readdirSync(MIGRATIONS).filter((file) => file.endsWith(".sql"));
+const files = readdirSync(MIGRATIONS).filter((file) => file.endsWith(".sql")).sort();
 const released = files.filter((file) => file < "0115");
 const canary = [...released, "0115_on_call.sql", "0116_org_on_call.sql", "0117_mobile_devices.sql"];
 

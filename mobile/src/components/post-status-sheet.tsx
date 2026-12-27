@@ -8,18 +8,18 @@ import { usePageComponents, usePostStatus } from "@/lib/queries";
 import { TOUCH, useColors } from "@/lib/theme";
 import type { PageStatus, Severity } from "@/lib/types";
 
-const TEMPLATES: Partial<Record<PageStatus, string>> = {
+const TEMPLATES: Record<PageStatus, string> = {
   investigating: "We are investigating a problem and will post an update soon.",
+  identified: "We found the cause and are working on a fix.",
   monitoring: "A fix is in place. We are watching to confirm that it holds.",
   resolved: "This problem is fixed. Thank you for your patience.",
 };
-type Template = "investigating" | "monitoring" | "resolved";
-const OPTIONS = [["investigating", "Investigating"], ["monitoring", "Fix in place"], ["resolved", "Resolved"]] as const;
+const OPTIONS: readonly (readonly [PageStatus, string])[] = [["investigating", "Investigating"], ["monitoring", "Fix in place"], ["resolved", "Resolved"]];
 
 type Props = {
   page: { id: string; name: string };
   /** The public incident to add to. Without one, a new incident is posted. */
-  updateOf: { id: string; name: string } | null;
+  updateOf: { id: string; name: string; status: PageStatus } | null;
   /** The team's own incident the new post belongs to. */
   incident: { id: string; title: string; severity: Severity } | null;
   onClose: () => void;
@@ -30,8 +30,10 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
   const toast = useToast();
   const post = usePostStatus();
   const components = usePageComponents(updateOf ? undefined : page.id);
-  const [status, setStatus] = useState<Template>("investigating");
-  const [message, setMessage] = useState(TEMPLATES.investigating!);
+  // An update stays at the step the post is at until someone picks another.
+  const start = updateOf?.status ?? "investigating";
+  const [status, setStatus] = useState<PageStatus>(start);
+  const [message, setMessage] = useState(TEMPLATES[start]);
   const [name, setName] = useState(incident?.title ?? "");
   const [picked, setPicked] = useState<string[]>([]);
   const parts = components.data?.components;
@@ -39,9 +41,9 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
   const affected = parts?.length === 1 ? [parts[0]!.id] : picked;
   const [notify, setNotify] = useState(false);
 
-  const choose = (next: Template) => {
+  const choose = (next: PageStatus) => {
     // Words the person wrote stay.
-    if (Object.values(TEMPLATES).includes(message) || !message.trim()) setMessage(TEMPLATES[next]!);
+    if (Object.values(TEMPLATES).includes(message) || !message.trim()) setMessage(TEMPLATES[next]);
     setStatus(next);
   };
   const send = () =>
@@ -61,7 +63,7 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
   return (
     <Sheet title="Post to your status page" text={updateOf ? `Adds an update to "${updateOf.name}" on ${page.name}.` : `Customers see this on ${page.name}.`} onClose={onClose}>
       {updateOf ? (
-        <Segments label="Status" options={OPTIONS} value={status} onChange={choose} />
+        <Segments label="Status" options={start === "identified" ? [["identified", "Identified"], ...OPTIONS.slice(1)] : OPTIONS} value={status} onChange={choose} />
       ) : (
         <>
           <Field label="Title" value={name} onChangeText={setName} maxLength={200} placeholder="What customers notice" />

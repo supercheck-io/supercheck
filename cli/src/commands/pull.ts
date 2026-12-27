@@ -1047,7 +1047,9 @@ export const pullCommand = new Command('pull')
       const remoteIds = new Set(onCall.schedules.map((schedule) => schedule.id))
       localSchedules = configuredSchedules.filter((_, index) => {
         const id = managedSchedules[index]?.id
-        if (!id || !remoteIds.has(id)) return true
+        // Without an id, it is the one of that name that this pull writes for a policy.
+        if (!id) return !onCall.schedules.some((schedule) => schedule.name === configuredSchedules[index]!.name && scheduleIds.has(schedule.id))
+        if (!remoteIds.has(id)) return true
         scheduleIds.add(id)
         return false
       })
