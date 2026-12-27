@@ -61,7 +61,7 @@ const HIDDEN: Record<MobileAlertKind, string> = {
 };
 
 /** The notification for one phone, following its own settings. */
-export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date, group?: { count: number; tag: string; quiet: boolean; question?: boolean }): PushMessage {
+export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date, group?: { /** An answer from the notification is for this open period only. */ runId?: string; count: number; tag: string; quiet: boolean; question?: boolean }): PushMessage {
   // Someone on call agreed to be woken: no setting of the phone holds their page back.
   const onCall = alert.event === "paged";
   const urgent = onCall || (isUrgent(alert.severity) && !alert.calm);
@@ -77,7 +77,7 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     to: device.pushToken,
     title: device.hideDetails ? (more ? `${group!.count} incidents need a look` : HIDDEN[alert.kind]) : alertLine(alert.title, TITLE_MAX - more.length) + more,
     body: device.hideDetails ? "Open Supercheck to see what happened." : alertLine(alert.body, BODY_MAX),
-    data: more ? { kind: "on_call" } : { kind: alert.kind, targetId: alert.targetId, projectId: alert.projectId },
+    data: more ? { kind: "on_call" } : { kind: alert.kind, targetId: alert.targetId, projectId: alert.projectId, ...(group?.runId ? { runId: group.runId } : {}) },
     ttl: urgent ? 3600 : 4 * 3600,
     priority: quiet && !group?.quiet ? "normal" : "high",
     // An iPhone mutes a critical alert like any other unless its sound is marked critical too.

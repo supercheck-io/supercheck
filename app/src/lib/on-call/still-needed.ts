@@ -22,17 +22,22 @@ const runWhere = (runId: SQL, condition: SQL) => sql`EXISTS (
 export const runOpen = (runId: SQL) => runWhere(runId, stillNeeded);
 export const runStillNeeded = (runId: SQL) => runWhere(runId, sql`${stillNeeded} AND NOT ${expiredHold}`);
 
-/** When the person who acknowledged incident `i` last did something with it, or anyone said "Still on it". */
-export const lastActive = sql`greatest(i.acknowledged_at,
-  (SELECT max(t.created_at) FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.created_at > i.acknowledged_at
+/** When the person who acknowledged incident `i` last did something with it, or anyone said "Still on it". Reads the timeline only after `since`. */
+const activeSince = (since: SQL) => sql`greatest(i.acknowledged_at,
+  (SELECT max(t.created_at) FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.created_at > ${since}
     AND (t.event_data->>'state' = 'still_on_it' OR (t.actor_type = 'user' AND t.actor_user_id = i.acknowledged_by_user_id))),
   (SELECT max(n.created_at) FROM sre_investigation_runs n WHERE n.incident_id = i.id AND n.created_by_user_id = i.acknowledged_by_user_id AND n.origin = 'manual'))`;
+export const lastActive = activeSince(sql`i.acknowledged_at`);
+const ASKED = sql`r.asked_at - interval '10 minutes'`;
 /** Something happened since run `r` asked. Whoever is asked did nothing for half an hour, so ten minutes only make up for clocks that differ. */
-export const answered = sql`(${lastActive} > r.asked_at - interval '10 minutes')`;
+export const answered = sql`(${activeSince(sql`greatest(i.acknowledged_at, ${ASKED})`)} > ${ASKED})`;
+/** Until when run `r` waits for an answer: the whole first step after its question went out, by email or phone. One that nobody can deliver does not hold up paging. */
+export const answerBy = sql`(coalesce((SELECT max(q.sent_at) FROM on_call_deliveries q WHERE q.run_id = r.id AND q.kind = 'test' AND q.created_at >= r.asked_at), r.asked_at + interval '3 minutes')
+  + make_interval(mins => (r.steps->0->>'waitMinutes')::int))`;
 
 /** "Still working on this?" is a test message that has a run: a kind of its own would mean replacing a constraint. */
 export const isQuestion = (message: Pick<typeof onCallDeliveries.$inferSelect, "kind" | "runId">) => message.kind === "test" && message.runId !== null;
-export const questionOpen = (runId: SQL) => runWhere(runId, sql`r.asked_at IS NOT NULL AND ${samePeriod} AND i.acknowledged_at IS NOT NULL AND ${pagingOn} AND NOT ${answered}`);
+export const questionOpen = (runId: SQL) => runWhere(runId, sql`r.asked_at IS NOT NULL AND ${samePeriod} AND i.acknowledged_at IS NOT NULL AND i.renotify_stopped_at IS NULL AND ${pagingOn} AND NOT ${answered}`);
 /** Whether a message about a run is still to be sent, or to stay on a phone. */
 export const messageNeeded = (kind: SQL | AnyColumn, runId: SQL, page = runOpen) => sql`(CASE WHEN ${kind} = 'test' THEN ${questionOpen(runId)} ELSE ${page(runId)} END)`;
 

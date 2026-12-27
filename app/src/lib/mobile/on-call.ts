@@ -1,5 +1,5 @@
 /** On-call as the app shows it: one person, over all their projects. */
-import { and, desc, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, ne, or, sql } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules, organization, projects, sreIncidents } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -45,7 +45,9 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
       .innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
       .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
       .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
-      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), messageNeeded(onCallDeliveries.kind, sql`${onCallRuns.id}`)))
+      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), messageNeeded(onCallDeliveries.kind, sql`${onCallRuns.id}`),
+        // Only who has it now: someone before them may have been asked about it too.
+        or(ne(onCallDeliveries.kind, "test"), eq(onCallDeliveries.userId, sreIncidents.acknowledgedByUserId))))
       .orderBy(desc(sreIncidents.createdAt))
       .limit(50),
   ]);

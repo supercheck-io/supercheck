@@ -214,14 +214,14 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
     sql`x.ring_at IS NOT NULL`)}`).returning();
   if (!done.length) return [];
   const roots = await tx.execute<{ id: string; root: string }>(sql`SELECT DISTINCT ON (root) id, root FROM (
-    SELECT d.id, d.run_id, d.created_at, coalesce(o.run_id, CASE WHEN d.kind = 'page' AND d.position IS NULL THEN d.id ELSE d.run_id END) AS root
+    SELECT d.id, d.run_id, d.created_at, CASE WHEN d.kind = 'test' THEN coalesce(o.id, d.id) ELSE coalesce(o.run_id, CASE WHEN d.kind = 'page' AND d.position IS NULL THEN d.id ELSE d.run_id END) END AS root
     FROM on_call_deliveries d LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
     WHERE d.id = ANY(${uuids(done.map((page) => page.id))})) page
-    ORDER BY root, run_id = root DESC, created_at DESC`);
+    ORDER BY root, root IN (id, run_id) DESC, created_at DESC`);
   return roots.map(({ id, root }) => ({ page: done.find((page) => page.id === id)!, root }));
 }
 
-export type OpenPage = { id: string; incidentId: string; number: number; title: string; severity: Severity; projectName: string; /** Its step still lasts. */ rings: boolean; /** Set when it sounded and still may speak for others: how severe it was. */ soundedAs: Severity | null; /** The alarm sounds for it now or will in a moment: a quiet message would cut it off. */ alarm: boolean | null };
+export type OpenPage = { id: string; runId: string; incidentId: string; number: number; title: string; severity: Severity; projectName: string; /** Its step still lasts. */ rings: boolean; /** Set when it sounded and still may speak for others: how severe it was. */ soundedAs: Severity | null; /** The alarm sounds for it now or will in a moment: a quiet message would cut it off. */ alarm: boolean | null };
 
 /** The one rule: a page is quiet only while another one of its group, at least as severe, sounded for this person and still does. `open` are the pages that need them at this moment. */
 export const mayJoin = (batch: Batch, open: OpenPage[]) => Boolean(batch.joined) && open.some(({ soundedAs }) => soundedAs !== null
@@ -230,7 +230,7 @@ export const mayJoin = (batch: Batch, open: OpenPage[]) => Boolean(batch.joined)
 /** What a message shows: the claimed pages and those of their group that still need this person, most severe first. */
 export function openPages(page: Person, root: string | undefined, claimed: Delivery[] = []): Promise<OpenPage[]> {
   return db.execute<OpenPage>(sql`WITH ${grouped(page, page.method)}
-    SELECT d.id, i.id AS "incidentId", i.incident_number AS number, i.title, i.severity, p.name AS "projectName", ${stepStillRuns} AS rings,
+    SELECT d.id, d.run_id AS "runId", i.id AS "incidentId", i.incident_number AS number, i.title, i.severity, p.name AS "projectName", ${stepStillRuns} AS rings,
       CASE WHEN ${sounding(page.method)} THEN ${soundedAs} END AS "soundedAs",
       (${stepWaits} AND d.ring_at < 'infinity' AND (d.ring_at <= now() + interval '5 seconds' OR ${alarmEnds(sql`d.ring_at`)} > now())) AS alarm
     FROM mine m JOIN on_call_deliveries d ON d.id = m.id JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN projects p ON p.id = d.project_id

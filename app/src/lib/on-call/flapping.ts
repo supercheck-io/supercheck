@@ -40,7 +40,7 @@ export type LastRun = {
 export async function lastRun(tx: Executor, runId: string): Promise<LastRun | undefined> {
   const [last] = await tx.execute<LastRun & { stepSent: boolean }>(sql`
     SELECT p.acknowledged_by_user_id AS "acknowledgedBy", p.position - p.first_position AS position, p.next_step_at::text AS "nextStepAt", p.next_step_at > now() AS waiting,
-      (p.incident_id = r.incident_id AND p.status IN ('paging', 'resolved') AND p.acknowledged_by_user_id IS NULL AND p.steps = r.steps AND p.repeat_count = r.repeat_count
+      (p.incident_id = r.incident_id AND p.status IN ('paging', 'resolved') AND p.acknowledged_by_user_id IS NULL AND p.position > p.first_position AND p.steps = r.steps AND p.repeat_count = r.repeat_count
         AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = p.id AND d.kind = 'fallback' AND d.position = p.position)
         AND coalesce(p.ended_at, now()) > r.opened_at - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000})
         AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = r.id)) AS "goOn",

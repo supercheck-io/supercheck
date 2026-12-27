@@ -32,6 +32,14 @@ it("acknowledges in the incident's own project, once per notification", async ()
   expect(notify).not.toHaveBeenCalled();
 });
 
+it("answers only for the outage the notification was about", async () => {
+  const runId = "01a2a384-0000-7000-8000-000000000001";
+  await tap("run", { ...incident, runId });
+  expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge?runId=${runId}`, { method: "POST", projectId: incident.projectId });
+  await tap("bad run", { ...incident, runId: "../x" });
+  expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge`, { method: "POST", projectId: incident.projectId });
+});
+
 it("acknowledges again when the incident came back under the same identifier", async () => {
   await tap("again", incident, "acknowledge", 1);
   await tap("again", incident, "acknowledge", 2);

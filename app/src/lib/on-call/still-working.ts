@@ -14,7 +14,7 @@ import { db } from "@/utils/db";
 import { unstableText } from "./flapping";
 import { pagingHeld } from "./held";
 import { messagesTo, pageablePerson } from "./people";
-import { answered, lastActive, openedAt, pagingOn } from "./still-needed";
+import { answerBy, answered, lastActive, openedAt, pagingOn } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -61,15 +61,16 @@ async function look(tx: Tx, run: Run, together = false): Promise<string | undefi
   if (!incident) return;
   const every = sql`make_interval(mins => r.ask_again_minutes)`;
   const [state] = await tx.execute<State>(sql`
-    SELECT (i.status = 'resolved' OR ${openedAt} <> r.opened_at OR r.ask_again_minutes IS NULL) AS over,
-      -- Lowered to a severity that does not page here: paging stays off, as for any other incident.
-      (NOT ${pagingOn} OR (i.renotify_stopped_at IS NOT NULL AND NOT i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities)))) AS off,
+    SELECT (i.status = 'resolved' OR ${openedAt} <> r.opened_at OR r.ask_again_minutes IS NULL
+        -- Someone lowered the severity: that ends paging until it opens again.
+        OR i.renotify_stopped_at IS NOT NULL) AS over,
+      NOT ${pagingOn} AS off,
       i.acknowledged_at IS NOT NULL AS acknowledged, coalesce(${answered}, false) AS answered,
       coalesce(${lastActive} + ${every} <= now() + ${together ? TOGETHER : sql`interval '0'`}, false) AS due, (coalesce(${lastActive}, now()) + ${every})::text AS "nextAsk",
       coalesce((SELECT t.event_data->>'state' FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.created_at >= r.opened_at
         AND t.event_data->>'state' IN ('recovered', 'failure_returned') ORDER BY t.created_at DESC LIMIT 1) = 'recovered', false) AS recovered,
-      coalesce(r.asked_at + make_interval(mins => ${run.steps[0]!.waitMinutes}) <= now(), false) AS late
-    FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id LEFT JOIN notification_policies np ON np.project_id = r.project_id
+      coalesce(${answerBy} <= now(), false) AS late
+    FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
     WHERE r.id = ${run.id}::uuid`);
   // Without `asked`, a question that is still open is over, and the phone is told.
   const lookAgain = async (askAt: SQL | null, asked: SQL | null = null): Promise<undefined> => { await tx.update(onCallRuns).set({ askAt, askedAt: asked }).where(eq(onCallRuns.id, run.id)); };
@@ -97,9 +98,9 @@ async function stillFails(tx: Tx, incidentId: string) {
 
 async function pageAgain(tx: Tx, run: Run, incident: { acknowledgedBy: string | null; assignee: string | null }, reason: "no_answer" | "cannot_be_paged") {
   // Whoever acknowledged became the assignee: left there, the incident would still look taken, also by the next person.
-  await tx.update(sreIncidents).set({ acknowledgedAt: null, acknowledgedByUserId: null, renotifyStoppedAt: null, updatedAt: new Date(), ...(incident.assignee === incident.acknowledgedBy ? { assigneeUserId: null } : {}) }).where(eq(sreIncidents.id, run.incidentId));
-  // Nothing of the earlier round may go out now, or replace the new page on a phone.
-  await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END`, ringAt: null }).where(and(eq(onCallDeliveries.runId, run.id), sql`(${onCallDeliveries.status} = 'pending' OR ${onCallDeliveries.ringAt} IS NOT NULL)`));
+  await tx.update(sreIncidents).set({ acknowledgedAt: null, acknowledgedByUserId: null, updatedAt: new Date(), ...(incident.assignee === incident.acknowledgedBy ? { assigneeUserId: null } : {}) }).where(eq(sreIncidents.id, run.incidentId));
+  // Nothing of the earlier round may go out now, or replace the new page on a phone. A question has a notification of its own, which is cleared.
+  await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END`, ringAt: sql`CASE WHEN kind = 'test' THEN ring_at END` }).where(and(eq(onCallDeliveries.runId, run.id), sql`(${onCallDeliveries.status} = 'pending' OR ${onCallDeliveries.ringAt} IS NOT NULL)`));
   // A gap, so no earlier page counts as one of the step that runs. A multiple of the steps, so it begins with the first.
   const firstPosition = run.steps.length * (Math.floor(run.position / run.steps.length) + 2);
   await tx.update(onCallRuns).set({

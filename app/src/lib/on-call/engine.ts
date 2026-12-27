@@ -464,9 +464,7 @@ async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeo
     const [run] = delivery.runId ? await tx.select().from(onCallRuns).where(eq(onCallRuns.id, delivery.runId)).for("update") : [];
     if (outcome === "sent") {
       // Passed on while it was being sent: that phone did ring, so it is told later who has it.
-      await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz`, joinedId }).where(and(ownClaim(delivery, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`,
-        // A question is only dropped when paging starts again: that alarm must not be replaced.
-        ne(onCallDeliveries.kind, "test")));
+      await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz`, joinedId }).where(and(ownClaim(delivery, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`));
       const saved = await tx.update(onCallDeliveries).set({
         status: "sent", sentAt: sql`now()`, joinedId,
         // The admins' phones ring once, and an update does not. Those too are told later who has it.

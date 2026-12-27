@@ -109,7 +109,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   // Meanwhile it had to ring: this would cut the alarm off.
   if (update && incident.position > 0) return "cancelled";
   if (person && delivery.method === "push") {
-    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, incidentId: incident.id }], { tag: update ? delivery.id : runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, runId, incidentId: incident.id }], { tag: update ? delivery.id : runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
   }
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
@@ -156,7 +156,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
 /** "Still working on this?", for every incident of the batch that still has no answer. Its links only open the incident: mail scanners follow links. */
 async function ask(delivery: Delivery, person: { id: string; email: string }, batch: Batch): Promise<SendOutcome> {
   const rows = await db.select({
-    id: onCallDeliveries.id, incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, projectName: projects.name, steps: onCallRuns.steps, askedAt: onCallRuns.askedAt,
+    id: onCallDeliveries.id, runId: onCallRuns.id, incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, projectName: projects.name, steps: onCallRuns.steps,
   }).from(onCallDeliveries).innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId)).innerJoin(projects, eq(projects.id, sreIncidents.projectId))
     .where(and(inArray(onCallDeliveries.id, batch.pages.map((page) => page.id)), eq(sreIncidents.projectId, delivery.projectId), questionOpen(sql`${onCallDeliveries.runId}`)))
     .orderBy(sreIncidents.severity, sreIncidents.incidentNumber);
@@ -166,9 +166,7 @@ async function ask(delivery: Delivery, person: { id: string; email: string }, ba
   const wait = Math.min(...rows.map((row) => row.steps[0]!.waitMinutes));
   const within = `within ${wait} ${wait === 1 ? "minute" : "minutes"}`;
   if (delivery.method === "push") {
-    // Not later than the page that follows: it would replace that alarm.
-    const ttl = Math.max(Math.round((first.askedAt!.getTime() + wait * 60_000 - Date.now()) / 1000), 1);
-    return (await pagePhones(delivery, await phonesOf(delivery, person.id), rows, { tag: batch.pages[0]!.runId!, question: { within, ttl } })) ? "sent" : "failed";
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), rows, { tag: batch.pages[0]!.id, question: { within, ttl: wait * 60 } })) ? "sent" : "failed";
   }
   const one = rows.length === 1;
   return email(person.email, await renderOnCallNoticeEmail({
@@ -196,7 +194,7 @@ async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, 
   // It may have had to ring meanwhile, and nothing quiet follows an alarm.
   if (isUpdate(to) && !(await db.select({ id: onCallDeliveries.id }).from(onCallDeliveries).where(ownClaim(to))).length) return false;
   const now = new Date();
-  const group = { count: new Set(pages.map((page) => page.incidentId)).size, tag, quiet, question: Boolean(question) };
+  const group = { runId: pages[0]!.runId, count: new Set(pages.map((page) => page.incidentId)).size, tag, quiet, question: Boolean(question) };
   // The admins' phones ring once, so theirs may arrive later. A quiet one wakes nobody.
   return sendToPhones(phones, (phone) => ({ ...buildPushMessage(phone, about(pages[0]!), now, group), ...(question ? { ttl: question.ttl } : ask || quiet ? {} : { ttl: RING_TTL_SECONDS }) }), { alertIds });
 }
@@ -247,6 +245,7 @@ export async function sendHandled(page: Delivery, root: string): Promise<void> {
     .limit(1);
   if (!incident) return;
   const outcome = incident.status === "resolved" ? { text: "Resolved", hidden: "It is resolved" }
+    : !incident.acknowledgedAt && isQuestion(page) ? { text: "Paging starts again", hidden: "Paging starts again" }
     : !incident.acknowledgedAt ? { text: "You are no longer needed for this", hidden: "You are no longer needed" }
     : incident.byId === page.userId ? { text: "You have it", hidden: "You have it" }
     : { text: `${incident.by ?? "Someone"} has it`, hidden: "Someone has it" };

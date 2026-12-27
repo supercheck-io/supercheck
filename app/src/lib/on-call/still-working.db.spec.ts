@@ -47,10 +47,13 @@ jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 import type { PushMessage } from "@/lib/mobile/push-client";
 import { incidentPaging, pageLog, type OnCallActor } from "@/lib/on-call/manage";
 import { acknowledgeIncident, addIncidentUpdate, applySourceRecovery, findOpenIncidentForSource, noteFailureReturned, reopenRecentlyAutoResolved, resolveIncident } from "@/lib/sre/incident-lifecycle";
+import * as schema from "@/db/schema";
 import { getMobileOnCall } from "@/lib/mobile/on-call";
+import { editIncident } from "@/lib/sre/incident-edit";
 import { deliverIncidentPush } from "@/lib/mobile/push-deliver";
 
 import { onCallTick, passRun } from "./engine";
+import { askNext } from "./still-working";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncall_${randomUUID().replaceAll("-", "")}`;
@@ -76,7 +79,7 @@ beforeAll(async () => {
     timeout: 90_000,
   });
   client = postgres(url.toString(), { max: 10, onnotice: () => {} });
-  mockDatabase = drizzle(client);
+  mockDatabase = drizzle(client, { schema }) as never;
   await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
   await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
   for (const [name, id] of Object.entries(people)) {
@@ -301,7 +304,7 @@ describe("an acknowledged incident that stays open", () => {
     expect(mails().map((mail) => mail.to)).toEqual(["you@example.test"]);
     expect(mails()[0]!.html).toContain("It was acknowledged, but nobody answered");
     expect(rings().map((message) => [message.to, message.body.includes("nobody answered")])).toEqual([[phone, true]]);
-    expect(quiet()).toEqual([]);
+    expect(quiet().map((message) => message.body)).toEqual(["Paging starts again"]);
     await after(1);
     expect(rings()).toHaveLength(2);
     await after(4.2);
@@ -434,6 +437,7 @@ describe("an acknowledged incident that stays open", () => {
     });
     await has;
     await client`UPDATE on_call_runs SET asked_at = now() - interval '6 minutes', ask_at = now() - interval '1 minute'`;
+    await client`UPDATE on_call_deliveries SET sent_at = now() - interval '6 minutes'`;
     const tick = onCallTick();
     await new Promise((resolve) => setTimeout(resolve, 300));
     release();
@@ -446,6 +450,7 @@ describe("an acknowledged incident that stays open", () => {
     for (let i = 0; i < 8; i += 1) {
       const id = await asked();
       await client`UPDATE on_call_runs SET asked_at = asked_at - interval '6 minutes' WHERE incident_id = ${id}`;
+      await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '6 minutes'`;
       clear();
       const [answer] = await Promise.all([acknowledgeIncident(actor(people.you) as never, id), onCallTick()]);
       expect(answer).toMatchObject({ ok: true });
@@ -487,6 +492,10 @@ describe("an acknowledged incident that stays open", () => {
     // The app died while it sent: the claim is all that is left.
     await client`UPDATE on_call_deliveries SET retry_at = now() + interval '150 seconds' WHERE status = 'pending'`;
     mockMail.mockReset().mockResolvedValue({ success: true });
+    await after(5.1);
+    // It never went out, so it goes out now, with the whole wait.
+    expect(mails().map((mail) => mail.subject)).toEqual([expect.stringContaining("Still working")]);
+    clear();
     await after(5.1);
     expect(mails().map((mail) => mail.subject)).toEqual([expect.not.stringContaining("Still working")]);
     expect(await taken(id)).toBe(false);
@@ -585,11 +594,146 @@ describe("an acknowledged incident that stays open", () => {
     await client`UPDATE sre_incidents SET severity = 'sev4', renotify_stopped_at = now()`;
     await after(15);
     expect(mails()).toEqual([]);
-    await client`UPDATE sre_incidents SET severity = 'sev1'`;
-    await after(10);
-    expect(mails()).toHaveLength(1);
+  });
+
+  it.each(["before the question", "while it waits for an answer"])("never pages again once a person lowered the severity %s, also to one that pages", async (when) => {
+    await policy([user(people.you)]);
+    const id = await (await check()).fail();
+    await onCallTick();
+    await acknowledge(id);
+    if (when !== "before the question") await after(60);
+    clear();
+    expect(await editIncident(actor(people.you) as never, { id, severity: "sev2" })).toMatchObject({ success: true });
+    // An hour later the change itself is no longer a sign of life.
+    for (let i = 0; i < 40; i += 1) await after(5);
+    expect([mails(), await taken(id)]).toEqual([[], true]);
+    expect((await client`SELECT renotify_stopped_at FROM sre_incidents WHERE id = ${id}`)[0]!.renotify_stopped_at).not.toBeNull();
+    const shown = await incidentPaging(reader, id);
+    expect(shown.ok && shown.paging).not.toHaveProperty("question");
+  });
+
+  it("gives the whole wait after a question that went out late", async () => {
+    await policy([user(people.you, 1)]);
+    const id = await (await check()).fail();
+    await onCallTick();
+    await acknowledge(id);
+    mockMail.mockRejectedValue(new Error("away"));
+    await after(60);
+    await after(0.8);
+    expect(await taken(id)).toBe(true);
+    mockMail.mockReset().mockResolvedValue({ success: true });
+    await after(1);
+    expect(mails().map((mail) => mail.subject)).toEqual([expect.stringContaining("Still working on")]);
+    const shown = await incidentPaging(reader, id);
+    expect(shown.ok && Math.round((shown.paging!.next!.at.getTime() - Date.now()) / 1000)).toBeGreaterThan(55);
+    await after(0.9);
+    expect(await taken(id)).toBe(true);
+    await after(0.2);
+    expect(await taken(id)).toBe(false);
+  });
+
+  it("starts again when the question can never be delivered", async () => {
+    await policy([user(people.you, 1)]);
+    const id = await (await check()).fail();
+    await onCallTick();
+    await acknowledge(id);
+    mockMail.mockRejectedValue(new Error("away"));
+    for (let i = 0; i < 4; i += 1) await after(i ? 1 : 60);
+    expect(await taken(id)).toBe(true);
+    await after(1.1);
+    expect(await taken(id)).toBe(false);
+  });
+
+  it("keeps a question apart from the alarm that follows, and clears it when paging starts again", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const [first, second] = [await (await check("Checkout")).fail(), await (await check("Search")).fail()];
+    await onCallTick();
+    await acknowledge(first);
+    await acknowledge(second);
+    await onCallTick();
+    clear();
+    await after(60);
+    const question = rings()[0]!.tag;
+    expect(question).not.toBe(`incident-${(await run(first))!.id}`);
+    await acknowledgeIncident(actor(people.you) as never, second);
+    clear();
     await after(5.1);
-    expect(mails()).toHaveLength(2);
+    expect([await taken(first), await taken(second)]).toEqual([false, true]);
+    expect(rings()).toHaveLength(1);
+    expect(quiet().map((message) => [message.tag, message.body])).toEqual([[question, "Paging starts again"]]);
+    expect(rings()[0]!.tag).not.toBe(question);
+  });
+
+  it("never takes an old answer for a new outage", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    const page = rings()[0]!;
+    await acknowledge(id);
+    await onCallTick();
+    clear();
+    await after(60);
+    const question = rings()[0]!;
+    expect([page.data.runId, question.data.runId]).toEqual([(await run(id))!.id, (await run(id))!.id]);
+    await client`UPDATE sre_incidents SET acknowledged_at = NULL, acknowledged_by_user_id = NULL, reopened_at = now() WHERE id = ${id}`;
+    await onCallTick();
+    expect(await acknowledgeIncident(actor(people.you) as never, id, question.data.runId)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await taken(id)).toBe(false);
+  });
+
+  it("lists the question only for the person who is asked now", async () => {
+    await policy([user(people.you), user(people.sam)]);
+    const id = await asked();
+    await after(5.1);
+    await acknowledge(id, people.sam);
+    await onCallTick();
+    await after(60);
+    expect((await getMobileOnCall(people.sam)).waiting.map((row) => [row.id, row.asked])).toEqual([[id, true]]);
+    expect((await getMobileOnCall(people.you)).waiting).toEqual([]);
+  });
+
+  it("begins with the first step when the check passes and fails again before a restart took one", async () => {
+    await policy([user(people.you), user(people.sam)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await acknowledge(id);
+    await after(60);
+    await client`UPDATE on_call_runs SET ask_at = now() WHERE incident_id = ${id}`;
+    await shift(5.1);
+    // Held between the restart and its first step.
+    const paused = (await askNext([])) && (await client`UPDATE monitors SET status = 'paused'`);
+    expect(paused).toBeTruthy();
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "paging" });
+    expect((await run(id))!.position).toBe((await run(id))!.first_position);
+    await client`UPDATE monitors SET status = 'down'`;
+    expect(await web.recover()).toMatchObject({ resolved: [{ id }] });
+    await onCallTick();
+    clear();
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect(mails().map((mail) => mail.to)).toEqual(["you@example.test"]);
+  });
+
+  it("tells the admins when the last wait after a restart ends while the check passes", async () => {
+    await policy([user(people.you)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await acknowledge(id);
+    await after(60);
+    await after(5.1);
+    expect(await web.recover()).toMatchObject({ resolved: [{ id }] });
+    await onCallTick();
+    clear();
+    await shift(5.1);
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect(mails().map((mail) => mail.to).sort()).toEqual(["priya@example.test", "you@example.test"]);
   });
 
   it("goes on where it was when the check passes and fails again after a restart", async () => {
