@@ -1,6 +1,7 @@
 /** What an organization's plan says about on-call. Self-hosted installs have no limits. */
-import { sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, eq, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
+import { organization } from "@/db/schema";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { db } from "@/utils/db";
@@ -39,6 +40,16 @@ export const organizationHasOnCall = (organizationId: AnyColumn | string) => sql
 
 export async function hasOnCall(organizationId: string, executor: Pick<typeof db, "execute"> = db): Promise<boolean> {
   const rows = await executor.execute(sql`SELECT 1 WHERE ${organizationHasOnCall(organizationId)}`);
+  return rows.length > 0;
+}
+
+/** The organization has an escalation policy in a project that is not deleted. For the `where` of a query on `organization`. */
+export const usesOnCall = sql`EXISTS (SELECT 1 FROM escalation_policies ep JOIN projects p ON p.id = ep.project_id AND p.status <> 'deleted' WHERE ep.organization_id = ${organization.id})`;
+
+/** Whether paging that works today would stop with the running trial. */
+export async function trialEndStopsPaging(organizationId: string): Promise<boolean> {
+  const rows = await db.select({ id: organization.id }).from(organization)
+    .where(and(eq(organization.id, organizationId), usesOnCall, organizationHasOnCall(organization.id)));
   return rows.length > 0;
 }
 

@@ -105,6 +105,20 @@ describe('deploy requirements and status pages', () => {
   const schedule = { name: 'Primary', timezone: 'UTC', rotation: 'daily', handoffTime: '09:00', memberIds: [T1] }
   const policy = { name: 'Production', steps: [{ targetType: 'schedule', targetId: 'Primary', waitMinutes: 5 }, { targetType: 'user', targetId: T1, waitMinutes: 10 }] }
 
+  it.each([true, false, undefined])('sends callUnanswered only when the config has it (%s)', async (callUnanswered) => {
+    const definition = { ...policy, steps: [policy.steps[1]], ...(callUnanswered === undefined ? {} : { callUnanswered }) }
+    local = [
+      { type: 'escalationPolicy', name: 'New', definition: { ...definition, name: 'New' } },
+      { id: T1, type: 'escalationPolicy', name: 'Production', definition: { id: T1, ...definition, repeatCount: 2 } },
+    ]
+    remote = [{ id: T1, type: 'escalationPolicy', name: 'Production', raw: { id: T1, ...policy, steps: [policy.steps[1]], repeatCount: 1, callUnanswered: true } }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    const writes = calls.filter((call) => call.method !== 'GET')
+    expect(writes.map((call) => call.method)).toEqual(['POST', 'PATCH'])
+    for (const { body } of writes) expect((body as Record<string, unknown>).callUnanswered).toBe(callUnanswered)
+    if (callUnanswered === undefined) for (const { body } of writes) expect(body).not.toHaveProperty('callUnanswered')
+  })
+
   it('creates a schedule before the escalation policy that names it', async () => {
     local = [{ type: 'escalationPolicy', name: 'Production', definition: policy }, { type: 'onCallSchedule', name: 'Primary', definition: schedule }]
     await deployCommand.parseAsync(['node', 'deploy', '--force'])

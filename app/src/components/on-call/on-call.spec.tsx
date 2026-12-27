@@ -1207,9 +1207,9 @@ describe("PagingOffNotice", () => {
   it("says nobody is paged, and links only the owner to the plans", () => {
     const { rerender } = render(<PagingOffNotice isOwner />);
     expect(screen.getByRole("status")).toHaveTextContent("Paging is off.");
-    expect(screen.getByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
+    expect(screen.getByRole("link", { name: "Choose Plus or Pro" })).toHaveAttribute("href", "/subscribe");
     rerender(<PagingOffNotice isOwner={false} />);
     expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Ask an organization owner to choose a plan.");
+    expect(screen.getByRole("status")).toHaveTextContent("Ask an organization owner to choose Plus or Pro.");
   });
 });

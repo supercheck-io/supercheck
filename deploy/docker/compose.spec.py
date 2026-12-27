@@ -170,6 +170,23 @@ class ComposeTests(unittest.TestCase):
                     self.assertEqual(service.get('logging'), {
                         'driver': 'json-file', 'options': {'max-size': '10m', 'max-file': '5'}})
 
+    def test_only_the_app_receives_the_phone_call_settings(self):
+        names = ('TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER')
+        for file in ('docker-compose.yml', 'docker-compose-local.yml',
+                     'docker-compose-external.yml', 'docker-compose-secure.yml'):
+            for value in ('', 'placeholder'):
+                with self.subTest(file=file, value=value):
+                    env = {key: value_ for key, value_ in os.environ.items() if key != 'COMPOSE_PROFILES'}
+                    env.update({name: value for name in names})
+                    result = subprocess.run(
+                        ['docker', 'compose', '--env-file', '/dev/null', '-f', file,
+                         'config', '--format', 'json'],
+                        cwd=DEPLOY, env=env, text=True, capture_output=True, check=True, timeout=30)
+                    for service, config in json.loads(result.stdout)['services'].items():
+                        environment = config.get('environment', {})
+                        for name in names:
+                            self.assertEqual(environment.get(name), value if service == 'app' else None, service)
+
     def test_bundled_app_and_rustfs_host_ports_can_move(self):
         env = {key: value for key, value in os.environ.items()
                if key not in ('APP_HOST_PORT', 'RUSTFS_HOST_PORT', 'APP_DOMAIN',
