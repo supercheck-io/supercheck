@@ -49,6 +49,7 @@ import { incidentPaging, pageLog, type OnCallActor } from "@/lib/on-call/manage"
 import { acknowledgeIncident, addIncidentUpdate, applySourceRecovery, findOpenIncidentForSource, noteFailureReturned, reopenRecentlyAutoResolved, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import * as schema from "@/db/schema";
 import { getMobileOnCall } from "@/lib/mobile/on-call";
+import { encryptJson } from "@/lib/security/secret-crypto";
 import { editIncident } from "@/lib/sre/incident-edit";
 import { deliverIncidentPush } from "@/lib/mobile/push-deliver";
 
@@ -159,7 +160,7 @@ const resolve = async (id: string, by = people.you) => { expect(await resolveInc
 async function shift(minutes: number) {
   for (const [table, columns] of Object.entries({
     sre_incidents: ["created_at", "reopened_at", "resolved_at", "acknowledged_at", "last_alert_at", "mitigated_at"], sre_incident_timeline_events: ["created_at"], sre_alert_events: ["fired_at", "resolved_at"],
-    on_call_runs: ["opened_at", "created_at", "ended_at", "next_step_at", "ask_at", "asked_at", "restarted_at"], sre_investigation_runs: ["created_at"], on_call_deliveries: ["created_at", "sent_at", "retry_at", "ring_at"],
+    on_call_runs: ["opened_at", "created_at", "ended_at", "next_step_at", "ask_at", "asked_at", "restarted_at"], sre_investigation_runs: ["created_at"], on_call_deliveries: ["created_at", "sent_at", "retry_at", "ring_at"], on_call_calls: ["started_at", "ended_at"],
   })) await client.unsafe(`UPDATE ${table} SET ${columns.map((column) => `${column} = ${column} - interval '${minutes * 60} seconds'`).join(", ")}`);
   await client.unsafe(`UPDATE sre_incident_timeline_events SET event_data = jsonb_set(event_data, '{recoveredAt}', to_jsonb((event_data->>'recoveredAt')::timestamptz - interval '${minutes * 60} seconds')) WHERE event_data ? 'recoveredAt'`);
 }
@@ -888,5 +889,78 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
     await web.fail();
     await onCallTick();
     expect([mails(), await taken(id)]).toEqual([[], true]);
+  });
+});
+
+describe("calls, a check that fails again and again, and the question, on one incident", () => {
+  const env = { ...process.env };
+  const realFetch = global.fetch;
+  const NUMBER = { you: "+4915112345678", sam: "+4915187654321" };
+  let dialled: string[] = [];
+  beforeEach(async () => {
+    dialled = [];
+    Object.assign(process.env, { TWILIO_ACCOUNT_SID: "ACtest", TWILIO_AUTH_TOKEN: "test", TWILIO_FROM_NUMBER: "+15005550006", NEXT_PUBLIC_APP_URL: "https://app.example.test", SECRET_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef" });
+    global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+      dialled.push((init!.body as URLSearchParams).get("To")!);
+      return Response.json({ sid: `CA${randomUUID().replaceAll("-", "")}` }, { status: 201 });
+    }) as never;
+    await client`DELETE FROM on_call_phone_numbers`;
+    for (const name of ["you", "sam"] as const) await client`INSERT INTO on_call_phone_numbers (user_id, number, last_digits, verified_at) VALUES (${people[name]}, ${JSON.stringify(encryptJson(NUMBER[name]))}::text::jsonb, '00', now())`;
+  });
+  afterEach(async () => {
+    process.env = { ...env };
+    global.fetch = realFetch;
+    await client`DELETE FROM on_call_phone_numbers`;
+  });
+
+  it("rings, mails and calls each person exactly as often as the rules say, and loses no page", async () => {
+    const phones = { [(await addPhone(people.you))!]: "you", [(await addPhone(people.sam))!]: "sam" };
+    await policy([user(people.you), user(people.sam)]);
+    await client`UPDATE escalation_policies SET call_unanswered = true`;
+    /** What each of these minutes brought, after what happened just before the first. */
+    const minutes = async (count: number, first = 1) => {
+      const log: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        clear();
+        dialled = [];
+        await after(i ? 1 : first);
+        log.push([
+          ...rings().map((message) => `${message.body.includes("Still working") ? "ask" : "ring"} ${phones[message.to as string]}`),
+          ...mails().map((mail) => `mail ${mail.to.split("@")[0]}`), ...dialled.map((to) => `call ${to === NUMBER.you ? "you" : "sam"}`),
+        ].sort().join(", "));
+      }
+      return log;
+    };
+    const web = await check();
+
+    // Down. The call comes after two minutes, and the phone rings once a minute.
+    const id = await web.fail();
+    expect(await minutes(4, 0)).toEqual(["mail you, ring you", "ring you", "call you, ring you", "ring you"]);
+    await acknowledge(id);
+
+    // It passes and fails for 24 minutes: whoever has it is left alone.
+    for (let i = 0; i < 6; i += 1) {
+      await web.recover();
+      expect(await minutes(2)).toEqual(["", ""]);
+      expect(await web.fail()).toBe(id);
+      expect(await minutes(2)).toEqual(["", ""]);
+    }
+
+    // Asked after an hour. A question is not a page, so nobody is called about it.
+    expect(await minutes(5, 36)).toEqual(["ask you, mail you", "", "", "", ""]);
+
+    // No answer: every step again, each with its own call.
+    expect(await minutes(9)).toEqual(["mail you, ring you", "ring you", "call you, ring you", "ring you", "ring you", "mail sam, ring sam", "ring sam", "call sam, ring sam", "ring sam"]);
+    await acknowledge(id, people.sam);
+    await web.recover();
+    expect(await minutes(4)).toEqual(["", "", "", ""]);
+
+    // It passed for longer than half an hour, so the next failure is a new outage, for whoever is on call.
+    expect(await minutes(1, 31)).toEqual([""]);
+    expect(await web.fail()).toBe(id);
+    expect(await minutes(11, 0)).toEqual(["mail you, ring you", "ring you", "call you, ring you", "ring you", "ring you", "mail sam, ring sam", "ring sam", "call sam, ring sam", "ring sam", "ring sam", "mail priya"]);
+    // Nobody is left to page, and nobody is told twice.
+    expect(await minutes(5)).toEqual(["", "", "", "", ""]);
+    expect((await run(id))!.status).toBe("exhausted");
   });
 });
