@@ -390,6 +390,44 @@ describe("calling someone who does not answer", () => {
     expect(dialled.map((call) => call.to).sort()).toEqual([NUMBER.you, NUMBER.sam].sort());
   });
 
+  it("calls for other organizations while one is locked, and for that one once it is free", async () => {
+    const [otherOrg, otherProject] = [randomUUID(), randomUUID()];
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${otherOrg}, 'Other', ${otherOrg}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${otherProject}, ${otherOrg}, 'Other', ${otherProject})`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${otherOrg}, ${people.outsider}, 'org_admin', now())`;
+    await phone("you");
+    await phone("outsider");
+    const id = await policy([step(people.you)]);
+    await incident();
+    const [otherPolicy, otherIncident] = [randomUUID(), randomUUID()];
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count, call_unanswered) SELECT ${otherPolicy}, ${otherOrg}, ${otherProject}, 'o', ${JSON.stringify([step(people.outsider)])}::text::jsonb, 0, true FROM escalation_policies WHERE id = ${id}`;
+    await client`INSERT INTO notification_policies (id, organization_id, project_id, escalation_policy_id, escalation_policy_since) VALUES (${randomUUID()}, ${otherOrg}, ${otherProject}, ${otherPolicy}, now() - interval '1 hour')`;
+    await client`INSERT INTO sre_incidents (id, incident_number, organization_id, project_id, title, severity, status, created_at) VALUES (${otherIncident}, 1, ${otherOrg}, ${otherProject}, 'Other', 'sev1', 'triggered', now() - interval '1 second')`;
+    await onCallTick();
+    /** Runs ticks while the first organization is locked, as its deletion does. */
+    const whileLocked = (work: () => Promise<unknown>) => client.begin(async (tx) => {
+      await tx`SELECT 1 FROM organization WHERE id = ${org} FOR UPDATE`;
+      expect(await Promise.race([work().then(() => "done"), new Promise((resolve) => setTimeout(resolve, 5_000, "waited for the lock"))])).toBe("done");
+    });
+    try {
+      await pass(125);
+      await whileLocked(onCallTick);
+      expect(dialled.map((call) => call.to)).toEqual([NUMBER.outsider]);
+
+      // Free for the moment it is written, and locked again before it is dialled.
+      await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, position, user_id, method, joined_id) SELECT ${randomUUID()}, organization_id, project_id, 'page', run_id, position, user_id, 'call', id FROM on_call_deliveries WHERE user_id = ${people.you} AND method = 'email'`;
+      await whileLocked(async () => { for (let i = 0; i < 7; i += 1) await tickAfter(16); });
+      expect(dialled).toHaveLength(1);
+      expect((await calls()).filter((call) => call.user_id === people.you)).toMatchObject([{ status: "pending", call_result: null, attempts: 0 }]);
+
+      await tickAfter(16);
+      expect(dialled.map((call) => call.to)).toEqual([NUMBER.outsider, NUMBER.you]);
+    } finally {
+      await client`DELETE FROM projects WHERE id = ${otherProject}`;
+      await client`DELETE FROM organization WHERE id = ${otherOrg}`;
+    }
+  });
+
   it("dials once when two apps look at the same time", async () => {
     await phone("you");
     await policy([step(people.you)]);

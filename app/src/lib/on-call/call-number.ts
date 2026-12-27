@@ -65,7 +65,7 @@ export async function getCallNumber(userId: string): Promise<CallNumberView | nu
 const NO_PLAN = "Phone calls are not part of your organization's plan, or you cannot be on call there.";
 const REFUSED: Record<CallRefusal, [403 | 409 | 429, string]> = {
   plan: [403, NO_PLAN], limit: [409, "Your organization has used all its code and test calls for this month."],
-  often: [429, "Too many calls. Try again later."], busy: [409, "Another call to you is still going on."], not_needed: [409, "This call is not needed any more."],
+  often: [429, "Too many calls. Try again later."], busy: [409, "A call cannot be made right now. Try again in a moment."], not_needed: [409, "This call is not needed any more."],
 };
 
 /** Calls the person themselves, on the account of the first of their organizations that has a call left. */

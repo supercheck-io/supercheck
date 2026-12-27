@@ -37,7 +37,7 @@ export type CallRequest = {
   /** After the call was counted and before it starts. */
   before?: () => Promise<void>;
 };
-/** `limit`: the calls of the month are used up. `plan`: it has none. `often`: too many calls to one's own number. `busy`: another call to this person is still going on, or one that may not be made after all has the last of the month. */
+/** `limit`: the calls of the month are used up. `plan`: it has none. `often`: too many calls to one's own number. `busy`: try again soon. The organization is locked, another call to this person is still going on, or one that may not be made after all has the last of the month. */
 export type CallRefusal = "limit" | "plan" | "often" | "busy" | "not_needed";
 
 /** The calls of this month, pages apart from codes and tests, so those never use up the calls that wake someone. */
@@ -65,6 +65,8 @@ export async function placeCall(request: CallRequest): Promise<{ callId: string;
   const counted = await db.transaction(async (tx): Promise<{ id: string; startedAt: Date } | { refused: CallRefusal }> => {
     // One lock for all calls: two at once can pass no limit, and it is held for a few short reads only.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('on-call:calls', 0))`);
+    // Counting the call needs the organization. While that is locked, for example by an account deletion, waiting for it would hold up the calls of everyone.
+    if (!(await tx.execute(sql`SELECT 1 FROM organization WHERE id = ${organizationId}::uuid FOR KEY SHARE SKIP LOCKED`)).length) return { refused: "busy" };
     if (request.stillNeeded && !(await tx.execute(sql`SELECT 1 WHERE ${request.stillNeeded}`)).length) return { refused: "not_needed" };
     const max = await monthlyCallLimit(organizationId, tx);
     if (max === 0) return { refused: "plan" };

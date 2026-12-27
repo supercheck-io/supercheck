@@ -78,7 +78,8 @@ async function queueCalls() {
         SELECT DISTINCT ON (d.user_id, coalesce(o.run_id, d.run_id)) d.organization_id, d.project_id, d.run_id, d.position, d.schedule_id, d.user_id, coalesce(o.id, d.id) AS first
         ${unanswered()} AND i.id <> ALL(${`{${held.join(",")}}`}::uuid[])
         ORDER BY d.user_id, coalesce(o.run_id, d.run_id), i.severity, ${waitsSince(sql`d`)}, d.id) q
-      LIMIT ${MAX_PER_TICK}`);
+      -- One of a locked organization waits for a later tick, as in the engine: waiting for it here would hold up every call.
+      JOIN organization org ON org.id = q.organization_id LIMIT ${MAX_PER_TICK} FOR KEY SHARE OF org SKIP LOCKED`);
   });
 }
 
