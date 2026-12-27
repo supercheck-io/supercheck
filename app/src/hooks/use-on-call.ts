@@ -50,6 +50,8 @@ export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallS
 export const useOnCallSettings = () => useOnCallQuery<OnCallSettings>("/api/on-call/settings");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Array<Person & { inProject: boolean; emailOnly?: boolean }> }>("/api/on-call/people", { enabled, refetchInterval: false });
+/** `calls` is null where no phone calls are made. `noNumber`: people without a verified number. */
+export const useCallSetup = () => useOnCallQuery<{ calls: { included: boolean; noNumber: string[] } | null }>("/api/on-call/calls/setup", { refetchInterval: false });
 export const useIncidentPaging = (incidentId: string, options: { enabled: boolean; live: boolean }) =>
   useOnCallQuery<{ paging: Paging | null }>(`/api/sre/incidents/${incidentId}/paging`, { enabled: options.enabled, refetchInterval: options.live ? 10_000 : false });
 

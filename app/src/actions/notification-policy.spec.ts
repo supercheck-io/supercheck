@@ -80,8 +80,10 @@ it("loads the policy with this project's channels (paging presets marked) and me
     { id: "c1", name: "ops", type: "slack", config: { webhookUrl: "x" } },
     { id: "c2", name: "pd", type: "webhook", config: { url: "x", preset: "pagerduty" } },
   ] }));
-  select.mockReturnValue({ from: () => ({ where }) });
+  const covering = { innerJoin: () => ({ where: () => ({ limit: async () => [{ id: "pol-1", name: "Production" }] }) }) };
+  select.mockReturnValueOnce({ from: () => ({ where }) }).mockReturnValueOnce({ from: () => covering });
   const result = await getProjectNotificationPolicy(project);
+  expect(result.data?.onCallPolicy).toEqual({ id: "pol-1", name: "Production" });
   expect(result.data?.channels).toEqual([
     { id: "c1", name: "ops", type: "slack", paging: false },
     { id: "c2", name: "pd", type: "webhook", paging: true },

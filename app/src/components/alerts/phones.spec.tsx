@@ -1,14 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Phones, usePhones } from "./phones";
+import { Phones } from "./phones";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 import { toast } from "sonner";
 
 const phone = { id: "d1", name: "Pixel 11", platform: "android", appVersion: "1.0.0", pushEnabled: false, lastSeenAt: "2026-12-23T10:00:00Z", lastPushAt: null };
 const fetchMock = jest.fn();
-const Page = () => <Phones phones={usePhones()} />;
-const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>);
+const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Phones /></QueryClientProvider>);
 
 beforeEach(() => {
   let phones = [phone];
@@ -38,4 +37,18 @@ it("keeps the phone listed when the sign-out fails", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(toast.error).toHaveBeenCalled());
   expect(screen.getByText("Pixel 11")).toBeInTheDocument();
+});
+
+it("says how to add a phone when there is none", async () => {
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ devices: [] }) });
+  show();
+  expect(await screen.findByText(/Sign in to the Supercheck app on your phone/)).toBeInTheDocument();
+  expect(screen.queryByRole("listitem")).toBeNull();
+});
+
+it("says that the phones could not be loaded instead of that there are none", async () => {
+  fetchMock.mockResolvedValue({ ok: false, status: 500 });
+  show();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load your phones");
+  expect(screen.queryByText(/No phone is signed in/)).toBeNull();
 });

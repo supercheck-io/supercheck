@@ -7,6 +7,7 @@ import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 import { getSreServices } from "@/actions/sre-services";
 import { testPageText } from "@/components/on-call/format";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
@@ -15,9 +16,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useNotificationProviders } from "@/hooks/use-alerts";
-import { useOnCallPeople, useOnCallSave, useSchedules, type Person, type Policy } from "@/hooks/use-on-call";
+import { useCallSetup, useOnCallPeople, useOnCallSave, useSchedules, type Person, type Policy } from "@/hooks/use-on-call";
 import { useProjectContext } from "@/hooks/use-project-context";
+import { useSession } from "@/utils/auth-client";
+import { personName } from "@/components/on-call/format";
 import { isPagingWebhook } from "@/lib/sre/paging-webhook";
 
 const MAX_STEPS = 5;
@@ -35,6 +39,8 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const schedules = useSchedules();
   const people = useOnCallPeople();
   const channels = useNotificationProviders();
+  const calls = useCallSetup().data?.calls;
+  const currentUserId = useSession().data?.user?.id;
   const services = useQuery({ queryKey: ["sre-services", "picker", projectId], queryFn: () => getSreServices(), enabled: Boolean(projectId), staleTime: 60_000 });
   const { save, pending } = useOnCallSave();
 
@@ -42,6 +48,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const [name, setName] = useState(policy?.name ?? "");
   const [steps, setSteps] = useState<StepRow[]>(() => policy?.steps.map((step, key) => ({ key, target: `${step.targetType}:${step.targetId}`, wait: String(step.waitMinutes) })) ?? [{ key: 0, target: "", wait: "5" }]);
   const [repeatCount, setRepeatCount] = useState(String(policy?.repeatCount ?? 1));
+  const [callUnanswered, setCallUnanswered] = useState(policy?.callUnanswered ?? false);
   const [wholeProject, setWholeProject] = useState(policy?.wholeProject ?? policies.every((other) => !other.wholeProject));
   const [serviceIds, setServiceIds] = useState<string[]>(policy?.services.map((service) => service.id) ?? []);
   const update = (index: number, change: Partial<StepRow>) => setSteps((list) => list.map((step, i) => (i === index ? { ...step, ...change } : step)));
@@ -66,12 +73,18 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     ...other.services.filter((service) => serviceIds.includes(service.id)).map((service) => `“${other.name}” for ${service.name}`),
   ]);
 
+  const paged = new Map(steps.flatMap(({ target }) => {
+    const [type, id] = target.split(":");
+    return type === "user" ? (people.data?.people ?? []).filter((person) => person.id === id) : type === "schedule" ? (schedules.data?.schedules.filter((schedule) => schedule.id === id).flatMap((schedule) => [...schedule.members, ...schedule.covers.map((cover) => cover.person)]) ?? []) : [];
+  }).map((person) => [person.id, person]));
+  const notCalled = [...paged.values()].filter((person) => calls?.noNumber.includes(person.id)).map((person) => personName(person, currentUserId)!);
+
   const values = {
     name: name.trim(),
     steps: steps.map(({ target, wait }) => ({ targetType: target.split(":")[0], targetId: target.split(":")[1], waitMinutes: Number(wait) })),
-    repeatCount: Number(repeatCount), wholeProject, serviceIds,
+    repeatCount: Number(repeatCount), callUnanswered, wholeProject, serviceIds,
   };
-  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })), repeatCount: policy.repeatCount, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
+  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })), repeatCount: policy.repeatCount, callUnanswered: policy.callUnanswered, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
   const changed = JSON.stringify(values) !== JSON.stringify(saved);
   const [initial] = useState(() => JSON.stringify(values));
   const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This policy", onClose);
@@ -152,6 +165,23 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
               {steps.length >= MAX_STEPS && <span className="ml-2 text-xs text-muted-foreground">A policy has at most {MAX_STEPS} steps.</span>}
             </div>
 
+            {calls && (
+              <div className="space-y-2 rounded-md border p-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="ep-calls">Call people who don&apos;t answer</Label>
+                    <p id="ep-calls-hint" className="text-xs text-muted-foreground">
+                      {calls.included ? "For SEV1 and SEV2. Two minutes after a page, whoever has not acknowledged gets a phone call and can press 1 to acknowledge." : "Phone calls are not included in your plan. Upgrade to Pro to use them."}
+                    </p>
+                  </div>
+                  <Switch id="ep-calls" aria-describedby="ep-calls-hint" checked={callUnanswered} disabled={!calls.included && !callUnanswered} onCheckedChange={setCallUnanswered} />
+                </div>
+                {callUnanswered && calls.included && notCalled.length > 0 && (
+                  <Alert variant="warning"><AlertDescription>{`Not called, because they have no verified number: ${notCalled.join(", ")}. Each person adds their own under Notifications, My phones.`}</AlertDescription></Alert>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="ep-used">Used for</Label>
               <Popover>
@@ -174,7 +204,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
             {policy && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
-                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Pages everyone this policy would page right now, marked as a test. Phones ring like a real page."}</p>
+                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Pages everyone this policy would page right now, marked as a test. Phones ring like a real page." + (callUnanswered && calls?.included ? " People with a verified number are called too." : "")}</p>
                 <Button type="button" variant="outline" size="sm" disabled={pending || changed} onClick={() => void test()}><Send className="h-4 w-4" />Send test page</Button>
               </div>
             )}

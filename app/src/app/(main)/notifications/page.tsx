@@ -25,7 +25,8 @@ import { NotificationProviderForm } from "@/components/alerts/notification-provi
 import { Plus, BellRing, History, Smartphone, Users } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
-import { Phones, usePhones } from "@/components/alerts/phones";
+import { CallNumber } from "@/components/alerts/call-number";
+import { Phones } from "@/components/alerts/phones";
 import { InfoPopover } from "@/components/ui/info-popover";
 
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
@@ -68,10 +69,8 @@ function NotificationsPage() {
   const [deletingProvider, setDeletingProvider] =
     useState<NotificationProvider | null>(null);
   const searchParams = useSearchParams();
-  // Shown once the person has signed in to the mobile app.
-  const phones = usePhones();
   const requestedTab = searchParams.get("tab");
-  const tab = requestedTab === "history" || (requestedTab === "phones" && phones.length > 0) ? requestedTab : "channels";
+  const tab = requestedTab === "history" || requestedTab === "phones" ? requestedTab : "channels";
   const onTabChange = (next: string) => {
     const params = new URLSearchParams(searchParams.toString());
     if (next === "channels") params.delete("tab");
@@ -258,6 +257,7 @@ function NotificationsPage() {
                       items={[
                         { icon: BellRing, title: "Channels", description: "Where Supercheck sends alerts and incident updates." },
                         { icon: History, title: "Delivery history", description: "The alert notifications sent for your monitors and jobs." },
+                        { icon: Smartphone, title: "My phones", description: "Your own phones. Only you see them." },
                         { icon: Users, title: "Status page subscribers", description: "Managed on each status page." },
                       ]}
                     />
@@ -273,12 +273,10 @@ function NotificationsPage() {
                           <History className="h-4 w-4" />
                           Delivery history
                         </TabsTrigger>
-                        {phones.length > 0 && (
-                          <TabsTrigger value="phones" className="gap-2">
-                            <Smartphone className="h-4 w-4" />
-                            My phones
-                          </TabsTrigger>
-                        )}
+                        <TabsTrigger value="phones" className="gap-2">
+                          <Smartphone className="h-4 w-4" />
+                          My phones
+                        </TabsTrigger>
                       </TabsList>
                       {tab === "channels" && (providers.length > 0 || providersLoading) ? (
                         <Button onClick={() => openCreateDialog()} disabled={!canCreate}>
@@ -333,8 +331,9 @@ function NotificationsPage() {
                 <TabsContent value="history" className="mt-0 pt-4">
                   <DeliveryHistory />
                 </TabsContent>
-                <TabsContent value="phones" className="mt-0 pt-4">
-                  <Phones phones={phones} />
+                <TabsContent value="phones" className="mt-0 space-y-6 pt-4">
+                  <CallNumber />
+                  <Phones />
                 </TabsContent>
               </Tabs>
             </div>

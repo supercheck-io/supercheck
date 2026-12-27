@@ -19220,6 +19220,11 @@
                     "default": 1,
                     "description": "How many more times all steps run before project admins are emailed."
                   },
+                  "callUnanswered": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Phone the people of a step who have not acknowledged two minutes after they were paged, for SEV1 and SEV2. Only people with a verified number are called, and only on a plan with phone calls."
+                  },
                   "wholeProject": {
                     "type": "boolean",
                     "default": false
@@ -19438,6 +19443,10 @@
                     "maximum": 5,
                     "default": 1,
                     "description": "How many more times all steps run before project admins are emailed."
+                  },
+                  "callUnanswered": {
+                    "type": "boolean",
+                    "description": "Phone the people of a step who have not acknowledged two minutes after they were paged, for SEV1 and SEV2. Only people with a verified number are called, and only on a plan with phone calls."
                   },
                   "wholeProject": {
                     "type": "boolean",
@@ -26005,6 +26014,9 @@
             "minimum": 0,
             "maximum": 5
           },
+          "callUnanswered": {
+            "type": "boolean"
+          },
           "wholeProject": {
             "type": "boolean"
           },
@@ -26069,6 +26081,7 @@
           "id",
           "name",
           "repeatCount",
+          "callUnanswered",
           "wholeProject",
           "steps",
           "services"
@@ -26101,6 +26114,7 @@
             "enum": [
               "email",
               "push",
+              "call",
               "chat",
               null
             ]
@@ -26114,6 +26128,18 @@
               "cancelled",
               "nobody"
             ]
+          },
+          "callResult": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "not_answered",
+              "failed",
+              "acknowledged",
+              "limit",
+              "plan"
+            ],
+            "description": "What became of a phone call. `answered`: someone or a mailbox picked up, but did not acknowledge. `limit`: this month's calls are used up. `plan`: the plan has no phone calls. Missing for other pages."
           },
           "at": {
             "type": "string",
