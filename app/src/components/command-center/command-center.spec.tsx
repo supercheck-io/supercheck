@@ -35,7 +35,7 @@ const clear: TopLine = { key: "clear", kind: "clear", tone: "success", state: ["
 const incidentLine: TopLine = {
   key: "incident:i1:open", kind: "incident", tone: "failure", state: ["SEV1, open for ", { at: ago(4), as: "for" }], title: ["Checkout is failing"], text: ["You were paged. Nobody has acknowledged it yet."], cause: "A bad deploy.",
   pager: [{ id: "me", name: "Me", note: ["Paged ", { at: ago(4), as: "ago" }] }, { id: null, name: "Sam Ortiz", note: ["Next, ", { at: ago(-1), as: "in" }] }],
-  actions: [{ type: "acknowledge", incidentId: "i1", number: 1, runId: "r1" }, { type: "open_incident", incidentId: "i1" }],
+  actions: [{ type: "acknowledge", incidentId: "i1", number: 1, runId: "r1", openingAt: "2026-01-01T10:00:00.000Z" }, { type: "open_incident", incidentId: "i1" }],
 };
 const monitor = { id: "m1", name: "Website", type: "website", state: "up" as const, lastCheckAt: ago(1) };
 const answer = (over: Partial<Data> = {}): Data => ({
@@ -137,7 +137,7 @@ describe("an incident", () => {
     current = answer({ broken: true, line: { ...incidentLine, key: "incident:i1:acknowledged", text: ["You are handling it. Nobody else is paged."], pager: [], actions: [incidentLine.actions[1]!] } });
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(line()).toHaveTextContent("You are handling it."));
-    expect(acknowledge).toHaveBeenCalledWith({ incidentId: "i1", runId: "r1" });
+    expect(acknowledge).toHaveBeenCalledWith({ incidentId: "i1", runId: "r1", opening: "2026-01-01T10:00:00.000Z" });
     expect(announced()).toBe("SEV1, open for 4 minutes. Checkout is failing. You are handling it. Nobody else is paged.");
     await waitFor(() => expect(screen.getByRole("heading", { name: "Checkout is failing" })).toHaveFocus());
   });
@@ -265,7 +265,7 @@ it("leaves out every part this person may not see", async () => {
 it("lists what else is open, by incident, monitor and job", async () => {
   current = answer({
     alsoOpen: {
-      incidents: [{ id: "i2", number: 2, title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
+      incidents: [{ id: "i2", number: 2, title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), openingAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
       monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, moreJobs: true, jobsFailed: false, incidentsKnown: true,
     },
   });

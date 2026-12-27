@@ -105,7 +105,7 @@ async function loadIncidents(context: AuthContext) {
 function asIncidents(rows: Awaited<ReturnType<typeof loadIncidents>>) {
   const open: OpenIncident[] = rows.map((row) => ({
     id: row.id, number: row.number, title: row.title, severity: row.severity, displayStatus: getDisplayStatus(row.status, row.acknowledgedAt).value, serviceName: row.serviceName,
-    openedAt: row.createdAt.toISOString(), acknowledgedAt: iso(row.acknowledgedAt), assignee: row.assigneeId ? { id: row.assigneeId, name: row.assigneeName! } : null,
+    openedAt: row.createdAt.toISOString(), openingAt: (row.reopenedAt ?? row.createdAt).toISOString(), acknowledgedAt: iso(row.acknowledgedAt), assignee: row.assigneeId ? { id: row.assigneeId, name: row.assigneeName! } : null,
   }));
   const cause = rows[0]?.rootCause ?? null;
   return { open, rows, outage: rows[0]?.outage, cause: cause && !isNoEvidenceBrief(cause) ? storedRootCause(cause, 300) : null };

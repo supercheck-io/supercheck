@@ -13,7 +13,7 @@ type Monitors = Extract<TopLineInput["monitors"], { data: unknown }>["data"];
 const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], unchecked: [], planned: { names: [], until: null }, ...over } });
 const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; down?: string[]; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
   data: {
-    worst: { id: "i1", number: 1, title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
+    worst: { id: "i1", number: 1, title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), openingAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
     paging: rest.paging === "failed" ? "failed" : rest.paging ? { data: rest.paging } : null, cause: rest.cause ?? null, monitors: { down: [], ...(rest.monitors ?? { up: 0, total: 2, closesItself: true }) },
   },
 });

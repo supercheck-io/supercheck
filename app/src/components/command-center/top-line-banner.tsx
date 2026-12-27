@@ -27,7 +27,7 @@ const ICON: Record<TopLineKind, LucideIcon> = {
 };
 
 function ActionButton({ action, main, setupHref, onAcknowledged }: { action: TopLineAction; main: boolean; setupHref: string; onAcknowledged: () => void }) {
-  if (action.type === "acknowledge") return <AcknowledgeSreIncidentButton incident={{ id: action.incidentId, number: action.number, runId: action.runId ?? undefined }} onAcknowledged={onAcknowledged} />;
+  if (action.type === "acknowledge") return <AcknowledgeSreIncidentButton incident={{ id: action.incidentId, number: action.number, runId: action.runId ?? undefined, opening: action.openingAt }} onAcknowledged={onAcknowledged} />;
   if (action.type === "declare") return <NewIncidentAction variant="detail" defaults={{ monitorId: action.monitorId }} />;
   if (action.type === "run_again") return <RunAgainButton jobId={action.jobId} jobName={action.jobName} />;
   if (action.type === "system_status") {

@@ -605,6 +605,8 @@ it("gives the phone the open incidents from the banner's one read, in the banner
   mockDatabase = quiet;
   expect(reads).toHaveLength(1);
   expect(phone.line.actions).toContainEqual({ type: "open_incident", incidentId: active });
+  // Nobody was paged, so only this keeps an old page from acknowledging a newer outage.
+  expect(phone.line.actions).toContainEqual(expect.objectContaining({ type: "acknowledge", runId: null, openingAt: ago(2).toISOString() }));
   expect(phone.incidents?.open).toHaveLength(5);
   expect(phone.incidents?.open[0]).toMatchObject({ id: active, number: 6, title: "Still failing", displayStatus: "triggered", assigneeUserId: null, assigneeName: null, resolvedAt: null, openingAt: ago(2) });
 });

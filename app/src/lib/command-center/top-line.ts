@@ -10,7 +10,7 @@ export type TopLineKind =
 export type TopLineTone = "failure" | "warning" | "success" | "planned" | "neutral";
 
 export type TopLineAction =
-  | { type: "acknowledge"; incidentId: string; number: number; runId: string | null }
+  | { type: "acknowledge"; incidentId: string; number: number; runId: string | null; /** When the outage on screen began, for one that paged nobody. */ openingAt: string }
   | { type: "open_incident"; incidentId: string }
   | { type: "declare" | "open_monitor"; monitorId: string }
   | { type: "open_run"; runId: string }
@@ -49,6 +49,8 @@ export type OpenIncident = {
   displayStatus: string;
   serviceName: string | null;
   openedAt: string;
+  /** Later than `openedAt` when it opened again. */
+  openingAt: string;
   acknowledgedAt: string | null;
   assignee: { id: string; name: string } | null;
 };
@@ -141,7 +143,7 @@ function incidentLine(input: TopLineInput, found: NonNullable<Exclude<TopLineInp
     state: [`${worst.severity.toUpperCase()}, open for `, { at: worst.openedAt, as: "for" }],
     title: [failing.length === 1 ? `${failing[0]} is down again` : failing.length ? `${failing.length} monitors are down again` : worst.title], text: handledBy(input, worst, paging),
     ...(cause ? { cause } : {}), pager: pagerOf(worst, paging),
-    actions: acknowledge ? [{ type: "acknowledge", incidentId: worst.id, number: worst.number, runId: paging && paging !== "failed" ? paging.data.runId : null }, open] : [open],
+    actions: acknowledge ? [{ type: "acknowledge", incidentId: worst.id, number: worst.number, runId: paging && paging !== "failed" ? paging.data.runId : null, openingAt: worst.openingAt }, open] : [open],
   };
 }
 
