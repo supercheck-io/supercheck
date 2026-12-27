@@ -1010,9 +1010,9 @@ async function noteMissedRecovery(
   tx: Executor,
   source: SourceRef & { recoveredAt: Date },
   open: { id: string; createdAt: Date; reopenedAt: Date | null }[],
-): Promise<{ reopened?: { id: string; assigneeUserId: string | null }[] }> {
+): Promise<{ reopened?: { id: string; assigneeUserId: string | null; failedAt: Date }[] }> {
   const at = sql`${source.recoveredAt.toISOString()}::timestamptz`;
-  const reopened: { id: string; assigneeUserId: string | null }[] = [];
+  const reopened: { id: string; assigneeUserId: string | null; failedAt: Date }[] = [];
   for (const incident of new Map(open.map((row) => [row.id, row])).values()) {
     // This open period began after the recovery.
     if ((incident.reopenedAt ?? incident.createdAt) >= source.recoveredAt) continue;
@@ -1045,7 +1045,7 @@ async function noteMissedRecovery(
       createdAt: since,
     });
     const newOutage = await noteFailureReturned(tx, incident.id, failedAt, source);
-    if (newOutage) reopened.push({ id: incident.id, ...newOutage });
+    if (newOutage) reopened.push({ id: incident.id, failedAt, ...newOutage });
   }
   return reopened.length ? { reopened } : {};
 }
@@ -1058,7 +1058,7 @@ async function noteMissedRecovery(
 export async function applySourceRecovery(
   tx: Executor,
   source: SourceRef & { targetName: string; autoResolve: boolean; recoveredAt: Date },
-): Promise<{ resolved: { id: string }[]; recovered: { id: string; assigneeUserId: string | null }[]; reopened?: { id: string; assigneeUserId: string | null }[] }> {
+): Promise<{ resolved: { id: string }[]; recovered: { id: string; assigneeUserId: string | null }[]; reopened?: { id: string; assigneeUserId: string | null; failedAt: Date }[] }> {
   const open = await tx
     .select({
       id: sreIncidents.id,

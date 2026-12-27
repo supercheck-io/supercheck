@@ -1303,8 +1303,10 @@ describe("telling the project admins", () => {
       await finish({ success: true });
     });
 
-    it("goes to the other admin when this one lost access", async () => {
+    it.each(["was banned", "is no admin any more", "left the organization"])("goes to the other admin when this one %s", async (why) => {
       await client`UPDATE member SET role = 'org_admin' WHERE user_id = ${people.sam}`;
+      const elsewhere = randomUUID();
+      await client`INSERT INTO organization (id, name, created_at) VALUES (${elsewhere}, 'Elsewhere', now())`;
       try {
         await policy([user(people.you)]);
         await unanswered("Search");
@@ -1313,7 +1315,11 @@ describe("telling the project admins", () => {
         const second = await unanswered("Login");
         await onCallTick();
         expect([to("Login"), (await states()).slice(0, 2)]).toEqual([[], ["Login:Priya:pending", "Login:Sam:pending"]]);
-        await client`UPDATE "user" SET banned = true WHERE id = ${people.priya}`;
+        if (why === "was banned") await client`UPDATE "user" SET banned = true WHERE id = ${people.priya}`;
+        else {
+          await client`UPDATE member SET role = 'project_viewer', organization_id = ${why.startsWith("left") ? elsewhere : org} WHERE user_id = ${people.priya}`;
+          await client`UPDATE project_members SET role = 'project_viewer' WHERE user_id = ${people.priya}`;
+        }
         await pass(121);
         await onCallTick();
         expect(to("Login")).toEqual(["sam@example.test"]);
@@ -1322,6 +1328,8 @@ describe("telling the project admins", () => {
       } finally {
         await client`UPDATE member SET role = 'project_editor' WHERE user_id = ${people.sam}`;
         await client`UPDATE "user" SET banned = false WHERE id = ${people.priya}`;
+        await client`UPDATE member SET role = 'org_admin', organization_id = ${org} WHERE user_id = ${people.priya}`;
+        await client`UPDATE project_members SET role = 'project_admin' WHERE user_id = ${people.priya}`;
       }
     });
   });

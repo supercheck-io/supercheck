@@ -204,7 +204,19 @@ export async function handleSourceRecovery(input: SourceRecoveryInput) {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${source.organizationId}))`,
     );
-    return applySourceRecovery(tx, source);
+    const applied = await applySourceRecovery(tx, source);
+    // As when the failure is read last: a new outage lets the severity rise again. One not read yet raises it itself.
+    for (const { id, failedAt } of applied.reopened ?? []) {
+      const [failure] = await tx
+        .select({ severity: sreAlertEvents.severity })
+        .from(sreAlertEvents)
+        .innerJoin(sreIncidentAlerts, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
+        .where(and(eq(sreIncidentAlerts.incidentId, id), eq(sreAlertEvents.sourceType, source.sourceType), eq(sreAlertEvents.sourceId, source.sourceId), eq(sreAlertEvents.status, "firing"), gte(sreAlertEvents.firedAt, failedAt)))
+        .orderBy(sreAlertEvents.severity)
+        .limit(1);
+      if (failure) await escalateSeverity(tx, id, failure.severity, failedAt);
+    }
+    return applied;
   });
   for (const { id } of recovery.resolved) {
     await announceSystemTransition(source.organizationId, source.projectId, id, "resolved", {
