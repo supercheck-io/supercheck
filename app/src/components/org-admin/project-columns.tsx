@@ -13,7 +13,6 @@ import {
 import { DateCell } from "@/components/ui/table-cells";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 
-import Link from "next/link";
 import { BellRing, Edit3, FolderOpen, MapPin, MoreHorizontal, RotateCcw, Trash2, Users } from "lucide-react";
 import { formatRestoreDeadline } from "./deleted-projects";
 import { toast } from "sonner";

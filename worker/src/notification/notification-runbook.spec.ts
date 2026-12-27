@@ -66,7 +66,7 @@ describe('Open runbook in worker alerts', () => {
   it('links it in each chat channel, escaped for that channel', async () => {
     const s = await send('slack', slack);
     expect(s.attachments[1].text).toBe(
-      `<${encoded.replace('&', '&amp;')}|Open runbook>`,
+      `<${encoded.replaceAll('&', '&amp;')}|Open runbook>`,
     );
     const d = await send('discord', discord);
     expect(d.embeds[0].fields[0]).toEqual({

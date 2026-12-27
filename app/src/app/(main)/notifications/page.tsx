@@ -22,7 +22,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
-import { Plus, BellRing, History, Smartphone, Users } from "lucide-react";
+import { Plus, BellRing, History, Smartphone } from "lucide-react";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
 import { CallNumber } from "@/components/alerts/call-number";

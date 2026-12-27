@@ -39,7 +39,7 @@ import { TrialBanner } from "@/components/trial-banner";
 import { AccessPausedNotice } from "@/components/access-paused-notice";
 import { SpendingCapBanner } from "@/components/spending-cap-banner";
 import { PendingDeletionBanner } from "@/components/pending-deletion-banner";
-import { checkPermissionWithContext, getUserOrgRole } from "@/lib/rbac/middleware";
+import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { Role } from "@/lib/rbac/permissions";
 
 /** How long the layout waits for an optional seed before leaving it to the client. */
