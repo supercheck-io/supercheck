@@ -54,7 +54,7 @@ export default function IncidentScreen() {
           label="Acknowledge"
           busy={acknowledge.isPending}
           onPress={() =>
-            acknowledge.mutate(undefined, {
+            acknowledge.mutate(incident?.runId, {
               onSuccess: () => {
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
                 toast.done("Acknowledged. Reminders stop.");

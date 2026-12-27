@@ -18643,12 +18643,16 @@ components:
               id:
                 type: string
                 format: uuid
+              runId:
+                type: string
+                format: uuid
               number:
                 type: integer
               title:
                 type: string
             required:
               - id
+              - runId
               - number
               - title
         pagedNow:

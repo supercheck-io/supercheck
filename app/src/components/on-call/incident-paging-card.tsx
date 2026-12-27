@@ -41,9 +41,11 @@ export function questionText(paging: Paging, now: number, currentUserId?: string
 }
 
 /** Who is being paged for this incident, who is next, and the pages so far. Nothing without the beta or before the first page. */
-export function IncidentPagingCard({ incidentId, number, open, needsSomeone, canUpdate }: {
+export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeone, canUpdate }: {
   incidentId: string;
   number: number;
+  /** Read together with the incident: paging refreshes on its own and may already be about a later outage. */
+  runId?: string;
   open: boolean;
   /** Open and not acknowledged. The incident says so, not the run: the run ends up to 15 seconds later. */
   needsSomeone: boolean;
@@ -92,7 +94,7 @@ export function IncidentPagingCard({ incidentId, number, open, needsSomeone, can
                 </Button>
               )}
             </div>
-          ) : asked && canUpdate && asked.person.id === currentUserId ? <AcknowledgeSreIncidentButton incident={{ id: incidentId, number }} stillOnIt /> : undefined}
+          ) : asked && canUpdate && asked.person.id === currentUserId ? <AcknowledgeSreIncidentButton incident={{ id: incidentId, number, runId }} stillOnIt /> : undefined}
         >
           Paging
         </SectionTitle>
@@ -107,7 +109,7 @@ export function IncidentPagingCard({ incidentId, number, open, needsSomeone, can
                 <li key={other.id}><Link href={`/incidents/${other.id}`} className="block truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={other.title}>#{other.number} {other.title}</Link></li>
               ))}
             </ul>
-            {canUpdate && <AcknowledgeAllButton incidents={[{ id: incidentId, number }, ...paging.others]} />}
+            {canUpdate && <AcknowledgeAllButton incidents={[{ id: incidentId, number, runId }, ...paging.others]} />}
           </div>
         ) : null}
         {pages.length > 0 && (

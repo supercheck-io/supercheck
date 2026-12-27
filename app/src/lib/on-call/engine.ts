@@ -467,7 +467,7 @@ async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeo
       // Passed on while it was being sent: that phone did ring, so it is told later who has it.
       await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz`, joinedId }).where(and(ownClaim(delivery, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`));
       const saved = await tx.update(onCallDeliveries).set({
-        status: "sent", sentAt: sql`now()`, joinedId,
+        status: "sent", sentAt: sql`now()`, joinedId, severity: delivery.severity,
         // The admins' phones ring once, and an update does not. Those too are told later who has it.
         ...(delivery.method === "push" && run ? { ringAt: delivery.kind === "page" && delivery.position !== null ? ringAgainAt : sql`'infinity'::timestamptz` } : {}),
       }).where(mine).returning({ id: onCallDeliveries.id });

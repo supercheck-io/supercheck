@@ -26294,6 +26294,10 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "runId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "number": {
                   "type": "integer"
                 },
@@ -26303,6 +26307,7 @@
               },
               "required": [
                 "id",
+                "runId",
                 "number",
                 "title"
               ]
