@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import catalog from "@/lib/billing/plan-catalog.json";
 import { MemberSeats, PENDING_REFRESH_MS, plusUpgradeHint, seatChangePreview } from "./member-seats";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -13,6 +14,14 @@ describe("seatChangePreview", () => {
     [25, "No change."],
   ])("previews %s seats", (next, text) => {
     expect(seatChangePreview(seats, next)).toContain(text);
+  });
+
+  it.each([
+    [10, 12, "Add 2 members: +$16/month."],
+    [12, 10, "Remove 2 seats: -$16/month."],
+    [10, 25, "Add 15 members: +$120/month."],
+  ])("charges only for seats above the ones Pro includes today (%s to %s)", (limit, next, text) => {
+    expect(seatChangePreview({ limit, included: catalog.pro.limits.maxTeamMembers, extraMemberPriceCents: catalog.pro.extraMemberPriceCents }, next)).toContain(text);
   });
 
   it("previews a decrease as a credit", () => {
