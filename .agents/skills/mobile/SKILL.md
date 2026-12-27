@@ -11,7 +11,7 @@ Read `mobile/README.md` first: it says what is where and how to run it. Check th
 
 Supercheck Cloud only. `isMobileAppEnabled()` guards sign-in and the push queue, so a self-hosted server has no phones and sends no push. `next dev` allows both. Do not document or offer the app for self-hosting, and do not add its settings to `deploy/`.
 
-The app is for the person who gets the alert. It reads, and it offers the few actions someone needs away from a desk: acknowledge, assign, start an AI investigation, check now, post to a status page, resolve, pause, run again, cancel, hand over or take over a shift, pass on a page. Creating and editing monitors, tests, jobs, on-call schedules and settings stays on the web, and so do billing and administration.
+The app is for the person who gets the alert. It reads, and it offers the few actions someone needs away from a desk: report an incident, acknowledge, assign, start an AI investigation, check now, post to a status page, resolve, pause, run again, cancel, hand over or take over a shift, pass on a page. Creating and editing monitors, tests, jobs, on-call schedules and settings stays on the web, and so do billing and administration.
 
 ## Server side
 

@@ -116,8 +116,8 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { success: true, incident: result.incident, ...(result.statusPageIncidentId ? { statusPageIncidentId: result.statusPageIncidentId } : {}), ...(result.warning ? { warning: result.warning } : {}) },
-      { status: 201 },
+      { success: true, incident: result.incident, ...(result.existing ? { existing: true } : {}), ...(result.statusPageIncidentId ? { statusPageIncidentId: result.statusPageIncidentId } : {}), ...(result.warning ? { warning: result.warning } : {}) },
+      { status: result.existing ? 200 : 201 },
     );
   } catch (error) {
     logger.error({ error }, "Error declaring SRE incident");

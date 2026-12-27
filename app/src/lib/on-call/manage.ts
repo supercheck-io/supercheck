@@ -15,6 +15,7 @@ import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { usersWithPhone } from "@/lib/mobile/push-page";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
+import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { HOLD_EXPIRED_REASON } from "@/lib/sre/incident-notification-event";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
@@ -684,16 +685,20 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   return { ok: true, people: [...people.values()] };
 }
 
-const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional() })
-  .refine(({ monitorId, jobId }) => !(monitorId && jobId), "Send a monitor or a job, not both");
+const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional(), serviceId: uuid.optional() })
+  .refine(({ monitorId, jobId, serviceId }) => [monitorId, jobId, serviceId].filter(Boolean).length <= 1, "Send only one of a monitor, a job or a service");
 
-/** Who a new incident of this severity would page. With a saved monitor or job, its service's own policy counts too. */
+/** Who a new incident of this severity would page. The own policy of the service counts too: the one given, or that of a saved monitor or job. */
 export async function whoIsPagedFor(actor: OnCallActor, query: unknown): Promise<OnCallResult<{ who: WhoIsPaged }>> {
   const parsed = whoIsPagedSchema.safeParse(query);
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const { severity, monitorId, jobId } = parsed.data;
+  const { severity, monitorId, jobId, serviceId } = parsed.data;
+  if (serviceId) {
+    if (!(await resolveIncidentResources(db, scopeOf(actor), { serviceIds: [serviceId], monitorIds: [] }))) return fail("not_found", "Service not found in this project");
+    return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, serviceId) };
+  }
   const sourceId = monitorId ?? jobId;
   const service = sourceId ? await findServiceForSource(db, { ...scopeOf(actor), sourceType: monitorId ? "monitor" : "job", sourceId }) : undefined;
   return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, service?.id) };

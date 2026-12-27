@@ -21,7 +21,7 @@ export type DeviceSettings = {
   projectLevels: Record<string, AlertLevel>;
   lastPushAt: string | null;
 };
-export type Permissions = { updateIncidents: boolean; /** Missing from an older server. */ investigate?: boolean; updateMonitors: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
+export type Permissions = { /** Missing from an older server. */ createIncidents?: boolean; updateIncidents: boolean; /** Missing from an older server. */ investigate?: boolean; updateMonitors: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
 export type Project = { id: string; name: string; organizationName: string; isDefault: boolean; can: Permissions };
 export type Me = { user: { id: string; name: string; email: string }; device: DeviceSettings; projects: Project[] };
 
@@ -171,4 +171,9 @@ export type Paging = {
 };
 /** Why nobody was paged. A newer server may send a reason this app does not know. */
 export type NotPaged = { reason: string; reopened?: boolean; severity?: string; policy?: { name: string } | null };
+/** Who a new incident pages first (app/src/lib/on-call/who-is-paged.ts). `person` is on call on the schedule `target`. */
+export type WhoIsPaged =
+  | { paged: true; target: string; person?: string }
+  | { paged: false; reason: "no_policy" }
+  | { paged: false; reason: "severity_not_paged" | "nobody_reachable"; policy: { name: string } };
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

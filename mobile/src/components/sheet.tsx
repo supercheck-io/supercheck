@@ -15,7 +15,8 @@ export function Sheet({ title, text, onClose, children }: { title: string; text?
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <Pressable style={styles.veil} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: colors.sheet, paddingBottom: Math.max(insets.bottom, 18) }]}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          {/* Another title is another page of the sheet: it starts at its top. */}
+          <ScrollView key={title} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <Txt kind="title" style={styles.title} accessibilityRole="header">{title}</Txt>
             {text ? <Txt color="mutedText">{text}</Txt> : null}
             {children}
