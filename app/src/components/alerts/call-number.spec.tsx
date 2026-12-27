@@ -75,3 +75,12 @@ it("can still remove a number after the plan ended, but not test it", async () =
   expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
   expect(screen.getByText(/You are not called now/)).toBeInTheDocument();
 });
+
+it("says that the number could not be loaded instead of hiding it", async () => {
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: "x" }) });
+  view = { available: true, number: null };
+  show();
+  expect(await screen.findByText("Failed to load your number")).toBeInTheDocument();
+  fireEvent.click(await button("Retry"));
+  expect(await screen.findByLabelText("Phone number, with country code")).toBeInTheDocument();
+});

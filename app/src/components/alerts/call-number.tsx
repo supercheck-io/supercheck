@@ -9,6 +9,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ListErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,7 +28,7 @@ async function send(method: "POST" | "PATCH" | "DELETE", path = PATH, body?: obj
 /** The number Supercheck phones when this person does not answer a page. Nothing where no calls are made, or for an admin who is impersonating them. */
 export function CallNumber() {
   const queryClient = useQueryClient();
-  const { data } = useQuery({
+  const { data, error, refetch } = useQuery({
     queryKey: KEY,
     queryFn: async () => {
       const response = await fetch(PATH);
@@ -47,6 +48,7 @@ export function CallNumber() {
     onError: (error) => toast.error(error.message),
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
   });
+  if (error && !data) return <ListErrorState title="Failed to load your number" error={error} onRetry={() => refetch()} />;
   if (!data) return null;
 
   const busy = (name: string) => isPending && variables?.name === name && <Loader2 className="size-4 animate-spin" aria-hidden />;

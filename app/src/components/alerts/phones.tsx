@@ -13,6 +13,7 @@ import { ListErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBadge } from "@/components/ui/table-badge";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { formatDistanceToNow } from "@/lib/date-utils";
 
 export interface Phone {
@@ -34,6 +35,7 @@ function When({ value }: { value: string }) {
 
 /** The signed-in person's phones with the mobile app. */
 export function Phones() {
+  const { isSelfHosted } = useAppConfig();
   const { data: phones, error, refetch } = useQuery({
     queryKey: PHONES_KEY,
     queryFn: async () => {
@@ -63,7 +65,7 @@ export function Phones() {
     <section aria-labelledby="app-phones">
       <h2 id="app-phones" className="mb-1 text-sm font-semibold">Supercheck app</h2>
       <p className="mb-3 max-w-prose text-sm text-muted-foreground">
-        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : "No phone is signed in. Sign in to the Supercheck app on your phone, and it appears here and rings when you are paged."}
+        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : isSelfHosted ? "The Supercheck app works with Supercheck Cloud, not with a self-hosted server." : "No phone is signed in. Phones that are signed in to the Supercheck app appear here, and ring when you are paged."}
       </p>
       <ul className="@container grid gap-3">
         {phones.map((phone) => (
