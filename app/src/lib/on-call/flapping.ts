@@ -32,23 +32,27 @@ const sameCheck = (incidentId: SQL) => sql`(SELECT ${incidentId} UNION SELECT ot
 
 export type LastRun = {
   acknowledgedBy: string | null;
-  /** Nobody acknowledged, and a step or the wait of the last one was left: the new run goes on from here. `waiting`: the last step went out and still waits for an answer. */
+  /** Nobody acknowledged, and the admins were not told at its end: the new run goes on from here. `waiting`: the last step went out and still waits for an answer. */
   goOn: boolean; position: number; nextStepAt: string; waiting: boolean; passedTo: string | null;
 };
 
-/** The last run for the same check that paged or was acknowledged. Quiet runs nobody answered say nothing new. */
+/** The last run for the same check that paged or was acknowledged. Quiet runs nobody answered say nothing new. None when a person opened the incident again: that pages like a new one. */
 export async function lastRun(tx: Executor, runId: string): Promise<LastRun | undefined> {
   const [last] = await tx.execute<LastRun & { stepSent: boolean }>(sql`
     SELECT p.acknowledged_by_user_id AS "acknowledgedBy", p.position - p.first_position AS position, p.next_step_at::text AS "nextStepAt", p.next_step_at > now() AS waiting,
       (p.incident_id = r.incident_id AND p.status IN ('paging', 'resolved') AND p.acknowledged_by_user_id IS NULL AND p.steps = r.steps AND p.repeat_count = r.repeat_count
-        AND (p.position - p.first_position < jsonb_array_length(p.steps) * (p.repeat_count + 1) OR p.next_step_at > now())
+        AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = p.id AND d.kind = 'fallback' AND d.position = p.position)
         AND coalesce(p.ended_at, now()) > r.opened_at - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000})
         AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = r.id)) AS "goOn",
-      EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = p.id AND d.position = p.position - 1 AND d.kind = 'page' AND d.status = 'sent') AS "stepSent",
+      EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = p.id AND d.position = p.position - 1 AND d.kind = 'page' AND (d.status = 'sent'
+        -- Paged again after it went out. Written in the same transaction as the page, so with the same time.
+        OR EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = p.incident_id AND t.created_at = d.created_at AND t.event_data->>'again' = 'true'))) AS "stepSent",
       (SELECT CASE WHEN t.event_data->>'state' = 'passed' OR t.event_data->>'passed' = 'true' THEN t.event_data->>'assigneeUserId' END FROM sre_incident_timeline_events t
         WHERE t.incident_id = p.incident_id AND t.created_at >= p.created_at AND t.event_data->>'kind' = 'on_call' AND t.event_data->>'state' IN ('paged', 'passed') ORDER BY t.created_at DESC LIMIT 1) AS "passedTo"
     FROM on_call_runs r JOIN on_call_runs p ON p.organization_id = r.organization_id AND p.project_id = r.project_id AND p.opened_at < r.opened_at AND p.incident_id IN ${sameCheck(sql`r.incident_id`)}
     WHERE r.id = ${runId}::uuid AND (p.position > 0 OR p.acknowledged_by_user_id IS NOT NULL)
+      AND (EXISTS (SELECT 1 FROM sre_incidents i WHERE i.id = r.incident_id AND i.created_at = r.opened_at)
+        OR EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = r.incident_id AND t.created_at = r.opened_at AND t.actor_type = 'system' AND t.event_data->>'state' = 'reopened'))
     ORDER BY p.opened_at DESC LIMIT 1`);
   if (!last) return;
   const { stepSent, ...rest } = last;
@@ -62,7 +66,7 @@ export async function quietUntil(runId: string, userId: string, executor: Execut
     SELECT (last.sent_at + ${QUIET})::text AS until
     FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id
       CROSS JOIN LATERAL (SELECT d.sent_at, d.severity FROM on_call_deliveries d JOIN on_call_runs p ON p.id = d.run_id
-        WHERE d.organization_id = r.organization_id AND d.project_id = r.project_id AND d.user_id = ${userId}::uuid AND d.kind = 'page' AND d.position IS NOT NULL AND d.status = 'sent' AND d.sent_at > now() - ${QUIET}
+        WHERE d.organization_id = r.organization_id AND d.project_id = r.project_id AND d.user_id = ${userId}::uuid AND d.kind = 'page' AND d.position IS NOT NULL AND d.status = 'sent' AND d.sent_at > clock_timestamp() - ${QUIET}
           AND p.incident_id IN ${sameCheck(sql`r.incident_id`)} ORDER BY d.sent_at DESC LIMIT 1) last
     WHERE r.id = ${runId}::uuid AND r.position = 0 AND i.severity >= last.severity
       AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = r.id AND d.kind = 'page' AND d.position IS NULL
@@ -73,12 +77,15 @@ export async function quietUntil(runId: string, userId: string, executor: Execut
 /** "The check is unstable: it failed 3 times in the last hour." Empty for one failure. Never holds up a page. */
 export async function unstableText(incidentIds: string[]): Promise<Map<string, string>> {
   try {
-    const rows = await db.execute<{ id: string; times: number }>(sql`
+    const rows = await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL statement_timeout = '2s'`);
+      return tx.execute<{ id: string; times: number }>(sql`
       SELECT id, (SELECT count(*)::int FROM (
         SELECT i.created_at FROM sre_incidents i WHERE i.id IN ${sameCheck(sql`asked.id`)}
         UNION ALL SELECT t.created_at FROM sre_incident_timeline_events t WHERE t.incident_id IN ${sameCheck(sql`asked.id`)} AND t.actor_type = 'system' AND t.event_data->>'state' IN ('reopened', 'failure_returned')
       ) failure WHERE failure.created_at > now() - interval '1 hour') AS times
       FROM unnest(${`{${incidentIds.join(",")}}`}::uuid[]) AS asked(id)`);
+    });
     return new Map(rows.filter((row) => row.times > 1).map((row) => [row.id, `The check is unstable: it failed ${row.times} times in the last hour.`]));
   } catch (error) {
     logger.error({ err: error }, "Could not count how often a check failed");

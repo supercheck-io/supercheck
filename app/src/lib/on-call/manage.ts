@@ -699,7 +699,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
       SELECT u.id, u.name, count(DISTINCT (d.run_id, d.position))::int AS pages,
         count(DISTINCT (d.run_id, d.position)) FILTER (WHERE extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) >= 22 OR extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) < 7)::int AS night
       FROM on_call_deliveries d JOIN "user" u ON u.id = d.user_id LEFT JOIN on_call_schedules s ON s.id = d.schedule_id
-      WHERE d.project_id = ${actor.project.id}::uuid AND d.created_at > now() - interval '30 days' AND d.kind IN ('page', 'fallback') AND d.position IS NOT NULL AND d.status = 'sent'
+      WHERE d.project_id = ${actor.project.id}::uuid AND d.created_at > now() - interval '30 days' AND (d.kind = 'fallback' OR (d.kind = 'page' AND d.position IS NOT NULL)) AND d.status = 'sent'
       GROUP BY u.id, u.name ORDER BY pages DESC, u.name LIMIT 50`),
   ]);
   return {

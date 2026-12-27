@@ -18,7 +18,7 @@ import type { Delivery } from "./engine";
 import { isUpdate } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
-import { groupOf, mayJoin, openPages, type Batch, type OpenPage } from "./page-group";
+import { groupOf, mayJoin, openPages, ownClaim, type Batch, type OpenPage } from "./page-group";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -109,7 +109,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   // Meanwhile it had to ring: this would cut the alarm off.
   if (update && incident.position > 0) return "cancelled";
   if (person && delivery.method === "push") {
-    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, incidentId: incident.id }], { tag: runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, incidentId: incident.id }], { tag: update ? delivery.id : runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
   }
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
@@ -193,6 +193,8 @@ async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, 
     severity: page.severity,
   });
   const alertIds = await listPages(to.userId!, pages.map((page) => ({ key: `on-call:${page.id}`, alert: about(page) })));
+  // It may have had to ring meanwhile, and nothing quiet follows an alarm.
+  if (isUpdate(to) && !(await db.select({ id: onCallDeliveries.id }).from(onCallDeliveries).where(ownClaim(to))).length) return false;
   const now = new Date();
   const group = { count: new Set(pages.map((page) => page.incidentId)).size, tag, quiet, question: Boolean(question) };
   // The admins' phones ring once, so theirs may arrive later. A quiet one wakes nobody.
