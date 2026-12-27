@@ -918,6 +918,78 @@ describe("maintenance", () => {
     expect(await onCallIsBehind()).toBe(false);
   });
 
+  describe("a severity raised after the hold expired", () => {
+    const raise = async (id: string) => {
+      await client`UPDATE sre_incidents SET severity = 'sev1' WHERE id = ${id}`;
+      await raised(id, "sev2", "sev1", "0 seconds");
+    };
+    /** Paused for two and a half days, then on again: the run stops. */
+    async function expired(before: (id: string) => Promise<unknown> = async () => {}) {
+      await policy([user(people.you), user(people.sam)]);
+      await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '7 days'`;
+      const id = await incident({ severity: "sev2" });
+      await before(id);
+      await failing(id, true);
+      await waitOver();
+      await onCallTick();
+      await ageRun(id, "60 hours");
+      await client`DELETE FROM maintenance_windows`;
+      await waitOver();
+      await onCallTick();
+      expect(await run(id)).toMatchObject({ status: "stopped" });
+      mockSend.mockClear();
+      return id;
+    }
+
+    it("pages the first person once, also with two apps", async () => {
+      const id = await expired();
+      await onCallTick();
+      expect(mockSend).not.toHaveBeenCalled();
+      await raise(id);
+      await Promise.all([onCallTick(), onCallTick()]);
+      await onCallTick();
+      expect(sentTo()).toEqual(["you"]);
+      expect(await run(id)).toMatchObject({ status: "paging", ended_at: null });
+      expect(await onCallIsBehind()).toBe(false);
+      await waitOver();
+      await onCallTick();
+      expect(sentTo()).toEqual(["you", "sam"]);
+    });
+
+    it("begins with the first person when the hold came after their page", async () => {
+      const id = await expired(() => onCallTick());
+      await raise(id);
+      await onCallTick();
+      expect(sentTo()).toEqual(["you"]);
+    });
+
+    it("pages nobody when someone acknowledged it, or its severity does not page", async () => {
+      const id = await expired();
+      await raise(id);
+      await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.you} WHERE id = ${id}`;
+      await onCallTick();
+      await client`UPDATE sre_incidents SET acknowledged_at = NULL, severity = 'sev3' WHERE id = ${id}`;
+      await onCallTick();
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(await run(id)).toMatchObject({ status: "stopped" });
+    });
+
+    it("leaves a run stopped that ended for another reason", async () => {
+      await policy([user(people.you)]);
+      const id = await incident({ severity: "sev2" });
+      await onCallTick();
+      await client`UPDATE sre_incidents SET renotify_stopped_at = now() WHERE id = ${id}`;
+      await onCallTick();
+      expect(await run(id)).toMatchObject({ status: "stopped" });
+      mockSend.mockClear();
+      await client`UPDATE sre_incidents SET renotify_stopped_at = NULL WHERE id = ${id}`;
+      await raise(id);
+      await onCallTick();
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(await run(id)).toMatchObject({ status: "stopped" });
+    });
+  });
+
   it("cancels future retries and skips the admin fallback after a long maintenance hold", async () => {
     await policy([user(people.you)]);
     const id = await incident();

@@ -64,10 +64,12 @@ export const MAX_AGE_DAYS = 2;
 
 export const openedAt = sql.raw("coalesce(i.reopened_at, i.created_at)");
 
-/** Someone raised the severity in this time. An old incident that turns serious is news again. */
-export const raisedWithin = (interval: string) => sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
-        WHERE t.incident_id = i.id AND t.created_at > now() - ${interval}::interval AND t.event_data->>'state' = 'incident_updated'
+const raisedSince = (time: SQL) => sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
+        WHERE t.incident_id = i.id AND t.created_at > ${time} AND t.event_data->>'state' = 'incident_updated'
           AND t.event_data->'current'->>'severity' < t.event_data->'previous'->>'severity')`;
+
+/** Someone raised the severity in this time. An old incident that turns serious is news again. */
+export const raisedWithin = (interval: string) => raisedSince(sql`now() - ${interval}::interval`);
 
 const fresh = (opened: SQL) => sql`(${opened} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})`;
 // A hold can end just before the cutoff and go unnoticed until the next minute's check.
@@ -82,6 +84,10 @@ export const stepHeld = sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
 
 export const expiredHold = sql`(r.status = 'paging' AND NOT ${runFresh} AND ${stepHeld})`;
 
+/** Run `r` stopped because its hold expired, and the severity rose after that: it pages again. The stop and its note are saved together, so with the same time. */
+const raisedAfterHold = sql`(r.status = 'stopped' AND i.acknowledged_at IS NULL AND ${raisedSince(sql`r.ended_at`)}
+        AND EXISTS (SELECT 1 FROM sre_incident_timeline_events h WHERE h.incident_id = i.id AND h.created_at = r.ended_at AND h.event_data->>'state' = 'hold_expired'))`;
+
 /** Which policy pages, for real incidents and for who-is-paged.ts: the service's own (`s`) before the project's (`np`). `ep` is null when none does. */
 export const policyJoins = (projectId: SQL, serviceId: SQL) => sql`
     LEFT JOIN notification_policies np ON np.project_id = ${projectId}
@@ -95,7 +101,7 @@ export const severityPages = (severity: SQL) => sql`(${severity} = ANY(coalesce(
 /** Young enough to start paging. */
 export const newEnough = fresh(openedAt);
 
-/** FROM and WHERE for every incident that should page and has no run in this open period. Also one that was acknowledged before the timer saw it, when its policy asks again. A plan that ends stops new pages; one in progress goes on. */
+/** FROM and WHERE for every incident that should page and has no run in this open period, or one to start again. Also one that was acknowledged before the timer saw it, when its policy asks again. A plan that ends stops new pages; one in progress goes on. */
 export const incidentsToPage = () => sql`
     FROM sre_incidents i
     JOIN organization o ON o.id = i.organization_id
@@ -106,4 +112,4 @@ export const incidentsToPage = () => sql`
       AND ${policyInUseAt(openedAt)}
       AND ${severityPages(sql`i.severity`)}
       AND ${newEnough}
-      AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;
+      AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt} AND NOT ${raisedAfterHold})`;

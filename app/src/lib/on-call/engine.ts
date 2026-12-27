@@ -25,7 +25,7 @@ import { onCallAt, shiftsBetween } from "./rotation";
 import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
 import { incidentsToPage, isQuestion, MAX_AGE_DAYS, messageNeeded, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
-import { askNext, note } from "./still-working";
+import { askNext, note, startAgain } from "./still-working";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -48,14 +48,15 @@ const waitFrom = (minutes: number) => sql`clock_timestamp() + make_interval(mins
 /** Runs one tick opens, steps it takes and schedules it looks at, so a flood of incidents does not hold back the messages already waiting. */
 const MAX_PER_TICK = 200;
 
-/** Opens a run for every incident that should page and has none in this open period. One of an organization that is locked, for example by an account deletion, waits for the next tick, so it does not hold up the others. */
+/** Opens a run for every incident that should page and has none in this open period, or starts the one it has again. One of an organization that is locked, for example by an account deletion, waits for the next tick, so it does not hold up the others. */
 async function openRuns() {
   await db.execute(sql`
     INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count, call_unanswered, ask_again_minutes, ask_at)
     SELECT uuidv7(), i.organization_id, i.project_id, i.id, ${openedAt}, ep.id, ep.steps, ep.repeat_count, ep.call_unanswered, ep.ask_again_minutes, now() + make_interval(mins => ep.ask_again_minutes)
     ${incidentsToPage()}
     ORDER BY ${openedAt} LIMIT ${MAX_PER_TICK} FOR KEY SHARE OF o SKIP LOCKED
-    ON CONFLICT (incident_id, opened_at) DO NOTHING`);
+    ON CONFLICT (incident_id, opened_at) DO UPDATE SET status = 'paging', position = ${startAgain}, first_position = ${startAgain}, next_step_at = now(), ended_at = NULL
+      WHERE on_call_runs.status = 'stopped'`);
 }
 
 async function endRuns() {

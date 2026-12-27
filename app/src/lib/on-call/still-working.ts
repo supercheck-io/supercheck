@@ -100,15 +100,16 @@ async function stillFails(tx: Tx, incidentId: string) {
   return Boolean(row?.failing);
 }
 
+/** Where a run that starts again begins. A gap, so no earlier page counts as one of the step that runs. A multiple of the steps, so it is the first. */
+export const startAgain = sql`(jsonb_array_length(${onCallRuns.steps}) * (${onCallRuns.position} / jsonb_array_length(${onCallRuns.steps}) + 2))`;
+
 async function pageAgain(tx: Tx, run: Run, incident: { acknowledgedBy: string | null; assignee: string | null }, reason: "no_answer" | "cannot_be_paged") {
   // Whoever acknowledged became the assignee: left there, the incident would still look taken, also by the next person.
   await tx.update(sreIncidents).set({ acknowledgedAt: null, acknowledgedByUserId: null, updatedAt: new Date(), ...(incident.assignee === incident.acknowledgedBy ? { assigneeUserId: null } : {}) }).where(eq(sreIncidents.id, run.incidentId));
   // Nothing of the earlier round may go out now, or replace the new page on a phone. A question has a notification of its own, which is cleared.
   await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END`, ringAt: sql`CASE WHEN kind = 'test' THEN ring_at END` }).where(and(eq(onCallDeliveries.runId, run.id), sql`(${onCallDeliveries.status} = 'pending' OR ${onCallDeliveries.ringAt} IS NOT NULL)`));
-  // A gap, so no earlier page counts as one of the step that runs. A multiple of the steps, so it begins with the first.
-  const firstPosition = run.steps.length * (Math.floor(run.position / run.steps.length) + 2);
   await tx.update(onCallRuns).set({
-    status: "paging", position: firstPosition, firstPosition, nextStepAt: sql`now()`, acknowledgedByUserId: null, endedAt: null, restartedAt: sql`now()`,
+    status: "paging", position: startAgain, firstPosition: startAgain, nextStepAt: sql`now()`, acknowledgedByUserId: null, endedAt: null, restartedAt: sql`now()`,
     askedAt: null, askAt: sql`now() + make_interval(mins => ask_again_minutes)`,
   }).where(eq(onCallRuns.id, run.id));
   await note(tx, run.incidentId, { state: "paging_again", reason, ...(incident.acknowledgedBy ? { assigneeUserId: incident.acknowledgedBy } : {}) });
