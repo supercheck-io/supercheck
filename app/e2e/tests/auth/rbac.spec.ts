@@ -90,11 +90,11 @@ test.describe('RBAC - Viewer Restrictions @auth @rbac', () => {
     await page.goto('/tests');
     await page.waitForLoadState('domcontentloaded');
 
-    // Keep the action visible for discoverability, but make it non-actionable.
+    // An empty list points to who can create; a populated list keeps the action non-actionable.
     // Server-side authorization below remains the security boundary.
     const createButton = page.getByRole('button', { name: /create test/i });
-    await expect(createButton).toBeVisible();
-    await expect(createButton).toBeDisabled();
+    await expect(createButton.or(page.getByText(/Ask a project editor or administrator/)).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /create test/i, disabled: false })).toHaveCount(0);
 
     const response = await page.request.post('/api/tests', {
       data: {
@@ -137,7 +137,9 @@ test.describe('RBAC - Viewer Restrictions @auth @rbac', () => {
       canManage: false,
     });
     await expect(page.getByText('Loading data...', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Add variable', exact: true })).toBeDisabled();
+    const addButton = page.getByRole('button', { name: 'Add variable', exact: true });
+    await expect(addButton.or(page.getByText(/Ask a project editor or administrator/)).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add variable', exact: true, disabled: false })).toHaveCount(0);
   });
 });
 

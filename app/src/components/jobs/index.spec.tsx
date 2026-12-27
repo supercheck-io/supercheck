@@ -179,6 +179,13 @@ describe("?job= deep link", () => {
 describe("after the trial ended", () => {
   beforeEach(() => { mockProject = { userRole: "project_editor" }; });
   afterEach(() => { mockProject = null; });
+  it("tells a viewer who can create instead of offering the button", () => {
+    mockProject = { userRole: "project_viewer" };
+    useJobsMock.mockReturnValue(base);
+    render(<Jobs />);
+    expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create job" })).not.toBeInTheDocument();
+  });
 
   it.each([[null, true], ["trial" as const, false], ["billing" as const, false]])("offers Create job when access paused is %s: %s", (paused, enabled) => {
     useJobsMock.mockReturnValue(base);

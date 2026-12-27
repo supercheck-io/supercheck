@@ -4,7 +4,8 @@ import { AccessPausedProvider } from "@/components/subscription-guard";
 
 const useStatusPagesMock = jest.fn();
 jest.mock("@/hooks/use-status-pages", () => ({ useStatusPages: () => useStatusPagesMock() }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: "org_owner" } }) }));
+let mockRole = "org_owner";
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn() }) }));
 jest.mock("@/actions/delete-status-page", () => ({ deleteStatusPage: jest.fn() }));
 const routerReplace = jest.fn();
@@ -16,6 +17,7 @@ jest.mock("next/navigation", () => ({
 jest.mock("./create-status-page-form", () => ({ __esModule: true, default: () => null, CreateStatusPageForm: () => null }));
 
 const base = { statusPages: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn(), statusPageDomain: "x.test" };
+afterEach(() => { mockRole = "org_owner"; });
 
 it("shows an error with Retry instead of the empty state when the load fails", () => {
   const refetch = jest.fn();
@@ -25,6 +27,14 @@ it("shows an error with Retry instead of the empty state when the load fails", (
   expect(screen.queryByText("No status pages yet")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(refetch).toHaveBeenCalled();
+});
+
+it("tells a viewer who can create instead of offering the button", () => {
+  mockRole = "project_viewer";
+  useStatusPagesMock.mockReturnValue({ ...base, statusPages: undefined });
+  render(<StatusPagesList />);
+  expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create status page" })).not.toBeInTheDocument();
 });
 
 it("opens from ?create=true, drops the param on close, and reopens on the next deep link", async () => {

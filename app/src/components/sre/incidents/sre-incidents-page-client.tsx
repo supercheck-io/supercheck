@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BarChart3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { NewIncidentAction } from "@/components/sre/incidents/new-incident-action";
 import { SreIncidentsList } from "@/components/sre/incidents/sre-incidents-list";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
@@ -61,7 +62,8 @@ export function SreIncidentsPageClient() {
         title="Incidents"
         icon={NAV.incidents.icon}
         tone={NAV.incidents.tone}
-        description="Track, investigate, and resolve operational incidents."
+        description="Problems that need someone, from the first alert to the fix"
+        titleAdornment={<PageHelp page="incidents" />}
         actions={
           <div
             className="flex flex-wrap items-center gap-2"

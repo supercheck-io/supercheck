@@ -60,3 +60,23 @@ it("keeps the previous rows when a refresh fails", async () => {
   await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
   expect(screen.getByTestId("count")).toHaveTextContent("1");
 });
+
+it("gives variables help the page help lines first, with one info icon", async () => {
+  (global.fetch as jest.Mock).mockResolvedValue(listOk);
+  render(<Variables />);
+  await waitFor(() => expect(screen.getByTestId("count")).toHaveTextContent("1"));
+  fireEvent.click(screen.getByRole("button", { name: "About variables" }));
+  expect(screen.getByText("What it is")).toBeInTheDocument();
+  expect(screen.getByText("getVariable(key, options?)")).toBeInTheDocument();
+});
+
+it("tells a viewer who can add variables instead of offering the button", async () => {
+  (global.fetch as jest.Mock).mockResolvedValue({
+    ok: true,
+    json: async () => ({ success: true, data: [], canManage: false, canCreateEdit: false }),
+  });
+  render(<Variables />);
+  expect(await screen.findByText("No variables yet")).toBeInTheDocument();
+  expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add variable" })).not.toBeInTheDocument();
+});

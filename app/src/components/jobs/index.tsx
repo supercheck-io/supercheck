@@ -18,6 +18,7 @@ import { Job, Test } from "./schema";
 import { CalendarIcon, ClockIcon, TimerIcon, Edit, Trash2, Plus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { useJobPermissions } from "@/hooks/use-rbac-permissions";
 import { NAV } from "@/lib/nav-areas";
@@ -328,7 +329,8 @@ export default function Jobs() {
         title="Jobs"
         icon={NAV.jobs.icon}
         tone={NAV.jobs.tone}
-        description="Manage jobs and their configurations"
+        description="Groups of tests that run on a schedule or from your build"
+        titleAdornment={<PageHelp page="jobs" />}
         actions={isEmpty ? undefined : createButton}
       />
       <ListCapNote count={jobs.length} cap={JOBS_LIST_CAP} />
@@ -336,9 +338,13 @@ export default function Jobs() {
         <DashboardEmptyState
           className="min-h-[420px]"
           title="No jobs yet"
-          description="Create a job to run your tests on a schedule, from CI/CD or on demand."
+          description={
+            canCreateJob
+              ? "Create a job to run your tests on a schedule, from CI/CD or on demand."
+              : "Jobs run your tests on a schedule, from CI/CD or on demand, and show their last result here. Ask a project editor or administrator to create one."
+          }
           icon={<NAV.jobs.icon className="h-10 w-10" />}
-          action={createButton}
+          action={canCreateJob ? createButton : undefined}
         />
       ) : (
         <DataTable
