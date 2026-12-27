@@ -173,7 +173,7 @@ export const TrialNotificationEmail = ({
           <strong>{organizationName}</strong>
         </Text>
         <Text style={paragraph}>{copy.body}</Text>
-        {pagingStops && <Text style={paragraph}>When the trial ends, on-call paging stops too unless you choose Plus or Pro: new incidents will page nobody.</Text>}
+        {pagingStops && <Text style={paragraph}>When the trial ends, on-call paging stops too: new incidents page nobody unless you choose Plus or Pro.</Text>}
         <Section style={buttonContainer}>
           <EmailButton href={ctaUrl ?? subscribeUrl}>{copy.cta}</EmailButton>
         </Section>

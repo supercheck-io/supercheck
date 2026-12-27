@@ -92,7 +92,7 @@ describe("TrialNotificationEmail", () => {
     ["nothing to pause", { monitorCount: 0, statusPageCount: 0, isEmpty: false }],
     ["nothing set up", { monitorCount: 0, statusPageCount: 0, isEmpty: true }],
   ])("says that paging stops too, in HTML and text, only when on-call is in use (%s)", async (_, account) => {
-    const sentence = "on-call paging stops too unless you choose Plus or Pro: new incidents will page nobody.";
+    const sentence = "on-call paging stops too: new incidents page nobody unless you choose Plus or Pro.";
     for (const pagingStops of [true, false]) {
       const email = await renderTrialNotificationEmail({ ...base, ...account, kind: "ending", daysRemaining: 3, pagingStops });
       for (const body of [email.html, email.text.replace(/\s+/g, " ")]) expect(body.includes(sentence)).toBe(pagingStops);
