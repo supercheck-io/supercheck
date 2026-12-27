@@ -13,6 +13,8 @@ import { Role } from "@/lib/rbac/permissions";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
+import { hasOnCall } from "@/lib/on-call/plan";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { getRedisConnection } from "@/lib/queue";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { randomUUID } from "node:crypto";
@@ -375,6 +377,7 @@ export async function POST(
       inviterName: inviter?.name,
       inviterEmail: inviter?.email,
       expiresAt: isExpired ? newExpiresAt : invite.expiresAt,
+      onCall: isSreEnabled() && (await hasOnCall(organizationId)),
     });
 
     heldReservation = undefined; // from here the provider may have accepted the message: the slot stays counted

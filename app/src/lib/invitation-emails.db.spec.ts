@@ -119,6 +119,8 @@ describe("reminder", () => {
     const [{ subject, html }] = mockSend.mock.calls[0];
     expect(subject).toBe("Reminder: Priya invited you to Acme on Supercheck");
     expect(html).toContain(`/invite/${due.id}`);
+    // Self-hosted, so the plan has on-call.
+    expect(html).toContain("put on call");
     expect(html).toContain(due.expiresAt.toUTCString().replace("GMT", "UTC"));
     await remind();
     expect(mockSend).toHaveBeenCalledTimes(1);
