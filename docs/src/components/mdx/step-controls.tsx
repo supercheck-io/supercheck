@@ -8,8 +8,8 @@ export const BOX = "not-prose my-6 rounded-xl border border-fd-border bg-fd-card
 
 /** The row of one step: the current one is marked, the later ones are dimmed. */
 export const stepRow = (index: number, cursor: number | null) =>
-  `min-h-10 w-full cursor-pointer border-l-2 px-2 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-fd-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fd-primary ${
-    index === cursor ? "border-fd-foreground bg-fd-accent" : "border-transparent"
+  `min-h-10 w-full cursor-pointer border-l-4 px-2 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-fd-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fd-primary ${
+    index === cursor ? "border-explainer-ringing bg-fd-accent" : "border-transparent"
   } ${cursor !== null && index > cursor ? "text-fd-muted-foreground" : "text-fd-foreground"}`;
 
 const BUTTON =

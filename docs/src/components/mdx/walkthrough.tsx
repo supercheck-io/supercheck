@@ -12,8 +12,8 @@ function Lane({ actors, from, to, number, state }: { actors: Actors; from: strin
   const start = centre(from);
   const end = to ? centre(to) : start;
   const forward = end > start;
-  const line = state === "later" ? "bg-fd-border" : "bg-fd-muted-foreground";
-  const head = `absolute top-1/2 size-2 -translate-y-1/2 border-t-2 ${state === "later" ? "border-fd-border" : "border-fd-muted-foreground"}`;
+  const line = { current: "bg-explainer-ringing-foreground", later: "bg-fd-border", shown: "bg-fd-muted-foreground" }[state];
+  const head = `absolute top-1/2 size-2 -translate-y-1/2 border-t-2 ${{ current: "border-explainer-ringing-foreground", later: "border-fd-border", shown: "border-fd-muted-foreground" }[state]}`;
   return (
     <span aria-hidden="true" className="relative block h-7 sm:h-full sm:min-h-7">
       {actors.map((actor) => (
@@ -21,13 +21,15 @@ function Lane({ actors, from, to, number, state }: { actors: Actors; from: strin
       ))}
       {to && (
         <>
+          {/* A highlighter behind the arrow: yellow alone is too faint on a white page. */}
+          {state === "current" && <span className="absolute top-1/2 h-3 -translate-y-1/2 bg-explainer-ringing" style={{ left: `${Math.min(start, end)}%`, width: `${Math.abs(end - start)}%` }} />}
           <span className={`absolute top-1/2 h-0.5 -translate-y-1/2 ${line}`} style={{ left: `${Math.min(start, end)}%`, width: `${Math.abs(end - start)}%` }} />
           <span className={`${head} ${forward ? "-translate-x-full rotate-45 border-r-2" : "-rotate-45 border-l-2"}`} style={{ left: `${end}%` }} />
         </>
       )}
       <span
         className={`absolute top-1/2 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-xs tabular-nums ${
-          state === "current" ? "border-fd-foreground bg-fd-foreground text-fd-background" : "border-fd-border bg-fd-card"
+          state === "later" ? "border-fd-border bg-fd-card" : "border-explainer-ringing bg-explainer-ringing font-semibold text-explainer-ringing-foreground"
         }`}
         style={{ left: `${start}%` }}
       >
@@ -43,10 +45,10 @@ function Story({ actors, story, cursor, onPick }: { actors: Actors; story: Walkt
   const name = (id: string) => actors.find((actor) => actor.id === id)!.label;
   return (
     <>
-      <div aria-hidden="true" className={`border-l-2 border-transparent px-2 pb-2 ${COLUMNS}`}>
+      <div aria-hidden="true" className={`border-l-4 border-transparent px-2 pb-2 ${COLUMNS}`}>
         <div className="grid text-center text-xs font-medium" style={{ gridTemplateColumns: `repeat(${actors.length}, minmax(0, 1fr))` }}>
           {actors.map((actor) => (
-            <span key={actor.id} className="mx-0.5 flex items-center justify-center rounded-md border border-fd-border bg-fd-muted px-1 py-1.5 leading-tight">
+            <span key={actor.id} className="mx-0.5 flex items-center justify-center rounded-md border border-fd-border bg-fd-muted px-0.5 py-1.5 leading-tight max-[359px]:text-[10px]">
               {actor.label}
             </span>
           ))}
