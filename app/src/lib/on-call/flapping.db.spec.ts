@@ -389,7 +389,7 @@ describe("a check that keeps failing and passing", () => {
     await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
     await web.fail();
     await onCallTick();
-    expect((await log(id)).slice(1)).toEqual(["fallback:1:priya:email:sent"]);
+    expect((await log(id)).slice(1)).toEqual(["page:0:sam:email:nobody", "fallback:1:priya:email:sent"]);
     expect(await run(id)).toMatchObject({ status: "exhausted" });
   });
 
