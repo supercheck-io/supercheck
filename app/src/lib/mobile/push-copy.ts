@@ -61,7 +61,7 @@ const HIDDEN: Record<MobileAlertKind, string> = {
 };
 
 /** The notification for one phone, following its own settings. */
-export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date, group?: { count: number; tag: string; quiet: boolean }): PushMessage {
+export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date, group?: { count: number; tag: string; quiet: boolean; question?: boolean }): PushMessage {
   // Someone on call agreed to be woken: no setting of the phone holds their page back.
   const onCall = alert.event === "paged";
   const urgent = onCall || (isUrgent(alert.severity) && !alert.calm);
@@ -84,7 +84,7 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     ...(quiet ? {} : { sound: critical && device.platform === "ios" ? { critical, name, volume: 1 } : name }),
     interruptionLevel: quiet ? "passive" : breaksThrough ? (critical ? "critical" : "time-sensitive") : "active",
     channelId: quiet ? "quiet" : page ? "page" : breaksThrough ? "urgent" : "alerts",
-    ...(!more && alert.kind === "incident" ? { categoryId: "incident" as const } : {}),
+    ...(!more && alert.kind === "incident" ? { categoryId: group?.question ? ("still_working" as const) : ("incident" as const) } : {}),
     collapseId: id,
     tag: id,
     threadId: alert.projectId,

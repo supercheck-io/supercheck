@@ -448,13 +448,19 @@ export async function clearUnassignableOwners(
   return cleared;
 }
 
-/** `runId`: the page run the person saw. An incident that opened again since needs an answer of its own. */
+/** Longer than a double click, shorter than anyone waits to be asked again. */
+const SAME_ANSWER = sql`interval '1 minute'`;
+
+/**
+ * `runId`: the page run the person saw. An incident that opened again since needs an answer of its own. On one that is
+ * acknowledged already this means "Still on it" (`stillOnIt`), when its policy asks that.
+ */
 export async function acknowledgeIncident(
   actor: IncidentActor,
   incidentId: string,
   runId?: string,
 ): Promise<
-  LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean }>
+  LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean; stillOnIt?: true }>
 > {
   const now = new Date();
   const result = await db.transaction(async (tx) => {
@@ -462,6 +468,8 @@ export async function acknowledgeIncident(
     await lockOwnerMemberships(tx, { organizationId: actor.organizationId, projectId: actor.projectId, userIds: [actor.userId] });
     // Acknowledging may claim an unassigned incident, but only for someone who can hold it.
     const canOwn = await isAssignableUser(actor.organizationId, actor.projectId, actor.userId, tx);
+    // On-call may be taking the last acknowledgement back at this moment: then this is a new one.
+    await tx.select({ id: sreIncidents.id }).from(sreIncidents).where(scope(actor, incidentId)).for("no key update");
     // Guarded update: only the first acknowledgement of an unresolved incident stamps it.
     const [updated] = await tx
       .update(sreIncidents)
@@ -500,7 +508,16 @@ export async function acknowledgeIncident(
         .from(sreIncidents)
         .where(scope(actor, incidentId))
         .limit(1);
-      return existing ? { existing, updated: null } : null;
+      if (!existing) return null;
+      const answered = existing.acknowledgedAt && existing.status !== "resolved"
+        ? await tx.execute(sql`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, actor_user_id, created_at)
+            SELECT uuidv7(), i.id, 'state_change', '{"state": "still_on_it"}'::jsonb, 'user', ${actor.userId}::uuid, clock_timestamp()
+            FROM sre_incidents i JOIN on_call_runs r ON r.incident_id = i.id AND r.opened_at = coalesce(i.reopened_at, i.created_at)
+            WHERE i.id = ${incidentId}::uuid AND r.ask_again_minutes IS NOT NULL AND ${runId ? sql`r.id = ${runId}::uuid` : sql`true`} AND i.acknowledged_at < now() - ${SAME_ANSWER}
+              AND NOT EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.event_data->>'state' = 'still_on_it' AND t.created_at > now() - ${SAME_ANSWER})
+            RETURNING id`)
+        : [];
+      return { existing, updated: null, stillOnIt: answered.length > 0 };
     }
 
     // Like assignIncident: whoever holds the incident after this follows it.
@@ -517,7 +534,7 @@ export async function acknowledgeIncident(
       actorUserId: actor.userId,
       createdAt: now,
     });
-    return { updated, existing: null };
+    return { updated, existing: null, stillOnIt: false };
   });
 
   if (!result) {
@@ -530,7 +547,8 @@ export async function acknowledgeIncident(
       return { ok: false, code: "conflict", error: "Incident is already resolved" };
     }
     if (!existing.acknowledgedAt) return { ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" };
-    return { ok: true, incident: existing, changed: false, autoAssigned: false };
+    if (result.stillOnIt) await audit(actor, "sre_incident_still_on_it", existing, {});
+    return { ok: true, incident: existing, changed: false, autoAssigned: false, ...(result.stillOnIt ? { stillOnIt: true as const } : {}) };
   }
 
   const { updated } = result;

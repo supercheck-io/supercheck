@@ -9,12 +9,14 @@ export interface OnCallNoticeEmailProps {
   /** Pages that go out together. `more` were left out of the list. */
   incidents?: { url: string; text: string }[];
   more?: number;
+  /** What the button says. */
+  action?: string;
   /** The schedule and the shift times; none on a test page. */
   fields?: DetailField[];
 }
 
 /** A shift that starts, a test page, or several incidents at once. A page about one incident uses the incident email. */
-export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more }: OnCallNoticeEmailProps) => (
+export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more, action }: OnCallNoticeEmailProps) => (
   <BaseLayout preview={message} title={title} reason="You received this because Supercheck can page you when you are on call.">
     <Section style={contentSection}>
       <Text style={paragraph}>{message}</Text>
@@ -23,7 +25,7 @@ export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more
     </Section>
     {fields?.length ? <DetailsTable heading="Shift details" fields={fields} /> : null}
     <Section style={buttonSection}>
-      <EmailButton href={url}>{incidents ? "Open incidents" : "Open on-call"}</EmailButton>
+      <EmailButton href={url}>{action ?? (incidents ? "Open incidents" : "Open on-call")}</EmailButton>
     </Section>
   </BaseLayout>
 );

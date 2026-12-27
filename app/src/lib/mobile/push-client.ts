@@ -22,7 +22,8 @@ export type PushMessage = {
   interruptionLevel: "critical" | "time-sensitive" | "active" | "passive";
   /** Android; the app creates these channels. An unknown channel would hide the notification. */
   channelId: "page" | "urgent" | "alerts" | "quiet";
-  categoryId?: "incident";
+  /** The buttons, which the app knows. `still_working`: "Still on it" and "Open incident". */
+  categoryId?: "incident" | "still_working";
   /** The same id replaces a notification instead of adding one, so a repeated send never shows twice. */
   collapseId: string;
   tag: string;
