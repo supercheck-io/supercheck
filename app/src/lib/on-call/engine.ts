@@ -39,7 +39,8 @@ const DAY_MS = 86_400_000;
 const MAX_ATTEMPTS = 5;
 /** Per person, schedule and hour, however often a shift changes hands: these can ring through silent mode. */
 const MAX_SHIFT_NOTICES = 3;
-const retrySeconds = (attempts: number) => Math.min(15 * 2 ** (attempts - 1), 300);
+/** Below LEASE_SECONDS, so one that waits is not taken for one being sent. */
+const retrySeconds = (attempts: number) => Math.min(15 * 2 ** (attempts - 1), 120);
 /** Messages one app sends at the same time. No more than the mail pool has connections: one waiting there would time out here and still go out later. */
 const SENDERS = { mail: 5, phone: 10 };
 type Lane = keyof typeof SENDERS;

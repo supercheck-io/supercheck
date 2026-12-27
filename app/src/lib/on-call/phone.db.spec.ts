@@ -1202,6 +1202,130 @@ describe("telling the project admins", () => {
     await first;
   });
 
+  it("sends no quiet update while another app tries a more severe alarm again", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    await unanswered("Search");
+    await onCallTick();
+    await pass(40);
+    const end = async (title: string, severity: string) => {
+      const id = await incident({ title, severity });
+      await onCallTick();
+      await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE incident_id = ${id}`;
+    };
+    await end("Checkout", "sev1");
+    mockPush.mockImplementationOnce(async () => { throw new Error("away"); });
+    await onCallTick();
+    await client`UPDATE on_call_deliveries SET retry_at = now() WHERE status = 'pending' AND method = 'push'`;
+    clear();
+    let go = () => {};
+    const sending = new Promise<void>((resolve) => { go = resolve; });
+    mockPush.mockImplementationOnce(async (messages: PushMessage[]) => { await sending; return messages.map(() => ({ ok: true, id: randomUUID() })); });
+    const again = onCallTick();
+    await until(() => rings().some((message) => message.title.startsWith("Checkout")));
+    clear();
+    await end("Login", "sev2");
+    await onCallTick();
+    expect(pushed().filter((message) => message.to && message.title.includes("Search"))).toEqual([]);
+    go();
+    await again;
+    await pass(31);
+    clear();
+    await onCallTick();
+    expect(quiet().map((message) => message.title)).toEqual(["Checkout, and 2 more"]);
+  });
+
+  it("sounds for a new incident while an alarm that failed many times only waits to be tried again", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    await unanswered("Search");
+    mockPush.mockImplementationOnce(async () => { throw new Error("away"); });
+    await client`UPDATE on_call_runs SET next_step_at = now()`;
+    await onCallTick();
+    for (let i = 0; i < 6; i += 1) {
+      await client`UPDATE on_call_deliveries SET retry_at = now() WHERE status = 'pending' AND method = 'push'`;
+      mockPush.mockImplementationOnce(async () => { throw new Error("away"); });
+      await onCallTick();
+    }
+    await unanswered("Login");
+    await onCallTick();
+    expect(rings().map((message) => message.title)).toEqual(["Login"]);
+  });
+
+  describe("an admin email that waits for one being sent now", () => {
+    /** The first email is being sent, and a second incident ran out of steps. `end` lets the first one finish. */
+    async function waiting() {
+      await policy([user(people.you)]);
+      const first = await unanswered("Search");
+      let end = (_result: { success: boolean } | Error) => {};
+      const result = new Promise<{ success: boolean }>((resolve, reject) => { end = (value) => (value instanceof Error ? reject(value) : resolve(value)); });
+      mockMail.mockImplementationOnce(() => result);
+      const sending = onCallTick();
+      await until(() => mailed().length === 1);
+      const second = await incident({ title: "Login", severity: "sev2" });
+      await onCallTick();
+      await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE incident_id = ${second}`;
+      clear();
+      await onCallTick();
+      expect(mailed()).toEqual([]);
+      return { first, finish: async (value: { success: boolean } | Error) => { end(value); await sending; } };
+    }
+    const to = (title: string) => mockMail.mock.calls.map(([message]) => message as { html: string; to: string }).filter((message) => message.html.includes(title)).map((message) => message.to).sort();
+    const states = async () => (await client`SELECT i.title, d.status, u.name FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN "user" u ON u.id = d.user_id WHERE d.kind = 'fallback' AND d.method = 'email' ORDER BY i.title, u.name`).map((row) => `${row.title}:${row.name}:${row.status}`);
+
+    it("goes out on the next tick when that one failed, which is then tried again", async () => {
+      const { finish } = await waiting();
+      await finish({ success: false });
+      await onCallTick();
+      expect(mailed().map((message) => [message.html.includes("Login"), message.html.includes("Search")])).toEqual([[true, false]]);
+      expect(await states()).toEqual(["Login:Priya:sent", "Search:Priya:pending"]);
+      await pass(121);
+      await onCallTick();
+      expect(await states()).toEqual(["Login:Priya:sent", "Search:Priya:sent"]);
+      expect(mailed()).toHaveLength(2);
+    });
+
+    it.each(["failed", "cancelled"])("goes out on the next tick when that one has %s for good", async (status) => {
+      const { first, finish } = await waiting();
+      if (status === "cancelled") await acknowledge(first);
+      await client`UPDATE on_call_deliveries SET status = ${status} WHERE kind = 'fallback' AND method = 'email' AND attempts = 1`;
+      await onCallTick();
+      expect(mailed().map((message) => [message.html.includes("Login"), message.html.includes("Search")])).toEqual([[true, false]]);
+      await finish({ success: true });
+      expect(await states()).toEqual(["Login:Priya:sent", `Search:Priya:${status}`]);
+    });
+
+    it("goes out when the app that sent that one died", async () => {
+      const { finish } = await waiting();
+      await pass(140);
+      await onCallTick();
+      expect(mailed().map((message) => message.html.includes("Login"))).toEqual([true]);
+      await finish({ success: true });
+    });
+
+    it("goes to the other admin when this one lost access", async () => {
+      await client`UPDATE member SET role = 'org_admin' WHERE user_id = ${people.sam}`;
+      try {
+        await policy([user(people.you)]);
+        await unanswered("Search");
+        await onCallTick();
+        expect(to("Search")).toEqual(["priya@example.test", "sam@example.test"]);
+        const second = await unanswered("Login");
+        await onCallTick();
+        expect([to("Login"), (await states()).slice(0, 2)]).toEqual([[], ["Login:Priya:pending", "Login:Sam:pending"]]);
+        await client`UPDATE "user" SET banned = true WHERE id = ${people.priya}`;
+        await pass(121);
+        await onCallTick();
+        expect(to("Login")).toEqual(["sam@example.test"]);
+        expect(await states()).toEqual(["Login:Priya:failed", "Login:Sam:sent", "Search:Priya:sent", "Search:Sam:sent"]);
+        expect((await run(second))!.status).toBe("exhausted");
+      } finally {
+        await client`UPDATE member SET role = 'project_editor' WHERE user_id = ${people.sam}`;
+        await client`UPDATE "user" SET banned = false WHERE id = ${people.priya}`;
+      }
+    });
+  });
+
   it("stays when an ordinary page to the same admin is handled", async () => {
     await addPhone(people.priya);
     await policy([user(people.you)]);

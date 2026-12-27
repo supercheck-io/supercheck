@@ -170,8 +170,8 @@ const firstOf = (d: SQL) => sql`coalesce((SELECT t.joined_id FROM on_call_delive
 const adminSounded = sql`(d.status = 'sent' AND d.sent_at > now() - ${WINDOW} AND d.severity IS NOT NULL AND ${runStillNeeded(sql`d.run_id`)}
   AND (d.joined_id IS NULL OR d.severity < (SELECT t.severity FROM on_call_deliveries t WHERE t.id = d.joined_id)))`;
 const adminMessagesOf = (page: Person) => sql`d.organization_id = ${page.organizationId}::uuid AND d.project_id = ${page.projectId}::uuid AND d.user_id = ${page.userId}::uuid AND d.method = ${page.method} AND d.kind = 'fallback'`;
-/** The first try of a message that an app is sending now. */
-const goingOut = sql`(d.status = 'pending' AND d.attempts = 1 AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}))`;
+/** A message that an app is sending now, also one that is tried again. */
+const goingOut = sql`(d.status = 'pending' AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}))`;
 
 /** Claims everything nobody acknowledged that is due for this admin, as one message. Soon after an alarm, one that is no more severe joins its notification without a sound. Soon after an email, it waits for others, so many incidents do not send one each: until two minutes after that email, or until one more severe goes out at once and takes it along. */
 export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch | undefined> {
@@ -187,7 +187,7 @@ export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch 
   const these = sql`${deliveries.id} = ANY(${uuids(order)})`;
   let last: { id: string; first: string; severity: Severity; alarm: string | null } | undefined;
   if (seed.method === "push") {
-    // Another app is sending the first one now: that may be the alarm. A later attempt is not waited for.
+    // Another app is sending the first one now: that may be the alarm.
     if ((await tx.execute(sql`SELECT 1 FROM on_call_deliveries d WHERE ${adminMessagesOf(seed)} AND ${goingOut}`)).length) return;
     [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, ${firstOf(sql`d`)} AS first, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
       FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
