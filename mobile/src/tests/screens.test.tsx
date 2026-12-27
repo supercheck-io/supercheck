@@ -70,8 +70,9 @@ let mockHeaderRight: (() => ReactNode) | undefined;
 function serve(can: Permissions, rest: Record<string, unknown>) {
   answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), "/api/mobile/on-call": { waiting: [], schedules: [] }, ...rest };
 }
+let client: QueryClient;
 function show(children: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
   return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
 }
 
@@ -747,6 +748,71 @@ describe("On-call on the phone", () => {
     await show(<IncidentScreen />);
     expect(await screen.findByText(/^Sam was asked if they are still working on this\. Without an answer, Priya is alerted in \d+ min\.$/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Still on it" })).toBeNull();
+  });
+
+  it.each([
+    [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident."],
+    [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project."],
+    [{ reason: "opened_before_policy", policy: { name: "Production" } }, "Nobody was paged. It opened before the policy Production covered it."],
+    [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered."],
+    [{ reason: "resolved", reopened: true }, "After it was reopened, nobody was paged before the incident was resolved."],
+    [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days."],
+  ])("says why nobody was paged: %j", async (notPaged, text) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging: null, notPaged } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("does not reopen the list of people by itself when a handled incident is reopened", async () => {
+    const paging: Paging = { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: iso(new Date(Date.now() + 180_000)), type: "schedule", name: "Sam" } };
+    const reload = async (data: ReturnType<typeof incident>) => {
+      serve(ALL, { "/api/mobile/incidents/i1": data, "/api/sre/incidents/i1/paging": { paging }, "/api/on-call/people": { people: [] } });
+      await act(() => client.invalidateQueries());
+    };
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging }, "/api/on-call/people": { people: [] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(await screen.findByText("Pass it to")).toBeTruthy();
+    await reload(incident({ displayStatus: "resolved", resolvedAt: now }));
+    await waitFor(() => expect(screen.queryByText("Pass it to")).toBeNull());
+    await reload(incident());
+    expect(await screen.findByText(/Alerting you/)).toBeTruthy();
+    expect(screen.queryByText("Pass it to")).toBeNull();
+  });
+
+  it("says why nobody was paged once the incident is acknowledged or resolved too", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "acknowledged" } } });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText("Nobody was paged before the incident was acknowledged.")).toBeTruthy();
+    await view.unmount();
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "resolved", resolvedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "resolved" } } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Nobody was paged before the incident was resolved.")).toBeTruthy();
+  });
+
+  it("says why the first page waits or reached nobody, and nothing for a reason it does not know", async () => {
+    const held: Paging = { status: "paging", position: 0, pagedNow: null, next: { at: iso(new Date(Date.now() + 60_000)), type: "user", name: "Sam" } };
+    const see = async (paging: Paging | null, notPaged: object | undefined) => {
+      serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging, notPaged }, "/api/on-call/people": { people: [] } });
+      return show(<IncidentScreen />);
+    };
+    let view = await see(held, { reason: "maintenance" });
+    expect(await screen.findByText("Nobody has been paged yet. Paging waits until the maintenance ends.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Someone else" })).toBeTruthy();
+    await view.unmount();
+    view = await see(held, { reason: "checks_off" });
+    expect(await screen.findByText("Nobody has been paged yet. Paging waits while every check behind this incident is paused or deleted.")).toBeTruthy();
+    await view.unmount();
+    view = await see({ ...held, status: "exhausted", next: null }, { reason: "nobody_reachable", policy: { name: "Production" } });
+    expect(await screen.findByText("No step of Production reached anyone.")).toBeTruthy();
+    await view.unmount();
+    view = await see(held, { reason: "from_the_future" });
+    expect(await screen.findByText("Alerting the person on call now.")).toBeTruthy();
+    await view.unmount();
+    await see(null, { reason: "from_the_future" });
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
+    expect(screen.queryByText(/paged/)).toBeNull();
   });
 
   it("names the schedule and time when signing out while on call", async () => {

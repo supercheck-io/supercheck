@@ -193,10 +193,13 @@ The **Alert Settings** of a monitor or job say who its incidents page, under **I
 
 ## When nobody is paged
 
+The **Paging** card on the incident then says why. An incident pages nobody, or not yet, when:
+
 - The trial or plan has ended. Nobody is told they are on call then either, and both start again with a new plan.
 - The severity is not selected in **Page for**.
 - No escalation policy covers the service or the project.
 - The incident opened before the policy was set up.
+- No step of the policy reaches anyone. Replace people who left and channels that are switched off.
 - The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
 - Someone resolved the incident, or acknowledged it and is [still working on it](#still-working-on-this).
 - Someone lowered its severity. Raising it again does not restart paging.

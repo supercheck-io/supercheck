@@ -92,6 +92,9 @@ export const policyInUseAt = (time: SQL) => sql`(ep.id IS NOT NULL AND CASE WHEN
 /** The project's own severities, or else the organization's default, whichever policy is used. */
 export const severityPages = (severity: SQL) => sql`(${severity} = ANY(coalesce(np.page_severities, o.on_call_page_severities)))`;
 
+/** Young enough to start paging. */
+export const newEnough = fresh(openedAt);
+
 /** FROM and WHERE for every incident that should page and has no run in this open period. Also one that was acknowledged before the timer saw it, when its policy asks again. A plan that ends stops new pages; one in progress goes on. */
 export const incidentsToPage = () => sql`
     FROM sre_incidents i
@@ -102,5 +105,5 @@ export const incidentsToPage = () => sql`
       AND ${notInPendingOrganization(sql`o.id`)} AND ${onCallIncluded()}
       AND ${policyInUseAt(openedAt)}
       AND ${severityPages(sql`i.severity`)}
-      AND ${fresh(openedAt)}
+      AND ${newEnough}
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;

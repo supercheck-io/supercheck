@@ -1,6 +1,6 @@
 /** What the on-call screens say, in one place. */
 import { duration, shiftTime } from "@/lib/format";
-import type { CalendarShift, OnCall, OnCallSchedule, Paging, Person } from "@/lib/types";
+import type { CalendarShift, NotPaged, OnCall, OnCallSchedule, Paging, Person } from "@/lib/types";
 
 export type Turn = { schedule: OnCallSchedule; startsAt: string; endsAt: string | null; then: Person | null };
 
@@ -71,4 +71,26 @@ export function pagingText({ status, position, pagedNow, next }: Paging, userId:
   const left = Date.parse(next.at) - now;
   const after = next.type === "admins" ? "The project admins are" : `${next.name ?? "The next person"} is`;
   return `${who && pagedNow?.quiet ? `${who === "you" ? "You were" : `${who} was`} told without an alarm.` : who ? `Alerting ${who}.` : "The last alert did not go out."} ${after} next ${left <= 0 ? "now" : `in ${duration(left)}`}.`;
+}
+
+/** Why nobody was paged, in the words of the incident page on the web. */
+export function notPagedText(why: NotPaged): string {
+  const text = whyText(why);
+  return why.reopened ? text.replace("Nobody was", "After it was reopened, nobody was") : text;
+}
+
+function whyText({ reason, severity, policy }: NotPaged): string {
+  switch (reason) {
+    case "no_policy": return "Nobody was paged. No escalation policy covers this incident.";
+    case "opened_before_policy": return `Nobody was paged. It opened before the policy ${policy?.name} covered it.`;
+    case "severity_not_paged": return `Nobody was paged. ${severity?.toUpperCase()} incidents don't page anyone in this project.`;
+    case "nobody_reachable": return `No step of ${policy?.name ?? "the policy"} reached anyone.`;
+    case "acknowledged": return "Nobody was paged before the incident was acknowledged.";
+    case "resolved": return "Nobody was paged before the incident was resolved.";
+    case "severity_lowered": return "Nobody was paged before its severity was lowered.";
+    case "too_old": return "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days.";
+    case "maintenance": return "Nobody has been paged yet. Paging waits until the maintenance ends.";
+    case "checks_off": return "Nobody has been paged yet. Paging waits while every check behind this incident is paused or deleted.";
+    default: return "";
+  }
 }

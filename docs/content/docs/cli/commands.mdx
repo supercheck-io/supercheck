@@ -606,7 +606,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 | `incident assign <ref>` | Assign the incident, or its commander, to a project editor or admin | `--user <user-id\|me>` (required), `--commander` |
 | `incident unassign <ref>` | Clear the assignee (or commander) | `--commander` |
 | `incident ack <ref>` | Acknowledge | — |
-| `incident paging <ref>` | Show who is being paged now, who is next and when, and every page so far | None |
+| `incident paging <ref>` | Show who is being paged now, who is next and when, and every page so far, or why nobody was paged | None |
 | `incident escalate <ref>` | Page the next step of the escalation policy now instead of waiting. Sends a real page | None |
 | `incident pass <ref>` | Page someone else now and start the current wait again. Sends a real page | `--to <person>` (required) |
 | `incident note <ref> "<text>"` | Add a timeline note (up to 2000 characters; never posts to a status page) | — |
@@ -771,7 +771,7 @@ supercheck incident escalate 42
 supercheck incident pass 42 --to Sam
 ```
 
-`incident escalate` moves to the next step immediately and `incident pass --to` pages that person and starts the current wait again. Both send a real page and fail when nobody is being paged for the incident. `incident paging` shows the current page, the next step and every page so far.
+`incident escalate` moves to the next step immediately and `incident pass --to` pages that person and starts the current wait again. Both send a real page and fail when nobody is being paged for the incident. `incident paging` shows the current page, the next step and every page so far. When nobody was paged, `notPaged` gives the reason.
 
 ## Monitoring-as-Code
 

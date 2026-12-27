@@ -49,7 +49,7 @@ jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({
 }));
 
 jest.mock("@/components/on-call/incident-paging-card", () => ({
-  IncidentPagingCard: ({ needsSomeone, canUpdate }: { needsSomeone: boolean; canUpdate: boolean }) => <div data-testid="paging" data-can-update={canUpdate}>{needsSomeone ? "live" : "over"}</div>,
+  IncidentPagingCard: ({ needsSomeone, canUpdate, canConfigure }: { needsSomeone: boolean; canUpdate: boolean; canConfigure?: boolean }) => <div data-testid="paging" data-can-update={canUpdate} data-can-configure={Boolean(canConfigure)}>{needsSomeone ? "live" : "over"}</div>,
 }));
 
 jest.mock("@/components/sre/incidents/acknowledge-sre-incident-button", () => ({
@@ -210,6 +210,12 @@ describe("SreIncidentDetailView", () => {
     expect(live({})).toBe("live");
     render(<SreIncidentDetailView detail={detailFixture()} services={[]} />);
     expect(screen.getByTestId("paging")).toHaveAttribute("data-can-update", "true");
+    expect(screen.getByTestId("paging")).toHaveAttribute("data-can-configure", "false");
+    cleanup();
+    const detail = detailFixture();
+    detail.permissions.canConfigureOnCall = true;
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(screen.getByTestId("paging")).toHaveAttribute("data-can-configure", "true");
     cleanup();
     expect(live({ acknowledgedAt: new Date() })).toBe("over");
     expect(live({ status: "resolved" })).toBe("over");

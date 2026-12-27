@@ -76,7 +76,7 @@ beforeEach(() => {
   listOnCallSchedules.mockReset().mockResolvedValue({ ok: true, schedules: [] });
   listOnCallPolicies.mockReset().mockResolvedValue({ ok: true, policies: [], severities: [] });
   listOnCallPeople.mockReset().mockResolvedValue({ ok: true, people: [], viewersNotOnCall: 0, pendingInvitations: 0 });
-  getIncidentPaging.mockReset().mockResolvedValue({ ok: true, paging: null });
+  getIncidentPaging.mockReset().mockResolvedValue({ ok: true, paging: null, notPaged: null });
 });
 
 /** Renders the most recent top-level WHERE clause to SQL text and bound params. */
@@ -169,11 +169,15 @@ describe("MCP tools", () => {
       next: { at: "2026-01-01T09:05:00.000Z", type: "user", name: "Sam" },
       pages: [{ id: id(4), kind: "page", method: "email", status: "sent", step: 1, person: { id: id(3), name: "Maya" }, channel: null, incident: null }],
     };
-    getIncidentPaging.mockResolvedValue({ ok: true, paging });
+    getIncidentPaging.mockResolvedValue({ ok: true, paging, notPaged: null });
     const res = await handlers.get("get_incident_paging")!({ id: id(1) });
     expect(assertCanView).toHaveBeenCalledWith(ctx, "sre_incident");
-    expect(res.structuredContent).toEqual({ paging });
+    expect(res.structuredContent).toEqual({ paging, notPaged: null });
     expect(getIncidentPaging).toHaveBeenCalledWith(onCallActor, id(1));
+
+    const notPaged = { reason: "severity_not_paged", severity: "sev3" };
+    getIncidentPaging.mockResolvedValue({ ok: true, paging: null, notPaged });
+    expect((await handlers.get("get_incident_paging")!({ id: id(1) })).structuredContent).toEqual({ paging: null, notPaged });
   });
 
   it("get_incident_paging is denied without incident view permission and reads nothing", async () => {

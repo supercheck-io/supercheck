@@ -16,6 +16,7 @@ import { ScheduleDetail } from "./schedule-detail";
 import { ScheduleForm } from "./schedule-form";
 import { SchedulesPanel } from "./schedules-panel";
 import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
+import type { NotPaged } from "@/lib/on-call/who-is-paged";
 
 let mockPathname = "/on-call";
 let mockSearch = "";
@@ -531,7 +532,7 @@ describe("incident paging", () => {
   const now = Date.now();
   const paging = (over: Partial<Paging> = {}): Paging => ({ status: "paging", position: 1, pagedNow: page(), next: { at: new Date(now + 4 * 60_000 + 5_000).toISOString(), type: "user", name: "Priya" } as Paging["next"], pages: [page()], ...over });
   const card = (props: Partial<Parameters<typeof IncidentPagingCard>[0]> = {}) => show(<IncidentPagingCard incidentId="i-1" number={12} open needsSomeone canUpdate {...props} />);
-  const answer = (value: Paging | null) => { replies["/api/sre/incidents/i-1/paging"] = { paging: value }; };
+  const answer = (value: Paging | null, notPaged: NotPaged | null = null) => { replies["/api/sre/incidents/i-1/paging"] = { paging: value, notPaged }; };
 
   it("escalates from the step on screen", async () => {
     answer(paging());
@@ -590,6 +591,12 @@ describe("incident paging", () => {
     expect(screen.queryByRole("button", { name: /Acknowledge all/ })).toBeNull();
   });
 
+  it("says that nobody was paged again after it was reopened", async () => {
+    answer(paging({ status: "acknowledged" }), { reason: "severity_not_paged", severity: "sev3", reopened: true });
+    card();
+    expect(await screen.findByTestId("not-paged")).toHaveTextContent("After it was reopened, nobody was paged. SEV3 incidents don't page anyone in this project.");
+  });
+
   it("a reader sees who is paged without the actions", async () => {
     answer(paging());
     card({ canUpdate: false });
@@ -645,6 +652,72 @@ describe("incident paging", () => {
     await screen.findByTestId("incident-paging");
     expect(screen.queryByRole("button", { name: "About paging" })).toBeNull();
     acknowledged.unmount();
+  });
+
+  const production = { id: "pol-1", name: "Production" };
+  it.each<[NotPaged, string, string | null]>([
+    [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident.", "Set up a policy"],
+    [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project.", "Change severities"],
+    [{ reason: "opened_before_policy", policy: production }, "Nobody was paged. It opened before the policy Production covered it.", null],
+    [{ reason: "acknowledged" }, "Nobody was paged before the incident was acknowledged.", null],
+    [{ reason: "resolved" }, "Nobody was paged before the incident was resolved.", null],
+    [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered.", null],
+    [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days.", null],
+  ])("says that nobody was paged: %j", async (why, text, fix) => {
+    answer(null, why);
+    const { unmount } = card({ canConfigure: true });
+    expect(await screen.findByTestId("not-paged")).toHaveTextContent(fix ? `${text} ${fix}` : text);
+    expect(screen.queryAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual(fix ? [[fix, "/on-call?tab=policies"]] : []);
+    expect(screen.queryByRole("button")).toBeNull();
+    unmount();
+    card();
+    expect((await screen.findByTestId("not-paged")).textContent).toBe(text);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("shows nothing while a page may still go out", async () => {
+    answer(null);
+    const { container } = card();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  it.each<[NotPaged, string]>([
+    [{ reason: "maintenance" }, "Paging waits until the maintenance ends."],
+    [{ reason: "checks_off" }, "Paging waits while every check behind this incident is paused or deleted."],
+  ])("adds why the first page waits, until someone takes the incident: %j", async (why, text) => {
+    answer(paging({ position: 0, pagedNow: null, pages: [] }), why);
+    const { unmount } = card();
+    expect((await screen.findByTestId("not-paged")).textContent).toBe(text);
+    expect(screen.getByRole("status")).toHaveTextContent("Nobody has been paged yet.");
+    expect(screen.getByRole("button", { name: "Pass to..." })).toBeInTheDocument();
+    unmount();
+    card({ needsSomeone: false });
+    expect(await screen.findByRole("status")).toHaveTextContent("Paging has stopped.");
+    expect(screen.queryByTestId("not-paged")).toBeNull();
+  });
+
+  it("adds that no step reached anyone, with the policy to edit while it exists", async () => {
+    const tried = paging({ status: "exhausted", pagedNow: null, next: null, pages: [page({ status: "nobody", person: null })] });
+    answer(tried, { reason: "nobody_reachable", policy: production });
+    const { unmount } = card({ canConfigure: true });
+    expect((await screen.findByTestId("not-paged")).textContent).toBe("No step of Production reached anyone. Edit the policy");
+    expect(screen.getByRole("status")).toHaveTextContent("Every step was tried and nobody acknowledged.");
+    unmount();
+    answer(tried, { reason: "nobody_reachable", policy: null });
+    card({ canConfigure: true });
+    expect((await screen.findByTestId("not-paged")).textContent).toBe("No step of the policy reached anyone.");
+  });
+
+  it("reads why again once someone takes the incident", async () => {
+    answer(null);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = (needsSomeone: boolean) => <QueryClientProvider client={client}><IncidentPagingCard incidentId="i-1" number={12} open needsSomeone={needsSomeone} canUpdate /></QueryClientProvider>;
+    const { rerender } = render(view(true));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    answer(null, { reason: "acknowledged" });
+    rerender(view(false));
+    expect(await screen.findByText("before the incident was acknowledged.", { exact: false })).toBeInTheDocument();
   });
 
   it("says so when the next step is due, and when every step was tried", () => {

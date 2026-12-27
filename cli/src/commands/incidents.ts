@@ -279,21 +279,20 @@ incidentCommand.command('ack <id>')
 
 type PagingState = { status: string; position: number } & Record<string, unknown>
 const pagingPath = (id: string) => `/api/sre/incidents/${encodeURIComponent(id)}/paging`
-const fetchPaging = async (id: string) => (await withSpinner('Fetching paging', () => withRouteCheck(() => createAuthenticatedClient().get<{ paging: PagingState | null }>(pagingPath(id))))).data.paging
+const fetchPaging = async (id: string) => (await withSpinner('Fetching paging', () => withRouteCheck(() => createAuthenticatedClient().get<{ paging: PagingState | null; notPaged?: Record<string, unknown> | null }>(pagingPath(id))))).data
 
 incidentCommand.command('paging <id>')
-  .description('Show who is being paged for an incident, who is next, and every page so far')
+  .description('Show who is being paged for an incident, who is next, and every page so far, or why nobody was paged')
   .action(async (id: string) => {
-    const paging = await fetchPaging(await resolveIncidentId(id))
-    if (paging) outputDetail(paging)
-    else outputDetail({ status: 'not_paged', pages: [] })
+    const { paging, notPaged } = await fetchPaging(await resolveIncidentId(id))
+    outputDetail({ ...(paging ?? { status: 'not_paged', pages: [] }), ...(notPaged ? { notPaged } : {}) })
   })
 
 incidentCommand.command('escalate <id>')
   .description('Page the next step now instead of waiting. Sends a real page')
   .action(async (id: string) => {
     id = await resolveIncidentId(id)
-    const paging = await fetchPaging(id)
+    const { paging } = await fetchPaging(id)
     if (paging?.status !== 'paging') throw new CLIError('Nobody is being paged for this incident.', ExitCode.ConfigError)
     // The step read above goes along, so a step that ran in between is not skipped.
     await withSpinner('Escalating incident', () => withRouteCheck(() => createAuthenticatedClient().post(pagingPath(id), { action: 'escalate', position: paging.position }, { retries: 0 })))

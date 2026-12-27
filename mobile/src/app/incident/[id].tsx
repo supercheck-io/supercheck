@@ -88,7 +88,8 @@ export default function IncidentScreen() {
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
-          {open ? <PagingCard id={id} acknowledged={Boolean(incident.acknowledgedAt)} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
+          {/* The key closes "Someone else" when the incident is handled, so it does not come back by itself after a reopen. */}
+          <PagingCard key={open && !incident.acknowledgedAt ? "live" : "handled"} id={id} runId={incident.runId} open={open} needsSomeone={open && !incident.acknowledgedAt} userId={me.data?.user.id} canUpdate={can.updateIncidents} />
 
           {incident.rootCause || incident.suggestedFix ? (
             <View style={[styles.copilot, { borderColor: colors.border }]}>

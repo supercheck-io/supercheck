@@ -34,7 +34,7 @@ import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, t
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
-import { whoIsPaged, type WhoIsPaged } from "./who-is-paged";
+import { whoIsPaged, whyNotPaged, type NotPaged, type WhoIsPaged } from "./who-is-paged";
 
 export type { OnCallActor };
 
@@ -793,8 +793,8 @@ export type IncidentPaging = {
   pages: PageView[];
 };
 
-/** The incident's newest page run; `paging` is null when nobody was ever paged for it. */
-export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null }>> {
+/** The incident's newest page run; `paging` is null when there is none. `notPaged` says why nobody was paged, when that is known. */
+export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null; notPaged: NotPaged | null }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const [run] = await db.select().from(onCallRuns)
@@ -802,7 +802,8 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   const [incident] = await db.select({ openedAt: sql<Date>`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})`.mapWith(sreIncidents.createdAt) }).from(sreIncidents)
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
   if (!incident) return fail("not_found", "Incident not found");
-  if (!run) return { ok: true, paging: null };
+  const notPaged = await whyNotPaged(incidentId, run);
+  if (!run) return { ok: true, paging: null, notPaged };
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
   const [asked] = run.askedAt
@@ -831,7 +832,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) } };
+  return { ok: true, paging: { status, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
