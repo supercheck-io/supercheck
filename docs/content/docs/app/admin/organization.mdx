@@ -54,7 +54,9 @@ Invite teammates and assign [roles](/docs/app/admin/roles-and-permissions).
 <Steps>
 <Step>
 ### Invite
-Open **Organization → Members**, select **Invite Member**, enter the email, choose a role and send.
+Open **Organization → Members**, select **Invite Member**, enter one or more email addresses, choose a role and send. Paste several addresses with commas, spaces or new lines. They all get the same role and projects, so send people who need another role separately.
+
+On Supercheck Cloud the form shows how many member seats are used. Viewers and pending invitations use a seat. After sending, you see the result for each address, and the ones that failed stay in the box for you to fix.
 
 ![Invite Member Dialog](/screenshots/org-admin-member-invite-dialog.webp)
 </Step>
@@ -78,7 +80,7 @@ Sign up or sign in with the invited email address, then accept the invitation to
 </Step>
 </Steps>
 
-Limit: 10 invitations per user per hour; if the limiter is unavailable, invites are refused with a retry message. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. If the person declines, the invitation ends, its seat is free at once and **Members** shows it as **Declined**; you can invite the same address again. If some of its projects are deleted, accepting it gives the ones that are left; if none is left, cancel it and invite the person again. Platform administrator accounts can't accept invitations.
+Limit: 10 invitations per user per hour, counted for each address; if the limiter is unavailable, invites are refused with a retry message. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. If the person declines, the invitation ends, its seat is free at once and **Members** shows it as **Declined**; you can invite the same address again. If some of its projects are deleted, accepting it gives the ones that are left; if none is left, cancel it and invite the person again. Platform administrator accounts can't accept invitations.
 
 <Accordions>
 <Accordion title="Leave an organization" id="leave-an-organization">

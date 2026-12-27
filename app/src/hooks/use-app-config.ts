@@ -20,6 +20,7 @@ export interface AppConfig {
   monitors?: { allowInternalTargets: boolean };
   showCommunityLinks: boolean;
   limits: {
+    maxInvitationsPerHour?: number;
     maxJobNotificationChannels: number;
     maxMonitorNotificationChannels: number;
     recentMonitorResultsLimit?: number;
