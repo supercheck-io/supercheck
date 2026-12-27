@@ -586,7 +586,7 @@ export async function POST(req: NextRequest) {
             .for(onlyInEmptyProject ? "no key update" : "share");
           if (!liveProject) return null;
           if (onlyInEmptyProject && !(await isProjectEmpty(organizationId, targetProjectId, tx))) {
-            throw { statusCode: 409, message: "This project already has something in it. Open the dashboard to see it." };
+            throw { statusCode: 409, message: "This project already has something in it. Open the Command Center to see it." };
           }
           const record = await insertMonitorRecord(monitorData, tx);
           // Same transaction as the monitor row: a failure here must not leave a monitor holding a plan slot without its channels.

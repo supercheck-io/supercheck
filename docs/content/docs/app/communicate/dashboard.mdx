@@ -1,38 +1,58 @@
 ---
-title: Dashboard
-description: See project health at a glance, from coverage and usage to failed runs and open incidents.
-icon: ChartColumn
+title: Command Center
+description: See at a glance whether something needs you, who has it, and what to do next.
+icon: LayoutDashboard
 ---
 
-The Dashboard shows your project's health at a glance. The header pill shows **Operational** or **Issues Detected** and lists every current issue: down monitors, failed runs in the last 24 hours and execution queue capacity. k6 and Playwright job analytics are on the [Runs](/docs/app/automate/runs#analytics) page.
+The Command Center is the first page you see. Its top line answers one question for the open project: does something need you right now?
 
-![Dashboard](/screenshots/dashboard.webp)
+![Command Center](/screenshots/dashboard.webp)
 
-## Key metrics
+It refreshes every 30 seconds while the page is open.
 
-| Metric | Description |
-|--------|-------------|
-| **Requirements coverage** | Share of requirements covered by passing tests, with the number of high priority requirements at risk |
-| **Tests** | Test cases saved in your project, with a breakdown by test type |
-| **Jobs** | Jobs with a schedule configured, out of all jobs |
-| **Monitors** | Monitors currently up, out of all monitors |
-| **Browser minutes** | Playwright execution time used over the last 30 days from Playwright job runs (k6 jobs are excluded), synthetic monitor checks and playground tests |
-| **k6 VU-minutes** | k6 virtual-user minutes used over the last 30 days (job runs and playground runs) |
+## The top line
 
-Usage cards are estimated from this project's recorded run durations and link to the matching Runs analytics. Billed usage is metered per organization and billing period, so it can differ. Queue capacity covers your organization's running and queued executions across all projects.
+It shows the most important thing first, in this order.
 
-## Needs attention
-
-The **Runs** tab lists failed job runs from the last 7 days by trigger. The **Incidents** tab lists open incidents by severity and is hidden when incidents are unavailable or you lack access. Each tab links to the full list.
-
-## Charts
-
-| Chart | Shows |
+| You see | What it means |
 |---|---|
-| **Job Status** | Successful versus failed job runs over the last 30 days. Errors count as failed. Blocked runs and k6 job runs are excluded |
-| **Monitor Status** | Current monitors by status (Up, Down, Error, Pending, Paused). Empty statuses are hidden. Monitors in maintenance keep their real status here; their count is on the **Monitors** card caption |
-| **Test Activity** | Playground test runs per day over the last 30 days |
-| **Job Activity** | Playwright job runs per day by trigger: Manual, Scheduled or Remote (API/CI). k6 job runs are excluded |
-| **Uptime Trend** | Daily share of passed checks over the last 30 days, counting one check per cycle the way the monitor page does. A check is up or down by the monitor's own location rule, and a day with only maintenance shows no data. Days without checks are blank rather than estimated, and with no checks there is no figure instead of 100% |
+| **Not live** | The page got no answer for 2 minutes. What is below may be out of date |
+| **No fresh results** | No check came in for at least 15 minutes and 3 checks in a row, so nobody can say if your sites work |
+| **SEV1, open for ...** | The worst open incident. It shows who was paged, who is next, and the likely cause when AI found one |
+| **Watching the fix** | The incident is being watched to see if the fix holds |
+| **Down for ...** | A monitor is down and no incident is open for it |
+| **Failing** or **Degraded** | A [service](/docs/app/investigate#service-catalog) is not well and no incident is open for it |
+| **Not sure** | Monitors or incidents could not be loaded |
+| **Nothing is watched yet** | Add the first website, API or script |
+| **Planned work** | A [maintenance window](/docs/app/monitor#maintenance-windows) is open |
+| **1 thing to look at** | Nobody is on call right now, the last run of a job failed, a monitor has no fresh result, or a status page still shows a problem |
+| **No problem found so far** | Your monitors are up, but a part of the page could not be loaded |
+| **All clear** | Everything you watch works, no incident is open and no status page shows a problem |
 
-Dashboard uptime counts one check per monitor cycle, as on the monitor page and status pages, so the figures agree. A result that arrives more than 1 hour (24-hour figures) or 1 day (Uptime Trend) after its check can take longer to appear.
+**Acknowledge** tells your team you have the incident and stops the paging. It works here and on the incident page.
+
+If you are paged in another project, a line above the top line opens that incident.
+
+## The cards
+
+| Card | Shows |
+|---|---|
+| **Also open** | Other open incidents, monitors that are down without an incident, and jobs whose last run failed |
+| **What we watch** | Your [services](/docs/app/investigate#service-catalog) and their health, or your monitors when the project has no services, with the uptime of the last 30 days |
+| **Your status page** | Something is broken and no update is posted, or it is fixed and an update is still open |
+| **On call now** | Who is on call, until when, and who is next. Without on-call it shows where alerts go |
+| **Recently fixed** | Up to 3 incidents resolved in the last 7 days |
+
+You only see cards your role can open. A card with nothing to say is hidden. When a card can't be loaded it says so, and the rest of the page keeps working.
+
+A new project shows [its next steps](/docs/app/project-setup#next-steps-in-the-command-center) here until they are done.
+
+## Uptime
+
+Uptime counts one check per monitor cycle, as on the monitor page and status pages, so the figures agree. A check is up or down by the monitor's own location rule. Checks during maintenance are left out, and a day without checks has a grey bar.
+
+## Other numbers
+
+- **Runs:** results, pass rates and trends of Playwright and k6 jobs are on [Runs](/docs/app/automate/runs#analytics).
+- **Requirements coverage** is at the top of the [Requirements](/docs/app/automate/requirements#review-coverage) page.
+- **Browser and k6 minutes** are under **Organization → Subscription**.

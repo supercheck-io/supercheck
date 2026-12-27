@@ -97,11 +97,11 @@ Link requirements to tests and track which ones are covered.
 </td>
 <td width="50%" valign="top">
 
-### [Dashboard](https://supercheck.io/docs/app/communicate/dashboard)
+### [Command Center](https://supercheck.io/docs/app/communicate/dashboard)
 
-See test, job and monitor health for a project in one place.
+See whether something needs you, who has it, and what to do next.
 
-<img src="docs/public/screenshots/site/dashboard.webp" alt="Project dashboard with test, job and monitor metrics and charts" width="100%">
+<img src="docs/public/screenshots/site/dashboard.webp" alt="Command Center with the state of the project, open incidents, services and who is on call" width="100%">
 
 </td>
 </tr>

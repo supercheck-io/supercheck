@@ -1,7 +1,7 @@
-import { dehydrate, hydrate, QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { prefetchSidebarRoute } from "./prefetch-utils";
 import { ORG_STATS_QUERY_KEY } from "@/hooks/use-organization";
-import { getDashboardQueryKey, type DashboardData } from "@/hooks/use-dashboard";
+import { getCommandCenterQueryKey } from "@/hooks/use-command-center";
 
 jest.mock("@/actions/sre-ai", () => ({ getSreCopilotChatHistories: jest.fn() }));
 jest.mock("@/actions/sre-incidents", () => ({ getSreIncidents: jest.fn() }));
@@ -13,10 +13,10 @@ function createClient() {
   });
 }
 
-describe("dashboard hover prefetch", () => {
+describe("home page hover prefetch", () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it("warms the normalized dashboard cache with requests bound to each project", async () => {
+  it("warms the home page with requests bound to each project", async () => {
     const client = createClient();
     const fetchMock = jest
       .spyOn(global, "fetch")
@@ -24,65 +24,34 @@ describe("dashboard hover prefetch", () => {
         const projectId = new Headers(init?.headers).get("x-project-id");
         return {
           ok: true,
-          json: async () => ({ jobs: { recentRuns30d: projectId === "dash-prefetch-a" ? 12 : 7 } }),
+          json: async () => ({ project: { id: projectId } }),
         } as Response;
       });
 
     for (const id of ["dash-prefetch-a", "dash-prefetch-b"]) {
       prefetchSidebarRoute("/", id, client);
       // Joining the in-flight query waits for the actual prefetch function.
-      await client.fetchQuery({ queryKey: getDashboardQueryKey(id), staleTime: 60_000 });
+      await client.fetchQuery({ queryKey: getCommandCenterQueryKey(id), staleTime: 60_000 });
     }
 
-    expect(client.getQueryData<DashboardData>(getDashboardQueryKey("dash-prefetch-a"))?.stats.runs).toBe(12);
-    expect(client.getQueryData<DashboardData>(getDashboardQueryKey("dash-prefetch-b"))?.stats.runs).toBe(7);
+    expect(client.getQueryData(getCommandCenterQueryKey("dash-prefetch-a"))).toEqual({ project: { id: "dash-prefetch-a" } });
+    expect(client.getQueryData(getCommandCenterQueryKey("dash-prefetch-b"))).toEqual({ project: { id: "dash-prefetch-b" } });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     for (const id of ["dash-prefetch-a", "dash-prefetch-b"]) {
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/dashboard",
+        "/api/command-center",
         expect.objectContaining({ headers: expect.objectContaining({ "x-project-id": id }) }),
       );
     }
     client.clear();
   });
 
-  it("keeps the prefetched dashboard out of the saved cache", async () => {
+  it("keeps the prefetched answer out of the saved cache", async () => {
     const client = createClient();
     jest.spyOn(global, "fetch").mockResolvedValue({ ok: true, json: async () => ({}) } as Response);
     prefetchSidebarRoute("/", "dash-prefetch-meta", client);
-    await client.fetchQuery({ queryKey: getDashboardQueryKey("dash-prefetch-meta"), staleTime: 60_000 });
-    expect(client.getQueryCache().find({ queryKey: getDashboardQueryKey("dash-prefetch-meta") })?.meta).toEqual({ persist: false });
-    client.clear();
-  });
-
-  it("ignores a raw dashboard payload persisted under the legacy key", async () => {
-    const client = createClient();
-    // Before the fix, this is exactly what the hover prefetch stored: the raw
-    // /api/dashboard response, merged into the persisted cache under
-    // ["dashboard", projectId]. The dashboard then read it as DashboardData and
-    // threw on stats.runs, which is the crash this test guards against.
-    const legacyClient = new QueryClient();
-    legacyClient.setQueryData(["dashboard", "dash-legacy"], {
-      jobs: { recentRuns30d: 99, total: 99 },
-      monitors: { total: 3 },
-    });
-    hydrate(client, dehydrate(legacyClient));
-    legacyClient.clear();
-
-    jest.spyOn(global, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
-      return {
-        ok: true,
-        json: async () =>
-          String(input).includes("alerts") ? [] : { jobs: { recentRuns30d: 12 } },
-      } as Response;
-    });
-
-    prefetchSidebarRoute("/", "dash-legacy", client);
-    await client.fetchQuery({ queryKey: getDashboardQueryKey("dash-legacy"), staleTime: 60_000 });
-
-    const cached = client.getQueryData<DashboardData>(getDashboardQueryKey("dash-legacy"));
-    expect(cached?.stats).toBeDefined();
-    expect(cached?.stats.runs).toBe(12);
+    await client.fetchQuery({ queryKey: getCommandCenterQueryKey("dash-prefetch-meta"), staleTime: 60_000 });
+    expect(client.getQueryCache().find({ queryKey: getCommandCenterQueryKey("dash-prefetch-meta") })?.meta).toEqual({ persist: false });
     client.clear();
   });
 
@@ -95,9 +64,9 @@ describe("dashboard hover prefetch", () => {
     prefetchSidebarRoute("/", "dash-failure", client);
 
     await expect(
-      client.fetchQuery({ queryKey: getDashboardQueryKey("dash-failure") }),
+      client.fetchQuery({ queryKey: getCommandCenterQueryKey("dash-failure") }),
     ).rejects.toThrow();
-    expect(client.getQueryData(getDashboardQueryKey("dash-failure"))).toBeUndefined();
+    expect(client.getQueryData(getCommandCenterQueryKey("dash-failure"))).toBeUndefined();
     client.clear();
   });
 });

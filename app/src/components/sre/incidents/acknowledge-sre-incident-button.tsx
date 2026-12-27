@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { acknowledgeSreIncident } from "@/actions/sre-incident-lifecycle";
 import { Button } from "@/components/ui/button";
+import { DASHBOARD_QUERY_KEY } from "@/hooks/use-dashboard";
 import { ON_CALL_QUERY_KEY } from "@/hooks/use-on-call";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
@@ -17,8 +18,8 @@ import {
 
 type Incident = { id: string; number: number; runId?: string };
 
-/** Acknowledges exactly these incidents, one by one, and says which were refused. */
-function useAcknowledge() {
+/** Acknowledges exactly these incidents, one by one, and says which were refused. `onAcknowledged` runs once the views are fresh. */
+function useAcknowledge(onAcknowledged?: () => void) {
   const { projectId } = useProjectContext();
   const queryClient = useQueryClient();
   const [pending, setPending] = useState(false);
@@ -45,15 +46,17 @@ function useAcknowledge() {
         ...incidents.flatMap(({ id }) => [getSreIncidentDetailQueryKey(projectId, id), getSreIncidentTimelineQueryKey(projectId, id)]),
         getSreIncidentsQueryKey(projectId),
         [...ON_CALL_QUERY_KEY, projectId],
+        DASHBOARD_QUERY_KEY,
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
+    onAcknowledged?.();
   };
   return { acknowledge, pending };
 }
 
 /** `stillOnIt`: it is acknowledged already, and this answers "Still working on this?". */
-export function AcknowledgeSreIncidentButton({ incident, stillOnIt = false }: { incident: Incident; stillOnIt?: boolean }) {
-  const { acknowledge, pending } = useAcknowledge();
+export function AcknowledgeSreIncidentButton({ incident, stillOnIt = false, onAcknowledged }: { incident: Incident; stillOnIt?: boolean; onAcknowledged?: () => void }) {
+  const { acknowledge, pending } = useAcknowledge(onAcknowledged);
   return (
     <Button size="sm" onClick={() => void acknowledge([incident])} disabled={pending}>
       {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : stillOnIt ? <Check className="h-4 w-4" /> : <BellRing className="h-4 w-4" />}

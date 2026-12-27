@@ -55,7 +55,7 @@ describe("AppSidebar layout", () => {
     expect(open("Check")).toBe("true");
     expect(open("Respond")).toBe("true");
     expect(open("More")).toBe("false");
-    expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Dashboard");
+    expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Command Center");
   });
 });
 

@@ -2,23 +2,23 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { isAuthError, isProjectConfigError, requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { getDashboardPayload } from "@/lib/dashboard/get-dashboard-payload";
-import { transformDashboardData, type DashboardSeed } from "@/lib/dashboard/dashboard-data";
+import type { CommandCenterSeed } from "@/hooks/use-command-center";
 import { withDeadline } from "@/lib/with-deadline";
 import { createLogger } from "@/lib/logger/index";
+import { getCommandCenter } from "./load";
 
-const logger = createLogger({ module: "dashboard-seed" }) as { error: (data: unknown, message: string) => void };
+const logger = createLogger({ module: "command-center-seed" }) as { error: (data: unknown, message: string) => void };
 
-/** Past this the page stops waiting and the client requests the dashboard itself. */
+/** Past this the page stops waiting and the client asks itself. */
 const SEED_DEADLINE_MS = 5_000;
 
 /**
- * The dashboard data for the signed-in user's current project, read on the server for the page.
- * Same access rule as GET /api/dashboard. Resolves to null instead of throwing, so any failure
+ * The home page's data for the signed-in user's current project, read on the server for the page.
+ * Same access rule as GET /api/command-center. Resolves to null instead of throwing, so any failure
  * (signed out, no permission, a query error) leaves the page on its normal client request.
  */
-export function loadDashboardSeed(): Promise<DashboardSeed | null> {
-  return withDeadline(readDashboardSeed(), SEED_DEADLINE_MS, null);
+export function loadCommandCenterSeed(): Promise<CommandCenterSeed | null> {
+  return withDeadline(readSeed(), SEED_DEADLINE_MS, null);
 }
 
 // Postgres and Redis report their own login failures with "authentication" in the message: an outage, not a signed-out user.
@@ -34,7 +34,7 @@ function isSignedOutOrNoProject(error: unknown): boolean {
   return isAuthError(error) || isProjectConfigError(error);
 }
 
-async function readDashboardSeed(): Promise<DashboardSeed | null> {
+async function readSeed(): Promise<CommandCenterSeed | null> {
   let context: Awaited<ReturnType<typeof requireAuthContext>>;
   try {
     context = await requireAuthContext();
@@ -45,11 +45,9 @@ async function readDashboardSeed(): Promise<DashboardSeed | null> {
     return null;
   }
   try {
-    if (!checkPermissionWithContext("project", "view", context)) return null;
-    // Stamped when the read starts: a slow read must not look newer than data fetched while it ran.
-    const startedAt = Date.now();
-    const data = transformDashboardData(await getDashboardPayload(context));
-    return { userId: context.userId, projectId: context.project.id, data, updatedAt: startedAt };
+    // The answer also names the person's other projects, as in the route.
+    if (context.isCliAuth || !checkPermissionWithContext("project", "view", context)) return null;
+    return { userId: context.userId, data: await getCommandCenter(context) };
   } catch (error) {
     unstable_rethrow(error);
     // Past sign-in every failure is a real one, whatever its message says.
@@ -64,6 +62,6 @@ function logSeedFailure(error: unknown) {
   const coded = error as { name?: string; code?: string; cause?: { code?: string } } | null;
   logger.error(
     { errorName: coded?.name ?? "Error", code: coded?.cause?.code ?? coded?.code ?? "" },
-    "Dashboard seed failed",
+    "Command Center seed failed",
   );
 }

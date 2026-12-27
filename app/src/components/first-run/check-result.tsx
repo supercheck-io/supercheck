@@ -124,7 +124,7 @@ export function Watching({ host, up, everyMinutes, onDone }: { host: string; up:
       </section>
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <Button size="lg" onClick={finish}>
-          Go to your dashboard
+          Go to your Command Center
         </Button>
         {isFetched && !error && !isSelfHosted ? <HeardAbout value={heardAbout} onChange={setHeardAbout} /> : null}
       </div>

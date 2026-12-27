@@ -22,6 +22,6 @@ test.describe('Cross-cutting UI behavior @core', () => {
     });
     await page.goto('/tests');
     await expect(page.getByText(/Injected E2E failure|failed to fetch|something went wrong/i).first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Command Center', exact: true })).toBeVisible();
   });
 });

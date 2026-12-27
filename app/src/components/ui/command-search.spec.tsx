@@ -52,10 +52,10 @@ describe("command palette", () => {
     mockMcpEnabled = true;
   });
 
-  it("orders groups like the sidebar (Dashboard first, unlabelled), then Create like the /create page", () => {
+  it("orders groups like the sidebar (Command Center first, unlabelled), then Create like the /create page", () => {
     const sidebar = [...readFileSync(join(__dirname, "../app-sidebar.tsx"), "utf8").matchAll(/groupLabel="(\w+)"/g)].map((m) => m[1]);
     const groups = openPalette(all);
-    expect(groups[0]).toEqual({ heading: "", items: [expect.objectContaining({ title: "Dashboard" })] });
+    expect(groups[0]).toEqual({ heading: "", items: [expect.objectContaining({ title: "Command Center" })] });
     expect(groups.slice(1).map((g) => g.heading)).toEqual([...sidebar, ...CREATE_GROUPS.map((g) => g.heading)]);
     expect(sidebar).toEqual(["Check", "Respond", "Communicate", "More", "Settings"]);
   });
@@ -71,7 +71,7 @@ describe("command palette", () => {
     mockSetOpenMobile.mockClear();
     openPalette(all);
     expect(mockSetOpenMobile).not.toHaveBeenCalled();
-    fireEvent.click(Array.from(document.querySelectorAll("[cmdk-item]")).find((item) => item.textContent === "Dashboard")!);
+    fireEvent.click(Array.from(document.querySelectorAll("[cmdk-item]")).find((item) => item.textContent === "Command Center")!);
     expect(mockSetOpenMobile).toHaveBeenCalledWith(false);
   });
 

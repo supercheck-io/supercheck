@@ -27,7 +27,7 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await context.close();
   });
 
-  test('one form watches a website, shows its check, and the dashboard shows the next steps @critical', async () => {
+  test('one form watches a website, shows its check, and the home page shows the next steps @critical', async () => {
     // Room for the minute before a slow check offers Continue.
     test.setTimeout(180_000);
     // Self-hosted: straight to the form, with no plan step and no question about trial emails.
@@ -45,7 +45,7 @@ test.describe('Project setup creator flow @setup', SIGN_UP_GATED, () => {
     await expect(watching.getByTestId('how-it-works').getByRole('listitem')).toHaveCount(5);
     expect(await monitorNames(page.request)).toEqual(['example.com website']);
 
-    await watching.getByRole('button', { name: 'Go to your dashboard' }).click();
+    await watching.getByRole('button', { name: 'Go to your Command Center' }).click();
     await expect(page).toHaveURL(/\/$/);
     const steps = page.getByTestId('next-steps');
     await expect(steps).toContainText('0 of 4 done', { timeout: 30_000 });
