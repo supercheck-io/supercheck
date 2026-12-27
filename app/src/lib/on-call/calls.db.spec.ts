@@ -190,6 +190,18 @@ async function called(options?: { title?: string; severity?: string }) {
   return { id, call: dialled[0]! };
 }
 
+/** Planned maintenance on the only check behind an incident. Returns what ends it. */
+async function maintain(id: string) {
+  const [monitor, event, window] = [randomUUID(), randomUUID(), randomUUID()];
+  await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
+  await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
+  await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, 'trigger')`;
+  await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+    VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
+  await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
+  return () => client`DELETE FROM maintenance_windows WHERE id = ${window}`;
+}
+
 describe("calling someone who does not answer", () => {
   it("calls two minutes after the page went out, and not before", async () => {
     await phone("you");
@@ -337,6 +349,160 @@ describe("calling someone who does not answer", () => {
     expect(await client`SELECT 1 FROM on_call_calls`).toHaveLength(0);
   });
 
+  it("does not dial again a call the provider took, when the app stopped right after noting its id", async () => {
+    await phone("you");
+    await policy([step(people.you)]);
+    await incident();
+    await onCallTick();
+    await pass(125);
+    // Any write that needs a second one to say it was made never gets there.
+    await client.unsafe("CREATE FUNCTION crash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'crashed'; END $$");
+    await client.unsafe("CREATE TRIGGER crash BEFORE UPDATE ON on_call_deliveries FOR EACH ROW WHEN (OLD.method = 'call' AND OLD.call_id IS NOT NULL AND NEW.status = 'sent') EXECUTE FUNCTION crash()");
+    try {
+      await onCallTick();
+    } finally {
+      await client.unsafe("DROP TRIGGER crash ON on_call_deliveries; DROP FUNCTION crash()");
+    }
+    await tickAfter(301);
+    expect(dialled).toHaveLength(1);
+    expect(await calls()).toMatchObject([{ status: "sent", call_id: dialled[0]!.sid }]);
+  });
+
+  it("still calls for a later step when the end of the first call is reported after that step paged", async () => {
+    const { id, call } = await called();
+    await client`UPDATE on_call_deliveries SET status = 'pending', call_id = NULL, sent_at = NULL, retry_at = now() + interval '150 seconds' WHERE method = 'call'`;
+    await pass(20);
+    await client`UPDATE escalation_policies SET repeat_count = 1`;
+    await client`UPDATE on_call_runs SET repeat_count = 1`;
+    await escalateRun({ organizationId: org, projectId: project, userId: people.priya }, id, 1);
+    await onCallTick();
+    await pass(20);
+    await ended(call, "no-answer");
+    await tickAfter(125);
+    expect(dialled).toHaveLength(2);
+  });
+
+  it("waits until the longest possible call is over before it calls the same person again", async () => {
+    await called();
+    const limit = Number((jest.mocked(global.fetch).mock.calls[0]![1]!.body as URLSearchParams).get("TimeLimit")) + Number((jest.mocked(global.fetch).mock.calls[0]![1]!.body as URLSearchParams).get("Timeout"));
+    await incident({ title: "Another" });
+    await tickAfter(0);
+    // The page of the second one is old enough for a call, the first call is as long as it can get.
+    await client`UPDATE on_call_deliveries SET sent_at = now() - interval '125 seconds', joined_id = NULL WHERE method = 'email'`;
+    await client`UPDATE on_call_calls SET started_at = now() - make_interval(secs => ${limit + 5})`;
+    await onCallTick();
+    expect(dialled).toHaveLength(1);
+    await tickAfter(60);
+    expect(dialled).toHaveLength(2);
+  });
+
+  /** Two incidents that both sounded, the more severe one second, so they are one group. */
+  async function twoSounded() {
+    await phone("you");
+    await policy([step(people.you), step(people.sam)]);
+    const first = await incident({ severity: "sev2", title: "Search is slow" });
+    await onCallTick();
+    const second = await incident({ severity: "sev1", title: "Checkout is down" });
+    await onCallTick();
+    return { first, second };
+  }
+
+  it("calls for an incident whose group has a worse one in maintenance, and leaves that one alone", async () => {
+    const { first, second } = await twoSounded();
+    const over = await maintain(second);
+    await tickAfter(125);
+    await tickAfter(15);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("Search is slow");
+    expect(dialled[0]!.twiml).not.toContain("incidents need you");
+    expect(await press(dialled[0]!, "1")).toContain("Acknowledged. You have it.");
+    expect((await state(first)).done).toBe(true);
+    expect((await state(second)).done).toBe(false);
+    await ended(dialled[0]!);
+    // It was not part of that call, so it gets its own.
+    await over();
+    await tickAfter(15);
+    expect(dialled).toHaveLength(2);
+    expect(dialled[1]!.twiml).toContain("Checkout is down");
+  });
+
+  it("calls about the other one when maintenance starts after the call was written", async () => {
+    const { second } = await twoSounded();
+    provider = () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); };
+    await tickAfter(125);
+    await maintain(second);
+    provider = null;
+    dialled = [];
+    await tickAfter(20);
+    await tickAfter(15);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("Search is slow");
+  });
+
+  it.each(["before", "after"])("does not call for an old page when long maintenance that began %s the call was written ends, and the next step pages and calls as usual", async (when) => {
+    await phone("you");
+    await phone("sam");
+    await policy([step(people.you), step(people.sam)]);
+    const id = await incident();
+    await onCallTick();
+    if (when === "after") {
+      provider = () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); };
+      await tickAfter(125);
+      provider = null;
+      dialled = [];
+    }
+    const over = await maintain(id);
+    for (let i = 0; i < 4; i += 1) await tickAfter(1200);
+    await over();
+    await tickAfter(61);
+    expect(dialled).toHaveLength(0);
+    expect(mockMail.mock.calls.map(([mail]) => mail.to)).toEqual(["you@example.test", "sam@example.test"]);
+    await tickAfter(125);
+    expect(dialled.map((call) => call.to)).toEqual([NUMBER.sam]);
+  });
+
+  it("does not make a call that was left waiting for hours", async () => {
+    await phone("you");
+    await policy([step(people.you, 1000)]);
+    await incident();
+    await onCallTick();
+    provider = () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }); };
+    await tickAfter(125);
+    provider = null;
+    dialled = [];
+    await tickAfter(7200);
+    await tickAfter(15);
+    expect(dialled).toHaveLength(0);
+    expect(await calls()).toMatchObject([{ status: "cancelled" }]);
+  });
+
+  it("leaves out an incident the person passed on, before the call and during it", async () => {
+    await phone("you");
+    await policy([step(people.you)]);
+    const ids = [await incident({ severity: "sev2", title: "Search is slow" }), await incident({ title: "Checkout is down" }), await incident({ severity: "sev2", title: "Login is slow" })];
+    await onCallTick();
+    await pass(30);
+    expect((await passTo(actor(people.you), ids[0]!, people.sam)).ok).toBe(true);
+    await tickAfter(125);
+    expect(dialled.map((call) => call.to)).toEqual([NUMBER.you]);
+    expect(dialled[0]!.twiml).toContain("2 incidents need you now");
+    const paging = await incidentPaging(actor(people.you), ids[1]!);
+    expect(paging.ok && paging.paging!.others!.map((other) => other.id)).toEqual([ids[2]]);
+    expect((await passTo(actor(people.you), ids[2]!, people.sam)).ok).toBe(true);
+    expect(await press(dialled[0]!, "1")).toContain("Acknowledged. You have it.");
+    expect(await Promise.all(ids.map(async (id) => (await state(id)).done))).toEqual([false, true, false]);
+  });
+
+  it("acknowledges nothing when the only incident was passed on during the call, unless it came back", async () => {
+    const { id, call } = await called();
+    expect((await passTo(actor(people.you), id, people.sam)).ok).toBe(true);
+    expect(await press(call, "1")).toContain("You passed it on.");
+    expect((await state(id)).done).toBe(false);
+    await pass(1);
+    await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, actor_type, actor_user_id, event_data) VALUES (${randomUUID()}, ${id}, 'notification', 'user', ${people.sam}, ${JSON.stringify({ kind: "on_call", state: "passed", assigneeUserId: people.you })}::text::jsonb)`;
+    expect(await press(call, "1")).toContain("Acknowledged. You have it.");
+  });
+
   it("calls again after a crash, unless the provider has reported the first call", async () => {
     const { call } = await called();
     // The app died after dialling: the claim is still there and runs out.
@@ -392,16 +558,10 @@ describe("calling someone who does not answer", () => {
     await policy([step(people.you)]);
     const id = await incident();
     await onCallTick();
-    const [monitor, event, window] = [randomUUID(), randomUUID(), randomUUID()];
-    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
-    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
-    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, 'trigger')`;
-    await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
-      VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
-    await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
+    const over = await maintain(id);
     await tickAfter(125);
     expect(dialled).toHaveLength(0);
-    await client`DELETE FROM maintenance_windows WHERE id = ${window}`;
+    await over();
     await tickAfter(61);
     expect(dialled).toHaveLength(1);
   });
@@ -535,6 +695,51 @@ describe("the calls of the month", () => {
     expect(mockMany.mock.calls[0]![0].recipients).toEqual(["priya@example.test"]);
     const paging = await incidentPaging(actor(people.you), id);
     expect(paging.ok && paging.paging!.pages.find((page) => page.method === "call")).toMatchObject({ status: "cancelled", callResult: "limit" });
+  });
+
+  it("does not give up a call for a slot that is only reserved, nor say that all are used", async () => {
+    await pro();
+    await used(99);
+    await phone("you");
+    await phone("sam");
+    await policy([step(people.you, 1), step(people.sam)]);
+    const id = await incident();
+    await onCallTick();
+    await escalateRun({ organizationId: org, projectId: project, userId: people.priya }, id, 1);
+    await onCallTick();
+    await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '125 seconds'`;
+    let refuse!: () => void;
+    let asked = 0;
+    const waiting = new Promise<void>((resolve) => { refuse = resolve; });
+    provider = async (call) => { asked += 1; if (asked > 1) return Response.json({ sid: call.sid }, { status: 201 }); await waiting; return Response.json({ code: 20003 }, { status: 401 }); };
+    const tick = onCallTick();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await calls()).map((call) => [call.status, call.call_result])).toEqual([["pending", null], ["pending", null]]);
+    refuse();
+    await tick;
+    expect(mockMany).not.toHaveBeenCalled();
+    await client`UPDATE on_call_deliveries SET retry_at = now() WHERE method = 'call'`;
+    await onCallTick();
+    // Now the last one is really made, and the other is told so.
+    await client`UPDATE on_call_deliveries SET retry_at = now() WHERE method = 'call' AND status = 'pending'`;
+    await onCallTick();
+    expect((await calls()).map((call) => [call.status, call.call_result]).sort()).toEqual([["cancelled", "limit"], ["sent", null]]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(mockMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the owners and admins when the last call is made, not only when one is refused", async () => {
+    await pro();
+    await used(99);
+    await phone("you");
+    await policy([step(people.you)]);
+    await incident();
+    await onCallTick();
+    await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '125 seconds'`;
+    await onCallTick();
+    expect(dialled).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(mockMany).toHaveBeenCalledTimes(1);
   });
 
   it("lets only one of two calls at once have the last one", async () => {
