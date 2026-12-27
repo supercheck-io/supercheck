@@ -4,7 +4,7 @@ description: See at a glance whether something needs you, who has it, and what t
 icon: LayoutDashboard
 ---
 
-The Command Center is the first page you see. Its top line answers one question for the open project: does something need you right now?
+The Command Center is the project's home page. Its top line answers one question for the open project: does something need you right now?
 
 ![Command Center](/screenshots/dashboard.webp)
 
@@ -16,18 +16,20 @@ It shows the most important thing first, in this order.
 
 | You see | What it means |
 |---|---|
-| **Not live** | The page got no answer for 2 minutes. What is below may be out of date |
-| **No fresh results** | No check came in for at least 15 minutes and 3 checks in a row, so nobody can say if your sites work |
+| **Not live** | The page got no answer for 2 minutes. What is below may be out of date. It says **Updating** while it fetches a fresh answer |
+| **No fresh results** | No monitor check came in for at least 15 minutes and 3 check intervals. Heartbeat monitors are left out |
 | **SEV1, open for ...** | The worst open incident. It shows who was paged, who is next, and the likely cause when AI found one |
 | **Down for ...** | A monitor is down and no incident is open for it |
 | **Watching the fix** | The incident is set to Monitoring to see if the fix holds. If one of its monitors goes down again, it turns red and says **is down again** |
-| **Failing** or **Degraded** | A [service](/docs/app/investigate#service-catalog) is not well and no incident is open for it |
 | **Not sure** | Monitors or incidents could not be loaded |
-| **Nothing is watched yet** | Add the first website, API or script |
+| **Failing** or **Degraded** | A [service](/docs/app/investigate#service-catalog) is not well and no incident is open for it |
+| **Nothing is watched yet** | Add the first website, API or script. When every monitor is paused it says **Nothing is watched** and **All monitors are paused** |
 | **Planned work** | A [maintenance window](/docs/app/monitor#maintenance-windows) is open |
-| **1 thing to look at** | Nobody is on call right now, the last run of a job failed, a monitor has no fresh result, or a status page still shows a problem |
+| **Waiting for checks** | Monitors exist but have no result yet |
+| **1 thing to look at** (or more) | Nobody is on call right now, a job's last run failed in the last 14 days, a monitor has no fresh result, or a status page still shows a problem |
 | **No problem found so far** | Your monitors are up, but a part of the page could not be loaded |
-| **All clear** | Everything you watch works, no incident is open and no status page shows a problem |
+| **All clear** | No monitor is down, no incident is open and no status page shows a problem. The text notes monitors still waiting for a first check |
+| **Nothing wrong here** | This project is working; the incident above is in another project |
 
 **Acknowledge** tells your team you have the incident and stops the paging. It works here and on the incident page.
 
@@ -37,10 +39,10 @@ If you are paged in another project, a line above the top line opens that incide
 
 | Card | Shows |
 |---|---|
-| **Also open** | Other open incidents, monitors that are down without an incident, and jobs whose last run failed |
+| **Also open** | Other open incidents, monitors that are down without an incident, and jobs whose last run failed in the last 14 days |
 | **What we watch** | Your [services](/docs/app/investigate#service-catalog) and their health, or your monitors when the project has no services, with the uptime of the last 30 days |
-| **Your status page** | Something is broken and no update is posted, or it is fixed and an update is still open |
-| **On call now** | Who is on call, until when, and who is next. Without on-call it shows where alerts go |
+| **Your status page** or **Your status pages** | A published status page where something is broken and no update is posted, or it is fixed and an update is still open |
+| **On call now** or **Alerts go to** | Who is on call, until when, and who is next. Without on-call it shows where alerts go |
 | **Recently fixed** | Up to 3 incidents resolved in the last 7 days |
 
 You only see cards your role can open. A card with nothing to say is hidden. When a card can't be loaded it says so, and the rest of the page keeps working.
@@ -55,4 +57,4 @@ Uptime counts one check per monitor cycle, as on the monitor page and status pag
 
 - **Runs:** results, pass rates and trends of Playwright and k6 jobs are on [Runs](/docs/app/automate/runs#analytics).
 - **Requirements coverage** is at the top of the [Requirements](/docs/app/automate/requirements#review-coverage) page.
-- **Browser and k6 minutes** are under **Organization → Subscription**.
+- **Playwright minutes** and **k6 VU-minutes** are under **Settings → Organization → Subscription**.
