@@ -22,7 +22,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
-- **New monitors alert after 2 failures.** Monitors you create in the app now start with a failure threshold of 2, so a short blip does not alert or page anyone. The alert comes one check later. You can still pick 1. Existing monitors, and monitors created through the API, CLI or config-as-code, stay as they are.
+- **New monitors alert after 2 failures.** Monitors you create in the app now start with a failure threshold of 2, so a short blip does not alert or page anyone. The alert comes one check later. You can still pick 1. Heartbeat monitors still alert after the first missed ping. Existing monitors, and monitors created through the API, CLI or config-as-code, stay as they are.
 - **Trial emails match your account.** The emails near the end of a trial now name the monitors and status pages affected, and no longer say anything is paused when you have not set any up.
 - **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.
 - **When AI does not start.** An incident now says on its **Summary** card why AI did not start automatically, for example because too many runs were in progress. Incidents you declare yourself record the reason too.
