@@ -18,7 +18,7 @@ import { SUPPORT_REPLY_TO } from "./trial-reminder-delivery";
 
 const DAY_MS = 86_400_000;
 const BATCH_SIZE = 50;
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 const KIND = "setupNudge";
 /** Age of the trial, both ends included. */
 const WINDOW = { from: 2 * DAY_MS, to: 4 * DAY_MS };
@@ -26,6 +26,44 @@ const WINDOW = { from: 2 * DAY_MS, to: 4 * DAY_MS };
 export type SetupNudgeCounts = { sent: number; skipped: number; failed: number; unknown: number };
 
 type Database = Pick<typeof db, "select" | "update" | "transaction">;
+
+/** Claims one email, or a failed one again; undefined when another run has it or it is finished. */
+export async function claimLifecycleEmail(tx: Pick<typeof db, "insert">, email: { userId: string; organizationId: string; kind: string }, now: Date) {
+  const [row] = await tx
+    .insert(lifecycleEmails)
+    .values({ ...email, status: "claimed", claimedAt: now })
+    .onConflictDoUpdate({
+      target: [lifecycleEmails.userId, lifecycleEmails.organizationId, lifecycleEmails.kind],
+      set: { status: "claimed", reason: null, claimedAt: now, attempts: sql`${lifecycleEmails.attempts} + 1` },
+      setWhere: and(eq(lifecycleEmails.status, "failed"), lt(lifecycleEmails.attempts, MAX_ATTEMPTS)),
+    })
+    .returning({ id: lifecycleEmails.id });
+  return row?.id;
+}
+
+export type SendResult = Pick<Awaited<ReturnType<EmailService["sendEmail"]>>, "success" | "skipped" | "notDelivered" | "serverFailed">;
+
+/** Records how one send went on the rows claimed for it. */
+export async function recordLifecycleOutcome(database: Pick<typeof db, "update">, ids: string[], result: SendResult, now: Date): Promise<keyof SetupNudgeCounts> {
+  const record = (values: PgUpdateSetSource<typeof lifecycleEmails>) =>
+    database.update(lifecycleEmails).set(values).where(inArray(lifecycleEmails.id, ids));
+  if (result.skipped) {
+    await record({ status: "skipped", reason: "undeliverable address" });
+    return "skipped";
+  }
+  if (result.success) {
+    await record({ status: "sent", sentAt: now });
+    return "sent";
+  }
+  if (result.notDelivered) {
+    // An outage is not this address's fault, so it does not use up one of its attempts.
+    await record({ status: "failed", reason: "not delivered", ...(result.serverFailed ? { attempts: sql`${lifecycleEmails.attempts} - 1` } : {}) });
+    return "failed";
+  }
+  // It may have gone out: stays claimed, so it is never sent again.
+  await record({ reason: "outcome unknown" });
+  return "unknown";
+}
 
 /** Everything that must hold to send it, used to pick candidates and again under the claim. */
 function eligibility(database: Pick<typeof db, "select">, now: Date, start: Date) {
@@ -84,16 +122,8 @@ function claim(database: Database, userId: string, organizationId: string, now: 
     const [current] = await candidates(tx)
       .where(and(eligibility(tx, now, start), eq(user.id, userId), eq(organization.id, organizationId)));
     if (!current) return null;
-    const [row] = await tx
-      .insert(lifecycleEmails)
-      .values({ userId, organizationId, kind: KIND, status: "claimed", claimedAt: now })
-      .onConflictDoUpdate({
-        target: [lifecycleEmails.userId, lifecycleEmails.organizationId, lifecycleEmails.kind],
-        set: { status: "claimed", reason: null, claimedAt: now, attempts: sql`${lifecycleEmails.attempts} + 1` },
-        setWhere: and(eq(lifecycleEmails.status, "failed"), lt(lifecycleEmails.attempts, MAX_ATTEMPTS)),
-      })
-      .returning({ id: lifecycleEmails.id });
-    return row ? { ...current, id: row.id } : null;
+    const id = await claimLifecycleEmail(tx, { userId, organizationId, kind: KIND }, now);
+    return id ? { ...current, id } : null;
   });
 }
 
@@ -144,23 +174,7 @@ export async function sendSetupNudges(options: { now?: Date; database?: Database
       // A render or signing error happens before anything is sent, so it is safe to try again.
       const result = await deliver(claimed).catch(() => ({ success: false, skipped: false, notDelivered: true, serverFailed: false }));
       serverFailed = result.serverFailed === true;
-      const record = (values: PgUpdateSetSource<typeof lifecycleEmails>) =>
-        database.update(lifecycleEmails).set(values).where(eq(lifecycleEmails.id, claimed.id));
-      if (result.skipped) {
-        await record({ status: "skipped", reason: "undeliverable address" });
-        counts.skipped += 1;
-      } else if (result.success) {
-        await record({ status: "sent", sentAt: options.now ?? new Date() });
-        counts.sent += 1;
-      } else if (result.notDelivered) {
-        // An outage is not this address's fault, so it does not use up one of its attempts.
-        await record({ status: "failed", reason: "not delivered", ...(serverFailed ? { attempts: sql`${lifecycleEmails.attempts} - 1` } : {}) });
-        counts.failed += 1;
-      } else {
-        // It may have gone out: stays claimed, so it is never sent again.
-        await record({ reason: "outcome unknown" });
-        counts.unknown += 1;
-      }
+      counts[await recordLifecycleOutcome(database, [claimed.id], result, options.now ?? new Date())] += 1;
     } catch (error) {
       console.error(`[SETUP_NUDGES] Reminder for organization ${organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
     }

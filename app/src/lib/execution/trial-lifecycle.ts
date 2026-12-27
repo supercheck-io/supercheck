@@ -567,7 +567,7 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       // Not within a day of a setup reminder to one of its owners or admins.
       sql`NOT EXISTS (SELECT 1 FROM lifecycle_emails l JOIN member m ON m.user_id = l.user_id
         WHERE m.organization_id = ${executionEntitlements.organizationId} AND m.role IN ('org_owner', 'org_admin')
-        AND l.status IN ('claimed', 'sent') AND l.claimed_at > ${new Date(now.getTime() - DAY_MS).toISOString()}::timestamptz)`,
+        AND l.kind = 'setupNudge' AND l.status IN ('claimed', 'sent') AND l.claimed_at > ${new Date(now.getTime() - DAY_MS).toISOString()}::timestamptz)`,
     );
   }
   if (kind === "ending") {

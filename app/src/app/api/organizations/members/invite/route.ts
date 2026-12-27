@@ -7,7 +7,6 @@ import { eq, and, inArray, sql, gte, lt } from "drizzle-orm";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { Role } from "@/lib/rbac/permissions";
-import { buildInvitationProjectInfo } from "@/lib/invitation-project-info";
 import { EmailService } from "@/lib/email-service";
 import { inviteMemberSchema } from "@/lib/validations/member";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -381,22 +380,24 @@ export async function POST(request: NextRequest) {
     const emailService = EmailService.getInstance();
     const inviteUrl = `${emailAppUrl()}/invite/${newInvitation.id}`;
 
-    const projectInfo = buildInvitationProjectInfo(role, selectedProjectDetails.map((p) => p.name));
-
-    // Fetch org name for email
+    // Fetch org and inviter names for email
     const { organization } = await import("@/db/schema");
     const orgRecord = await db.query.organization.findFirst({
       where: eq(organization.id, organizationId),
       columns: { name: true },
     });
     const orgName = orgRecord?.name ?? "Your Organization";
+    const inviter = await db.query.user.findFirst({ where: eq(userTable.id, userId), columns: { name: true, email: true } });
 
     // Render email using react-email template
     const emailContent = await renderOrganizationInvitationEmail({
       inviteUrl,
       organizationName: orgName,
       role,
-      projectInfo,
+      projectNames: selectedProjectDetails.map((p) => p.name),
+      inviterName: inviter?.name,
+      inviterEmail: inviter?.email,
+      expiresAt,
     });
 
     const emailResult = await emailService.sendEmail({

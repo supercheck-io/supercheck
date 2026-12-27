@@ -22,7 +22,7 @@ import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
 jest.mock("@/lib/email-recipient-policy", () => ({ isUndeliverableRecipient: jest.fn(() => false) }));
-jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), insert: jest.fn(), update: jest.fn(), transaction: jest.fn(), query: { organization: { findFirst: jest.fn(async () => ({ name: "Host team" })) } } } }));
+jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), insert: jest.fn(), update: jest.fn(), transaction: jest.fn(), query: { organization: { findFirst: jest.fn(async () => ({ name: "Host team" })) }, user: { findFirst: jest.fn(async () => ({ name: "Priya", email: "priya@acme.io" })) } } } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(async () => ({ userId: "inviter", organizationId: "host" })), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => null) }));
@@ -65,7 +65,7 @@ it("invites an existing account owner into the host's project with only the requ
   const where = mockSelect.mock.results[3].value.where.mock.calls[0][0];
   expect(new PgDialect().sqlToQuery(where).params).toContain("host");
   expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({
-    projectInfo: expect.stringContaining("Other projects in the organization stay hidden"),
+    projectNames: ["Project"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: values.mock.calls[0][0].expiresAt,
   }));
 });
 it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never 'undefined/invite/...')", async () => {

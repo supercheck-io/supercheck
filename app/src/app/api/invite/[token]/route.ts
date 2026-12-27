@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { getCachedAuthSession } from "@/lib/session-cache";
-import { getActiveTrial, hasPaidAccess } from "@/lib/execution/trial-limits";
 import { db } from '@/utils/db';
-import { invitation, member, organization, planLimits, projects, projectMembers, session, user as userTable } from '@/db/schema';
+import { invitation, member, organization, projects, projectMembers, session, user as userTable } from '@/db/schema';
 import { eq, ne, and, inArray, desc, asc, gt, sql } from 'drizzle-orm';
 import { requireUserAuthContext, isAuthError, authErrorStatus, authErrorResponse } from '@/lib/auth-context';
 import { getCurrentUser } from '@/lib/session';
 import { withPlanLimitLock } from "@/lib/middleware/plan-limit-lock";
-import { effectiveMemberLimit } from "@/lib/billing/member-seats";
+import { canAddMember, joinSeatColumns } from "@/lib/billing/join-seat";
 import { isCloudHosted, isPolarEnabled } from '@/lib/feature-flags';
 import { isEmailConfigured } from "@/lib/email-service";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
@@ -274,32 +273,11 @@ export async function POST(
       // Plan limits only exist when Polar billing is active; cloud mode without
       // Polar (dev, staging, e2e) has no plans to enforce.
       if (isPolarEnabled()) {
-        const [org] = await tx.select({
-          subscriptionPlan: organization.subscriptionPlan, polarCustomerId: organization.polarCustomerId,
-          subscriptionStatus: organization.subscriptionStatus, subscriptionEndsAt: organization.subscriptionEndsAt,
-          memberUnits: organization.memberUnits,
-        }).from(organization)
+        const [org] = await tx.select(joinSeatColumns).from(organization)
           .where(eq(organization.id, invite.organizationId)).limit(1).for("update");
         const [existingMember] = await tx.select({ id: member.id }).from(member)
           .where(and(eq(member.organizationId, invite.organizationId), eq(member.userId, currentUser.id))).limit(1);
-        if (!existingMember) {
-          if (!org) throw new Error("INVITE_MEMBER_LIMIT");
-          // A paid plan sets the cap; an organization on a free trial has no plan and uses its trial's cap.
-          let maxMembers: number | undefined;
-          if (hasPaidAccess(org, new Date())) {
-            const [limits] = await tx.select({ max: planLimits.maxTeamMembers }).from(planLimits)
-              .where(eq(planLimits.plan, org.subscriptionPlan as "plus" | "pro")).limit(1);
-            maxMembers = limits
-              ? effectiveMemberLimit({ plan: org.subscriptionPlan ?? "", maxTeamMembers: limits.max }, org.memberUnits)
-              : undefined;
-          } else {
-            maxMembers = (await getActiveTrial(invite.organizationId, tx))?.maxTeamMembers;
-          }
-          if (maxMembers === undefined) throw new Error("INVITE_MEMBER_LIMIT");
-          const [members] = await tx.select({ count: sql<number>`count(*)::int` }).from(member)
-            .where(eq(member.organizationId, invite.organizationId));
-          if (Number(members?.count ?? 0) >= maxMembers) throw new Error("INVITE_MEMBER_LIMIT");
-        }
+        if (!existingMember && !(await canAddMember(tx, org))) throw new Error("INVITE_MEMBER_LIMIT");
       }
       // The inviter must still be allowed to invite; removal/demotion also cancels their invitations,
       // this covers one created before that. Locked so a concurrent demotion cannot slip past.

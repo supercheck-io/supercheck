@@ -13,6 +13,7 @@ describe("sanitizeNextPath", () => {
     ["/device", "/device"],
     ["/org-admin", "/org-admin"],
     ["/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
+    [encodeURIComponent("/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&tab=members"), "/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&tab=members"],
     ["/device?code=BCDF-GHJK", "/device?code=BCDF-GHJK"],
     ["/setup", "/setup"],
     ["/setup/welcome", "/setup/welcome"],

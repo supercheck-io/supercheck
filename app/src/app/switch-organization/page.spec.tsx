@@ -22,7 +22,7 @@ beforeEach(() => {
 it("posts the organization switch once, with the id from the link, and shows a status", async () => {
   params.set("org", ORG);
   render(<SwitchOrganizationPage />);
-  expect(screen.getByRole("status")).toHaveTextContent("Returning to your organization");
+  expect(screen.getByRole("status")).toHaveTextContent("Opening your organization");
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   expect(fetchMock).toHaveBeenCalledWith("/api/organizations/switch", expect.objectContaining({ method: "POST", body: JSON.stringify({ organizationId: ORG }) }));
   // Clears the previous organization's cached data and lands on the organization page.
@@ -41,9 +41,29 @@ it.each([["rejected", () => fetchMock.mockRejectedValueOnce(new Error("offline")
   params.set("org", ORG);
   fail();
   render(<SwitchOrganizationPage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch back");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch to your organization");
   expect(reload).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(reload).toHaveBeenCalledWith(expect.any(Function), "/org-admin"));
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it.each([["members", "/org-admin?tab=members"], ["//evil.example", "/org-admin"]])("with tab=%s lands on %s", async (tab, path) => {
+  params.set("org", ORG);
+  params.set("tab", tab);
+
+  render(<SwitchOrganizationPage />);
+
+  await waitFor(() => expect(reload).toHaveBeenCalledWith(expect.any(Function), path));
+});
+
+it("asks a signed-out person to sign in and comes back here", async () => {
+  params.set("org", ORG);
+  params.set("tab", "members");
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 401 });
+
+  render(<SwitchOrganizationPage />);
+
+  await waitFor(() => expect(reload).toHaveBeenCalledWith(expect.any(Function), `/sign-in?next=${encodeURIComponent(`/switch-organization?org=${ORG}&tab=members`)}`));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
