@@ -161,8 +161,8 @@ export type OpenMonitorIncident = {
 
 /**
  * Open incidents per monitor, most severe first, then oldest. An incident belongs to a monitor when one of its
- * alerts came from it, or when it lists the monitor as affected (a declared incident has no alert). A monitor
- * without an open incident has no entry. The caller checks that the person may view incidents.
+ * alerts came from it, or when it lists the monitor or one of its services as affected (a declared incident has no
+ * alert; triage attaches the monitor's next alert to it). A monitor without an open incident has no entry. The caller checks that the person may view incidents.
  */
 export async function findOpenIncidentsByMonitor(
   scope: { organizationId: string; projectId: string },
@@ -187,6 +187,17 @@ export async function findOpenIncidentsByMonitor(
       .select({ monitorId: sreIncidentResources.resourceId, incidentId: sreIncidentResources.incidentId })
       .from(sreIncidentResources)
       .where(and(eq(sreIncidentResources.resourceType, "monitor"), inArray(sreIncidentResources.resourceId, monitorIds))),
+    db
+      .select({ monitorId: sreServiceResources.resourceId, incidentId: sreIncidentResources.incidentId })
+      .from(sreIncidentResources)
+      .innerJoin(sreServices, eq(sreServices.id, sreIncidentResources.resourceId))
+      .innerJoin(sreServiceResources, eq(sreServiceResources.serviceId, sreServices.id))
+      .where(and(
+        eq(sreIncidentResources.resourceType, "service"),
+        ne(sreServices.status, "merged"),
+        eq(sreServiceResources.resourceType, "monitor"),
+        inArray(sreServiceResources.resourceId, monitorIds),
+      )),
   ).as("links");
   const rows = await db
     .select({

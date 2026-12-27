@@ -21,7 +21,7 @@ const otherOrg = randomUUID();
 const project = randomUUID();
 const otherProject = randomUUID();
 const assignee = randomUUID();
-const [api, web, declared, quiet] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+const [api, web, declared, quiet, mapped] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 let number = 0;
 
 async function incident(title: string, severity: string, opened: string, extra: { org?: string; project?: string; status?: string; assignee?: string } = {}) {
@@ -38,8 +38,15 @@ async function alert(incidentId: string, monitorId: string, extra: { org?: strin
   await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${incidentId}, ${id}, ${extra.role ?? "trigger"})`;
 }
 
-const affects = (incidentId: string, monitorId: string) =>
-  client`INSERT INTO sre_incident_resources (id, incident_id, resource_type, resource_id) VALUES (${randomUUID()}, ${incidentId}, 'monitor', ${monitorId})`;
+const affects = (incidentId: string, resourceId: string, type = "monitor") =>
+  client`INSERT INTO sre_incident_resources (id, incident_id, resource_type, resource_id) VALUES (${randomUUID()}, ${incidentId}, ${type}, ${resourceId})`;
+
+async function service(monitorId: string, status = "active") {
+  const id = randomUUID();
+  await client`INSERT INTO sre_services (id, organization_id, project_id, name, status) VALUES (${id}, ${org}, ${project}, ${id}, ${status})`;
+  await client`INSERT INTO sre_service_resources (id, service_id, resource_type, resource_id) VALUES (${randomUUID()}, ${id}, 'monitor', ${monitorId})`;
+  return id;
+}
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
@@ -67,6 +74,8 @@ beforeAll(async () => {
   await alert(minor, api);
   await alert(minor, web);
   await affects(await incident("declared", "sev2", "2026-12-01T00:00:00Z"), declared);
+  await affects(await incident("the service's", "sev2", "2026-12-01T00:00:00Z"), await service(mapped), "service");
+  await affects(await incident("a merged service's", "sev1", "2026-12-01T00:00:00Z"), await service(quiet, "merged"), "service");
 
   await alert(await incident("resolved", "sev1", "2026-12-01T00:00:00Z", { status: "resolved" }), quiet);
   await alert(await incident("not the cause", "sev1", "2026-12-01T00:00:00Z"), quiet, { role: "red_herring" });
@@ -91,11 +100,12 @@ afterAll(async () => {
 const scope = { organizationId: org, projectId: project };
 
 it("returns each monitor's open incidents, most severe then oldest", async () => {
-  const found = await findOpenIncidentsByMonitor(scope, [api, web, declared, quiet]);
+  const found = await findOpenIncidentsByMonitor(scope, [api, web, declared, quiet, mapped]);
   const titles = (id: string) => found.get(id)?.map((row) => row.title);
   expect(titles(api)).toEqual(["first, severe", "later, severe", "minor, shared"]);
   expect(titles(web)).toEqual(["minor, shared"]);
   expect(titles(declared)).toEqual(["declared"]);
+  expect(titles(mapped)).toEqual(["the service's"]);
   expect(found.has(quiet)).toBe(false);
   expect(found.get(api)?.map((row) => row.assignee)).toEqual([null, { id: assignee, name: "Ada", image: null }, null]);
 });

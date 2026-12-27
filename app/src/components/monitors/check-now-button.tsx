@@ -45,15 +45,18 @@ export function CheckNowButton({ monitorId, disabledReason, onResult }: { monito
       setBusy(false);
       onResult();
     };
+    let started = false;
     // From the click, so a request that hangs cannot keep the button busy either.
     deadline.current = window.setTimeout(() => {
       finish();
-      toast.info("The check is taking longer than usual. The result will appear here.");
+      if (started) toast.info("The check is taking longer than usual. The result will appear here.");
+      else toast.error("Could not start the check. Try again.");
     }, GIVE_UP_MS);
     try {
       // Read from the server, not the screen or the browser clock: either can let an older check end the wait.
       const before = await newestResultAt(monitorId);
       if (current !== run.current) return;
+      started = true;
       const response = await fetch(`/api/monitors/${monitorId}/check`, { method: "POST" });
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: string } | null;

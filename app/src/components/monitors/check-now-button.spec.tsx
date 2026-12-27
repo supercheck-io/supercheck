@@ -167,4 +167,6 @@ it("frees the button after two minutes even when a request hangs", async () => {
   await wait(120_000);
   expect(button()).toHaveAccessibleName("Check now");
   expect(posts()).toHaveLength(0);
+  expect(toast.error).toHaveBeenCalledWith("Could not start the check. Try again.");
+  expect(toast.info).not.toHaveBeenCalled();
 });
