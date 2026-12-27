@@ -1,7 +1,18 @@
 /** @jest-environment node */
 import { renderToStaticMarkup } from "react-dom/server";
+import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
 import { MembersJoinedEmail, membersJoinedSubject } from "./members-joined";
 import { OrganizationInvitationEmail, organizationInvitationSubject, type OrganizationInvitationEmailProps } from "./organization-invitation";
+
+// Real @react-email/render needs a dynamic import Jest cannot run.
+jest.mock("@react-email/render", () => {
+  const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+  return {
+    plainTextSelectors: [],
+    render: async (el: React.ReactElement, opts?: { plainText?: boolean }) =>
+      opts?.plainText ? renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'") : renderToStaticMarkup(el),
+  };
+});
 
 const base: OrganizationInvitationEmailProps = {
   inviteUrl: "https://app.io/invite/i", organizationName: "Acme", role: "project_editor", projectNames: ["Storefront", "Checkout"],
@@ -20,6 +31,31 @@ it.each([
   const text = words(html({ role }));
   expect(text).toContain(can);
   expect(text).toContain(access);
+});
+
+describe("on-call in the role sentence", () => {
+  it.each([
+    ["org_admin", "create, edit and delete in every project, and be put on call.", "and create, edit and delete in every project."],
+    ["project_admin", "manage project settings and members there, and be put on call for them.", "and manage project settings and members there."],
+    ["project_editor", "You can create and edit in Storefront and Checkout, and be put on call for them.", "You can create and edit in Storefront and Checkout."],
+    ["project_viewer", "You can see every project, but not change anything or be put on call.", "You can see every project, but not change anything."],
+  ])("says it to a %s only where there is on-call, in HTML and plain text", async (role, withIt, without) => {
+    const read = async (onCall?: boolean) => {
+      const email = await renderOrganizationInvitationEmail({ ...base, role, onCall });
+      return [words(email.html), email.text.replace(/\s+/g, " ")];
+    };
+    for (const text of await read(true)) expect(text).toContain(withIt);
+    for (const onCall of [false, undefined]) {
+      for (const text of await read(onCall)) {
+        expect(text).toContain(without);
+        expect(text).not.toContain("on call");
+      }
+    }
+  });
+
+  it("says \"it\" for one project", () => {
+    expect(words(html({ onCall: true, projectNames: ["Storefront"] }))).toContain("create and edit in Storefront, and be put on call for it.");
+  });
 });
 
 it("says who invited them, and when it expires", () => {

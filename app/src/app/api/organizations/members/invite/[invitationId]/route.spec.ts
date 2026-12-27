@@ -9,6 +9,8 @@ jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn() }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkTeamMemberLimit: jest.fn() }));
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: jest.fn() }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn() } }));
+const mockHasOnCall = jest.fn(async () => false);
+jest.mock("@/lib/on-call/plan", () => ({ hasOnCall: () => mockHasOnCall() }));
 jest.mock("@/lib/email-renderer", () => ({ renderOrganizationInvitationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/email-recipient-policy", () => ({ isUndeliverableRecipient: jest.fn(() => false) }));
 import { DELETE, POST } from "./route";
@@ -62,7 +64,7 @@ it("does not resend a declined invitation", async () => {
 it("keeps the project assignment text in a resent invitation email", async () => {
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   await POST(req("POST"), ctx);
-  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectNames: ["Alpha"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: invite.expiresAt }));
+  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectNames: ["Alpha"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: invite.expiresAt, onCall: false }));
 });
 
 it("names the person who invited them, and the new date once an expired invitation is extended", async () => {

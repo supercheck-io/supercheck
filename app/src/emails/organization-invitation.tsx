@@ -12,6 +12,8 @@ export interface OrganizationInvitationEmailProps {
   inviterName?: string | null;
   inviterEmail?: string | null;
   expiresAt: Date;
+  /** The organization has on-call (in the plan and turned on), so the role sentence says who can be on it. */
+  onCall?: boolean;
   /** The second email, shortly before the invitation expires. */
   reminder?: boolean;
 }
@@ -32,22 +34,26 @@ export const roleDisplayName = (role: string) => {
   return ROLE_LABELS[key] ?? words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** What each role can do and where. On-call belongs in the `can` sentences: "..., and be put on call for them." */
-const ROLE_ACCESS: Record<string, (projects: string) => { can: string; projects: string }> = {
-  org_admin: () => ({
-    can: "You can manage members, projects and settings, and create, edit and delete in every project.",
+/** What each role can do and where, matching the invitation page. `them` is "it" for one project. */
+const ROLE_ACCESS: Record<string, (projects: string, onCall: boolean, them: string) => { can: string; projects: string }> = {
+  org_admin: (_projects, onCall) => ({
+    can: onCall
+      ? "You can manage members, projects and settings, create, edit and delete in every project, and be put on call."
+      : "You can manage members, projects and settings, and create, edit and delete in every project.",
     projects: "All projects",
   }),
-  project_admin: (projects) => ({
-    can: `You can create, edit and delete in ${projects}, and manage project settings and members there.`,
+  project_admin: (projects, onCall, them) => ({
+    can: onCall
+      ? `You can create, edit and delete in ${projects}, manage project settings and members there, and be put on call for ${them}.`
+      : `You can create, edit and delete in ${projects}, and manage project settings and members there.`,
     projects: `${projects}. Other projects stay hidden.`,
   }),
-  project_editor: (projects) => ({
-    can: `You can create and edit in ${projects}.`,
+  project_editor: (projects, onCall, them) => ({
+    can: `You can create and edit in ${projects}${onCall ? `, and be put on call for ${them}` : ""}.`,
     projects: `${projects}. Other projects stay hidden.`,
   }),
-  project_viewer: () => ({
-    can: "You can see every project, but not change anything.",
+  project_viewer: (_projects, onCall) => ({
+    can: `You can see every project, but not change anything${onCall ? " or be put on call" : ""}.`,
     projects: "All projects, read only",
   }),
 };
@@ -75,6 +81,7 @@ export const OrganizationInvitationEmail = ({
   inviterName,
   inviterEmail,
   expiresAt = new Date("2030-01-01T09:00:00Z"),
+  onCall = false,
   reminder = false,
 }: OrganizationInvitationEmailProps) => {
   const organization = organizationText(organizationName);
@@ -83,6 +90,8 @@ export const OrganizationInvitationEmail = ({
   const label = roleDisplayName(role);
   const access = ROLE_ACCESS[role.toLowerCase()]?.(
     shortList(projectNames.map((name) => userText(name, 40) || "a project")) || "the projects you are assigned to",
+    onCall,
+    projectNames.length === 1 ? "it" : "them",
   );
   const expiry = formatEmailTime(expiresAt);
   return (

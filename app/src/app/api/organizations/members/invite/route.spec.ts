@@ -27,6 +27,7 @@ jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(async (
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => null) }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn(() => ({ sendEmail: jest.fn(async () => ({ success: true })) })) } }));
+jest.mock("@/lib/on-call/plan", () => ({ hasOnCall: jest.fn(async () => true) }));
 jest.mock("@/lib/email-renderer", () => ({ renderOrganizationInvitationEmail: jest.fn(async () => ({ subject: "Invitation", text: "", html: "" })) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkTeamMemberLimit: jest.fn(async () => ({ allowed: true })) }));
@@ -65,7 +66,7 @@ it("invites an existing account owner into the host's project with only the requ
   const where = mockSelect.mock.results[3].value.where.mock.calls[0][0];
   expect(new PgDialect().sqlToQuery(where).params).toContain("host");
   expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({
-    projectNames: ["Project"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: values.mock.calls[0][0].expiresAt,
+    projectNames: ["Project"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: values.mock.calls[0][0].expiresAt, onCall: true,
   }));
 });
 it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never 'undefined/invite/...')", async () => {

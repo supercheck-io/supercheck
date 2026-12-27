@@ -160,6 +160,8 @@ export type MonitorWithResults = Monitor & {
   recentResults?: MonitorResultItem[];
   /** Days of raw check results the organization keeps; undefined when unknown. `onPlan` is false when billing is off. */
   resultRetention?: { days: number; onPlan: boolean };
+  /** The Free plan runs no check on request, so Check now is left out. */
+  onFreePlan?: boolean;
   /** Open incidents of this monitor, most severe first; null when the person may not view incidents. */
   openIncidents?: OpenMonitorIncident[] | null;
 };
@@ -1405,7 +1407,7 @@ export function MonitorDetailClient({
               {/* Action buttons - only show if user has manage permissions and not notification view */}
               {!isNotificationView && (
                 <>
-                  {permissionsReady && canEditMonitor && !isHeartbeat && (
+                  {permissionsReady && canEditMonitor && !isHeartbeat && !monitor.onFreePlan && (
                     <CheckNowButton
                       key={monitor.id}
                       monitorId={monitor.id}

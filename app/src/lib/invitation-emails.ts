@@ -9,7 +9,9 @@ import { renderMembersJoinedEmail, renderOrganizationInvitationEmail, type Rende
 import { EmailService, isEmailConfigured } from "@/lib/email-service";
 import { claimLifecycleEmail, MAX_ATTEMPTS, recordLifecycleOutcome, type SendResult } from "@/lib/execution/lifecycle-emails";
 import { invitedProjectIds } from "@/lib/invitation-project-info";
+import { hasOnCall } from "@/lib/on-call/plan";
 import { isUuid } from "@/lib/uuid";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { db } from "@/utils/db";
 
 /**
@@ -137,6 +139,7 @@ async function claimReminder(tx: Transaction, due: { id: string; organizationId:
     : [];
   const id = await claimLifecycleEmail(tx, { userId: current.inviterId, organizationId: current.organizationId, kind: current.kind }, now);
   if (!id) return null;
+  const onCall = isSreEnabled() && (await hasOnCall(current.organizationId, tx));
   return {
     ids: [id],
     to: current.email,
@@ -148,6 +151,7 @@ async function claimReminder(tx: Transaction, due: { id: string; organizationId:
       inviterName: current.inviterName,
       inviterEmail: current.inviterEmail,
       expiresAt: current.expiresAt,
+      onCall,
       reminder: true,
     }),
   };

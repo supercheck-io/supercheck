@@ -46,6 +46,8 @@ export interface SetupResponse {
   monitorsRemaining: number | null;
   /** Shortest check interval (minutes) the org's plan allows; 1 when there is no trial restriction. */
   minIntervalMinutes: number;
+  /** False on the Free plan, which runs no check on request. */
+  canCheckNow: boolean;
   /** No monitors, tests, jobs or status pages yet. */
   projectEmpty: boolean;
 }

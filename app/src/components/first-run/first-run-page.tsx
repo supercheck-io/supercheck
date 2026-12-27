@@ -274,6 +274,8 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
         onSubmit={async ({ url }) => {
           // The same address again changes nothing on the server, so only then a check is asked for.
           const same = url === site.url;
+          // Without a check to ask for, the last answer stays.
+          if (same && !setup.canCheckNow) return setChanging(false);
           const next = same ? { start: true } : { since: await changeAddress(projectId, site, url) };
           const changed = { ...site, url };
           setSite(changed);
@@ -292,7 +294,7 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
         everyMinutes={everyMinutes}
         busy={busy}
         error={error}
-        onCheckAgain={() => void act(() => check.follow(site, { start: true }))}
+        onCheckAgain={setup.canCheckNow ? () => void act(() => check.follow(site, { start: true })) : undefined}
         onContinue={() => setContinued(true)}
         onChangeAddress={() => setChanging(true)}
         onAccept={(code) =>

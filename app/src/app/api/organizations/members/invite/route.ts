@@ -11,6 +11,8 @@ import { EmailService } from "@/lib/email-service";
 import { inviteMemberSchema } from "@/lib/validations/member";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
+import { hasOnCall } from "@/lib/on-call/plan";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { countSeatsInUse } from "@/lib/billing/member-seats";
@@ -398,6 +400,7 @@ export async function POST(request: NextRequest) {
       inviterName: inviter?.name,
       inviterEmail: inviter?.email,
       expiresAt,
+      onCall: isSreEnabled() && (await hasOnCall(organizationId)),
     });
 
     const emailResult = await emailService.sendEmail({

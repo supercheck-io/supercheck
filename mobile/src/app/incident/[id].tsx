@@ -47,7 +47,7 @@ export default function IncidentScreen() {
   const canPost = open && can.postStatus && page !== undefined;
 
   // One next step at a time: take it, see if it still fails, close it.
-  const next = !open || !can.updateIncidents ? null : !incident.acknowledgedAt ? "acknowledge" : down && can.updateMonitors && monitor?.type !== "heartbeat" ? "check" : "resolve";
+  const next = !open || !can.updateIncidents ? null : !incident.acknowledgedAt ? "acknowledge" : down && (can.checkMonitors ?? can.updateMonitors) && monitor?.type !== "heartbeat" ? "check" : "resolve";
   const footer = next || canPost ? (
     <>
       {next === "acknowledge" ? (

@@ -64,6 +64,14 @@ export const PAGE_HELP = {
     doFirstIcon: Plus,
     docs: "https://supercheck.io/docs/app/admin/ai-sre-setup#services",
   },
+  onCall: {
+    what: "On-call decides who is woken when something breaks.",
+    leadsTo: "The policy says who is paged first, and who is next if nobody answers.",
+    leadsToIcon: NAV.incidents.icon,
+    doFirst: "Start with a schedule, then add an escalation policy.",
+    doFirstIcon: Plus,
+    docs: "https://supercheck.io/docs/app/investigate/on-call",
+  },
   statusPages: {
     what: "A status page shows your users what is working right now.",
     leadsTo: "During an incident, you post updates there.",
