@@ -49,7 +49,11 @@ export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCa
 export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallSettings>("/api/on-call/policies");
 export const useOnCallSettings = () => useOnCallQuery<OnCallSettings>("/api/on-call/settings");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
-export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Array<Person & { inProject: boolean; emailOnly?: boolean }> }>("/api/on-call/people", { enabled, refetchInterval: false });
+export const useOnCallPeople = (enabled = true) => useOnCallQuery<{
+  people: Array<Person & { inProject: boolean; emailOnly?: boolean }>;
+  viewersNotOnCall?: number;
+  pendingInvitations?: number;
+}>("/api/on-call/people", { enabled, refetchInterval: false });
 /** `calls` is null where no phone calls are made. `noNumber`: people without a verified number. */
 export const useCallSetup = () => useOnCallQuery<{ calls: { included: boolean; noNumber: string[] } | null }>("/api/on-call/calls/setup", { refetchInterval: false });
 export const useIncidentPaging = (incidentId: string, options: { enabled: boolean; every: number | false }) =>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, Loader2, X } from "lucide-react";
 
 import { weekdayOptions } from "@/components/on-call/format";
@@ -13,11 +14,15 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UserCell } from "@/components/ui/user-cell";
 import { useOnCallPeople, useOnCallSave, type Person, type Schedule } from "@/hooks/use-on-call";
+import { useRBACPermissions } from "@/hooks/use-rbac-permissions";
 
 /** Creates a schedule, or edits the one given. */
 export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedule; onClose: () => void; onSaved?: (id: string) => void }) {
   const people = useOnCallPeople();
+  const { canManageMember } = useRBACPermissions();
   const { save, pending } = useOnCallSave();
+  const viewersNotOnCall = people.data?.viewersNotOnCall ?? 0;
+  const pendingInvitations = people.data?.pendingInvitations ?? 0;
   const [name, setName] = useState(schedule?.name ?? "");
   const [rotation, setRotation] = useState<Schedule["rotation"]>(schedule?.rotation ?? "weekly");
   const [weekday, setWeekday] = useState(String(schedule?.handoffWeekday ?? 1));
@@ -110,10 +115,23 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
               )}
               {/* Always empty: picking someone adds them to the list above. */}
               <Select value="" onValueChange={(id) => { const person = others.find((p) => p.id === id); if (person) setMembers((list) => [...list, person]); }} disabled={others.length === 0}>
-                <SelectTrigger id="oc-add-person" className="w-full"><SelectValue placeholder={people.isLoading ? "Loading people..." : people.error ? "People could not be loaded" : others.length ? "Add a person" : "Everyone is on the list"} /></SelectTrigger>
+                <SelectTrigger id="oc-add-person" className="w-full"><SelectValue placeholder={people.isLoading ? "Loading people..." : people.error ? "People could not be loaded" : others.length ? "Add a person" : "Everyone who can be on call is on the list"} /></SelectTrigger>
                 <SelectContent>{others.map((person) => <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>)}</SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">Anyone who can work on incidents in at least one project can be on call.</p>
+              {viewersNotOnCall > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {viewersNotOnCall === 1 ? "1 viewer can't be on call." : `${viewersNotOnCall} viewers can't be on call.`}{" "}
+                  {canManageMember && <>Change their role under <Link href="/org-admin?tab=members" className="font-medium underline underline-offset-4">Members</Link>.</>}
+                </p>
+              )}
+              {pendingInvitations > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {pendingInvitations === 1
+                    ? "1 person hasn't accepted the invitation yet. You can add them once they join."
+                    : `${pendingInvitations} people haven't accepted the invitation yet. You can add them once they join.`}
+                </p>
+              )}
             </div>
           </FormSheetBody>
           <FormSheetFooter>

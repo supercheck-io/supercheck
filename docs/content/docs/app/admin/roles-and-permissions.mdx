@@ -107,6 +107,17 @@ Super Admin, Org Owner and Org Admin match Project Admin here.
 | **Configure and investigate live connectors** | ✓ | ✓ | ✓ | ✓ | — | — |
 | **Approve topology suggestions** | ✓ | ✓ | ✓ | ✓ | — | — |
 
+### On-call
+
+| Action | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |
+|--------|:-----------:|:---------:|:---------:|:-------------:|:--------------:|:--------------:|
+| **Be on call** | — ² | ✓ | ✓ | ✓ (assigned) | ✓ (assigned) | — |
+| **Add or remove cover** | ✓ | ✓ | ✓ | ✓ (schedules its projects use) | ✓ (schedules its projects use) | — |
+| **Manage schedules** | ✓ | ✓ | ✓ | — | — | — |
+| **Manage escalation policies** | ✓ | ✓ | ✓ | ✓ (assigned) | — | — |
+
+² A Super Admin can be on call only in an organization where they also have a member role that allows it. Super Admin adds no on-call eligibility of its own.
+
 ## Variables and secrets
 
 | Action | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |

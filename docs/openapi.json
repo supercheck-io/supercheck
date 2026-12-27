@@ -18658,7 +18658,7 @@
       "get": {
         "operationId": "listOnCallPeople",
         "summary": "List people who can be on call",
-        "description": "People who can be on call: members who can work on incidents in at least one project, limited to those who can work on the active project's incidents unless the caller is an organization owner or admin. `inProject` tells whether each person can work on the active project's incidents. Needs permission to view incidents.",
+        "description": "People who can be on call: members who can work on incidents in at least one project, limited to those who can work on the active project's incidents unless the caller is an organization owner or admin. `inProject` tells whether each person can work on the active project's incidents. `viewersNotOnCall` counts organization viewers who cannot be on call, and `pendingInvitations` counts open invitations for a role that can be. Both are 0 unless the caller is an organization owner or admin. Needs permission to view incidents.",
         "tags": [
           "AI SRE"
         ],
@@ -18678,6 +18678,14 @@
                       "items": {
                         "$ref": "#/components/schemas/OnCallPeoplePerson"
                       }
+                    },
+                    "viewersNotOnCall": {
+                      "type": "integer",
+                      "description": "Organization viewers who cannot be on call. 0 unless the caller is an organization owner or admin."
+                    },
+                    "pendingInvitations": {
+                      "type": "integer",
+                      "description": "Open invitations for a role that can be on call. 0 unless the caller is an organization owner or admin."
                     }
                   },
                   "required": [
