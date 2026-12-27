@@ -2,6 +2,7 @@
 
 import { useState, type ReactElement } from "react";
 import { BOX, StepButtons, StoryButtons, stepRow } from "./step-controls";
+import { StoryIcon } from "./story-icons";
 import type { WalkthroughContent, WalkthroughStory } from "../../lib/walkthroughs";
 
 type Actors = WalkthroughContent["actors"];
@@ -48,7 +49,8 @@ function Story({ actors, story, cursor, onPick }: { actors: Actors; story: Walkt
       <div aria-hidden="true" className={`border-l-4 border-transparent px-2 pb-2 ${COLUMNS}`}>
         <div className="grid text-center text-xs font-medium" style={{ gridTemplateColumns: `repeat(${actors.length}, minmax(0, 1fr))` }}>
           {actors.map((actor) => (
-            <span key={actor.id} className="mx-0.5 flex items-center justify-center rounded-md border border-fd-border bg-fd-muted px-0.5 py-1.5 leading-tight max-[359px]:text-[10px]">
+            <span key={actor.id} className="mx-0.5 flex flex-col items-center justify-center gap-1 rounded-md border border-fd-border bg-fd-muted px-0.5 py-1.5 leading-tight max-[359px]:text-[10px]">
+              <StoryIcon name={actor.label} className="size-5" />
               {actor.label}
             </span>
           ))}

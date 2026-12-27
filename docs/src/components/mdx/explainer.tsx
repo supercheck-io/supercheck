@@ -11,6 +11,7 @@ import {
   type ScenarioView,
   type Tone,
 } from "../../lib/explainer";
+import { StoryIcon } from "./story-icons";
 import { BOX, StepButtons, StoryButtons, stepRow } from "./step-controls";
 
 const TONE_CLASS: Record<Tone, string> = {
@@ -23,7 +24,7 @@ function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: nu
   return (
     <div aria-hidden="true" className="select-none">
       <div className="mb-1.5 flex items-center gap-2 text-[11px] tabular-nums text-fd-muted-foreground">
-        <span aria-hidden="true" className="w-22 shrink-0 sm:w-30" />
+        <span aria-hidden="true" className="w-28 shrink-0 sm:w-34" />
         <span className="flex flex-1 justify-between">
           <span>{formatClock(view.axisStart)}</span>
           <span>{formatClock(view.axisEnd)}</span>
@@ -32,7 +33,10 @@ function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: nu
       <div className="space-y-1.5">
         {view.rows.map((row) => (
           <div key={row.id} className="flex items-center gap-2">
-            <div className="w-22 shrink-0 truncate text-xs font-medium sm:w-30">{row.label}</div>
+            <div className="flex w-28 shrink-0 items-center gap-1.5 text-xs font-medium sm:w-34">
+              <StoryIcon name={row.label} />
+              <span className="truncate">{row.label}</span>
+            </div>
             <div className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-fd-border bg-fd-muted">
               {row.bars.map((bar) => {
                 const lit = bar.tone === "alert" && activeMinute !== null && activeMinute >= bar.from && activeMinute < bar.to;

@@ -5,6 +5,9 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Walkthrough } from "../src/components/mdx/walkthrough.tsx";
+import { Explainer } from "../src/components/mdx/explainer.tsx";
+import { onCallExplainer } from "../src/lib/on-call-explainer.ts";
+import * as explainers from "../src/lib/page-explainers.ts";
 import * as walkthroughs from "../src/lib/walkthroughs.ts";
 
 const all = Object.entries(walkthroughs).filter(([name]) => name.endsWith("Walkthrough")) as [string, walkthroughs.WalkthroughContent][];
@@ -37,4 +40,9 @@ test("every story is on a page", () => {
   const pages = join(import.meta.dirname, "..", "content", "docs");
   const text = readdirSync(pages, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".mdx")).map((file) => readFileSync(join(pages, file), "utf8")).join("\n");
   for (const [name] of all) assert.ok(text.includes(`<Walkthrough {...${name}} />`), `${name} is not used`);
+});
+
+test("everyone and everything in a story has an icon", () => {
+  for (const [, content] of all) renderToStaticMarkup(createElement(Walkthrough, content));
+  for (const [name, content] of Object.entries({ ...explainers, onCallExplainer })) if (name.endsWith("Explainer")) renderToStaticMarkup(createElement(Explainer, content as typeof onCallExplainer));
 });
