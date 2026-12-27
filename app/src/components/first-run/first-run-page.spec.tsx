@@ -114,6 +114,7 @@ beforeEach(() => {
     permissions: { canEdit: true, canUpdateProject: true },
     monitorsRemaining: 10,
     minIntervalMinutes: 5,
+    canCheckNow: true,
     projectEmpty: true,
   };
   switchProject.mockResolvedValue(true);
@@ -512,6 +513,15 @@ describe("a first check that fails keeps the monitor", () => {
     await start();
     await heading("We can't open your site");
     expect(screen.getByText("Reason: Connection timed out")).toBeInTheDocument();
+  });
+
+  it("offers no Check again on the Free plan", async () => {
+    setup.canCheckNow = false;
+    results = [result(false, { statusCode: 503 })];
+    await start();
+    await heading("Your site answered with an error");
+    expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
   it("keeps the last answer and says why when a new check can't start", async () => {

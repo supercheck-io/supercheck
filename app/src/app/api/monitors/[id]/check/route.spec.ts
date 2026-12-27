@@ -10,14 +10,19 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...args
 jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: async () => Response.json({ error: "denied" }, { status: 403 }) }));
 jest.mock("@/lib/deletion/visibility", () => ({ liveMonitor: () => undefined }));
 const mockBlock = jest.fn();
-jest.mock("@/lib/services/subscription-service", () => ({ subscriptionService: { blockUntilSubscribed: (...args: unknown[]) => mockBlock(...args) } }));
+const mockPlan = jest.fn();
+jest.mock("@/lib/services/subscription-service", () => ({
+  subscriptionService: { blockUntilSubscribed: (...args: unknown[]) => mockBlock(...args), getOrganizationPlan: (...args: unknown[]) => mockPlan(...args) },
+}));
+const mockBilling = jest.fn();
+jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => mockBilling() }));
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   subscriptionDeniedResponse: (error: Error) => (error.message === "no plan" ? Response.json({ error: "no plan" }, { status: 402 }) : null),
 }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const mockQueue = { getJob: jest.fn(), add: jest.fn() };
-const mockRedis = { set: jest.fn(), eval: jest.fn() };
+const mockRedis = { set: jest.fn(), eval: jest.fn(), ttl: jest.fn() };
 jest.mock("@/lib/queue", () => ({ getRedisConnection: async () => mockRedis, getQueues: async () => ({ monitorSchedulerQueue: mockQueue }) }));
 const mockRows = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => mockRows() }) }) }) } }));
@@ -38,6 +43,8 @@ beforeEach(() => {
   mockQueue.getJob.mockResolvedValue(undefined);
   mockRedis.set.mockResolvedValue("OK");
   mockRedis.eval.mockResolvedValue(1);
+  mockBilling.mockReturnValue(true);
+  mockPlan.mockResolvedValue({ minCheckIntervalMinutes: 1 });
 });
 
 it("queues one normal check and records who asked", async () => {
@@ -113,4 +120,68 @@ it.each([
   arrange();
   expect((await check(id, headers)).status).toBe(status);
   expect(mockQueue.add).not.toHaveBeenCalled();
+});
+
+describe("how often", () => {
+  const person = `monitor:check-now:${ID}`;
+  const api = `monitor:check-now:api:${ID}`;
+  const asApiKey = () => mockContext.mockResolvedValue({ userId: "u", organizationId: "o", project: { id: "p" }, isCliAuth: true });
+  const locks = () => mockRedis.set.mock.calls.map(([key, , , seconds]) => [key, seconds]);
+  /** Redis with real NX, so one request's wait is seen by the next. */
+  const keepKeys = () => {
+    const held = new Map<string, string>();
+    mockRedis.set.mockImplementation(async (key: string, token: string) => (held.has(key) ? null : (held.set(key, token), "OK")));
+    mockRedis.eval.mockImplementation(async (_script: string, _count: number, key: string, token: string) => (held.get(key) === token && held.delete(key) ? 1 : 0));
+    return held;
+  };
+
+  it("lets a signed-in person check every 30 seconds whatever the plan", async () => {
+    expect((await check()).status).toBe(202);
+    expect(locks()).toEqual([[person, 30]]);
+    expect(mockPlan).not.toHaveBeenCalled();
+  });
+
+  it.each([["a paid plan", 1, 60], ["a trial", 5, 300]])("holds an API key on %s to the plan's shortest interval", async (_plan, minutes, seconds) => {
+    asApiKey();
+    mockPlan.mockResolvedValue({ minCheckIntervalMinutes: minutes });
+    expect((await check()).status).toBe(202);
+    expect(locks()).toEqual([[api, seconds], [person, 30]]);
+  });
+
+  it("tells a refused API key how long is left, and takes no other wait", async () => {
+    asApiKey();
+    mockRedis.set.mockResolvedValue(null);
+    mockRedis.ttl.mockResolvedValue(42);
+    const response = await check();
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("42");
+    expect(locks()).toEqual([[api, 60]]);
+    expect(mockQueue.add).not.toHaveBeenCalled();
+  });
+
+  it("does not make an API key that started nothing wait", async () => {
+    const held = keepKeys();
+    held.set(person, "someone");
+    asApiKey();
+    const response = await check();
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("30");
+    expect([...held.keys()]).toEqual([person]);
+  });
+
+  it("releases both waits when the check cannot be queued", async () => {
+    const held = keepKeys();
+    asApiKey();
+    mockQueue.add.mockRejectedValueOnce(new Error("offline"));
+    expect((await check()).status).toBe(500);
+    expect(held.size).toBe(0);
+  });
+
+  it("keeps 30 seconds for API keys without billing (self-hosted)", async () => {
+    asApiKey();
+    mockBilling.mockReturnValue(false);
+    expect((await check()).status).toBe(202);
+    expect(locks()).toEqual([[person, 30]]);
+    expect(mockPlan).not.toHaveBeenCalled();
+  });
 });

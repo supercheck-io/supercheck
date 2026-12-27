@@ -451,6 +451,13 @@ describe("Incident", () => {
     expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
   });
 
+  it("offers to resolve, not to check, where the plan runs no check on request", async () => {
+    serve({ ...ALL, checkMonitors: false }, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }) });
+    await show(<IncidentScreen />);
+    expect(await screen.findByRole("button", { name: "Resolve" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
   it("offers a check while it fails, and to resolve once it passes", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }) });
     const view = await show(<IncidentScreen />);
@@ -705,6 +712,14 @@ it.each([[1, false], [2, true]])("shows a row's status once, and below the words
 });
 
 describe("Monitor", () => {
+  it("leaves Check now out, and keeps Pause, where the plan runs no check on request", async () => {
+    const monitor = { id: "i1", name: "Orders API", target: "https://example.com", type: "http_request", status: "up", enabled: true, frequencyMinutes: 5, lastCheckAt: now, lastStatusChangeAt: now };
+    serve({ ...ALL, checkMonitors: false }, { "/api/monitors/i1": monitor });
+    await show(<MonitorScreen />);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
   it("gives the buttons after Resume their own layout, so Check now is not squeezed", async () => {
     const monitor = { id: "i1", name: "Orders API", target: "https://example.com", type: "http_request", status: "paused", enabled: false, frequencyMinutes: 1, lastCheckAt: now, lastStatusChangeAt: now };
     serve(ALL, { "/api/monitors/i1": monitor });

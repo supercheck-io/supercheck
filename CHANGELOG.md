@@ -18,8 +18,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
 - **Next steps for a new project.** The home page of a new project now shows four steps: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
 - **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.
-- **Check now on a monitor's page.** Run a check without waiting for the schedule, for example after a fix. When an incident is already open for the monitor, the page shows it, with who has it, in place of **Declare incident**.
-- **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule.
+- **Check now on a monitor's page.** Run a check without waiting for the schedule, for example after a fix. It is not part of the Free plan. When an incident is already open for the monitor, the page shows it, with who has it, in place of **Declare incident**.
+- **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule. With an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run.
 - **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
 - **Inviting several people.** **Invite Member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
 - **Free plan.** When a trial or paid plan ends, the account moves to the Free plan. Up to 3 uptime monitors keep running every 5 minutes from one location, with one status page on its Supercheck address. You can choose which monitors run, and subscribing brings back the rest.

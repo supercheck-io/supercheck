@@ -149,7 +149,8 @@ export function FailedCheck({
   everyMinutes: number;
   busy: boolean;
   error: string | null;
-  onCheckAgain: () => void;
+  /** Left out on a plan that runs no check on request. */
+  onCheckAgain?: () => void;
   onContinue: () => void;
   onChangeAddress: () => void;
   /** Refused only: count this answer as working. */
@@ -196,9 +197,11 @@ export function FailedCheck({
       ) : null}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <Button disabled={busy} onClick={onCheckAgain}>
-          Check again
-        </Button>
+        {onCheckAgain ? (
+          <Button disabled={busy} onClick={onCheckAgain}>
+            Check again
+          </Button>
+        ) : null}
         {refused ? (
           <>
             <Button variant="outline" asChild>

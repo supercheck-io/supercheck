@@ -61,7 +61,7 @@ export default function MonitorScreen() {
     <Button key="resume" primary label="Resume" icon={Play} busy={setPaused.isPending} onPress={() => void change(false)} share />
   ) : (
     <>
-      {heartbeat ? null : <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} share />}
+      {heartbeat || !(can.checkMonitors ?? true) ? null : <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} share />}
       <Button label="Pause" icon={Pause} onPress={() => setAsking(true)} share />
     </>
   );

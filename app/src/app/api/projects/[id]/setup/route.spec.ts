@@ -78,7 +78,9 @@ describe("GET /api/projects/[id]/setup", () => {
     const body = await (await GET(req("GET"), params())).json();
     expect(body).toMatchObject({ minIntervalMinutes: 5, projectEmpty: true });
     (trialCheckIntervalViolation as jest.Mock).mockResolvedValue(null);
-    expect((await (await GET(req("GET"), params())).json()).minIntervalMinutes).toBe(1);
+    expect((await (await GET(req("GET"), params())).json())).toMatchObject({ minIntervalMinutes: 1, canCheckNow: true });
+    (trialCheckIntervalViolation as jest.Mock).mockResolvedValue({ minimumMinutes: 5, plan: "free" });
+    expect((await (await GET(req("GET"), params())).json()).canCheckNow).toBe(false);
   });
 
   it("resolves the project from the path, not the active project", async () => {
