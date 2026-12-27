@@ -18,6 +18,7 @@ import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
 import { HOLD_EXPIRED_REASON } from "@/lib/sre/incident-notification-event";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
+import { findServiceForSource } from "@/lib/sre/source-service";
 import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-incident-core";
 import { db } from "@/utils/db";
@@ -33,6 +34,7 @@ import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, t
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
+import { whoIsPaged, type WhoIsPaged } from "./who-is-paged";
 
 export type { OnCallActor };
 
@@ -639,6 +641,21 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   await db.insert(onCallDeliveries).values([...(await messagesTo(ids, { ...scopeOf(actor), kind: "test" })), ...calls]);
   await audit(actor, "on_call_test_page_sent", "escalation_policy", policyId, { people: people.size });
   return { ok: true, people: [...people.values()] };
+}
+
+const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional() })
+  .refine(({ monitorId, jobId }) => !(monitorId && jobId), "Send a monitor or a job, not both");
+
+/** Who a new incident of this severity would page. With a saved monitor or job, its service's own policy counts too. */
+export async function whoIsPagedFor(actor: OnCallActor, query: unknown): Promise<OnCallResult<{ who: WhoIsPaged }>> {
+  const parsed = whoIsPagedSchema.safeParse(query);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const { severity, monitorId, jobId } = parsed.data;
+  const sourceId = monitorId ?? jobId;
+  const service = sourceId ? await findServiceForSource(db, { ...scopeOf(actor), sourceType: monitorId ? "monitor" : "job", sourceId }) : undefined;
+  return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, service?.id) };
 }
 
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */

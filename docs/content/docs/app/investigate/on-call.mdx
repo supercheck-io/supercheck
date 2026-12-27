@@ -177,6 +177,20 @@ Two minutes after a SEV1 or SEV2 page, anyone it paged who has not acknowledged 
 
 Each organization has a number of calls per month. When they are used up, organization owners and admins get an email, and pages go on without calls. **Page log** shows what became of each call.
 
+## See who will be paged
+
+The **Alert Settings** of a monitor or job say who its incidents page, under **Incidents**:
+
+| You see | What to do |
+|---|---|
+| **Pages: Primary on-call** | Nothing. This is who the first step pages |
+| **No escalation policy covers this monitor** | Create a policy, or add the project or the monitor's service to **Used for** |
+| **SEV3 incidents don't page anyone** | Pick another **Severity**, or add this one to **Page for** |
+| **No step of the policy reaches anyone** | Replace people who left and channels that are switched off |
+| **Nobody is paged without an incident** | Turn on **Open an incident when this alerts** |
+| **Nobody is paged: failure alerts are off** | Turn on **Alert on failure** |
+| **A job, or an SSL certificate alert, opens no incident without a channel** | Select a notification channel that is switched on |
+
 ## When nobody is paged
 
 - The trial or plan has ended. Nobody is told they are on call then either, and both start again with a new plan.

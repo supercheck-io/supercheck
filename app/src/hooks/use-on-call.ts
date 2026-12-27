@@ -8,6 +8,8 @@ import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-conte
 import type { CalendarShiftView, IncidentPaging, OnCallSettings, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
 import type { LostSchedule } from "@/lib/on-call/off-call";
 import { PROJECT_HEADER } from "@/lib/project-header";
+import type { WhoIsPaged } from "@/lib/on-call/who-is-paged";
+import type { SreSeverity } from "@/lib/sre/alert-severity";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
 export const ON_CALL_QUERY_KEY = ["on-call"] as const;
@@ -29,16 +31,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
-function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchInterval?: number | false } = {}) {
+function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchInterval?: number | false; refetchOnWindowFocus?: "always"; init?: RequestInit } = {}) {
   const { projectId } = useProjectContext();
   return useQuery({
     queryKey: [...ON_CALL_QUERY_KEY, projectId, path],
-    queryFn: () => request<T>(path),
+    queryFn: () => request<T>(path, options.init),
     enabled: (options.enabled ?? true) && Boolean(projectId),
     staleTime: 10_000,
     refetchOnMount: true,
     // Who is on call changes with the clock.
     refetchInterval: options.refetchInterval ?? 60_000,
+    ...(options.refetchOnWindowFocus && { refetchOnWindowFocus: options.refetchOnWindowFocus }),
     // Never restored from the browser cache: an old answer would name the wrong person.
     meta: { persist: false },
   });
@@ -77,6 +80,18 @@ export const useOnCallPeople = (enabled = true) => useOnCallQuery<{
 export const useCallSetup = () => useOnCallQuery<{ calls: { included: boolean; noNumber: string[] } | null }>("/api/on-call/calls/setup", { refetchInterval: false });
 export const useIncidentPaging = (incidentId: string, options: { enabled: boolean; every: number | false }) =>
   useOnCallQuery<{ paging: Paging | null }>(`/api/sre/incidents/${incidentId}/paging`, { enabled: options.enabled, refetchInterval: options.every });
+
+/** Who an incident of this severity would page first. Off without a severity. Refused when another project was opened since: its answer would name the wrong person. */
+export function useWhoIsPaged(severity: SreSeverity | undefined, source: { monitorId?: string; jobId?: string }) {
+  const openedProjectId = useOpenedProjectId();
+  const query = new URLSearchParams(Object.entries({ severity, ...source }).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  return useOnCallQuery<{ who: WhoIsPaged }>(`/api/on-call/who-is-paged?${query}`, {
+    enabled: Boolean(severity),
+    // The policy is edited in another tab.
+    refetchOnWindowFocus: "always",
+    init: openedProjectId ? { headers: { [PROJECT_HEADER]: openedProjectId } } : undefined,
+  });
+}
 
 /** One write at a time: `save` shows the result and refreshes every on-call view. Resolves to the response, or null when it failed. */
 export function useOnCallSave() {

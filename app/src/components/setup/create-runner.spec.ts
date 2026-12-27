@@ -62,7 +62,7 @@ describe("buildCreateItems", () => {
       type: "website",
       target: "https://app.example.com/",
       config: { enableSslCheck: true },
-      alertConfig: { enabled: true, notificationProviders: [PROVIDER], alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: true },
+      alertConfig: { enabled: true, notificationProviders: [PROVIDER], alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: true, failureThreshold: 2 },
     });
     expect(items[1].payload).not.toHaveProperty("config.enableSslCheck");
     const [plain] = build(draft({ monitors: { pages: [{ url: "http://app.example.com/", name: "a" }] } }));
@@ -81,7 +81,7 @@ describe("buildCreateItems", () => {
     });
     const items = build(d);
     expect(items.map((i) => i.kind)).toEqual(["heartbeat", "mcp_server"]);
-    for (const i of items) expect(i.payload).toMatchObject({ alertConfig: { enabled: false, incidentEnabled: false } });
+    for (const i of items) expect(i.payload).toMatchObject({ alertConfig: { enabled: false, incidentEnabled: false, failureThreshold: i.kind === "heartbeat" ? 1 : 2 } });
   });
 
   it("builds heartbeat, AI endpoint and MCP monitors with warnings only for their kinds", () => {

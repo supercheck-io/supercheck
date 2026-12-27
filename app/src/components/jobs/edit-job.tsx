@@ -477,6 +477,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                 autoResolveIncident: config.autoResolveIncident,
               })}
               context="job"
+              sourceId={jobId}
             />
             <div className="flex justify-end space-x-4 mt-6">
               <Button

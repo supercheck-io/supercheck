@@ -11,6 +11,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Added
 
 - **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. An escalation policy can also call people who don't answer a SEV1 or SEV2 page, and pressing 1 acknowledges it. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. On-call is available in the app, the `supercheck on-call` commands and MCP.
+- **See who will be paged.** The alert settings of a monitor or job now say who its incidents page first, or why nobody is paged. **Severity** shows which level **Auto** gives.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can opt out of setup reminders and tips.
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
 - **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.
@@ -21,6 +22,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **New monitors alert after 2 failures.** Monitors you create in the app now start with a failure threshold of 2, so a short blip does not alert or page anyone. The alert comes one check later. You can still pick 1. Heartbeat monitors still alert after the first missed ping. Existing monitors, and monitors created through the API, CLI or config-as-code, stay as they are.
 - **Trial emails match your account.** The emails near the end of a trial now name the monitors and status pages affected, and no longer say anything is paused when you have not set any up.
 - **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.
 - **When AI does not start.** An incident now says on its **Summary** card why AI did not start automatically, for example because too many runs were in progress. Incidents you declare yourself record the reason too.

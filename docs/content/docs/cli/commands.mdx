@@ -450,7 +450,7 @@ Listing `locations` is enough: `enabled`, `strategy` and `threshold` default to 
 | `--expected-status <codes>` | `http_request`, `website` | Status codes that count as up, such as `200-299,301,4xx` |
 | `--keyword <text>` / `--keyword-absent <text>` | `http_request`, `website` | The response body must contain, or must not contain, this text |
 | `--alerts` / `--no-alerts` | all | Turn alerts on or off |
-| `--failure-threshold <n>` / `--recovery-threshold <n>` | all but heartbeat | Failed checks in a row before alerting, and passing checks before recovery (1-100) |
+| `--failure-threshold <n>` / `--recovery-threshold <n>` | all but heartbeat | Failed checks in a row before alerting, and passing checks before recovery (1-100). Both default to 1, or 2 failures for `mcp_server` |
 | `--notify <provider-id>` | all | Notification provider to alert (see `supercheck notification list`). Repeat or comma-separate. On create it turns alerts on; on update it replaces the list |
 | `--incident` / `--no-incident` | all | Open, or do not open, an incident when the monitor alerts |
 | `--incident-severity <sev>` | all | `sev1`, `sev2`, `sev3` or `sev4` |
