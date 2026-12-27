@@ -139,7 +139,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
   const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
   tool("escalate_incident", "Page the next step of the incident's escalation policy now instead of waiting. Reaches a real person: only when the user asked. Pass the position from get_incident_paging, so a step that ran in between is not skipped. A conflict means nobody is being paged, or paging already moved on." + UNTRUSTED, notifying,
-    { id: idArg, position: z.number().int().min(1).max(1000) },
+    { id: idArg, position: z.number().int().min(1).max(32_767) },
     async ({ id, position }) => {
       const result = await escalateNow(onCallActor, id, position);
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
@@ -306,7 +306,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifying, { id: idArg },
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned. When it is already acknowledged it means \"still on it\", which puts off paging again: only when the user says so." + UNTRUSTED, notifying, { id: idArg },
     ({ id }) => lifecycle(id, () => acknowledgeIncident(actor, id)));
   tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },

@@ -32,6 +32,14 @@ it("acknowledges in the incident's own project, once per notification", async ()
   expect(notify).not.toHaveBeenCalled();
 });
 
+it("answers only for the outage the notification was about", async () => {
+  const runId = "01a2a384-0000-7000-8000-000000000001";
+  await tap("run", { ...incident, runId });
+  expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge?runId=${runId}`, { method: "POST", projectId: incident.projectId });
+  await tap("bad run", { ...incident, runId: "../x" });
+  expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge`, { method: "POST", projectId: incident.projectId });
+});
+
 it("acknowledges again when the incident came back under the same identifier", async () => {
   await tap("again", incident, "acknowledge", 1);
   await tap("again", incident, "acknowledge", 2);
@@ -68,4 +76,10 @@ it("only accepts ids that are ids", () => {
   expect(pushTarget({ ...incident, projectId: undefined })).toBeNull();
   expect(pushTarget({ kind: "test" })).toBeNull();
   expect(pushTarget(undefined)).toBeNull();
+});
+
+it("asks again when the answer to \"Still working on this?\" was not saved", async () => {
+  apiMock.mockRejectedValueOnce(new ConnectionError());
+  await acknowledgeFromNotification({ actionIdentifier: "acknowledge", notification: { date: 1, request: { identifier: "asked", content: { data: incident, categoryIdentifier: "still_working" } } } } as never);
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.objectContaining({ title: "Your answer was not saved", categoryIdentifier: "still_working" }) }));
 });

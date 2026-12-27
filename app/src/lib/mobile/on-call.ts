@@ -1,11 +1,11 @@
 /** On-call as the app shows it: one person, over all their projects. */
-import { and, desc, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, ne, or, sql } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules, organization, projects, sreIncidents } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { listSchedules, type ShiftView } from "@/lib/on-call/manage";
 import { projectsUsing } from "@/lib/on-call/schedule-use";
-import { runOpen } from "@/lib/on-call/still-needed";
+import { messageNeeded } from "@/lib/on-call/still-needed";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
 import { db } from "@/utils/db";
 
@@ -38,13 +38,16 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
         exists(db.select({ one: sql`1` }).from(onCallScheduleMembers).where(and(eq(onCallScheduleMembers.scheduleId, onCallSchedules.id), eq(onCallScheduleMembers.userId, userId)))),
         exists(db.select({ one: sql`1` }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, onCallSchedules.id), eq(onCallOverrides.userId, userId), gt(onCallOverrides.endsAt, now)))),
       )),
+    // `asked`: they acknowledged it and are asked "Still working on this?".
     // Every incident they were paged for that nobody has acknowledged, also after the page moved on.
-    db.selectDistinct({ id: sreIncidents.id, runId: onCallRuns.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
+    db.selectDistinct({ id: sreIncidents.id, runId: onCallRuns.id, asked: sql<boolean>`${onCallDeliveries.kind} = 'test'`, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, project: { id: projects.id, name: projects.name } })
       .from(onCallDeliveries)
       .innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
       .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
       .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
-      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), runOpen(sql`${onCallRuns.id}`)))
+      .where(and(eq(onCallDeliveries.userId, userId), inArray(onCallDeliveries.status, ["pending", "sent"]), messageNeeded(onCallDeliveries.kind, sql`${onCallRuns.id}`),
+        // Only who has it now: someone before them may have been asked about it too.
+        or(ne(onCallDeliveries.kind, "test"), eq(onCallDeliveries.userId, sreIncidents.acknowledgedByUserId))))
       .orderBy(desc(sreIncidents.createdAt))
       .limit(50),
   ]);

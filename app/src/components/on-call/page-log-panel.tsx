@@ -35,7 +35,7 @@ export const paged = (page: Page, currentUserId?: string) => personName(page.per
 export const methodText = (page: Page) => page.method === null ? "-" : METHOD[page.method] ?? page.method;
 
 const reason = (page: Page) => page.reason ?? (page.quiet ? page.note! : `${why(page)}${page.note ? `. ${page.note}` : ""}`);
-const why = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test" } as Record<string, string>)[page.kind] ?? page.kind;
+const why = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift coming up", removed: "Shift changed", test: "Test", question: "Still working on this?" } as Record<string, string>)[page.kind] ?? page.kind;
 
 const columns: ColumnDef<Page>[] = [
   { accessorKey: "at", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTimestamp(row.original.sentAt ?? row.original.at)}</span> },

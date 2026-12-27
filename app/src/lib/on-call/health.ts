@@ -11,6 +11,7 @@ const late = sql.raw("now() - interval '5 minutes'");
 export async function onCallIsBehind(): Promise<boolean> {
   const rows = await db.execute(sql`
     SELECT 1 FROM on_call_runs WHERE status = 'paging' AND next_step_at < ${late}
+    UNION ALL SELECT 1 FROM on_call_runs WHERE ask_at < ${late}
     UNION ALL SELECT 1 FROM on_call_deliveries d WHERE d.status = 'pending' AND d.retry_at < ${late}
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = d.run_id AND ${expiredHold})
     UNION ALL SELECT 1 FROM on_call_schedules s JOIN organization o ON o.id = s.organization_id

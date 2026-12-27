@@ -53,6 +53,15 @@ export const initials = (name: string) => {
   return ((words[0]?.[0] ?? "") + (words.length > 1 ? words.at(-1)![0]! : "")).toUpperCase() || "?";
 };
 
+/** "Still working on this? Without an answer, Sam is alerted in 4 min." */
+export function questionText({ question, next }: Paging, userId: string | undefined, now = Date.now()): string | null {
+  if (!question || !next) return null;
+  const you = question.person.id === userId;
+  const left = Date.parse(next.at) - now;
+  const who = you && next.name === question.person.name ? "you are" : `${next.name ?? "the first person"} is`;
+  return `${you ? "Still working on this?" : `${question.person.name} was asked if they are still working on this.`} Without an answer, ${who} alerted ${left <= 0 ? "now" : `in ${duration(left)}`}.`;
+}
+
 /** "Alerting you. Sam is next in 3 min." */
 export function pagingText({ status, position, pagedNow, next }: Paging, userId: string | undefined, now = Date.now()): string {
   if (status === "exhausted") return "Everyone was alerted and nobody acknowledged.";

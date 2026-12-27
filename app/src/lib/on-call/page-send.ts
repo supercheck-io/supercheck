@@ -1,4 +1,4 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 
 import { emailAppUrl, type DetailField } from "@/emails/base-layout";
 import { incidentUpdateFields, incidentUpdateHeadline, INCIDENT_EVENT_MESSAGE } from "@/emails/incident-update";
@@ -15,14 +15,15 @@ import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-pol
 import { db } from "@/utils/db";
 
 import type { Delivery } from "./engine";
-import { isUpdate, unstableText } from "./flapping";
+import { isUpdate } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
 import { groupOf, mayJoin, openPages, ownClaim, type Batch, type OpenPage } from "./page-group";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
-import { runStillNeeded } from "./still-needed";
+import { isQuestion, questionOpen, runStillNeeded } from "./still-needed";
+import { pageNotes } from "./still-working";
 
 /** Its own mail connections, so a burst of other mail never makes a page wait. */
 const mail = new EmailService();
@@ -58,6 +59,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   let { runId } = delivery;
   const person = userId ? await pageablePerson(organizationId, projectId, userId) : null;
   if (userId && !person) return "failed";
+  if (person && isQuestion(delivery)) return ask(delivery, person, batch);
   if (person && delivery.kind === "page" && !isUpdate(delivery)) {
     // Claimed a moment ago, but someone may have acknowledged or passed one on, or its step ended, meanwhile.
     const open = await notHeld(await openPages(delivery, delivery.method === "push" ? groupOf(batch) : undefined, batch.pages), batch.pages);
@@ -109,14 +111,14 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   // Meanwhile it had to ring: this would cut the alarm off.
   if (update && incident.position > 0) return "cancelled";
   if (person && delivery.method === "push") {
-    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, incidentId: incident.id }], { tag: update ? delivery.id : runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, runId, incidentId: incident.id }], { tag: update ? delivery.id : runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
   }
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
   // User text sent to email and chat: credentials are masked and the length is bounded.
   const title = safeText(incident.title, 300) ?? "";
   const url = buildIncidentUrl(incident.id);
-  const unstable = (await unstableText([incident.id])).get(incident.id);
+  const unstable = (await pageNotes([incident.id])).get(incident.id);
   if (person && update) {
     return email(person.email, await renderOnCallNoticeEmail({
       title: `Incident #${incident.number} is failing again`, url: `${emailAppUrl()}/incidents`, incidents: [{ url, text: `#${incident.number} [${incident.severity.toUpperCase()}] ${title}` }],
@@ -153,32 +155,57 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   return sent ? "sent" : "failed";
 }
 
+/** "Still working on this?", for every incident of the batch that still has no answer. Its links only open the incident: mail scanners follow links. */
+async function ask(delivery: Delivery, person: { id: string; email: string }, batch: Batch): Promise<SendOutcome> {
+  const rows = await db.select({
+    id: onCallDeliveries.id, runId: onCallRuns.id, incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, projectName: projects.name, steps: onCallRuns.steps,
+  }).from(onCallDeliveries).innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId)).innerJoin(projects, eq(projects.id, sreIncidents.projectId))
+    .where(and(inArray(onCallDeliveries.id, batch.pages.map((page) => page.id)), eq(sreIncidents.projectId, delivery.projectId), questionOpen(sql`${onCallDeliveries.runId}`)))
+    .orderBy(sreIncidents.severity, sreIncidents.incidentNumber);
+  batch.pages = rows.map((row) => batch.pages.find((page) => page.id === row.id)!);
+  const [first] = rows;
+  if (!first) return "cancelled";
+  const wait = Math.min(...rows.map((row) => row.steps[0]!.waitMinutes));
+  const within = `within ${wait} ${wait === 1 ? "minute" : "minutes"}`;
+  if (delivery.method === "push") {
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), rows, { tag: batch.pages[0]!.id, question: { within, ttl: wait * 60 } })) ? "sent" : "failed";
+  }
+  const one = rows.length === 1;
+  return email(person.email, await renderOnCallNoticeEmail({
+    title: one ? `Still working on incident #${first.number}?` : `Still working on these ${rows.length} incidents?`,
+    message: `You acknowledged ${one ? "this incident and it is" : "these incidents and they are"} still open. Open ${one ? "it" : "each one"} and choose "Still on it" ${within}. Without an answer Supercheck starts paging again.`,
+    url: one ? buildIncidentUrl(first.incidentId) : `${emailAppUrl()}/incidents`, action: one ? "Open incident" : "Open incidents",
+    incidents: rows.slice(0, MAX_LISTED).map((row) => ({ url: buildIncidentUrl(row.incidentId), text: `#${row.number} [${row.severity.toUpperCase()}] ${safeText(row.title, 300) ?? ""}` })),
+    more: Math.max(rows.length - MAX_LISTED, 0),
+  }));
+}
+
 type Shown = Omit<OpenPage, "rings" | "soundedAs" | "alarm">;
 
 /** One notification for these pages, about the most severe one. False when no phone can get it. */
-async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, quiet = false, ask }: { tag: string; quiet?: boolean; /** Replaces "Needs you now" in a message that is sent once. */ ask?: string }): Promise<boolean> {
+async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, quiet = false, ask, question }: { tag: string; quiet?: boolean; /** Replaces "Needs you now" in a message that is sent once. */ ask?: string; /** "Still working on this?". Seconds a phone may get it late. */ question?: { within: string; ttl: number } }): Promise<boolean> {
   if (!phones.length) return false;
   // The first one is what the notification is about.
-  const unstable = await unstableText([pages[0]!.incidentId]);
+  const unstable = question ? new Map<string, string>() : await pageNotes([pages[0]!.incidentId]);
   const about = (page: Shown): AlertContent => ({
     kind: "incident", event: "paged", projectId: to.projectId, targetId: page.incidentId, title: page.title,
-    body: `${ask ?? "Needs you now"} in ${page.projectName}. Severity ${page.severity.slice(3)}, #${page.number}${unstable.has(page.incidentId) ? `. ${unstable.get(page.incidentId)}` : ""}`,
+    body: question ? `Still working on this? Answer ${question.within}, or paging starts again. #${page.number} in ${page.projectName}` : `${ask ?? "Needs you now"} in ${page.projectName}. Severity ${page.severity.slice(3)}, #${page.number}${unstable.has(page.incidentId) ? `. ${unstable.get(page.incidentId)}` : ""}`,
     severity: page.severity,
   });
   const alertIds = await listPages(to.userId!, pages.map((page) => ({ key: `on-call:${page.id}`, alert: about(page) })));
   // It may have had to ring meanwhile, and nothing quiet follows an alarm.
   if (isUpdate(to) && !(await db.select({ id: onCallDeliveries.id }).from(onCallDeliveries).where(ownClaim(to))).length) return false;
   const now = new Date();
-  const group = { count: new Set(pages.map((page) => page.incidentId)).size, tag, quiet };
+  const group = { runId: pages[0]!.runId, count: new Set(pages.map((page) => page.incidentId)).size, tag, quiet, question: Boolean(question) };
   // The admins' phones ring once, so theirs may arrive later. A quiet one wakes nobody.
-  return sendToPhones(phones, (phone) => ({ ...buildPushMessage(phone, about(pages[0]!), now, group), ...(ask || quiet ? {} : { ttl: RING_TTL_SECONDS }) }), { alertIds });
+  return sendToPhones(phones, (phone) => ({ ...buildPushMessage(phone, about(pages[0]!), now, group), ...(question ? { ttl: question.ttl } : ask || quiet ? {} : { ttl: RING_TTL_SECONDS }) }), { alertIds });
 }
 
 /** Several incidents in one email: those that came while the first was new, or that opened together. */
 async function waitingEmail(open: OpenPage[], more?: boolean) {
   const rows = [...new Map(open.map((row) => [row.incidentId, row])).values()];
   const listed = rows.slice(0, MAX_LISTED);
-  const unstable = await unstableText(listed.map((row) => row.incidentId));
+  const unstable = await pageNotes(listed.map((row) => row.incidentId));
   const title = `${rows.length} ${more ? "more incidents need" : "incidents need"} someone now`;
   return {
     title, message: "Open each one to acknowledge it. Until then Supercheck keeps paging.", url: `${emailAppUrl()}/incidents`,
@@ -221,6 +248,7 @@ export async function sendHandled(page: Delivery, root: string): Promise<void> {
   if (!incident) return;
   const outcome = !incident.current ? { text: "This one is over. It opened again since", hidden: "This one is over" }
     : incident.status === "resolved" ? { text: "Resolved", hidden: "It is resolved" }
+    : !incident.acknowledgedAt && isQuestion(page) ? { text: "Paging starts again", hidden: "Paging starts again" }
     : !incident.acknowledgedAt ? { text: "You are no longer needed for this", hidden: "You are no longer needed" }
     : incident.byId === page.userId ? { text: "You have it", hidden: "You have it" }
     : { text: `${incident.by ?? "Someone"} has it`, hidden: "Someone has it" };

@@ -43,6 +43,7 @@ export { aiFindingHeadline, describeTimelineEvent } from "@/lib/sre/incident-tim
 
 const STATE_VISUAL: Record<string, { icon: LucideIcon; tone: IconTone }> = {
   acknowledged: { icon: UserCheck, tone: "amber" },
+  still_on_it: { icon: UserCheck, tone: "amber" },
   resolved: { icon: CircleCheck, tone: "emerald" },
   recovered: { icon: HeartPulse, tone: "emerald" },
   source_recovered: { icon: HeartPulse, tone: "slate" },

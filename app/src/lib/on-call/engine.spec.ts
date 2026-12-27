@@ -21,7 +21,8 @@ it("stops a released stale hold before the admin fallback", async () => {
     insert: () => ({ values: (data: unknown) => writes.push(data) }),
     update: () => ({ set: (data: unknown) => ({ where: () => writes.push(data) }) }),
   };
-  mockTransaction.mockImplementationOnce((work) => work(tx));
+  // The first look is for questions.
+  mockTransaction.mockResolvedValueOnce(false).mockImplementationOnce((work) => work(tx));
   await onCallTick(() => void stopOnCallTimer());
   expect(writes).toMatchObject([
     { status: "stopped" },

@@ -43,7 +43,7 @@ export default function OnCallScreen() {
         <View style={styles.waiting}>
           <WaitingList waiting={data.waiting} />
           {data.waiting.length > 1 ? (
-            <Button label="Acknowledge all" busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
+            <Button label={data.waiting.every((incident) => incident.asked) ? "Still on all of them" : "Acknowledge all"} busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
               onSuccess: (failed) => failed.length ? toast.warn(`Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`) : toast.done("Acknowledged. Reminders stop."),
             })} />
           ) : null}

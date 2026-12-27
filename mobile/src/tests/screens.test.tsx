@@ -549,6 +549,12 @@ describe("On-call on the phone", () => {
     expect(projects[1]).toContain("p2");
   });
 
+  it("lists an incident they are asked about as a question", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i1", asked: true, number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("Still working on this? Checkout fails")).toBeTruthy();
+  });
+
   it("acknowledges every incident of a long list", async () => {
     const waiting = Array.from({ length: 51 }, (_, i) => ({ id: `w${i}`, number: i, title: "Down", severity: "sev1", project: { id: "p1", name: "Storefront" } }));
     serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
@@ -722,6 +728,25 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText(/Alerting you/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Pass to Sam" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("asks whoever acknowledged if they are still on it, and tells others who was asked", async () => {
+    const paging = (id: string, name: string): { paging: Paging } => ({
+      paging: { status: "acknowledged", position: 1, pagedNow: null, question: { person: { id, name } }, next: { at: iso(new Date(Date.now() + 240_000)), type: "schedule", name: "Priya" } },
+    });
+    const taken = incident({ displayStatus: "acknowledged", acknowledgedAt: now });
+    serve(ALL, { "/api/mobile/incidents/i1": taken, "/api/sre/incidents/i1/paging": paging("me", "Maya") });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText(/^Still working on this\? Without an answer, Priya is alerted in \d+ min\.$/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Still on it" }));
+    await waitFor(() => expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge"]));
+    await view.unmount();
+
+    serve(ALL, { "/api/mobile/incidents/i1": taken, "/api/sre/incidents/i1/paging": paging("sam", "Sam") });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(/^Sam was asked if they are still working on this\. Without an answer, Priya is alerted in \d+ min\.$/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Still on it" })).toBeNull();
   });
 
   it("names the schedule and time when signing out while on call", async () => {

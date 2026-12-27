@@ -279,6 +279,8 @@ export const escalationPolicyDefinitionSchema = z.object({
   ])).min(1).max(5),
   /** How many more times all steps run when nobody acknowledges. */
   repeatCount: z.number().int().min(0).max(5).optional(),
+  /** Minutes until whoever acknowledged is asked if they are still on it. Null never asks. */
+  askAgainMinutes: z.literal([30, 60, 120, 240]).nullable().optional(),
   /** Use it for every incident whose service has no policy of its own. */
   wholeProject: z.boolean().optional(),
   serviceIds: z.array(idSchema).max(500).refine(allDifferent, 'List each service once').optional(),

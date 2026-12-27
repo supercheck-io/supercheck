@@ -195,7 +195,8 @@ export function parseStep(value: string): { type: 'schedule' | 'person' | 'chann
   return { type: match[1] as 'schedule' | 'person' | 'channel', target: match[2]!, waitMinutes }
 }
 
-type PolicyOptions = { name?: string; step: string[]; repeat?: string; project?: boolean; service: string[]; services?: boolean }
+const ASK_AGAIN = ['off', '30', '60', '120', '240']
+type PolicyOptions = { name?: string; step: string[]; repeat?: string; askAgain?: string; project?: boolean; service: string[]; services?: boolean }
 async function policyBody(options: PolicyOptions) {
   const steps = options.step.map(parseStep)
   if (steps.length > 5) throw new CLIError('A policy has at most 5 steps.', ExitCode.ConfigError)
@@ -203,12 +204,14 @@ async function policyBody(options: PolicyOptions) {
   if (badChannel) throw new CLIError('A channel step takes the channel UUID (supercheck notification list --json).', ExitCode.ConfigError)
   const repeatCount = options.repeat === undefined ? undefined : Number(options.repeat)
   if (repeatCount !== undefined && !(Number.isInteger(repeatCount) && repeatCount >= 0 && repeatCount <= 5)) throw new CLIError('--repeat must be a whole number from 0 to 5.', ExitCode.ConfigError)
+  if (options.askAgain !== undefined && !ASK_AGAIN.includes(options.askAgain)) throw new CLIError(`--ask-again takes ${ASK_AGAIN.join(', ')} (minutes, or off).`, ExitCode.ConfigError)
   const resolved = []
   for (const { type, target, waitMinutes } of steps) resolved.push({ targetType: type === 'person' ? 'user' : type, targetId: type === 'channel' ? target : await resolveOnCall(type, target, { inProject: type === 'person' }), waitMinutes })
   return {
     ...(options.name !== undefined ? { name: options.name } : {}),
     ...(resolved.length ? { steps: resolved } : {}),
     ...(repeatCount !== undefined ? { repeatCount } : {}),
+    ...(options.askAgain !== undefined ? { askAgainMinutes: options.askAgain === 'off' ? null : Number(options.askAgain) } : {}),
     ...(options.project !== undefined ? { wholeProject: options.project } : {}),
     ...(options.service.length ? { serviceIds: await Promise.all(options.service.map(serviceResolver())) } : options.services === false ? { serviceIds: [] } : {}),
   }
@@ -229,6 +232,7 @@ policyCommand.command('create')
   .requiredOption('--name <name>', 'Name (max 100 characters)')
   .requiredOption('--step <step>', stepHelp, collect)
   .option('--repeat <n>', 'Go through all steps this many more times, 0 to 5 (default: 1)', '1')
+  .option('--ask-again <minutes>', "Ask whoever acknowledged if they are still on it, and page again without an answer: off, 30, 60, 120 or 240", '60')
   .option('--project', 'Use it for the whole project, instead of the policy used now')
   .option('--service <service>', 'Use it for this service, by name or UUID (repeatable)', collect, [])
   .action(async (options: PolicyOptions) => {
@@ -243,6 +247,7 @@ policyCommand.command('update <policy>')
   .option('--name <name>', 'Name (max 100 characters)')
   .option('--step <step>', `Replaces all steps. ${stepHelp}`, collect, [])
   .option('--repeat <n>', 'Go through all steps this many more times, 0 to 5')
+  .option('--ask-again <minutes>', "Ask whoever acknowledged if they are still on it, and page again without an answer: off, 30, 60, 120 or 240")
   .option('--project', 'Use it for the whole project, instead of the policy used now')
   .option('--no-project', 'Stop using it for the whole project')
   .option('--service <service>', 'Replaces the services it is used for, by name or UUID (repeatable)', collect, [])

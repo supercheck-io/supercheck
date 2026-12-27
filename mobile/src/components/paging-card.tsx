@@ -5,29 +5,33 @@ import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, List, Row, Txt } from "@/components/ui";
 import { errorText } from "@/lib/api";
-import { pagingText } from "@/lib/on-call";
-import { useOnCallPeople, usePaging, usePassPage, useProject } from "@/lib/queries";
+import { pagingText, questionText } from "@/lib/on-call";
+import { useAcknowledge, useOnCallPeople, usePaging, usePassPage, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import { useNow } from "@/lib/use-now";
 
-/** Who is being alerted for this incident and who is next, with a way to pass it on. Shown until someone acknowledges. */
-export function PagingCard({ id, userId, canUpdate }: { id: string; userId: string | undefined; canUpdate: boolean }) {
+/** Who is being alerted for this incident and who is next, with a way to pass it on. Shown until someone acknowledges, and while that person is asked if they are still on it. */
+export function PagingCard({ id, acknowledged, userId, canUpdate }: { id: string; acknowledged: boolean; userId: string | undefined; canUpdate: boolean }) {
   const colors = useColors();
   const toast = useToast();
   const now = useNow();
   const paging = usePaging(id, true).data?.paging;
   const pass = usePassPage(id);
   const [choosing, setChoosing] = useState(false);
-  const text = paging && pagingText(paging, userId, now);
+  const answer = useAcknowledge(id);
+  const text = paging && (acknowledged ? questionText(paging, userId, now) : pagingText(paging, userId, now));
   if (!paging || !text) return null;
   const { next, pagedNow, position } = paging;
-  const live = paging.status === "paging";
+  const live = !acknowledged && paging.status === "paging";
   // The same person again is no one to pass it on to.
   const name = next?.type === "admins" ? "the project admins" : next?.name && next.name !== pagedNow?.person?.name ? next.name : null;
   const moving = !next || Date.parse(next.at) <= now;
   return (
     <View style={[styles.card, { backgroundColor: live ? colors.failureWash : colors.warningWash }]}>
       <Txt kind="strong" color={live ? "failureText" : "warningText"} accessibilityLiveRegion="polite">{text}</Txt>
+      {acknowledged && canUpdate && paging.question?.person.id === userId ? (
+        <Button primary label="Still on it" busy={answer.isPending} onPress={() => answer.mutate(undefined, { onSuccess: () => toast.done("Noted. You still have it."), onError: toast.failed })} />
+      ) : null}
       {live && canUpdate ? (
         <View style={styles.actions}>
           {name && position > 0 ? (

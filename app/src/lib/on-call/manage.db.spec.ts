@@ -358,6 +358,14 @@ describe("policies", () => {
     expect(ok(await updatePolicy(actor(), second.id, { serviceIds: [] })).policy.services).toEqual([]);
   });
 
+  it("asks again after an hour unless told otherwise, and an edit keeps the choice", async () => {
+    const { policy } = ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)] }));
+    expect(policy.askAgainMinutes).toBe(60);
+    expect(ok(await updatePolicy(actor(), policy.id, { askAgainMinutes: null })).policy.askAgainMinutes).toBeNull();
+    expect(ok(await updatePolicy(actor(), policy.id, { name: "A2" })).policy.askAgainMinutes).toBeNull();
+    expect(await updatePolicy(actor(), policy.id, { askAgainMinutes: 45 })).toMatchObject({ ok: false });
+  });
+
   it("keeps the start moment when nothing about the link changes", async () => {
     const { policy } = ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true, serviceIds: [service] }));
     await client`UPDATE notification_policies SET escalation_policy_since = '2026-01-01'`;

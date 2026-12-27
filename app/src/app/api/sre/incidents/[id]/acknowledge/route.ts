@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       success: true,
       incident: result.incident,
       alreadyAcknowledged: !result.changed,
-      message: result.changed ? `Incident #${result.incident.incidentNumber} acknowledged` : `Incident #${result.incident.incidentNumber} was already acknowledged`,
+      message: result.changed ? `Incident #${result.incident.incidentNumber} acknowledged` : result.stillOnIt ? `Still on incident #${result.incident.incidentNumber}` : `Incident #${result.incident.incidentNumber} was already acknowledged`,
     });
   } catch (error) {
     logger.error({ error }, "Error updating SRE incident");

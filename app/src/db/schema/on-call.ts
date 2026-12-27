@@ -25,6 +25,8 @@ export type OnCallRotation = "daily" | "weekly";
 /** One step: page the target, then wait this long for someone to acknowledge before the next step. */
 export type EscalationStep = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
 export type OnCallRunStatus = "paging" | "acknowledged" | "resolved" | "exhausted" | "stopped";
+export type AskAgainMinutes = 30 | 60 | 120 | 240;
+/** A `test` that has a run is the question "Still working on this?", see isQuestion. */
 export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "removed" | "test";
 /** `push` goes to every phone the person is signed in on, next to the email. */
 export type OnCallDeliveryMethod = "email" | "push" | "chat";
@@ -99,6 +101,8 @@ export const escalationPolicies = pgTable(
     steps: jsonb("steps").$type<EscalationStep[]>().notNull(),
     /** How often all steps run again before the project admins are emailed. */
     repeatCount: smallint("repeat_count").notNull().default(1),
+    /** An acknowledged incident that is still open after this long asks "Still working on this?". Null: never. */
+    askAgainMinutes: smallint("ask_again_minutes").$type<AskAgainMinutes>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -107,6 +111,7 @@ export const escalationPolicies = pgTable(
     organizationIdIdx: index("escalation_policies_organization_id_idx").on(table.organizationId),
     stepsCheck: check("escalation_policies_steps_check", sql`jsonb_array_length(${table.steps}) BETWEEN 1 AND 5`),
     repeatCountCheck: check("escalation_policies_repeat_count_check", sql`${table.repeatCount} BETWEEN 0 AND 5`),
+    askAgainMinutesCheck: check("escalation_policies_ask_again_minutes_check", sql`${table.askAgainMinutes} IN (30, 60, 120, 240)`),
   }),
 );
 
@@ -129,11 +134,21 @@ export const onCallRuns = pgTable(
     nextStepAt: timestamp("next_step_at", { withTimezone: true }).defaultNow().notNull(),
     acknowledgedByUserId: uuid("acknowledged_by_user_id").references(() => user.id, { onDelete: "set null" }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    /** Copied from the policy like the steps. */
+    askAgainMinutes: smallint("ask_again_minutes").$type<AskAgainMinutes>(),
+    /** When to look whether "Still working on this?" is due. Never later than that. Null: no more. */
+    askAt: timestamp("ask_at", { withTimezone: true }),
+    /** Set while the question waits for an answer. */
+    askedAt: timestamp("asked_at", { withTimezone: true }),
+    /** Nobody answered: paging began again then, and `first_position` is where. Positions are never used twice. */
+    restartedAt: timestamp("restarted_at", { withTimezone: true }),
+    firstPosition: smallint("first_position").notNull().default(0),
     createdAt: createdAt(),
   },
   (table) => ({
     incidentOpenedAtUniqueIdx: uniqueIndex("on_call_runs_incident_opened_at_unique_idx").on(table.incidentId, table.openedAt),
     dueIdx: index("on_call_runs_due_idx").on(table.nextStepAt).where(sql`status = 'paging'`),
+    askIdx: index("on_call_runs_ask_idx").on(table.askAt).where(sql`ask_at IS NOT NULL`),
     projectCreatedAtIdx: index("on_call_runs_project_created_at_idx").on(table.projectId, table.createdAt),
     organizationIdIdx: index("on_call_runs_organization_id_idx").on(table.organizationId),
     policyIdIdx: index("on_call_runs_policy_id_idx").on(table.policyId),

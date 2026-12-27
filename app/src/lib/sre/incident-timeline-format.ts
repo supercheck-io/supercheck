@@ -8,6 +8,7 @@ export const STATE_LABELS: Record<string, string> = {
   assigned: "Assignment changed",
   commander_changed: "Commander changed",
   acknowledged: "Acknowledged",
+  still_on_it: "Still on it",
   resolved: "Resolved",
   recovered: "Recovered",
   source_recovered: "One check recovered",

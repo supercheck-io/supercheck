@@ -121,7 +121,7 @@ describe('on-call CLI', () => {
     mockPost.mockResolvedValueOnce({ data: { policy: { id: id(6) } } })
     await run('policy', 'create', '--name', 'Production', '--step', 'schedule:Primary:5m', '--step', 'person:Sam:10')
     expect(mockPost).toHaveBeenCalledWith('/api/on-call/policies', {
-      name: 'Production', repeatCount: 1, wholeProject: false, serviceIds: [],
+      name: 'Production', repeatCount: 1, askAgainMinutes: 60, wholeProject: false, serviceIds: [],
       steps: [{ targetType: 'schedule', targetId: id(1), waitMinutes: 5 }, { targetType: 'user', targetId: id(2), waitMinutes: 10 }],
     }, { retries: 0 })
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('not used yet'))
@@ -131,6 +131,11 @@ describe('on-call CLI', () => {
     mockPatch.mockResolvedValue({ data: { policy: { id: id(6) } } })
     await run('policy', 'update', 'Production', '--name', 'Prod')
     expect(mockPatch).toHaveBeenLastCalledWith(`/api/on-call/policies/${id(6)}`, { name: 'Prod' })
+    reset(onCallCommand)
+    await run('policy', 'update', 'Production', '--ask-again', 'off')
+    expect(mockPatch).toHaveBeenLastCalledWith(`/api/on-call/policies/${id(6)}`, { askAgainMinutes: null })
+    reset(onCallCommand)
+    await expect(run('policy', 'update', 'Production', '--ask-again', '45')).rejects.toThrow('off, 30, 60')
     reset(onCallCommand)
     await run('policy', 'update', 'Production', '--no-project', '--no-services')
     expect(mockPatch).toHaveBeenLastCalledWith(`/api/on-call/policies/${id(6)}`, { wholeProject: false, serviceIds: [] })
