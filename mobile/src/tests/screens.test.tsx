@@ -549,6 +549,23 @@ describe("On-call on the phone", () => {
     expect(projects[1]).toContain("p2");
   });
 
+  it("acknowledges every incident of a long list", async () => {
+    const waiting = Array.from({ length: 51 }, (_, i) => ({ id: `w${i}`, number: i, title: "Down", severity: "sev1", project: { id: "p1", name: "Storefront" } }));
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge all" }));
+    expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+    expect(sent).toHaveLength(51);
+  });
+
+  it.each([["r1", "?runId=r1"], [undefined, ""]])("acknowledges the outage the incident shows (%s), whatever paging says", async (runId, sentRun) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
+    await show(<IncidentScreen />);
+    await screen.findByText(/Alerting you/);
+    await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(sent.map(({ path }) => path)).toEqual([`/api/sre/incidents/i1/acknowledge${sentRun}`]));
+  });
+
   it("offers no Acknowledge all for a single incident", async () => {
     serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
 

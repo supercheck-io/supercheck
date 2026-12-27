@@ -1,6 +1,7 @@
 "use server";
 
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
+import { currentRunId } from "@/lib/on-call/still-needed";
 import { createHash } from "crypto";
 import { revalidatePath } from "next/cache";
 import {
@@ -246,6 +247,7 @@ export type SreIncidentDetail = {
     resolutionSummary: string | null;
     mitigatedAt: Date | null;
     reopenedAt?: Date | null;
+    runId?: string | null;
     acknowledgedByName: string | null;
     commanderUserId: string | null;
     commanderName: string | null;
@@ -893,6 +895,7 @@ export async function getSreIncidentDetails(
         commanderImage: commander.image,
         mitigatedAt: sreIncidents.mitigatedAt,
         reopenedAt: sreIncidents.reopenedAt,
+        runId: currentRunId,
         resolutionSummary: sreIncidents.resolutionSummary,
         createdAt: sreIncidents.createdAt,
         updatedAt: sreIncidents.updatedAt,

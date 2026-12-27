@@ -53,7 +53,7 @@ jest.mock("@/components/on-call/incident-paging-card", () => ({
 }));
 
 jest.mock("@/components/sre/incidents/acknowledge-sre-incident-button", () => ({
-  AcknowledgeSreIncidentButton: () => <button type="button">Acknowledge</button>,
+  AcknowledgeSreIncidentButton: ({ incident }: { incident: { runId?: string } }) => <button type="button" data-run={incident.runId}>Acknowledge</button>,
 }));
 
 jest.mock("@/components/sre/incidents/watch-sre-incident-button", () => ({
@@ -772,6 +772,12 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     render(<SreIncidentDetailView detail={detail} services={[]} />);
     expect(screen.getByRole("link", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
     expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+  });
+
+  it("acknowledges the outage on screen", () => {
+    const detail = detailFixture();
+    render(<SreIncidentDetailView detail={{ ...detail, incident: { ...detail.incident, runId: "r-1" } }} services={[]} />);
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toHaveAttribute("data-run", "r-1");
   });
 
   it("shows Acknowledge, then Resolve as the incident progresses", () => {

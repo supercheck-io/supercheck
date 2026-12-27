@@ -83,6 +83,8 @@ export type IncidentDetail = {
     rootCause: string | null;
     confidence: number | null;
     suggestedFix: string | null;
+    /** The outage shown. Missing from an older server, null before anyone is paged. */
+    runId?: string | null;
   };
   trigger: {
     monitor: { id: string; name: string; type: MonitorType; status: MonitorStatus; since: string | null; lastCheckAt: string | null } | null;

@@ -62,6 +62,8 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
     // Claimed a moment ago, but someone may have acknowledged or passed one on, or its step ended, meanwhile.
     const open = await notHeld(await openPages(delivery, delivery.method === "push" ? groupOf(batch) : undefined, batch.pages), batch.pages);
     batch.pages = batch.pages.filter((page) => open.some((row) => row.id === page.id));
+    // What this message says is what sounds, also when it changed since the claim.
+    for (const page of batch.pages) page.severity = open.find((row) => row.id === page.id)!.severity;
     const [first] = batch.pages;
     if (!first) return "cancelled";
     if (delivery.method === "push") {
@@ -210,14 +212,15 @@ export async function sendHandled(page: Delivery, root: string): Promise<void> {
   const left = page.kind === "page" ? await openPages(page, root) : [];
   if (left.length) return void (await pagePhones(page, await phonesOf(page, page.userId), left, { tag: root, quiet: true }));
   const [incident] = await db
-    .select({ id: sreIncidents.id, projectId: sreIncidents.projectId, title: sreIncidents.title, status: sreIncidents.status, acknowledgedAt: sreIncidents.acknowledgedAt, byId: sreIncidents.acknowledgedByUserId, by: user.name })
+    .select({ id: sreIncidents.id, projectId: sreIncidents.projectId, title: sreIncidents.title, status: sreIncidents.status, acknowledgedAt: sreIncidents.acknowledgedAt, byId: sreIncidents.acknowledgedByUserId, by: user.name, current: sql<boolean>`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) = ${onCallRuns.openedAt}` })
     .from(onCallRuns)
-    .innerJoin(sreIncidents, and(eq(sreIncidents.id, onCallRuns.incidentId), sql`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) = ${onCallRuns.openedAt}`))
+    .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .leftJoin(user, eq(user.id, sreIncidents.acknowledgedByUserId))
     .where(eq(onCallRuns.id, page.runId!))
     .limit(1);
   if (!incident) return;
-  const outcome = incident.status === "resolved" ? { text: "Resolved", hidden: "It is resolved" }
+  const outcome = !incident.current ? { text: "This one is over. It opened again since", hidden: "This one is over" }
+    : incident.status === "resolved" ? { text: "Resolved", hidden: "It is resolved" }
     : !incident.acknowledgedAt ? { text: "You are no longer needed for this", hidden: "You are no longer needed" }
     : incident.byId === page.userId ? { text: "You have it", hidden: "You have it" }
     : { text: `${incident.by ?? "Someone"} has it`, hidden: "Someone has it" };
