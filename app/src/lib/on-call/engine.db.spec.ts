@@ -379,7 +379,9 @@ async function ageRun(id: string, age: string) {
 
 describe("two apps and crashes", () => {
   it("sends each page once when several apps tick together", async () => {
-    await policy([user(people.you), user(people.sam)]);
+    const channels = [randomUUID(), randomUUID()];
+    for (const id of channels) await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config) VALUES (${id}, ${org}, ${project}, ${id}, 'slack', '{}'::jsonb)`;
+    await policy(channels.map((targetId) => ({ targetType: "channel", targetId, waitMinutes: 5 })));
     const ids = [await incident(), await incident(), await incident()];
     mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve("sent"), 50)));
     await Promise.all(Array.from({ length: 5 }, () => onCallTick()));
@@ -387,7 +389,7 @@ describe("two apps and crashes", () => {
     await waitOver();
     await Promise.all(Array.from({ length: 5 }, () => onCallTick()));
     expect(mockSend).toHaveBeenCalledTimes(6);
-    for (const id of ids) expect(await log(id)).toEqual(["page:0:you:sent", "page:1:sam:sent"]);
+    for (const id of ids) expect(await log(id)).toEqual(["page:0:null:sent", "page:1:null:sent"]);
   });
 
   it("sends the page later when the app died after taking it", async () => {
@@ -551,8 +553,7 @@ describe("sending", () => {
   });
 
   it("sends at most 5 at the same time, over all ticks", async () => {
-    await policy([user(people.you)]);
-    for (let i = 0; i < 12; i += 1) await incident();
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, user_id, method) SELECT uuidv7(), ${org}, ${project}, 'test', ${people.you}, 'email' FROM generate_series(1, 12)`;
     let now = 0;
     let most = 0;
     mockSend.mockImplementation(async () => {

@@ -16,6 +16,7 @@ import {
 } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
+import { currentRunId } from "@/lib/on-call/still-needed";
 import { loadReportFailures } from "@/lib/mobile/report-failure";
 import { getMobileRun, screenshotUrl } from "@/lib/mobile/run";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -123,6 +124,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       rootCause: sreIncidents.rootCauseSummary,
       confidence: sreIncidents.confidenceScore,
       createdAt: sreIncidents.createdAt,
+      runId: currentRunId,
     })
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))

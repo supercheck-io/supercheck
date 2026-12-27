@@ -863,6 +863,20 @@ describe("screens", () => {
     expect(await getMobileRun(contextFor(other, outsider), cancelled.id)).toBeNull();
   });
 
+  it("names the page run of the outage it shows", async () => {
+    const incident = await addIncident();
+    const shown = async () => (await getMobileIncident(contextFor(org), incident.id))?.incident.runId;
+    const open = async () => (await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count)
+      SELECT gen_random_uuid(), organization_id, project_id, id, coalesce(reopened_at, created_at), '[]', 0 FROM sre_incidents WHERE id = ${incident.id} RETURNING id`)[0]!.id;
+    expect(await shown()).toBeNull();
+    const first = await open();
+    expect(await shown()).toBe(first);
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${incident.id}`;
+    expect(await shown()).toBeNull();
+    const second = await open();
+    expect(await shown()).toBe(second);
+  });
+
   it("shows an incident with the check that failed, and nothing to another organization", async () => {
     const monitor = await addMonitor("Checkout", { status: "down" });
     const incident = await addIncident();

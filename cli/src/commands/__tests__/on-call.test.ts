@@ -50,11 +50,13 @@ describe('on-call CLI', () => {
     mockGet.mockResolvedValue({ data: { pages: [
       { method: null, status: 'cancelled', incident: { number: 7, title: 'Down' }, reason },
       { method: 'push', kind: 'test' },
+      { method: 'push', status: 'sent', incident: { number: 8, title: 'Slow' }, joinedIncidentNumber: 7 },
     ] } })
     await run('log')
     expect(mockOutput).toHaveBeenCalledWith([
       expect.objectContaining({ method: null, about: `#7 Down. Paging stopped. ${reason}` }),
       expect.objectContaining({ method: 'push', about: 'test' }),
+      expect.objectContaining({ method: 'push', about: '#8 Slow. Sent together with #7' }),
     ], expect.anything())
   })
 

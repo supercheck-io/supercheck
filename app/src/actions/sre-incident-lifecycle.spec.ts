@@ -114,7 +114,9 @@ describe("incident lifecycle actions", () => {
 
     lifecycle.acknowledgeIncident.mockResolvedValue({ ok: true, incident: { incidentNumber: 1 }, changed: false });
     expect(await acknowledgeSreIncident({ incidentId })).toEqual({ success: true, message: "Incident was already acknowledged" });
-    expect(lifecycle.acknowledgeIncident).toHaveBeenCalledWith(actor, incidentId);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenCalledWith(actor, incidentId, undefined);
+    await acknowledgeSreIncident({ incidentId, runId: assignee });
+    expect(lifecycle.acknowledgeIncident).toHaveBeenLastCalledWith(actor, incidentId, assignee);
 
     lifecycle.resolveIncident.mockResolvedValue({ ok: true, incident: { incidentNumber: 4 }, changed: true });
     expect(await resolveSreIncident({ incidentId, summary: " fixed " })).toEqual({ success: true, message: "Incident #4 resolved" });

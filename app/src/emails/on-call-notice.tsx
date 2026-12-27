@@ -1,4 +1,4 @@
-import { Section, Text } from "@react-email/components";
+import { Link, Section, Text } from "@react-email/components";
 import * as React from "react";
 import { BaseLayout, DetailsTable, EmailButton, type DetailField } from "./base-layout";
 
@@ -6,19 +6,24 @@ export interface OnCallNoticeEmailProps {
   title: string;
   message: string;
   url: string;
+  /** Pages that go out together. `more` were left out of the list. */
+  incidents?: { url: string; text: string }[];
+  more?: number;
   /** The schedule and the shift times; none on a test page. */
   fields?: DetailField[];
 }
 
-/** A shift that starts, or a test page. Pages about an incident use the incident email. */
-export const OnCallNoticeEmail = ({ title, message, url, fields }: OnCallNoticeEmailProps) => (
+/** A shift that starts, a test page, or several incidents at once. A page about one incident uses the incident email. */
+export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more }: OnCallNoticeEmailProps) => (
   <BaseLayout preview={message} title={title} reason="You received this because Supercheck can page you when you are on call.">
     <Section style={contentSection}>
       <Text style={paragraph}>{message}</Text>
+      {incidents?.map(({ url, text }) => <Text key={url} style={paragraph}><Link href={url}>{text}</Link></Text>)}
+      {more ? <Text style={paragraph}>And {more} more.</Text> : null}
     </Section>
     {fields?.length ? <DetailsTable heading="Shift details" fields={fields} /> : null}
     <Section style={buttonSection}>
-      <EmailButton href={url}>Open on-call</EmailButton>
+      <EmailButton href={url}>{incidents ? "Open incidents" : "Open on-call"}</EmailButton>
     </Section>
   </BaseLayout>
 );

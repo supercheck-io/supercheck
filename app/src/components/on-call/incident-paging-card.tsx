@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
 
 import { inMinutes, personName } from "@/components/on-call/format";
 import { methodText, paged, PageStatus } from "@/components/on-call/page-log-panel";
+import { AcknowledgeAllButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
 import { Button } from "@/components/ui/button";
@@ -30,8 +32,11 @@ export function pagingText(paging: Paging, now: number, currentUserId?: string):
 }
 
 /** Who is being paged for this incident, who is next, and the pages so far. Nothing without the beta or before the first page. */
-export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
+export function IncidentPagingCard({ incidentId, number, runId, needsSomeone, canUpdate }: {
   incidentId: string;
+  number: number;
+  /** Read together with the incident: paging refreshes on its own and may already be about a later outage. */
+  runId?: string;
   /** Open and not acknowledged. The incident says so, not the run: the run ends up to 15 seconds later. */
   needsSomeone: boolean;
   canUpdate: boolean;
@@ -85,6 +90,17 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
       </CardHeader>
       <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
         <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : "Paging has stopped."}</p>
+        {needsSomeone && paging.others?.length ? (
+          <div className="space-y-1.5 text-sm">
+            <p className="text-muted-foreground">You were also paged for</p>
+            <ul className="space-y-1">
+              {paging.others.map((other) => (
+                <li key={other.id}><Link href={`/incidents/${other.id}`} className="block truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={other.title}>#{other.number} {other.title}</Link></li>
+              ))}
+            </ul>
+            {canUpdate && <AcknowledgeAllButton incidents={[{ id: incidentId, number, runId }, ...paging.others]} />}
+          </div>
+        ) : null}
         {pages.length > 0 && (
           <ol className="space-y-1.5 text-sm">
             {(all ? pages : pages.slice(-SHOWN)).map((page) => (

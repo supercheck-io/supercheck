@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { sreIncidents } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 
 /**
@@ -11,6 +12,7 @@ export const stillNeeded = sql`(i.status <> 'resolved' AND i.acknowledged_at IS 
   AND ${notInPendingOrganization(sql`o.id`)}
   AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
 
+/** `runId` must not name a column of `r`: inside, that is the run itself. */
 const runWhere = (runId: SQL, condition: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
   WHERE r.id = ${runId} AND ${condition})`;
@@ -20,6 +22,9 @@ export const runStillNeeded = (runId: SQL) => runWhere(runId, sql`${stillNeeded}
 
 /** A phone rings for the step that is running, not for one that is over. `d` is the page, `r` its run. A page passed on before the first step has position 0 too. */
 export const stepStillRuns = sql`(r.status = 'paging' AND d.position >= r.position - 1)`;
+
+/** The page run of the outage an incident is in now, for a select on `sreIncidents` with a join. Null when none opened yet. Sent back to acknowledge that outage only. */
+export const currentRunId = sql<string | null>`(SELECT r.id FROM on_call_runs r WHERE r.incident_id = ${sreIncidents.id} AND r.opened_at = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))`;
 
 /** An incident older than this is not news, for example after a long outage of ours. Same as the reminders. */
 export const MAX_AGE_DAYS = 2;
