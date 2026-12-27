@@ -69,6 +69,9 @@ export const organization = pgTable('organization', {
   onCallEndedNotifiedAt: timestamp('on_call_ended_notified_at', {
     withTimezone: true,
   }),
+  onCallCallsUsedNotifiedAt: timestamp('on_call_calls_used_notified_at', {
+    withTimezone: true,
+  }),
   k6VuMinutesUsed: integer('k6_vu_minutes_used').default(0), // Changed from hours to minutes for consistency with Playwright
   aiCreditsUsed: integer('ai_credits_used').default(0), // AI credits used for AI fix and AI create features
   sreInvestigationUnitsUsed: numeric('sre_investigation_units_used', {

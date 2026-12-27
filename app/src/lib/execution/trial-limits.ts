@@ -122,6 +122,7 @@ export function trialPlanLimits(entitlement: Entitlement): PlanLimits {
     maxStatusPageSubscribers: entitlement.maxStatusPageSubscribers,
     maxOnCallSchedules: trial.maxOnCallSchedules,
     maxEscalationPolicies: trial.maxEscalationPolicies,
+    maxOnCallCalls: trial.maxOnCallCalls,
     // Custom domains and SSO need production DNS/TLS and identity setup; keep them paid.
     customDomains: false,
     ...TRIAL_RETENTION,

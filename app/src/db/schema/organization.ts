@@ -75,6 +75,8 @@ export const organization = pgTable("organization", {
   onCallEndingNotifiedFor: timestamp("on_call_ending_notified_for", { withTimezone: true }),
   /** When the owners and admins were told that on-call has stopped. Empty while the plan includes it. */
   onCallEndedNotifiedAt: timestamp("on_call_ended_notified_at", { withTimezone: true }),
+  /** When the owners and admins were last told that the phone calls of the month are used up. */
+  onCallCallsUsedNotifiedAt: timestamp("on_call_calls_used_notified_at", { withTimezone: true }),
 
   // Pending deletion: set when an owner (or an admin) requests it; purged after deletionPurgeAfter unless cancelled.
   // Read-only for members while set. No foreign key on the requester: the user may be deleted before the purge.

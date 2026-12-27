@@ -7,12 +7,13 @@
 =================================== */
 
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, jsonb, pgTable, smallint, time, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, jsonb, pgTable, smallint, time, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
 import { notificationProviders } from "./notification";
 import { organization, projects } from "./organization";
 import { sreIncidents } from "./sre";
+import type { SecretEnvelope } from "@/lib/security/secret-crypto";
 
 const uuidPk = () =>
   uuid("id")
@@ -26,9 +27,12 @@ export type OnCallRotation = "daily" | "weekly";
 export type EscalationStep = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
 export type OnCallRunStatus = "paging" | "acknowledged" | "resolved" | "exhausted" | "stopped";
 export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "removed" | "test";
-/** `push` goes to every phone the person is signed in on, next to the email. */
-export type OnCallDeliveryMethod = "email" | "push" | "chat";
+/** `push` goes to every phone the person is signed in on, next to the email. `call` follows when nobody answers those. */
+export type OnCallDeliveryMethod = "email" | "push" | "chat" | "call";
 export type OnCallDeliveryStatus = "pending" | "sent" | "failed" | "cancelled" | "nobody";
+/** What became of a phone call. `limit` and `plan`: none was made, the calls of the month are used up or the plan has none. */
+export type OnCallCallResult = "answered" | "not_answered" | "failed" | "acknowledged" | "limit" | "plan";
+export type OnCallCallKind = "page" | "test" | "verify";
 
 export const onCallSchedules = pgTable(
   "on_call_schedules",
@@ -99,6 +103,8 @@ export const escalationPolicies = pgTable(
     steps: jsonb("steps").$type<EscalationStep[]>().notNull(),
     /** How often all steps run again before the project admins are emailed. */
     repeatCount: smallint("repeat_count").notNull().default(1),
+    /** Phone people who do not answer a page. */
+    callUnanswered: boolean("call_unanswered").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -123,6 +129,7 @@ export const onCallRuns = pgTable(
     policyId: uuid("policy_id").references(() => escalationPolicies.id, { onDelete: "set null" }),
     steps: jsonb("steps").$type<EscalationStep[]>().notNull(),
     repeatCount: smallint("repeat_count").notNull(),
+    callUnanswered: boolean("call_unanswered").notNull().default(false),
     status: varchar("status", { length: 15 }).$type<OnCallRunStatus>().notNull().default("paging"),
     /** Steps taken so far, counted across repeats: the next one is steps[position % steps.length]. */
     position: smallint("position").notNull().default(0),
@@ -171,6 +178,9 @@ export const onCallDeliveries = pgTable(
     joinedId: uuid("joined_id"),
     /** How severe the incident was when this page went out, so a rise can sound again. */
     severity: varchar("severity", { length: 10 }).$type<"sev1" | "sev2" | "sev3" | "sev4">(),
+    /** The phone provider's id of the call. */
+    callId: varchar("call_id", { length: 64 }),
+    callResult: varchar("call_result", { length: 15 }).$type<OnCallCallResult>(),
     createdAt: createdAt(),
   },
   (table) => ({
@@ -184,7 +194,54 @@ export const onCallDeliveries = pgTable(
     userIdIdx: index("on_call_deliveries_user_id_idx").on(table.userId),
     channelIdIdx: index("on_call_deliveries_channel_id_idx").on(table.channelId),
     kindCheck: check("on_call_deliveries_kind_check", sql`${table.kind} IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test')`),
-    methodCheck: check("on_call_deliveries_method_check", sql`${table.method} IN ('email', 'push', 'chat')`),
+    methodCheck: check("on_call_deliveries_method_check", sql`${table.method} IN ('email', 'push', 'chat', 'call')`),
     statusCheck: check("on_call_deliveries_status_check", sql`${table.status} IN ('pending', 'sent', 'failed', 'cancelled', 'nobody')`),
+    callResultCheck: check("on_call_deliveries_call_result_check", sql`${table.callResult} IN ('answered', 'not_answered', 'failed', 'acknowledged', 'limit', 'plan')`),
+  }),
+);
+
+/** Where Supercheck may phone someone. Only they can read or change it, and only calls to a verified number are made. */
+export const onCallPhoneNumbers = pgTable("on_call_phone_numbers", {
+  userId: uuid("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  number: jsonb("number").$type<SecretEnvelope>().notNull(),
+  lastDigits: varchar("last_digits", { length: 2 }).notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  /** Keyed hash of the code that was read out last. Null once it was used. */
+  codeHash: varchar("code_hash", { length: 64 }),
+  codeExpiresAt: timestamp("code_expires_at", { withTimezone: true }),
+  codeAttempts: smallint("code_attempts").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Every call that was started, one row for each time a phone was dialled. The limits count these, so removing a number, a project or a page does not reset them. */
+export const onCallCalls = pgTable(
+  "on_call_calls",
+  {
+    id: uuidPk(),
+    organizationId: uuid("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** Null for a call that someone asked for on their own number. */
+    deliveryId: uuid("delivery_id").references(() => onCallDeliveries.id, { onDelete: "set null" }),
+    kind: varchar("kind", { length: 10 }).$type<OnCallCallKind>().notNull(),
+    /** Keyed hash, for the limit per number. Not kept for pages. */
+    numberHash: varchar("number_hash", { length: 64 }),
+    /** Hash of the secret in the address the provider calls back. */
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    /** What the call was about: pressing 1 acknowledges these. */
+    incidents: jsonb("incidents").$type<Array<{ incidentId: string; runId: string }>>().notNull().default([]),
+    /** The provider did not take it, so it is not counted for the month. */
+    refused: boolean("refused").notNull().default(false),
+    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (table) => ({
+    tokenHashUniqueIdx: uniqueIndex("on_call_calls_token_hash_unique_idx").on(table.tokenHash),
+    organizationStartedAtIdx: index("on_call_calls_organization_started_at_idx").on(table.organizationId, table.startedAt),
+    userStartedAtIdx: index("on_call_calls_user_started_at_idx").on(table.userId, table.startedAt),
+    numberStartedAtIdx: index("on_call_calls_number_started_at_idx").on(table.numberHash, table.startedAt),
+    startedAtIdx: index("on_call_calls_started_at_idx").on(table.startedAt),
+    deliveryIdIdx: index("on_call_calls_delivery_id_idx").on(table.deliveryId),
+    kindCheck: check("on_call_calls_kind_check", sql`${table.kind} IN ('page', 'test', 'verify')`),
   }),
 );
