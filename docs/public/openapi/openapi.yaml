@@ -10980,10 +10980,10 @@ paths:
       operationId: acknowledgeSreIncident
       summary: Acknowledge an incident
       description: 'Stamps who acknowledged and when. If the incident is unassigned,
-        the acknowledger becomes the assignee. On an incident that is already
-        acknowledged, it means "still on it" when its escalation policy asks
-        again: the time until the next question starts over. Otherwise repeating
-        the call changes nothing.'
+        the acknowledger becomes the assignee. On an incident you acknowledged
+        already, or one that is asking "Still working on this?", it means "still
+        on it": the time until the next question starts over. When someone else
+        acknowledged it, nothing changes and `acknowledgedBy` is their name.'
       tags:
         - AI SRE
       parameters:

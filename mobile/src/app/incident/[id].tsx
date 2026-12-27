@@ -18,7 +18,7 @@ import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
-import { RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
+import { acknowledgedText, RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
 
@@ -58,9 +58,9 @@ export default function IncidentScreen() {
           busy={acknowledge.isPending}
           onPress={() =>
             acknowledge.mutate(incident?.runId, {
-              onSuccess: () => {
+              onSuccess: (result) => {
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-                toast.done("Acknowledged. Reminders stop.");
+                toast.done(acknowledgedText(result));
               },
               onError: toast.failed,
             })

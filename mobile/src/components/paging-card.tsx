@@ -6,7 +6,7 @@ import { useToast } from "@/components/toast";
 import { Button, List, Row, Txt } from "@/components/ui";
 import { errorText } from "@/lib/api";
 import { notPagedText, pagingText, questionText } from "@/lib/on-call";
-import { useAcknowledge, useOnCallPeople, usePaging, usePassPage, useProject } from "@/lib/queries";
+import { acknowledgedText, useAcknowledge, useOnCallPeople, usePaging, usePassPage, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import { useNow } from "@/lib/use-now";
 
@@ -35,7 +35,7 @@ export function PagingCard({ id, runId, open, needsSomeone, userId, canUpdate }:
     <View style={[styles.card, { backgroundColor: live ? colors.failureWash : colors.warningWash }]}>
       <Txt kind="strong" color={live ? "failureText" : "warningText"} accessibilityLiveRegion="polite">{text}</Txt>
       {question && canUpdate && question.person.id === userId ? (
-        <Button primary label="Still on it" busy={answer.isPending} onPress={() => answer.mutate(runId, { onSuccess: () => toast.done("Noted. You still have it."), onError: toast.failed })} />
+        <Button primary label="Still on it" busy={answer.isPending} onPress={() => answer.mutate(runId, { onSuccess: (result) => toast.done(result.acknowledgedBy ? acknowledgedText(result) : "Noted. You still have it."), onError: toast.failed })} />
       ) : null}
       {live && canUpdate ? (
         <View style={styles.actions}>

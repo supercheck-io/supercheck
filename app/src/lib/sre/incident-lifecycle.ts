@@ -453,7 +453,8 @@ const SAME_ANSWER = sql`interval '1 minute'`;
 
 /**
  * `runId`: the page run the person saw. An incident that opened again since needs an answer of its own. On one that is
- * acknowledged already this means "Still on it" (`stillOnIt`), when its policy asks that.
+ * acknowledged already this means "Still on it" (`stillOnIt`), when its policy asks that and it comes from the person
+ * who has it, or answers an open question. Otherwise nothing changes, and `acknowledgedBy` names whoever else has it.
  */
 export async function acknowledgeIncident(
   actor: IncidentActor,
@@ -462,7 +463,7 @@ export async function acknowledgeIncident(
   /** When the opening on screen began, to the millisecond. */
   opening?: string,
 ): Promise<
-  LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean; stillOnIt?: true }>
+  LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean; stillOnIt?: true; acknowledgedBy?: string }>
 > {
   const now = new Date();
   const result = await db.transaction(async (tx) => {
@@ -507,6 +508,7 @@ export async function acknowledgeIncident(
           title: sreIncidents.title,
           status: sreIncidents.status,
           acknowledgedAt: sreIncidents.acknowledgedAt,
+          acknowledgedByOther: sql<string | null>`(SELECT u.name FROM "user" u WHERE u.id = ${sreIncidents.acknowledgedByUserId} AND u.id <> ${actor.userId}::uuid)`,
         })
         .from(sreIncidents)
         .where(scope(actor, incidentId))
@@ -518,6 +520,7 @@ export async function acknowledgeIncident(
             FROM sre_incidents i JOIN on_call_runs r ON r.incident_id = i.id AND r.opened_at = coalesce(i.reopened_at, i.created_at)
             WHERE i.id = ${incidentId}::uuid AND r.ask_again_minutes IS NOT NULL AND ${runId ? sql`r.id = ${runId}::uuid` : sql`true`}
               AND ${opening ? sql`date_trunc('milliseconds', r.opened_at) = ${opening}::timestamptz` : sql`true`} AND i.acknowledged_at < now() - ${SAME_ANSWER}
+              AND (i.acknowledged_by_user_id = ${actor.userId}::uuid OR r.asked_at IS NOT NULL)
               AND NOT EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.event_data->>'state' = 'still_on_it' AND t.created_at > now() - ${SAME_ANSWER})
             RETURNING id`)
         : [];
@@ -545,14 +548,14 @@ export async function acknowledgeIncident(
     return { ok: false, code: "not_found", error: "Incident not found or access denied" };
   }
   if (!result.updated) {
-    const { existing } = result;
+    const { acknowledgedByOther, ...existing } = result.existing;
     // Resolved is a conflict even if it was acknowledged first, so every caller (action, API, MCP) agrees.
     if (existing.status === "resolved") {
       return { ok: false, code: "conflict", error: "Incident is already resolved" };
     }
     if (!existing.acknowledgedAt) return { ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" };
     if (result.stillOnIt) await audit(actor, "sre_incident_still_on_it", existing, {});
-    return { ok: true, incident: existing, changed: false, autoAssigned: false, ...(result.stillOnIt ? { stillOnIt: true as const } : {}) };
+    return { ok: true, incident: existing, changed: false, autoAssigned: false, ...(result.stillOnIt ? { stillOnIt: true as const } : acknowledgedByOther ? { acknowledgedBy: acknowledgedByOther } : {}) };
   }
 
   const { updated } = result;

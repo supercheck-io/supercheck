@@ -16,7 +16,7 @@ import { plural, shiftTime } from "@/lib/format";
 import type { MonitorState } from "@/lib/labels";
 import { onCallText, thenText, turns } from "@/lib/on-call";
 import { alertHealth, pageProblem, usePhone } from "@/lib/phone";
-import { useAcknowledge, useHome, useOnCall, useProject, useRefreshOnCall } from "@/lib/queries";
+import { acknowledgedText, useAcknowledge, useHome, useOnCall, useProject, useRefreshOnCall } from "@/lib/queries";
 import { TOUCH, useColors } from "@/lib/theme";
 import { NOT_LIVE_AFTER_MS, noOnCallLine, notLiveLine, updatingLine, type TopLineAction } from "@/lib/top-line";
 import type { StatusPage } from "@/lib/types";
@@ -66,9 +66,9 @@ export default function HomeScreen() {
   const acknowledge = useAcknowledge(topId ?? "", data?.incidents?.open.find((incident) => incident.id === topId)?.openingAt);
   const take = () =>
     acknowledge.mutate(undefined, {
-      onSuccess: () => {
+      onSuccess: (result) => {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-        toast.done("Acknowledged. Reminders stop.");
+        toast.done(acknowledgedText(result));
       },
       onError: toast.failed,
     });

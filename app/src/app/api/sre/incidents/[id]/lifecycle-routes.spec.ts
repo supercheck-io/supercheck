@@ -86,6 +86,11 @@ describe("incident lifecycle routes", () => {
     }
   });
 
+  it("says who has an incident that is acknowledged already", async () => {
+    lifecycle.acknowledgeIncident.mockResolvedValueOnce({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: false, autoAssigned: false, acknowledgedBy: "Sam" });
+    expect(await (await acknowledge(post(), params)).json()).toMatchObject({ success: true, alreadyAcknowledged: true, acknowledgedBy: "Sam", message: "Already acknowledged by Sam" });
+  });
+
   it("lowercases the incident id and assignee id before calling the lifecycle", async () => {
     const upper = { params: Promise.resolve({ id: id.toUpperCase() }) };
     lifecycle.acknowledgeIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true, autoAssigned: false });

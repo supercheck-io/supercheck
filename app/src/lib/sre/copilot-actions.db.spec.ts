@@ -206,12 +206,13 @@ it("shows a run that never finished as failed after a while", async () => {
 });
 
 it.each([
-  ["acknowledge_incident", {}, "Already acknowledged. Nothing was changed."],
-  ["resolve_incident", { resolutionSummary: "Rolled 42" }, "Already resolved. Nothing was changed, and your summary was not saved."],
-] as const)("says when someone else was first: %s", async (tool, extra, outcome) => {
+  ["acknowledge_incident", {}, {}, "Already acknowledged. Nothing was changed."],
+  ["acknowledge_incident", {}, { acknowledgedBy: "Sam" }, "Already acknowledged by Sam. Nothing was changed."],
+  ["resolve_incident", { resolutionSummary: "Rolled 42" }, {}, "Already resolved. Nothing was changed, and your summary was not saved."],
+] as const)("says when someone else was first: %s", async (tool, extra, answer, outcome) => {
   await client`DELETE FROM sre_copilot_actions`;
   const { actionId } = await proposeCopilotAction(ctx(), conversation, tool, { id: incident, ...extra });
-  mockHandler.mockResolvedValueOnce({ content: [], structuredContent: { incidentNumber: 7, changed: false } });
+  mockHandler.mockResolvedValueOnce({ content: [], structuredContent: { incidentNumber: 7, changed: false, ...answer } });
   expect(await decideCopilotAction(ctx(), actionId, "confirm")).toEqual(expect.objectContaining({ status: "succeeded", outcome }));
   // The model must not claim that this action did it.
   expect(await recentCopilotActionOutcomes(conversation, alice)).toEqual([`${tool} ${incident}: changed nothing, it was already done`]);

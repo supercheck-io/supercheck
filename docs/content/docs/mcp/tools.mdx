@@ -74,7 +74,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `update_maintenance_window` | `mcp:incidents:write` | update monitors | `id` plus any `create_maintenance_window` field | Pass at least one field. Edits future occurrences; `serviceIds` or `monitorIds` replace the targets. An active one-off window cannot be rescheduled |
 | `delete_maintenance_window` | `mcp:incidents:write` | delete monitors | `id` | Deletes a window that is not active |
 | `assign_incident` | `mcp:incidents:write` | update incidents | `id`, `assigneeUserId` (`null` to unassign), `role` (`assignee` or `commander`) | Assigns the incident or sets its commander |
-| `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id` | Acknowledges it, claiming it for you if unassigned. On an incident you or someone else already acknowledged it means "still on it", so nobody is paged again for now |
+| `acknowledge_incident` | `mcp:incidents:write` | update incidents | `id` | Acknowledges it, claiming it for you if unassigned. On an incident you already acknowledged, or one that asks "Still working on this?", it means "still on it", so nobody is paged again for now. When someone else has it, nothing changes and you get their name |
 | `resolve_incident` | `mcp:incidents:write` | update incidents | `id`, `resolutionSummary` (up to 2000 characters) | Resolves it with a summary |
 | `add_incident_note` | `mcp:incidents:write` | update incidents | `id`, `text` (up to 2000 characters) | Adds a timeline note. Never posts to a status page |
 | `update_incident` | `mcp:incidents:write` | update incidents | `id` plus any of `status`, `title`, `severity`, `primaryServiceId` | Edits like the Supercheck editor. To resolve, use `resolve_incident` |

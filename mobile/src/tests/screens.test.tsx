@@ -1039,6 +1039,14 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent.map(({ path }) => path)).toEqual([`/api/sre/incidents/i1/acknowledge${sentRun}`]));
   });
 
+  it("says who has it when someone else was first", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId: "r1" }) });
+    mockResult = { success: true, alreadyAcknowledged: true, acknowledgedBy: "Sam" };
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByText("Already acknowledged by Sam.")).toBeTruthy();
+  });
+
   it("offers no Acknowledge all for a single incident", async () => {
     serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
 

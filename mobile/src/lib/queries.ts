@@ -254,7 +254,9 @@ export function useReportIncident() {
 
 /** `opening`: when the opening on screen began. It or the run it is answered with keeps an old screen from taking a newer alarm. */
 export const useAcknowledge = (id: string, opening?: string) =>
-  useProjectMutation((runId: string | null | undefined, projectId) => api(`${incidentPath(id, "acknowledge")}${opening ? `?opening=${encodeURIComponent(opening)}` : withRun(runId)}`, { method: "POST", projectId }));
+  useProjectMutation((runId: string | null | undefined, projectId) => api<{ acknowledgedBy?: string }>(`${incidentPath(id, "acknowledge")}${opening ? `?opening=${encodeURIComponent(opening)}` : withRun(runId)}`, { method: "POST", projectId }));
+/** `acknowledgedBy`: someone else has it already, so nothing changed. */
+export const acknowledgedText = ({ acknowledgedBy }: { acknowledgedBy?: string }) => (acknowledgedBy ? `Already acknowledged by ${acknowledgedBy}.` : "Acknowledged. Reminders stop.");
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
 /** The web's own address, so its permissions, allowance and one-at-a-time rule hold here too. Resolves after the incident was read again. */

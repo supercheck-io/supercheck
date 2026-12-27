@@ -243,6 +243,26 @@ describe("an acknowledged incident that stays open", () => {
     expect(rings()).toHaveLength(1);
   });
 
+  it("takes a late acknowledge as \"Still on it\" only from the person who has it, until it asks", async () => {
+    await policy([user(people.you), user(people.sam)]);
+    const id = await (await check()).fail();
+    await onCallTick();
+    await acknowledge(id);
+    await onCallTick();
+    await after(50);
+    const late = await acknowledgeIncident(actor(people.sam) as never, id);
+    expect(await states(id)).not.toContain("still_on_it");
+    expect(late).toMatchObject({ ok: true, changed: false, acknowledgedBy: "You" });
+    expect(late).not.toHaveProperty("stillOnIt");
+    // So the question still comes an hour after the acknowledge.
+    clear();
+    await after(11);
+    expect(mails().map((mail) => mail.to)).toEqual(["you@example.test"]);
+    const own = await acknowledgeIncident(actor(people.you) as never, id);
+    expect(own).toMatchObject({ ok: true, changed: false, stillOnIt: true });
+    expect(own).not.toHaveProperty("acknowledgedBy");
+  });
+
   it("waits another hour after \"Still on it\", from anyone, and tells the phone", async () => {
     await addPhone(people.you);
     await policy([user(people.you), user(people.sam)]);

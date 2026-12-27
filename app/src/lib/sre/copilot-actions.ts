@@ -440,7 +440,7 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
           status = "succeeded";
           unchanged = content.changed === false;
           const overlaps = Array.isArray(content.overlapsWith) ? content.overlapsWith.length : 0;
-          outcome = (unchanged && UNCHANGED[tool]) || `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
+          outcome = (unchanged && (typeof content.acknowledgedBy === "string" ? `Already acknowledged by ${clip(content.acknowledgedBy, 100)}. Nothing was changed.` : UNCHANGED[tool])) || `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
         }
       } catch (error) {
         console.error("Copilot action failed", tool, error instanceof Error ? error.name : "error");
