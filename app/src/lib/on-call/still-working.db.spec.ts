@@ -992,6 +992,18 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
       expect(await client`SELECT event_data->>'state' AS state FROM sre_incident_timeline_events WHERE incident_id = ${id} AND event_data->>'state' IN ('recovered', 'failure_returned')`).toEqual([]);
     });
 
+    it("pages when an earlier short failure was only read after this recovery", async () => {
+      const { web, id, recoveredAt } = await late(40);
+      const note = (state: string, ago: number, recovered?: number) => client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, actor_type, event_data, created_at)
+        VALUES (${randomUUID()}, ${id}, 'state_change', 'system', ${JSON.stringify({ state, ...(recovered ? { recoveredAt: new Date(Date.now() - recovered * 60_000).toISOString() } : {}) })}::text::jsonb, now() - make_interval(mins => ${ago}))`;
+      // Well 50 minutes ago, failed 45 minutes ago (read 39 minutes ago), well again 40 minutes ago: that one is read now.
+      await note("recovered", 49, 50);
+      await note("failure_returned", 39);
+      await web.recover(recoveredAt());
+      await onCallTick();
+      expect([mails().map((mail) => mail.to), await taken(id)]).toEqual([["you@example.test"], false]);
+    });
+
     it("changes nothing after 25 minutes", async () => {
       const { web, id, recoveredAt } = await late(25);
       await web.recover(recoveredAt());

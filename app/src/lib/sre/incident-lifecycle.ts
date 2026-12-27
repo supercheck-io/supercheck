@@ -1005,6 +1005,7 @@ const endAlerts = (tx: Executor, source: SourceRef & { recoveredAt: Date }) =>
 /**
  * The check failed again before this recovery was read. When everything had passed for longer than the reopen window in
  * between, both are noted now, and an incident that pages nobody any more starts a new open period, see `noteFailureReturned`.
+ * shortcut: with several checks whose recoveries are all this late it may page once more, or not at all; keep each check's own recovery times if signals ever stop arriving oldest first.
  */
 async function noteMissedRecovery(
   tx: Executor,
@@ -1017,7 +1018,7 @@ async function noteMissedRecovery(
     // This open period began after the recovery.
     if ((incident.reopenedAt ?? incident.createdAt) >= source.recoveredAt) continue;
     const isMonitor = source.sourceType === "monitor";
-    // Without an alert row (no channel) the check itself says since when it fails. `noted`: another report of this recovery was read in time.
+    // Without an alert row (no channel) the check itself says since when it fails. `noted`: this recovery, or a later one, was read before; when it was read says nothing.
     const [seen] = await tx.execute<{ since: string; failed: string | null; noted: boolean }>(sql`
       SELECT greatest(${at}, (SELECT max(e.resolved_at) FROM sre_incident_alerts a JOIN sre_alert_events e ON e.id = a.alert_event_id WHERE a.incident_id = ${incident.id}::uuid))::text AS since,
         least(
@@ -1029,7 +1030,7 @@ async function noteMissedRecovery(
             : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runCancelledSql}
                 AND NOT EXISTS (SELECT 1 FROM ${runs} passed WHERE passed.job_id = ${runs.jobId} AND passed.status = 'passed' AND passed.completed_at > ${runs.completedAt}))`}
         )::text AS failed,
-        EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.created_at > ${at} AND t.event_data->>'state' IN ('recovered', 'failure_returned')) AS noted`);
+        EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.event_data->>'state' = 'recovered' AND coalesce((t.event_data->>'recoveredAt')::timestamptz, t.created_at) >= ${at}) AS noted`);
     if (!seen?.failed || seen.noted) continue;
     const [since, failedAt] = [new Date(seen.since), new Date(seen.failed)];
     if (failedAt.getTime() - since.getTime() <= INCIDENT_REOPEN_WINDOW_MS) continue;
