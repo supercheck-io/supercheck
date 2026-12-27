@@ -212,6 +212,16 @@ describe("tracing, logs and check-ins", () => {
     expect(opts({ SENTRY_TRACES_SAMPLE_RATE: "0.25" }).tracePropagationTargets).toEqual([]);
   });
 
+  it("does not trace Redis commands on their own, so a sweep cannot crowd out its check-in", () => {
+    const sampler = opts({ SENTRY_TRACES_SAMPLE_RATE: "1" }).tracesSampler!;
+    const span = (system: string, parentSampled?: boolean, key = "db.system.name") =>
+      sampler({ name: "hget", attributes: { [key]: system }, parentSampled, inheritOrSampleWith: (rate: number) => rate } as unknown as Parameters<typeof sampler>[0]);
+    expect(span("redis")).toBe(0);
+    expect(span("redis", undefined, "db.system")).toBe(0);
+    expect(span("redis", true)).toBe(1);
+    expect(span("postgresql")).toBe(1);
+  });
+
   it("captures logger.error as issues always, and ships logs only when enabled", () => {
     const names = (env: Record<string, string>) =>
       (opts(env).integrations as (d: { name: string }[]) => { name: string }[])([]).map((i) => i.name);

@@ -9,6 +9,7 @@ import {
   getBillableMs,
   getBillableVirtualUsers,
   createK6AllocationTracker,
+  k6StoppedBeforeLoad,
 } from '../../common/billable-ms';
 import {
   createSecretStream,
@@ -1291,6 +1292,21 @@ export class K6ExecutionService {
       this.activeK6Runs.delete(uniqueRunId);
 
       const timedOut = containerResult.timedOut;
+
+      // The live stream may have dropped lines; the saved output has them, unless it was cut too.
+      if (allocation.value() === undefined && !containerResult.stdoutTruncated)
+        allocation.write(`\n${containerResult.stdout}\n`);
+      // Loading the script and setup() use one virtual user. Without this evidence the usage stays unknown.
+      const stoppedBeforeLoad =
+        k6StoppedBeforeLoad(
+          `${containerResult.stdout}\n${containerResult.stderr}`,
+        ) &&
+        !containerResult.stdoutTruncated &&
+        !timedOut &&
+        !containerResult.cancelled &&
+        !containerResult.interrupted;
+      const billingVirtualUsers =
+        allocation.value() ?? (stoppedBeforeLoad ? 1 : undefined);
       // A run stopped by a trial limit never counts as passed, even if k6 exited cleanly first.
       const exitCode =
         stopReason && containerResult.exitCode === 0
@@ -1357,7 +1373,7 @@ export class K6ExecutionService {
         clusterUnavailable: containerResult.clusterUnavailable,
         started: containerResult.started,
         billableMs: containerResult.billableMs ?? 0,
-        billingVirtualUsers: allocation.value(),
+        billingVirtualUsers,
         error: redactedError || null,
         timedOut,
       };

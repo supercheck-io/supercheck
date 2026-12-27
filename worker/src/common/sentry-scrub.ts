@@ -582,3 +582,16 @@ export function isUnsampledPath(nameOrPath: string | undefined): boolean {
     .split('?')[0];
   return UNSAMPLED.some((re) => re.test(path));
 }
+
+/**
+ * True for a Redis command outside any request or job. Each one would be sent as a trace of its own, and a sweep over
+ * many schedules runs enough of them to fill the SDK's send buffer (64), which then drops cron check-ins and errors.
+ */
+export function isBackgroundRedis(
+  parentSampled: boolean | undefined,
+  attributes: Record<string, unknown> | undefined,
+): boolean {
+  // ioredis 5.11 and newer report the newer attribute name.
+  const system = attributes?.['db.system.name'] ?? attributes?.['db.system'];
+  return parentSampled === undefined && system === 'redis';
+}

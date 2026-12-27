@@ -1,6 +1,6 @@
 import { ceilUsageCostCents } from "@/lib/billing/usage-cost";
 import { DEFAULT_OVERAGE_PRICING_CENTS } from "@/lib/billing/pricing-defaults";
-import { CLOSED_USAGE_PERIOD_ERROR, getBillingReconciliationStatus, REJECTED_USAGE_EVENT_ERROR, RENEWAL_PENDING_USAGE_ERROR } from "@/lib/billing/reconciliation-status";
+import { CLOSED_USAGE_PERIOD_ERROR, getBillingReconciliationStatus, isNewReconciliationProblem, REJECTED_USAGE_EVENT_ERROR, RENEWAL_PENDING_USAGE_ERROR } from "@/lib/billing/reconciliation-status";
 import { reconcilePolarSubscriptions } from "./subscription-reconciliation";
 /**
  * Polar Usage Service
@@ -798,7 +798,7 @@ class PolarUsageService {
       let reconciliation: Awaited<ReturnType<typeof getBillingReconciliationStatus>> | undefined;
       try {
         reconciliation = await getBillingReconciliationStatus();
-        if (reconciliation.requiresAttention) {
+        if (isNewReconciliationProblem(reconciliation)) {
           logger.error({ reconciliation }, "Billing reconciliation requires attention");
         }
       } catch (error) {
