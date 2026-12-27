@@ -25,7 +25,7 @@ export interface FirstSteps {
   monitor: FirstMonitor | null;
   alert?: { done: boolean; channelId: string | null; address: string | null };
   team?: { done: boolean; used: number; /** null = no limit */ limit: number | null };
-  onCall?: { done: boolean };
+  onCall?: { done: boolean; /** Schedules are for organization owners and admins. */ canSetUp: boolean };
   statusPage?: { done: boolean };
 }
 

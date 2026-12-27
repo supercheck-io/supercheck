@@ -16,7 +16,7 @@ import { db } from "@/utils/db";
 
 import { makeCalls } from "./calls";
 import { isUpdate, lastRun, quietUntil, type LastRun } from "./flapping";
-import { loadRotation } from "./load-rotation";
+import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
 import { afterSend, claimGroupRing, claimHandledPages, claimPages, claimQuestions, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
@@ -83,19 +83,23 @@ async function lockIfNeeded(tx: Tx, runId: string) {
 type Target = { userId?: string | null; channelId?: string; scheduleId?: string; reachable: boolean };
 
 /** Who a step pages at `now`. Shared with who-is-paged.ts, which must not name someone this passes over. */
-export async function resolveTarget(tx: Pick<Tx, "select">, run: Pick<Run, "organizationId" | "projectId">, step: EscalationStep, now: Date): Promise<Target> {
+export async function resolveTarget(tx: Pick<Tx, "select">, run: Pick<Run, "organizationId" | "projectId">, step: EscalationStep, now: Date, paged: string[] = []): Promise<Target> {
   // A disabled or deleted channel fails when it is sent, which moves the page on.
   if (step.targetType === "channel") return { channelId: step.targetId, reachable: true };
-  let userId: string | null = step.targetId;
+  const userId = step.targetId;
   if (step.targetType === "schedule") {
-    const rotation = await loadRotation(run, step.targetId, now, tx);
-    userId = rotation && (onCallAt(rotation, now)?.userId ?? null);
     // Whoever the schedule names can be paged: it passes over people who lost access.
-    return { userId, scheduleId: rotation ? step.targetId : undefined, reachable: Boolean(userId) };
+    const { found, userId } = await scheduleTarget(run, step, now, paged, tx);
+    return { userId, scheduleId: found ? step.targetId : undefined, reachable: Boolean(userId) };
   }
   const person = await pageablePerson(run.organizationId, run.projectId, userId, tx);
   return { userId, reachable: Boolean(person) };
 }
+
+const stepTarget = async (tx: Tx, run: Run, position: number, now: Date) => {
+  const step = run.steps[position % run.steps.length]!;
+  return resolveTarget(tx, run, step, now, step.next ? await pagedThisRound(run, position, tx) : []);
+};
 
 /** Existing ids only: a deleted person or channel must not make the whole step fail on its foreign key. */
 async function existing(tx: Tx, table: "user" | "notification_providers", id: string | null | undefined) {
@@ -118,8 +122,8 @@ async function lockSchedules(tx: Tx, run: Run) {
 
 /** The first step that reaches someone now. */
 async function firstStep(tx: Tx, run: Run, now: Date): Promise<{ index: number; target: Target } | undefined> {
-  for (const [index, step] of run.steps.entries()) {
-    const target = await resolveTarget(tx, run, step, now);
+  for (const index of run.steps.keys()) {
+    const target = await stepTarget(tx, run, index, now);
     if (target.reachable) return { index, target };
   }
 }
@@ -145,10 +149,9 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
   run.position = last.position;
   if (!last.waiting) return false;
   const position = last.position - 1;
-  const step = run.steps[position % run.steps.length]!;
   const target: Target = last.passedTo
     ? { userId: last.passedTo, reachable: Boolean(await pageablePerson(run.organizationId, run.projectId, last.passedTo, tx)) }
-    : await resolveTarget(tx, run, step, now);
+    : await stepTarget(tx, run, position, now);
   const channelId = await existing(tx, "notification_providers", target.channelId);
   // Nobody to wait for: the next step is due.
   if (!target.reachable || !(target.userId ?? channelId)) return false;
@@ -218,8 +221,9 @@ async function takeStep(skip: string[]): Promise<boolean> {
     }
     const last = due.firstPosition + due.steps.length * (due.repeatCount + 1);
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
+      if (await noNextPerson(due, position, tx)) break;
       const step = due.steps[position % due.steps.length]!;
-      const target = await resolveTarget(tx, due, step, now);
+      const target = await stepTarget(tx, due, position, now);
       const userId = await existing(tx, "user", target.userId);
       const channelId = await existing(tx, "notification_providers", target.channelId);
       const reachable = target.reachable && Boolean(userId ?? channelId);

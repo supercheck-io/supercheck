@@ -1,10 +1,10 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 
-import { onCallOverrides, onCallScheduleMembers, onCallSchedules } from "@/db/schema";
+import { onCallDeliveries, onCallOverrides, onCallScheduleMembers, onCallSchedules, onCallRuns, type EscalationStep } from "@/db/schema";
 import { db } from "@/utils/db";
 
 import { pageablePeople, type ProjectScope } from "./people";
-import type { Rotation } from "./rotation";
+import { onCallAt, pagingOrder, type Rotation } from "./rotation";
 
 /** Longer than any shift, so cover that ended during the current one still says when it really began. */
 const PAST_COVER_MS = 8 * 86_400_000;
@@ -48,4 +48,45 @@ export async function loadRotation(
     overrides,
     unavailable: new Set(everyone.filter((id) => !pageable.has(id))),
   };
+}
+
+/** Who a schedule step pages at `at`: whoever is on call or, for a `next` step, the first in turn whom this round of steps has not paged yet. */
+export async function scheduleTarget(
+  scope: { organizationId: string; projectId: ProjectScope },
+  step: EscalationStep,
+  at: Date,
+  paged: string[],
+  executor: Pick<typeof db, "select"> = db,
+): Promise<{ found: boolean; userId: string | null }> {
+  const rotation = await loadRotation(scope, step.targetId, at, executor);
+  if (!rotation) return { found: false, userId: null };
+  if (!step.next) return { found: true, userId: onCallAt(rotation, at)?.userId ?? null };
+  return { found: true, userId: pagingOrder(rotation, at).find((id) => !paged.includes(id)) ?? null };
+}
+
+type RoundRun = Pick<typeof onCallRuns.$inferSelect, "id" | "incidentId" | "steps" | "firstPosition">;
+
+/** What became of the steps from `from` up to `position`. A check that keeps failing goes on in a new run, so the runs before it count back to the one that took step `from`. */
+async function roundPages(run: RoundRun, from: number, position: number, executor: Pick<typeof db, "select">) {
+  const step = sql<number>`${onCallDeliveries.position} - ${onCallRuns.firstPosition}`;
+  const [first, end] = [from - run.firstPosition, position - run.firstPosition];
+  const rows = await executor.select({ runId: onCallRuns.id, step: step.mapWith(Number), userId: onCallDeliveries.userId, status: onCallDeliveries.status })
+    .from(onCallDeliveries).innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
+    .where(and(eq(onCallRuns.incidentId, run.incidentId), eq(onCallDeliveries.kind, "page"), sql`${onCallRuns.openedAt} <= (SELECT opened_at FROM on_call_runs WHERE id = ${run.id}::uuid)`, sql`${step} >= ${first} AND ${step} < ${end}`))
+    .orderBy(desc(onCallRuns.openedAt));
+  const start = rows.find((row) => row.step === first)?.runId ?? run.id;
+  return rows.slice(0, rows.findLastIndex((row) => row.runId === start) + 1);
+}
+
+/** Everyone the round of steps that `position` belongs to has paged before it. */
+export async function pagedThisRound(run: RoundRun, position: number, executor: Pick<typeof db, "select"> = db): Promise<string[]> {
+  const pages = await roundPages(run, position - (position % run.steps.length), position, executor);
+  return pages.flatMap((page) => (page.userId && page.status !== "nobody" ? [page.userId] : []));
+}
+
+/** Whether the round before `position` had a step with no next person. Another round would page the same people again, so the project admins are next. */
+export async function noNextPerson(run: RoundRun, position: number, executor: Pick<typeof db, "select"> = db): Promise<boolean> {
+  const size = run.steps.length;
+  if (position <= run.firstPosition || position % size !== 0 || !run.steps.some((step) => step.next)) return false;
+  return (await roundPages(run, position - size, position, executor)).some((page) => page.status === "nobody" && run.steps[page.step % size]!.next);
 }

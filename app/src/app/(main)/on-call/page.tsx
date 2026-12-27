@@ -21,7 +21,7 @@ export default async function OnCallPage() {
       {!paging && <PagingOffNotice isOwner={context.project.userRole === "org_owner"} />}
       <Card data-fit-fill="" className="m-4 min-w-0 shadow-sm">
         <CardContent className="p-6">
-          <OnCallTabs key={context.project.id} canConfigure={checkPermissionWithContext("sre_incident", "configure", context)} canManage={canManageSchedules(context)} />
+          <OnCallTabs key={context.project.id} canConfigure={checkPermissionWithContext("sre_incident", "configure", context)} canManage={canManageSchedules(context)} paging={paging} projectName={context.project.name} />
         </CardContent>
       </Card>
     </div>

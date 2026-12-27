@@ -53,6 +53,28 @@ flowchart LR
 
 <Steps>
 <Step>
+### Fill in the short form
+
+Open **Respond → On-call** and select **Set up on-call**. Add the people who take turns, when the turn changes, and how long to wait for an answer. Only organization owners and admins can do this.
+</Step>
+<Step>
+### Select Save and test
+
+This makes a schedule and an escalation policy for the whole project. The person on call is paged first, then the next person in turn, then the project admins. With one person, the project admins are next.
+</Step>
+<Step>
+### Send a test page
+
+Select **Send test page**. It goes to the person on call now. Nothing is broken, and there is nothing to acknowledge.
+</Step>
+</Steps>
+
+You see the form while the organization has no schedule and the project has no escalation policy. After that, or for more choices, use **Advanced settings**.
+
+## Advanced settings
+
+<Steps>
+<Step>
 ### Create a schedule
 
 Open **Respond → On-call → Schedules** and select **New schedule**. Choose **Every week** or **Every day**, set the handoff time, and add people in the order they take turns.
@@ -61,6 +83,8 @@ Open **Respond → On-call → Schedules** and select **New schedule**. Choose *
 ### Create an escalation policy
 
 Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Paging-service webhooks cannot be a step.
+
+After a step that pages a schedule, a later step can page the **Next person in** that schedule: whoever has the next turn and was not paged yet. When someone covers, they are paged first, and the person they cover for comes last. If nobody is left, the steps do not repeat and the project admins are paged.
 
 Set how long to wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next one is paged right away. After the last step, all steps repeat once. You can choose 0 to 5 repeats.
 
@@ -81,7 +105,7 @@ When you add a severity, open incidents of that severity from the last 2 days th
 <Step>
 ### Send a test page
 
-Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. If the policy calls people, they get a test call too. Channels are skipped. A project can send 5 test pages in 10 minutes.
+Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. If the policy calls people, they get a test call too. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 

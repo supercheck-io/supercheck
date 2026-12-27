@@ -33,7 +33,7 @@ import { onCallTick } from "./engine";
 import { loadRotation } from "./load-rotation";
 import {
   addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
-  removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, updatePolicy, updateSchedule, type OnCallActor,
+  removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 import { onCallAt } from "./rotation";
 import { leaveSchedules } from "./shift-changes";
@@ -392,7 +392,82 @@ async function createPolicyIn(projectId: string, input: unknown) {
   return createPolicy(actor("org_admin", projectId), input);
 }
 
+describe("the short form", () => {
+  const { name: _name, ...rotation } = weekly;
+  const form = { ...rotation, waitMinutes: 5 };
+  const counts = async () => (await client`SELECT (SELECT count(*)::int FROM on_call_schedules) AS schedules, (SELECT count(*)::int FROM on_call_schedule_members) AS members, (SELECT count(*)::int FROM escalation_policies) AS policies, (SELECT count(*)::int FROM notification_policies WHERE escalation_policy_id IS NOT NULL) AS links`)[0];
+  const NOTHING = { schedules: 0, members: 0, policies: 0, links: 0 };
+
+  it("makes a schedule and a policy for the whole project that pages the next person in turn", async () => {
+    const { schedule, policy } = ok(await setUpOnCall(actor("org_owner"), form));
+    expect(schedule).toMatchObject({ name: project, rotation: "weekly", onCallNow: { person: { name: "you" } }, next: { person: { name: "sam" } }, usedBy: [{ id: project }] });
+    const onCall = { targetType: "schedule", targetId: schedule.id, waitMinutes: 5, targetName: project };
+    expect(policy).toMatchObject({ name: project, wholeProject: true, repeatCount: 0 });
+    expect(policy.steps).toEqual([onCall, { ...onCall, next: true }]);
+    expect(await counts()).toEqual({ schedules: 1, members: 2, policies: 1, links: 1 });
+    expect(ok(await sendTestPage(actor(), policy.id)).people.map((p) => p.name)).toEqual(["you"]);
+    expect(await deleteSchedule(actor(), schedule.id)).toMatchObject({ code: "conflict" });
+  });
+
+  it("saves one of two sent at once", async () => {
+    const results = await Promise.all([setUpOnCall(actor(), form), setUpOnCall(actor(), form)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toMatchObject({ code: "conflict", error: expect.stringContaining("already has an escalation policy") });
+    expect(await counts()).toEqual({ schedules: 1, members: 2, policies: 1, links: 1 });
+  });
+
+  it("changes nothing in a project that has a policy, also one that is not used", async () => {
+    ok(await createPolicy(actor(), { name: "Mine", steps: [toUser(people.sam)] }));
+    expect(await setUpOnCall(actor(), form)).toMatchObject({ code: "conflict" });
+    expect(await counts()).toEqual({ ...NOTHING, policies: 1 });
+  });
+
+  it("leaves nothing behind when the policy cannot be saved", async () => {
+    await client.unsafe("ALTER TABLE escalation_policies ADD CONSTRAINT refuse_all CHECK (false) NOT VALID");
+    try {
+      await expect(setUpOnCall(actor(), form)).rejects.toThrow();
+      expect(await counts()).toEqual(NOTHING);
+    } finally {
+      await client.unsafe("ALTER TABLE escalation_policies DROP CONSTRAINT refuse_all");
+    }
+    // The schedule's name is taken: refused as a whole too.
+    ok(await createSchedule(actor(), { ...weekly, name: project }));
+    expect(await setUpOnCall(actor(), form)).toMatchObject({ code: "conflict", error: "A schedule with that name already exists" });
+    expect(await counts()).toEqual({ ...NOTHING, schedules: 1, members: 2 });
+  });
+
+  it("is for owners and admins, on a plan that is paid", async () => {
+    for (const role of ["project_admin", "project_editor", "project_viewer"]) expect(await setUpOnCall(actor(role), form)).toMatchObject({ code: "forbidden" });
+    mockSubscribed.mockRejectedValue(new (SubscriptionAccessDeniedError as unknown as new (m: string) => Error)("no plan"));
+    expect(await setUpOnCall(actor(), form)).toMatchObject({ code: "subscription_required" });
+    expect(await counts()).toEqual(NOTHING);
+  });
+
+  it.each([
+    ["someone who can only view", { ...form, memberIds: [people.you, people.viewer] }],
+    ["someone who works only in another project", { ...form, memberIds: [people.you, otherOnly] }],
+    ["someone of another organization", { ...form, memberIds: [stranger] }],
+    ["nobody", { ...form, memberIds: [] }],
+    ["no weekday", { ...form, handoffWeekday: null }],
+    ["no wait", { ...form, waitMinutes: 0 }],
+    ["a name", { ...form, name: "x" }],
+  ])("refuses %s", async (_, input) => {
+    expect(await setUpOnCall(actor(), input)).toMatchObject({ code: "invalid" });
+    expect(await counts()).toEqual(NOTHING);
+  });
+});
+
 describe("policies", () => {
+  it("keeps the next person in turn as a step, and only after whoever is on call", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    const onCall = { targetType: "schedule", targetId: schedule.id, waitMinutes: 5 };
+    const { policy } = ok(await createPolicy(actor(), { name: "A", steps: [onCall, { ...onCall, next: true }] }));
+    expect(ok(await updatePolicy(actor(), policy.id, { name: "B" })).policy.steps).toEqual([{ ...onCall, targetName: "Primary" }, { ...onCall, next: true, targetName: "Primary" }]);
+    for (const steps of [[{ ...onCall, next: true }], [{ ...onCall, next: true }, onCall], [toUser(people.you), { ...toUser(people.you), next: true }], [onCall, { ...onCall, next: false }]]) {
+      expect(await updatePolicy(actor(), policy.id, { steps })).toMatchObject({ code: "invalid" });
+    }
+  });
+
   it("covers the project and services, and moves a service from one policy to another", async () => {
     const first = ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you), { targetType: "channel", targetId: chat, waitMinutes: 10 }], wholeProject: true, serviceIds: [service] })).policy;
     expect(first).toMatchObject({ repeatCount: 1, wholeProject: true, services: [{ name: "api" }], steps: [{ targetName: "you" }, { targetName: "ops" }] });
@@ -477,6 +552,30 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   expect(log.stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: expect.any(Number), people: [{ name: "sam", pages: 1 }, { name: "you", pages: 1 }] });
 });
 
+it("names the next person in turn as next on the incident, and the admins when there is none", async () => {
+  const setUp = async (memberIds: string[]) => {
+    for (const table of ["on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules"]) await client.unsafe(`DELETE FROM ${table}`);
+    ok(await setUpOnCall(actor(), { timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, memberIds, waitMinutes: 5 }));
+    await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '1 hour'`;
+    const id = await incident();
+    await onCallTick();
+    return ok(await incidentPaging(actor(), id)).paging;
+  };
+  expect(await setUp([people.you, people.sam])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "sam" } });
+  expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "admins", name: null } });
+
+  // Steps that would repeat: with no next person the admins come instead, also after a later step paged someone.
+  await client`UPDATE escalation_policies SET repeat_count = 1, steps = steps || ${JSON.stringify([toUser(people.sam)])}::text::jsonb`;
+  await client`DELETE FROM on_call_runs`;
+  await client`DELETE FROM sre_incidents`;
+  const id = await incident();
+  for (let i = 0; i < 2; i += 1) {
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() WHERE incident_id = ${id}`;
+  }
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ position: 3, pagedNow: { person: { name: "sam" } }, next: { type: "admins", name: null } });
+});
+
 it("explains an expired hold in both page histories without counting a send", async () => {
   ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
   const id = await incident();
@@ -544,6 +643,16 @@ it("lists people on call whose phone cannot wake them", async () => {
 
 describe("calendar", () => {
   const day = (n: number) => new Date(Date.now() + n * 86_400_000);
+
+  it("names who is on call now for a step that is overdue", async () => {
+    const schedule = ok(await createSchedule(actor(), { ...weekly, memberIds: [people.you] })).schedule;
+    ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
+    const id = await incident();
+    await onCallTick();
+    await client`UPDATE on_call_runs SET position = 0, next_step_at = now() - interval '3 minutes' WHERE incident_id = ${id}`;
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule.id}, ${people.sam}, now() - interval '1 minute', now() + interval '1 hour')`;
+    expect(ok(await incidentPaging(actor(), id)).paging!.next).toMatchObject({ name: "sam" });
+  });
 
   it("shows past and future days with cover that ended long ago, and only to its own project", async () => {
     const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Calendar" }));

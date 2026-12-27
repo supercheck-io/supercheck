@@ -385,7 +385,7 @@ Remote schedules and policies are compared only when the config has an `onCallSc
 |---|---|---|
 | `id` | `string` | Database UUID (present for existing resources, omit for new) |
 | `name` | `string` | Policy name (1-100 characters) |
-| `steps` | `object[]` | 1-5 steps. `targetType` is `schedule`, `channel` or `user`; `targetId` is the name in this config or UUID for a schedule or channel, or the user UUID for a person; `waitMinutes` is how long the step waits for an acknowledgement before the next, 1-1440 |
+| `steps` | `object[]` | 1-5 steps. `targetType` is `schedule`, `channel` or `user`; `targetId` is the name in this config or UUID for a schedule or channel, or the user UUID for a person; `waitMinutes` is how long the step waits for an acknowledgement before the next, 1-1440. `next: true` on a schedule step pages the next person in turn, after a step for the same schedule |
 | `repeatCount` | `number` | How many more times all steps run after the last one, 0-5. Default 1 on create; omit to leave unchanged on update |
 | `askAgainMinutes` | `number \| null` | Ask whoever acknowledged if they are still on it after 30, 60, 120 or 240 minutes, and page again without an answer. `null` never asks. Default 60 on create; omit to leave unchanged on update |
 | `wholeProject` | `boolean` | Use the policy for every incident whose service has no policy of its own. Only one policy can set it |

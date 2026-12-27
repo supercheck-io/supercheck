@@ -11,7 +11,7 @@ jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: jest.fn(async (_org: string, message: string) => NextResponse.json({ error: message }, { status: 403 })),
 }));
 jest.mock("@/lib/on-call/manage", () => Object.fromEntries(
-  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings", "whoIsPagedFor"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
+  ["setUpOnCall", "createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings", "whoIsPagedFor"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
 ));
 
 import * as manage from "@/lib/on-call/manage";
@@ -25,6 +25,7 @@ import { PATCH } from "./schedules/[id]/route";
 import { GET, POST } from "./schedules/route";
 import { PUT as saveDefaultSettings } from "./settings/default/route";
 import { GET as whoIsPaged } from "./who-is-paged/route";
+import { POST as setUp } from "./setup/route";
 
 const ID = "01A00000-0000-7000-8000-000000000001";
 const params = (values: Record<string, string>) => ({ params: Promise.resolve(values) });
@@ -41,6 +42,9 @@ it("asks for the right permission and passes the caller, ids and body on", async
   expect((await POST(request("POST", { name: "x" }), params({}))).status).toBe(201);
   expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "configure" }]);
   expect(manage.createSchedule).toHaveBeenCalledWith(context, { name: "x" });
+  expect((await setUp(request("POST", { waitMinutes: 5 }), params({}))).status).toBe(201);
+  expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "configure" }]);
+  expect(manage.setUpOnCall).toHaveBeenCalledWith(context, { waitMinutes: 5 });
   await PATCH(request("PATCH", { name: "y" }), params({ id: ID }));
   expect(manage.updateSchedule).toHaveBeenCalledWith(context, ID.toLowerCase(), { name: "y" });
   await uncover(request("DELETE"), params({ id: ID, coverId: ID }));

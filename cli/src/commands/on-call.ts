@@ -15,7 +15,7 @@ type Shift = { person: Named; startsAt: string; endsAt: string; cover: boolean }
 type Person = Named & { inProject: boolean }
 type ScheduleUse = Named & { skipped: Named[] }
 type Schedule = Named & { timezone: string; onCallNow: Shift | null; next: Shift | null; usedBy: ScheduleUse[]; canCover: boolean } & Record<string, unknown>
-type Policy = Named & { wholeProject: boolean; services: Named[]; steps: Array<{ targetName: string | null; waitMinutes: number }> } & Record<string, unknown>
+type Policy = Named & { wholeProject: boolean; services: Named[]; steps: Array<{ targetName: string | null; waitMinutes: number; next?: true }> } & Record<string, unknown>
 type Settings = { severities: string[]; defaultSeverities: string[]; usesDefault: boolean }
 type Page = { joinedIncidentNumber?: number; reason?: string; note?: string; sentAt: string | null; at: string; person: Named | null; channel: Named | null; kind: string; method: string | null; status: string; incident: { number: number; title: string } | null }
 
@@ -186,13 +186,13 @@ coverCommand.command('remove <schedule> <coverId>').description('Remove cover; t
 
 const policyCommand = onCallCommand.command('policy').description('Escalation policies: who is paged first, and who is next when nobody acknowledges')
 
-/** "schedule:Primary:5m": who a step pages, then how long to wait before the next one. A name may contain colons. */
-export function parseStep(value: string): { type: 'schedule' | 'person' | 'channel'; target: string; waitMinutes: number } {
-  const match = /^(schedule|person|channel):(.+):([^:]+)$/.exec(value.trim())
-  if (!match) throw new CLIError(`"${value}" is not a step. Use schedule:<name>:<wait>, person:<name>:<wait> or channel:<id>:<wait>, for example schedule:Primary:5m.`, ExitCode.ConfigError)
+/** "schedule:Primary:5m": who a step pages, then how long to wait before the next one. "next" is the next person in turn of a schedule. A name may contain colons. */
+export function parseStep(value: string): { type: 'schedule' | 'next' | 'person' | 'channel'; target: string; waitMinutes: number } {
+  const match = /^(schedule|next|person|channel):(.+):([^:]+)$/.exec(value.trim())
+  if (!match) throw new CLIError(`"${value}" is not a step. Use schedule:<name>:<wait>, next:<schedule>:<wait>, person:<name>:<wait> or channel:<id>:<wait>, for example schedule:Primary:5m.`, ExitCode.ConfigError)
   const waitMinutes = parseDuration(match[3]!)
   if (waitMinutes < 1 || waitMinutes > 1440) throw new CLIError('A step waits between 1 minute and 24 hours.', ExitCode.ConfigError)
-  return { type: match[1] as 'schedule' | 'person' | 'channel', target: match[2]!, waitMinutes }
+  return { type: match[1] as 'schedule' | 'next' | 'person' | 'channel', target: match[2]!, waitMinutes }
 }
 
 const ASK_AGAIN = ['off', '30', '60', '120', '240']
@@ -206,7 +206,10 @@ async function policyBody(options: PolicyOptions) {
   if (repeatCount !== undefined && !(Number.isInteger(repeatCount) && repeatCount >= 0 && repeatCount <= 5)) throw new CLIError('--repeat must be a whole number from 0 to 5.', ExitCode.ConfigError)
   if (options.askAgain !== undefined && !ASK_AGAIN.includes(options.askAgain)) throw new CLIError(`--ask-again takes ${ASK_AGAIN.join(', ')} (minutes, or off).`, ExitCode.ConfigError)
   const resolved = []
-  for (const { type, target, waitMinutes } of steps) resolved.push({ targetType: type === 'person' ? 'user' : type, targetId: type === 'channel' ? target : await resolveOnCall(type, target, { inProject: type === 'person' }), waitMinutes })
+  for (const { type, target, waitMinutes } of steps) {
+    const kind = type === 'next' ? 'schedule' : type
+    resolved.push({ targetType: kind === 'person' ? 'user' : kind, targetId: kind === 'channel' ? target : await resolveOnCall(kind, target, { inProject: kind === 'person' }), waitMinutes, ...(type === 'next' ? { next: true } : {}) })
+  }
   return {
     ...(options.name !== undefined ? { name: options.name } : {}),
     ...(resolved.length ? { steps: resolved } : {}),
@@ -216,11 +219,11 @@ async function policyBody(options: PolicyOptions) {
     ...(options.service.length ? { serviceIds: await Promise.all(options.service.map(serviceResolver())) } : options.services === false ? { serviceIds: [] } : {}),
   }
 }
-const stepHelp = 'Who to page and how long to wait after it: schedule:<name>:<wait>, person:<name>:<wait> or channel:<id>:<wait> (repeatable, in order, max 5)'
+const stepHelp = 'Who to page and how long to wait after it: schedule:<name>:<wait>, next:<schedule>:<wait> for the next person in turn, person:<name>:<wait> or channel:<id>:<wait> (repeatable, in order, max 5)'
 
 policyCommand.command('list').description('List escalation policies').action(async () => {
   const { policies } = await get<{ policies: Policy[] }>('Fetching escalation policies', '/api/on-call/policies')
-  output(policies.map((policy) => ({ ...policy, pages: policy.steps.map((step) => step.targetName ?? 'removed').join(', then '), usedFor: [...(policy.wholeProject ? ['whole project'] : []), ...policy.services.map((service) => service.name)].join(', ') })), {
+  output(policies.map((policy) => ({ ...policy, pages: policy.steps.map((step) => `${step.next ? 'next person in ' : ''}${step.targetName ?? 'removed'}`).join(', then '), usedFor: [...(policy.wholeProject ? ['whole project'] : []), ...policy.services.map((service) => service.name)].join(', ') })), {
     columns: [{ key: 'name', header: 'Name' }, { key: 'pages', header: 'Pages' }, { key: 'usedFor', header: 'Used for' }, { key: 'id', header: 'ID' }],
   })
 })

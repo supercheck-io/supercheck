@@ -36,7 +36,7 @@ import { buildTrialEntitlement, trialPlanLimits } from "@/lib/execution/trial-li
 
 import { onCallTick, stopOnCallTimer } from "./engine";
 import { onCallIsBehind } from "./health";
-import { createPolicy, createSchedule, deletePolicy, updateSchedule, type OnCallActor } from "./manage";
+import { createPolicy, createSchedule, setUpOnCall, deletePolicy, updateSchedule, type OnCallActor } from "./manage";
 import { watchShifts } from "./shift-changes";
 import { tellOnCallEnded, warnOnCallEnding } from "./plan-ending";
 
@@ -137,6 +137,18 @@ describe("creating within the plan", () => {
   it("a plan without on-call names what to do", async () => {
     mockPlan.mockResolvedValue({ id: "row", plan: "free", maxOnCallSchedules: 0, maxEscalationPolicies: 0 });
     expect(await schedule("A")).toMatchObject({ ok: false, code: "subscription_required", error: "On-call is not included in your Free plan. Upgrade to Plus or Pro to use it." });
+  });
+
+  it("the short form needs room for both, and leaves nothing behind without it", async () => {
+    const setUp = () => setUpOnCall(actor(), { timezone: "UTC", rotation: "daily", handoffTime: "09:00", memberIds: [owner], waitMinutes: 5 });
+    expect((await policy("A", otherProject)).ok).toBe(true);
+    expect(await setUp()).toMatchObject({ ok: false, code: "subscription_required", error: "Your Plus plan includes 1 escalation policy. Upgrade to Pro to add more." });
+    expect(await client`SELECT 1 FROM on_call_schedules`).toHaveLength(0);
+    await client`DELETE FROM escalation_policies`;
+    expect((await setUp()).ok).toBe(true);
+    await client`DELETE FROM escalation_policies`;
+    expect(await setUp()).toMatchObject({ ok: false, error: "Your Plus plan includes 1 on-call schedule. Upgrade to Pro to add more." });
+    expect(await client`SELECT 1 FROM escalation_policies`).toHaveLength(0);
   });
 
   it("Pro and self-hosted are not limited by a plan", async () => {

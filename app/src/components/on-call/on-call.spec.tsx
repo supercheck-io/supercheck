@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PagingOffNotice } from "@/components/on-call/paging-off-notice";
 import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
-import { inMinutes, shiftRange } from "./format";
+import { inMinutes, shiftRange, stepsText } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { OnCallTabs } from "./on-call-tabs";
@@ -361,6 +361,32 @@ describe("policy form", () => {
     expect(screen.getByLabelText("Minutes after the last step")).toHaveValue(10);
     save();
     await waitFor(() => expect(sent("PATCH")[0]?.body.steps.map((step: { waitMinutes: number }) => step.waitMinutes)).toEqual([30, 10]));
+  });
+
+  it("keeps the next person in turn when another field is edited, and asks for the schedule before it", async () => {
+    const onCall = { targetType: "schedule" as const, targetId: "sch-1", waitMinutes: 5 };
+    const backup: Policy = { ...policy, steps: [{ ...onCall, targetName: "Primary" }, { ...onCall, next: true, targetName: "Primary" }] };
+    expect(stepsText(backup)).toBe("Primary, then the next person in Primary after 5 min");
+    show(<PolicyForm policy={backup} policies={[backup]} onClose={jest.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Who step 2 pages" })).toHaveTextContent("Next person in Primary");
+    expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Prod" } });
+    save();
+    await waitFor(() => expect(sent("PATCH")[0]?.body.steps).toEqual([onCall, { ...onCall, next: true }]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 1" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 1" }));
+    expect(screen.getByText("Page the schedule itself before the next person in it.")).toBeInTheDocument();
+  });
+
+  it("offers the next person in turn only after a step that pages the schedule", async () => {
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
+    await pick("Who step 2 pages", "Next person in Primary");
+    save();
+    await waitFor(() => expect(sent("PATCH")[0]?.body.steps[1]).toEqual({ targetType: "schedule", targetId: "sch-1", waitMinutes: 10, next: true }));
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Who step 1 pages" }), { key: "Enter" });
+    await screen.findByRole("option", { name: "Primary" });
+    expect(screen.queryByRole("option", { name: "Next person in Primary" })).toBeNull();
   });
 
   it("an added step must have a target before it can be saved", async () => {
@@ -821,7 +847,7 @@ describe("calendar", () => {
 describe("on-call tabs", () => {
   it("shows schedules by default, ignores an unknown tab and switches with the query", async () => {
     mockSearch = "tab=unexpected";
-    show(<OnCallTabs canConfigure canManage />);
+    show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Schedules" })).toHaveAttribute("data-state", "active");
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Escalation policies" }), { button: 0 });
@@ -830,20 +856,142 @@ describe("on-call tabs", () => {
 
   it("opens the requested tab, hides configuration for readers, and returns to schedules", async () => {
     mockSearch = "tab=policies";
-    show(<OnCallTabs canConfigure={false} canManage={false} />);
+    show(<OnCallTabs canConfigure={false} canManage={false} paging projectName="Storefront" />);
     expect(await screen.findByText("Production")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Escalation policies" })).toHaveAttribute("data-state", "active");
     expect(screen.queryByRole("button", { name: "New policy" })).toBeNull();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Schedules" }), { button: 0 });
-    expect(mockReplace).toHaveBeenCalledWith("/on-call", { scroll: false });
+    expect(mockReplace).toHaveBeenCalledWith("/on-call?tab=schedules", { scroll: false });
   });
 
   it("opens the page log tab", async () => {
     mockSearch = "tab=log";
     replies["/api/on-call/pages?limit=200"] = { pages: [], stats: { acknowledged: 0, medianAcknowledgeMinutes: null, people: [] } };
-    show(<OnCallTabs canConfigure canManage />);
+    show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     expect(await screen.findByText("No pages yet")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Page log" })).toHaveAttribute("data-state", "active");
+  });
+});
+
+describe("setting up on-call", () => {
+  const onCall = { targetType: "schedule" as const, targetId: "sch-1", waitMinutes: 5, targetName: "Primary" };
+  const made: Policy = { ...policy, repeatCount: 0, steps: [onCall, { ...onCall, next: true }] };
+  const nothing = () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [] };
+  };
+  const tabs = (over: Partial<React.ComponentProps<typeof OnCallTabs>> = {}) => show(<OnCallTabs canConfigure canManage paging projectName="Storefront" {...over} />);
+  const intro = "One person is woken. Everyone else sleeps.";
+
+  it("explains on-call first, and says what will happen while the form is filled in", async () => {
+    nothing();
+    tabs();
+    await screen.findByText(intro);
+    for (const word of ["This is a schedule.", "This is an escalation policy.", "This is called acknowledging."]) expect(screen.getByText(new RegExp(word))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Advanced settings" })).toHaveAttribute("href", "/on-call?tab=schedules");
+    fireEvent.click(screen.getByRole("button", { name: "Set up on-call" }));
+    const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
+    expect(preview).toHaveTextContent("You are paged at once. If nobody answers in 5 min, every project admin is paged. Add a second person to have a backup.");
+    await pick("1. People who take turns", "Sam");
+    expect(preview).toHaveTextContent("If nobody answers in 5 min, Sam is paged too. After 5 min more, every project admin is paged.");
+    expect(screen.getByText(/^First turn, until/)).toBeInTheDocument();
+    expect(screen.getByText(/^Next turn, from/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("3. If nobody answers in"), { target: { value: "0" } });
+    expect(screen.getByRole("button", { name: "Save and test" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("3. If nobody answers in"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/on-call?setup=1", { scroll: false }));
+    expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: { rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, timezone: expect.any(String), memberIds: ["me", "sam"], waitMinutes: 10 } }]);
+  });
+
+  it("keeps the order people are put in, and saves daily turns without a weekday", async () => {
+    nothing();
+    tabs();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
+    await pick("1. People who take turns", "Sam");
+    fireEvent.click(screen.getByRole("button", { name: "Move Sam up" }));
+    expect(preview).toHaveTextContent("Sam is paged at once. If nobody answers in 5 min, you are paged too.");
+    await pick("How often the turn changes", "Every day");
+    expect(screen.queryByRole("combobox", { name: "Weekday the turn changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: expect.objectContaining({ rotation: "daily", handoffWeekday: null, memberIds: ["sam", "me"] }) }]));
+  });
+
+  it("leads from the saved form to the test step", async () => {
+    nothing();
+    const ui = () => <QueryClientProvider client={client}><OnCallTabs canConfigure canManage paging projectName="Storefront" /></QueryClientProvider>;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(ui());
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    await screen.findByText("If Storefront breaks now");
+    replies["/api/on-call/schedules"] = { schedules: [schedule] };
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [made] };
+    mockReplace.mockImplementationOnce((url: string) => { mockSearch = url.split("?")[1]!; rerender(ui()); });
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    expect(await screen.findByText("Schedule made")).toBeInTheDocument();
+    expect(screen.queryByText("Who should we wake?")).toBeNull();
+    expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
+  });
+
+  it("keeps the form open when saving fails", async () => {
+    nothing();
+    replies["POST /api/on-call/setup"] = { error: "This project already has an escalation policy." };
+    tabs();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    await screen.findByText("If Storefront breaks now");
+    fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("This project already has an escalation policy."));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByText("Who should we wake?")).toBeInTheDocument();
+  });
+
+  it("offers no form without the permission, which it explains, or without on-call in the plan", async () => {
+    nothing();
+    const { unmount } = tabs({ canManage: false });
+    expect(await screen.findByText("An organization owner or admin can set up on-call.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set up on-call" })).toBeNull();
+    unmount();
+    tabs({ paging: false });
+    await screen.findByText(intro);
+    expect(screen.queryByRole("button", { name: "Set up on-call" })).toBeNull();
+  });
+
+  it("never replaces what exists: a schedule or a policy keeps the normal page, also from the dashboard", async () => {
+    mockSearch = "setup=1";
+    const { unmount } = tabs();
+    expect(await screen.findByRole("link", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.queryByText("Schedule made")).toBeNull();
+    unmount();
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [] };
+    tabs();
+    expect(await screen.findByRole("link", { name: "Set up a policy" })).toBeInTheDocument();
+    expect(screen.queryByText(intro)).toBeNull();
+  });
+
+  it.each([["repeats", { repeatCount: 1 }], ["waits longer the second time", { steps: [onCall, { ...onCall, next: true as const, waitMinutes: 30 }] }]])("shows the normal page for a policy that %s", async (_, over) => {
+    mockSearch = "setup=1";
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [{ ...made, ...over }] };
+    tabs();
+    expect(await screen.findByRole("link", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.queryByText("Schedule made")).toBeNull();
+  });
+
+  it("sends the test page, then says who is on call and who is paged after them", async () => {
+    mockSearch = "setup=1";
+    replies["/api/on-call/policies"] = { ...(replies["/api/on-call/policies"] as object), policies: [made] };
+    replies["/api/on-call/schedules"] = { schedules: [{ ...schedule, noPhone: [me] }] };
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    tabs();
+    expect(await screen.findByText("You and Sam take turns, one week each.")).toBeInTheDocument();
+    expect(screen.getByText("Used for all of Storefront.")).toBeInTheDocument();
+    expect(screen.getByText("Only email can reach you so far")).toBeInTheDocument();
+    expect(sent("POST")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Send test page" }));
+    expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();
+    expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin"]));
+    expect(screen.getByRole("link", { name: "Back to next steps" })).toHaveAttribute("href", "/");
   });
 });
 
@@ -1019,7 +1167,7 @@ describe("info icons", () => {
   };
 
   it("explains how the parts of on-call fit together, with a link to the docs", async () => {
-    show(<OnCallTabs canConfigure canManage />);
+    show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     const help = await open("About on-call");
     expect(help).toHaveTextContent("Shared by every project in the organization.");
     expect(within(help).getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "https://supercheck.io/docs/app/investigate/on-call");

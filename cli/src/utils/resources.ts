@@ -437,7 +437,7 @@ function normalizeJobTestsToIds(tests: string[] | undefined): string[] | undefin
 type Named = { id: string; name: string }
 /** The parts of the on-call API answers that a config holds. */
 export interface RemoteOnCallSchedule extends Named { timezone: string; rotation: string; handoffTime: string; handoffWeekday: number | null; members: Named[] }
-export interface RemoteEscalationPolicy extends Named { steps: Array<{ targetType: string; targetId: string; waitMinutes: number }>; repeatCount: number; /** Missing from a server that cannot ask yet. */ askAgainMinutes?: number | null; wholeProject: boolean; services: Named[] }
+export interface RemoteEscalationPolicy extends Named { steps: Array<{ targetType: string; targetId: string; waitMinutes: number; next?: true }>; repeatCount: number; /** Missing from a server that cannot ask yet. */ askAgainMinutes?: number | null; wholeProject: boolean; services: Named[] }
 
 /** Also what `pull` writes, so pull -> diff is stable. */
 export const onCallScheduleToDefinition = ({ id, name, timezone, rotation, handoffTime, handoffWeekday, members }: RemoteOnCallSchedule): Record<string, unknown> => ({
@@ -447,7 +447,7 @@ export const onCallScheduleToDefinition = ({ id, name, timezone, rotation, hando
 })
 export const escalationPolicyToDefinition = ({ id, name, steps, repeatCount, askAgainMinutes, wholeProject, services }: RemoteEscalationPolicy): Record<string, unknown> => ({
   id, name,
-  steps: steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })),
+  steps: steps.map(({ targetType, targetId, waitMinutes, next }) => ({ targetType, targetId, waitMinutes, ...(next ? { next } : {}) })),
   repeatCount,
   ...(askAgainMinutes !== undefined ? { askAgainMinutes } : {}),
   wholeProject,

@@ -100,7 +100,7 @@ afterAll(async () => {
   }
 });
 
-type Step = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
+type Step = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number; next?: true };
 const user = (id: string, waitMinutes = 5): Step => ({ targetType: "user", targetId: id, waitMinutes });
 
 async function policy(steps: Step[], repeatCount = 0) {
@@ -247,6 +247,52 @@ describe("a check that keeps failing and passing", () => {
     expect(who.length).toBeGreaterThan(5);
     expect(who.slice(5).every((name) => name === "sam")).toBe(true);
     expect(await run(id)).toMatchObject({ status: "paging", position: 2 });
+  });
+
+  /** Turns change in half a day, so not during a test. */
+  async function turns(...members: string[]) {
+    const id = randomUUID();
+    const half = new Date(Date.now() + 12 * 60 * MINUTE);
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${id}, ${org}, ${id}, 'UTC', 'daily', ${half.toISOString().slice(11, 16)}, ${new Date(half.getTime() - 86_400_000).toISOString().slice(0, 10)})`;
+    for (const [position, member] of members.entries()) await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${id}, ${member}, ${position})`;
+    return { onCall: { targetType: "schedule", targetId: id, waitMinutes: 5 } as Step, next: { targetType: "schedule", targetId: id, waitMinutes: 5, next: true } as Step };
+  }
+  const emails = async (id: string) => (await deliveries(id)).filter((d) => d.method === "email").map((d) => `${d.kind}:${d.position}:${nameOf(d.user_id)}:${d.status}`);
+
+  it("pages the next person in turn again, not whoever is on call", async () => {
+    const { onCall, next } = await turns(people.you, people.sam);
+    await policy([onCall, next], 1);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(5);
+    expect(await emails(id)).toEqual(["page:0:you:sent", "page:1:sam:sent"]);
+    for (let i = 0; i < 2; i += 1) {
+      await web.recover();
+      await after(1);
+      expect(await web.fail()).toBe(id);
+      await after(1);
+    }
+    expect(await emails(id)).toEqual(["page:0:you:sent", "page:1:sam:sent", "page:1:sam:sent", "page:1:sam:sent"]);
+    // The next round starts with whoever is on call.
+    await after(2);
+    expect((await emails(id)).at(-1)).toBe("page:2:you:sent");
+  });
+
+  it("goes to the admins after a round without a next person, also when it failed again since", async () => {
+    const { onCall, next } = await turns(people.you);
+    await policy([onCall, next, user(people.sam)], 1);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(5);
+    await web.recover();
+    await after(1);
+    expect(await web.fail()).toBe(id);
+    await after(1);
+    expect(await emails(id)).toEqual(["page:0:you:sent", "page:1:null:nobody", "page:2:sam:sent", "page:2:sam:sent"]);
+    await after(4);
+    expect((await emails(id)).slice(4)).toEqual(["fallback:6:priya:sent"]);
   });
 
   it("keeps the deadline of the step, and says how often it failed", async () => {

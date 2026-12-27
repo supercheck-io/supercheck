@@ -107,10 +107,10 @@ function OnCallStep({ step }: StepProps<"onCall">) {
       <p>On call means one person is woken when something breaks. You take turns, so everyone else can sleep.</p>
       <Actions>
         <Button size="sm" variant={step.done ? "outline" : "default"} asChild>
-          <Link href="/on-call">{step.done ? "Open on-call" : "Set up on-call"}</Link>
+          <Link href={step.done ? "/on-call" : "/on-call?setup=1"}>{step.done || !step.canSetUp ? "Open on-call" : "Set up on-call"}</Link>
         </Button>
       </Actions>
-      {step.done ? null : <p>This is done once you have sent a test page.</p>}
+      {step.done ? null : <p>{step.canSetUp ? "" : "An organization owner or admin makes the schedule. "}This is done once a test page was sent.</p>}
     </>
   );
 }

@@ -297,7 +297,10 @@ type Notice = { title: string; message: string; url: string; fields?: DetailFiel
 async function notice(delivery: Delivery, userId: string): Promise<Notice | null> {
   const url = `${emailAppUrl()}/on-call`;
   if (delivery.kind === "test") {
-    return { title: "Test page", message: "This is a test. Supercheck will page you at this address when an incident needs you. There is nothing to do.", phoneText: "This is a test. This phone sounds like this when an incident needs you.", url, sound: "page" };
+    return {
+      title: "Test page: on-call works", message: "This is a test. Nothing is broken, and there is nothing to acknowledge. A real page says what broke. Open it and select Acknowledge to say you have it, and the paging stops.",
+      phoneText: "Nothing is broken. A real page keeps ringing until you acknowledge it or the next person is paged.", url, sound: "page",
+    };
   }
   const now = new Date();
   const [schedule] = delivery.scheduleId

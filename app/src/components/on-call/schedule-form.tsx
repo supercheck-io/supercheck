@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { weekdayOptions } from "@/components/on-call/format";
+import { PeopleOrder } from "@/components/on-call/people-order";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { localTimeZone, TimeZonePicker } from "@/components/shared/time-zone-picker";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,6 @@ import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormS
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { UserCell } from "@/components/ui/user-cell";
 import { useOnCallPeople, useOnCallSave, type Person, type Schedule } from "@/hooks/use-on-call";
 import { useRBACPermissions } from "@/hooks/use-rbac-permissions";
 
@@ -29,14 +29,6 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
   const [time, setTime] = useState(schedule?.handoffTime ?? "09:00");
   const [timezone, setTimezone] = useState(() => schedule?.timezone ?? localTimeZone());
   const [members, setMembers] = useState<Person[]>(schedule?.members ?? []);
-  const others = (people.data?.people ?? []).filter((person) => !members.some((member) => member.id === person.id));
-
-  const move = (index: number, by: number) => setMembers((list) => {
-    const next = [...list];
-    [next[index], next[index + by]] = [next[index + by]!, next[index]!];
-    return next;
-  });
-
   const values = { name: name.trim(), rotation, handoffTime: time, handoffWeekday: rotation === "weekly" ? Number(weekday) : null, timezone, memberIds: members.map((member) => member.id) };
   const [initial] = useState(() => JSON.stringify(values));
   const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This schedule", onClose);
@@ -100,24 +92,7 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
             </div>
             <div className="space-y-2">
               <Label htmlFor="oc-add-person">People, in order</Label>
-              {members.length > 0 && (
-                <ol className="divide-y rounded-md border">
-                  {members.map((member, index) => (
-                    <li key={member.id} className="flex items-center gap-1 py-1.5 pl-3 pr-1.5">
-                      <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">{index + 1}</span>
-                      <UserCell name={member.name} userId={member.id} className="flex-1" />
-                      <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Move ${member.name} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp className="h-4 w-4" /></Button>
-                      <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Move ${member.name} down`} disabled={index === members.length - 1} onClick={() => move(index, 1)}><ArrowDown className="h-4 w-4" /></Button>
-                      <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove ${member.name}`} onClick={() => setMembers((list) => list.filter((person) => person.id !== member.id))}><X className="h-4 w-4" /></Button>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {/* Always empty: picking someone adds them to the list above. */}
-              <Select value="" onValueChange={(id) => { const person = others.find((p) => p.id === id); if (person) setMembers((list) => [...list, person]); }} disabled={others.length === 0}>
-                <SelectTrigger id="oc-add-person" className="w-full"><SelectValue placeholder={people.isLoading ? "Loading people..." : people.error ? "People could not be loaded" : others.length ? "Add a person" : "Everyone who can be on call is on the list"} /></SelectTrigger>
-                <SelectContent>{others.map((person) => <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>)}</SelectContent>
-              </Select>
+              <PeopleOrder id="oc-add-person" members={members} onChange={setMembers} people={people} candidates={people.data?.people ?? []} />
               <p className="text-xs text-muted-foreground">Anyone who can work on incidents in at least one project can be on call.</p>
               {viewersNotOnCall > 0 && (
                 <p className="text-xs text-muted-foreground">

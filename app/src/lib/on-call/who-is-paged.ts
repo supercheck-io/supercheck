@@ -37,6 +37,8 @@ export async function whoIsPaged(scope: { organizationId: string; projectId: str
   if (!row.pages) return { paged: false, reason: "severity_not_paged", policy };
   const now = new Date();
   for (const step of row.steps) {
+    // Comes after a step that pages whoever is on call: when there is nobody, there is no next person either.
+    if (step.next) continue;
     const reachable = step.targetType === "channel"
       ? await pageableChannel(scope.organizationId, scope.projectId, step.targetId)
       : (await resolveTarget(db, scope, step, now)).reachable;

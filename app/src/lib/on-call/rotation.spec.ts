@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import fc from "fast-check";
 
-import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { anchorFor, calendarShifts, onCallAt, pagingOrder, shiftsBetween, type Rotation } from "./rotation";
 
 const weekly: Rotation = {
   timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", anchorDate: "2026-12-21", memberIds: ["you", "sam", "priya"], overrides: [],
@@ -193,4 +193,25 @@ describe("people who can no longer be paged", () => {
     expect(shiftsBetween({ ...without("you", "sam", "priya"), overrides: cover }, at("2026-12-22T00:00:00Z"), at("2027-01-19T00:00:00Z"))).toEqual([]);
   });
 
+});
+
+describe("pagingOrder", () => {
+  const cover = (userId: string) => [{ userId, startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-26T00:00:00Z") }];
+  const now = at("2026-12-25T12:00:00Z");
+
+  it.each([["2026-12-21T12:00:00Z", ["you", "sam", "priya"]], ["2026-12-28T12:00:00Z", ["sam", "priya", "you"]], ["2027-01-04T12:00:00Z", ["priya", "you", "sam"]], ["2027-01-11T12:00:00Z", ["you", "sam", "priya"]]])("follows the turns in the week of %s", (when, order) => {
+    expect(pagingOrder(weekly, at(when))).toEqual(order);
+  });
+
+  it("starts with the cover, never lists anyone twice, and keeps the covered person for last", () => {
+    expect(pagingOrder({ ...weekly, overrides: cover("guest") }, now)).toEqual(["guest", "sam", "priya", "you"]);
+    expect(pagingOrder({ ...weekly, overrides: cover("priya") }, now)).toEqual(["priya", "sam", "you"]);
+    expect(pagingOrder({ ...weekly, memberIds: [], overrides: cover("guest") }, now)).toEqual(["guest"]);
+  });
+
+  it("leaves out people who cannot be paged", () => {
+    expect(pagingOrder({ ...weekly, unavailable: new Set(["sam"]) }, now)).toEqual(["you", "priya"]);
+    expect(pagingOrder({ ...weekly, unavailable: new Set(["you"]) }, now)).toEqual(["sam", "priya"]);
+    expect(pagingOrder({ ...weekly, unavailable: new Set(weekly.memberIds) }, now)).toEqual([]);
+  });
 });

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 
 import { getSreServices } from "@/actions/sre-services";
-import { testPageText } from "@/components/on-call/format";
+import { nextPersonText, testPageText } from "@/components/on-call/format";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,10 @@ import { personName } from "@/components/on-call/format";
 import { isPagingWebhook } from "@/lib/sre/paging-webhook";
 
 const MAX_STEPS = 5;
+/** `target` is "type:id"; "next:id" pages the next person in turn of that schedule. */
 type StepRow = { key: number; target: string; wait: string };
+const targetValue = (step: Policy["steps"][number]) => `${step.next ? "next" : step.targetType}:${step.targetId}`;
+const nextLabel = (scheduleName: string) => { const text = nextPersonText(scheduleName); return text[0]!.toUpperCase() + text.slice(1); };
 
 const REPEATS = ["Do not repeat", "Repeat all steps once", "Repeat all steps 2 times", "Repeat all steps 3 times", "Repeat all steps 4 times", "Repeat all steps 5 times"];
 const ASK_AGAIN = [["off", "Off"], ["30", "30 minutes"], ["60", "1 hour"], ["120", "2 hours"], ["240", "4 hours"]] as const;
@@ -47,7 +50,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
   const nextKey = useRef(policy?.steps.length ?? 1);
   const [name, setName] = useState(policy?.name ?? "");
-  const [steps, setSteps] = useState<StepRow[]>(() => policy?.steps.map((step, key) => ({ key, target: `${step.targetType}:${step.targetId}`, wait: String(step.waitMinutes) })) ?? [{ key: 0, target: "", wait: "5" }]);
+  const [steps, setSteps] = useState<StepRow[]>(() => policy?.steps.map((step, key) => ({ key, target: targetValue(step), wait: String(step.waitMinutes) })) ?? [{ key: 0, target: "", wait: "5" }]);
   const [repeatCount, setRepeatCount] = useState(String(policy?.repeatCount ?? 1));
   const [askAgain, setAskAgain] = useState(String(policy ? policy.askAgainMinutes ?? "off" : 60));
   const [callUnanswered, setCallUnanswered] = useState(policy?.callUnanswered ?? false);
@@ -63,9 +66,12 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     { type: "user", label: "People", items: (people.data?.people ?? []).filter((person) => person.inProject) },
     { type: "channel", label: "Channels", items: (channels.providers ?? []).filter((channel) => channel.isEnabled !== false && !isPagingWebhook(channel.type, { ...channel.config })) },
   ].map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
-  const known = new Set(groups.flatMap((group) => group.items.map((item) => item.value)));
+  const nextItems = (schedules.data?.schedules ?? []).map((schedule) => ({ value: `next:${schedule.id}`, name: nextLabel(schedule.name) }));
+  /** Next in turn means something only once the same schedule was paged. */
+  const pagedBefore = (index: number, target: string) => steps.slice(0, index).some((step) => step.target === target.replace("next:", "schedule:"));
+  const known = new Set([...nextItems, ...groups.flatMap((group) => group.items)].map((item) => item.value));
   // A target that is gone or switched off still shows by name, so it can be seen and replaced.
-  const missing = (policy?.steps ?? []).map((step) => ({ value: `${step.targetType}:${step.targetId}`, name: step.targetName ?? "Removed" })).filter((step, index, all) => !known.has(step.value) && all.findIndex((other) => other.value === step.value) === index);
+  const missing = (policy?.steps ?? []).map((step) => ({ value: targetValue(step), name: step.next ? nextLabel(step.targetName ?? "a removed schedule") : step.targetName ?? "Removed" })).filter((step, index, all) => !known.has(step.value) && all.findIndex((other) => other.value === step.value) === index);
 
   const serviceItems = (services.data?.services ?? []).filter((service) => service.status === "active" || serviceIds.includes(service.id));
   const usedFor = [...(wholeProject ? ["Whole project"] : []), ...serviceIds.map((id) => serviceItems.find((service) => service.id === id)?.name ?? policy?.services.find((service) => service.id === id)?.name ?? "Service")];
@@ -83,14 +89,17 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
   const values = {
     name: name.trim(),
-    steps: steps.map(({ target, wait }) => ({ targetType: target.split(":")[0], targetId: target.split(":")[1], waitMinutes: Number(wait) })),
+    steps: steps.map(({ target, wait }) => {
+      const [type, targetId] = target.split(":");
+      return { targetType: type === "next" ? "schedule" : type, targetId, waitMinutes: Number(wait), ...(type === "next" ? { next: true } : {}) };
+    }),
     repeatCount: Number(repeatCount), askAgainMinutes: askAgain === "off" ? null : Number(askAgain), callUnanswered, wholeProject, serviceIds,
   };
-  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })), repeatCount: policy.repeatCount, askAgainMinutes: policy.askAgainMinutes, callUnanswered: policy.callUnanswered, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
+  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes, next }) => ({ targetType, targetId, waitMinutes, ...(next ? { next } : {}) })), repeatCount: policy.repeatCount, askAgainMinutes: policy.askAgainMinutes, callUnanswered: policy.callUnanswered, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
   const changed = JSON.stringify(values) !== JSON.stringify(saved);
   const [initial] = useState(() => JSON.stringify(values));
   const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This policy", onClose);
-  const blocker = !values.name ? "Add a name." : steps.some((step) => !step.target) ? "Pick who each step pages." : steps.some((step) => !validWait(step.wait)) ? "Waits must be 1 to 1440 minutes." : null;
+  const blocker = !values.name ? "Add a name." : steps.some((step) => !step.target) ? "Pick who each step pages." : steps.some((step, index) => step.target.startsWith("next:") && !pagedBefore(index, step.target)) ? "Page the schedule itself before the next person in it." : steps.some((step) => !validWait(step.wait)) ? "Waits must be 1 to 1440 minutes." : null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -128,6 +137,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     "Step 1 is paged at once.",
                     "The next step is paged only if nobody acknowledges in the time you set.",
                     "If a step reaches nobody, the next one is paged right away.",
+                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged.",
                     "Acknowledging or resolving the incident, or lowering its severity, stops all paging.",
                   ]}
                 />
@@ -142,6 +152,12 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                       <SelectTrigger aria-label={`Who step ${index + 1} pages`} className="h-8 min-w-0 flex-1"><SelectValue placeholder="Pick who to page" /></SelectTrigger>
                       <SelectContent>
                         {missing.some((item) => item.value === step.target) && <SelectGroup><SelectLabel>Not available any more</SelectLabel>{missing.filter((item) => item.value === step.target).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}</SelectGroup>}
+                        {nextItems.some((item) => item.value === step.target || pagedBefore(index, item.value)) && (
+                          <SelectGroup>
+                            <SelectLabel>Next in turn</SelectLabel>
+                            {nextItems.filter((item) => item.value === step.target || pagedBefore(index, item.value)).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                          </SelectGroup>
+                        )}
                         {groups.map((group) => (
                           <SelectGroup key={group.type}>
                             <SelectLabel>{group.label}</SelectLabel>

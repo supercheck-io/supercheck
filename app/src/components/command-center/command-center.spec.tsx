@@ -143,7 +143,7 @@ describe("an incident", () => {
   });
 
   it("folds the setup steps to one line", async () => {
-    steps = { visible: true, canStart: false, monitor: null, alert: { done: true, channelId: null, address: null }, onCall: { done: false } };
+    steps = { visible: true, canStart: false, monitor: null, alert: { done: true, channelId: null, address: null }, onCall: { done: false, canSetUp: true } };
     await show();
     expect(screen.getByTestId("folded-steps")).toHaveTextContent("Next steps 1 of 2 done. They come back when this is fixed.");
     expect(screen.queryByTestId("next-steps")).toBeNull();
@@ -346,7 +346,7 @@ it("puts an incident of another project first, and opens it there", async () => 
 
 describe("a new project", () => {
   const one = { data: { counts: { up: 1, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list: [monitor] } };
-  const first: FirstSteps = { visible: true, canStart: true, monitor: { id: "m1", name: "Site", target: "https://www.example.com/", status: "up", responseTimeMs: 1, nextCheckAt: null, recent: [] }, alert: { done: false, channelId: null, address: null }, team: { done: false, used: 1, limit: null }, onCall: { done: false }, statusPage: { done: false } };
+  const first: FirstSteps = { visible: true, canStart: true, monitor: { id: "m1", name: "Site", target: "https://www.example.com/", status: "up", responseTimeMs: 1, nextCheckAt: null, recent: [] }, alert: { done: false, channelId: null, address: null }, team: { done: false, used: 1, limit: null }, onCall: { done: false, canSetUp: true }, statusPage: { done: false } };
 
   it("shows only its first steps", async () => {
     steps = first;
@@ -395,7 +395,7 @@ describe("a new project", () => {
     expect(card("on-call")).toBeInTheDocument();
   });
   it("says that all is set up once they are done, and keeps Explore more", async () => {
-    steps = { ...first, alert: { ...first.alert!, done: true }, team: { ...first.team!, done: true }, onCall: { done: true }, statusPage: { done: true } };
+    steps = { ...first, alert: { ...first.alert!, done: true }, team: { ...first.team!, done: true }, onCall: { done: true, canSetUp: true }, statusPage: { done: true } };
     current = answer({ monitors: one });
     await show();
     expect(line()).toHaveTextContent("Alerts, team, on-call and status page are set up.");

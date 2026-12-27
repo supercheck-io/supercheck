@@ -61,6 +61,14 @@ export function onCallAt(r: Rotation, at: Date): Shift | null {
   return { userId: active?.userId ?? stepsIn, startsAt, endsAt, override: Boolean(active), coverId: active?.id };
 }
 
+/** Who to page at `at`, one after the other: whoever is on call, then the rotation from the next turn on. Someone who is covered comes last. */
+export function pagingOrder(r: Rotation, at: Date): string[] {
+  const now = onCallAt(r, at);
+  if (!now) return [];
+  const turn = r.memberIds.length ? mod(rotationIndex(r, at), r.memberIds.length) + 1 : 0;
+  return [...new Set([now.userId, ...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)])].filter((id) => !r.unavailable?.has(id));
+}
+
 /** Every shift from the one at `from` until `to`. */
 export function shiftsBetween(r: Rotation, from: Date, to: Date): Shift[] {
   const shifts: Shift[] = [];

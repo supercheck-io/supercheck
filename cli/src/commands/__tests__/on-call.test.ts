@@ -127,6 +127,13 @@ describe('on-call CLI', () => {
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('not used yet'))
   })
 
+  it('pages the next person in turn of a schedule', async () => {
+    mockPost.mockResolvedValueOnce({ data: { policy: { id: id(6) } } })
+    await run('policy', 'create', '--name', 'Production', '--step', 'schedule:Primary:5m', '--step', 'next:Primary:5m')
+    const onCall = { targetType: 'schedule', targetId: id(1), waitMinutes: 5 }
+    expect(mockPost).toHaveBeenCalledWith('/api/on-call/policies', expect.objectContaining({ steps: [onCall, { ...onCall, next: true }] }), { retries: 0 })
+  })
+
   it('updating the name leaves what a policy is used for alone; --no-project and --no-services unlink it', async () => {
     mockPatch.mockResolvedValue({ data: { policy: { id: id(6) } } })
     await run('policy', 'update', 'Production', '--name', 'Prod')

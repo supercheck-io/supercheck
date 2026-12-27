@@ -35,6 +35,7 @@
     "escalateOrPassSreIncident",
     "createEscalationPolicy",
     "sendEscalationPolicyTestPage",
+    "setUpOnCall",
     "createOnCallSchedule",
     "addOnCallCover",
     "saveSreIncidentPostmortem",

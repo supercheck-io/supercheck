@@ -50,7 +50,7 @@ beforeEach(() => {
     monitor: { id: "m1", name: "harborgoods.example website", target: "https://harborgoods.example/", status: "up", responseTimeMs: 182, nextCheckAt: new Date(Date.now() + 3 * 60_000).toISOString(), recent: [true, false, true] },
     alert: { done: false, channelId: "c1", address: "priya@harborgoods.example" },
     team: { done: false, used: 1, limit: 5 },
-    onCall: { done: false },
+    onCall: { done: false, canSetUp: true },
     statusPage: { done: false },
   };
   firstStatusPage.mockResolvedValue({ success: true, id: "sp1", review: false });
@@ -85,7 +85,7 @@ describe("the panel", () => {
 
 describe("whether it shows", () => {
   const done = () => {
-    steps = { ...steps, alert: { ...steps.alert!, done: true }, team: { ...steps.team!, done: true }, onCall: { done: true }, statusPage: { done: true } };
+    steps = { ...steps, alert: { ...steps.alert!, done: true }, team: { ...steps.team!, done: true }, onCall: { done: true, canSetUp: true }, statusPage: { done: true } };
   };
 
   it("is gone for a project without steps, one that finished them before, and after a failed read", async () => {
@@ -144,7 +144,16 @@ describe("the steps", () => {
     expect(team).toHaveTextContent("You use 1 of 5 seats.");
     expect(within(team).getByRole("link", { name: "Invite people" })).toHaveAttribute("href", "/org-admin?tab=members");
     const onCall = await open("Set up on-call");
-    expect(within(onCall).getByRole("link", { name: "Set up on-call" })).toHaveAttribute("href", "/on-call");
+    expect(within(onCall).getByRole("link", { name: "Set up on-call" })).toHaveAttribute("href", "/on-call?setup=1");
+    expect(onCall).toHaveTextContent("This is done once a test page was sent.");
+  });
+
+  it("tells someone who cannot make a schedule who can", async () => {
+    steps.onCall = { done: false, canSetUp: false };
+    renderPanel();
+    const onCall = await open("Set up on-call");
+    expect(onCall).toHaveTextContent("An organization owner or admin makes the schedule.");
+    expect(within(onCall).queryByRole("link", { name: "Set up on-call" })).toBeNull();
   });
 
   it("publishes the page the server made for the first site", async () => {
