@@ -523,8 +523,8 @@ const TRIGGER_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ss
 /**
  * True when the triggering alert (its own type, not any alert for the source) was delivered (status `sent`) to some
  * channel. With the triggering row known, only rows of the same outage (monitors) or run (jobs) count, so a delivery
- * from an earlier outage cannot hide a failed page; otherwise only rows sent since that failure was seen (a row without
- * an outage key) or since the incident's own trigger fired (opened without an alert row), and the last 15 minutes only when
+ * from an earlier outage cannot hide a failed page; without an outage key, rows of the same observed failure. Otherwise
+ * only rows sent since that row (it has no observed time) or since the incident's own trigger fired (opened without an alert row), and the last 15 minutes only when
  * neither time is known.
  */
 async function triggerAlertDelivered(
@@ -553,7 +553,9 @@ async function triggerAlertDelivered(
       ? eq(alertHistory.outageKey, trigger.outageKey)
       : !monitorId && trigger?.runId
         ? eq(alertHistory.runId, trigger.runId)
-        : gte(alertHistory.sentAt, trigger?.observedAt ?? trigger?.sentAt ?? triggerFiredAt ?? new Date(Date.now() - 15 * 60_000));
+        : trigger?.observedAt
+          ? eq(alertHistory.observedAt, trigger.observedAt)
+          : gte(alertHistory.sentAt, trigger?.sentAt ?? triggerFiredAt ?? new Date(Date.now() - 15 * 60_000));
   const rows = await db
     .select({ status: alertHistory.status })
     .from(alertHistory)
