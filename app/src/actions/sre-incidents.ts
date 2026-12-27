@@ -98,6 +98,8 @@ import { db } from "@/utils/db";
 import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
+import type { RunbookLink } from "@/lib/runbook-url";
 const logger = createLogger({ module: "sre-incidents" }) as {
   error: (data: unknown, message?: string) => void;
   warn: (data: unknown, message?: string) => void;
@@ -241,6 +243,8 @@ export type SreIncidentDetail = {
   publicIncidents?: Array<{ id: string; statusPageId: string; statusPageName: string; status: string; resolvedAt?: Date | null; deliverNotifications: boolean }>;
   /** Services and monitors a person listed as affected (deleted ones left out). */
   affectedResources?: IncidentResourceView[];
+  /** Runbook links of the checks behind the incident, only for checks this person may view. */
+  runbooks?: RunbookLink[];
   incident: SreIncidentListItem & {
     rootCauseSummary: string | null;
     confidenceScore: string | null;
@@ -1194,6 +1198,11 @@ export async function getSreIncidentDetails(
     const watching = await isWatchingIncident(incident.id, userId);
     const recoveredAt = await getSourceRecoveredAt(incident.id);
     const affectedResources = await listIncidentResources({ organizationId, projectId: project.id }, incident.id);
+    const viewer = { userId, organizationId, orgPendingDeletion, project };
+    const runbooks = await listIncidentRunbooks({ organizationId, projectId: project.id }, incident.id, {
+      monitor: checkPermissionWithContext("monitor", "view", viewer),
+      job: checkPermissionWithContext("job", "view", viewer),
+    });
 
     return {
       success: true,
@@ -1202,6 +1211,7 @@ export async function getSreIncidentDetails(
         recoveredAt,
         publicIncidents,
         affectedResources,
+        runbooks,
         linkedAlerts,
         currentUserId: userId,
         incident: {

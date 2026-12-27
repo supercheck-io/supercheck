@@ -45,6 +45,7 @@ interface JobAlertConfig {
   incidentEnabled?: boolean;
   incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
   autoResolveIncident?: boolean;
+  runbookUrl?: string;
 }
 
 /** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
@@ -364,6 +365,7 @@ function JobCreationSteps() {
                   incidentEnabled: config.incidentEnabled,
                   incidentSeverity: config.incidentSeverity,
                   autoResolveIncident: config.autoResolveIncident,
+                  runbookUrl: config.runbookUrl,
                 })
               }
               context="job"

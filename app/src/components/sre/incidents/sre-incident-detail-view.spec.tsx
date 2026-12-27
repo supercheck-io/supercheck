@@ -192,7 +192,16 @@ const investigationTab = () => screen.getByRole("tabpanel", { name: "Investigati
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
 
 describe("SreIncidentDetailView", () => {
-  it("uses the linked service ID even when its display name is missing", () => {
+  it("opens each check's runbook in a new tab", () => {
+  const runbooks = [{ name: "Orders", url: "https://wiki.example.com/orders" }, { name: "Nightly", url: "https://wiki.example.com/nightly" }];
+  render(<SreIncidentDetailView detail={{ ...detailFixture(), runbooks }} services={[]} />);
+  const link = screen.getByRole("link", { name: "Open runbook: Nightly" });
+  expect(link).toHaveAttribute("href", runbooks[1].url);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+it("uses the linked service ID even when its display name is missing", () => {
     const detail = detailFixture();
     detail.incident.primaryServiceName = null;
     render(<SreIncidentDetailView detail={detail} services={[]} initialTab="investigation" />);

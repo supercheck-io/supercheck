@@ -1,13 +1,14 @@
 import { Link, Section, Text } from "@react-email/components";
 import * as React from "react";
-import { BaseLayout, DetailsTable, EmailButton, type DetailField } from "./base-layout";
+import { BaseLayout, DetailsTable, EmailButton, RunbookLinks, type DetailField } from "./base-layout";
+import { runbookLabel, type RunbookLink } from "../lib/runbook-url";
 
 export interface OnCallNoticeEmailProps {
   title: string;
   message: string;
   url: string;
   /** Pages that go out together. `more` were left out of the list. */
-  incidents?: { url: string; text: string }[];
+  incidents?: { url: string; text: string; runbooks?: RunbookLink[] }[];
   more?: number;
   /** What the button says. */
   action?: string;
@@ -22,7 +23,12 @@ export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more
   <BaseLayout preview={message} title={title} reason={reason ?? "You received this because Supercheck can page you when you are on call."}>
     <Section style={contentSection}>
       <Text style={paragraph}>{message}</Text>
-      {incidents?.map(({ url, text }) => <Text key={url} style={paragraph}><Link href={url}>{text}</Link></Text>)}
+      {incidents?.map(({ url, text, runbooks }) => (
+        <React.Fragment key={url}>
+          <Text style={paragraph}><Link href={url}>{text}</Link></Text>
+          <RunbookLinks links={runbooks?.map((link) => ({ url: link.url, label: runbookLabel(link, runbooks.length) }))} />
+        </React.Fragment>
+      ))}
       {more ? <Text style={paragraph}>And {more} more.</Text> : null}
     </Section>
     {fields?.length ? <DetailsTable heading="Shift details" fields={fields} /> : null}

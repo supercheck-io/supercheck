@@ -586,6 +586,7 @@ function MonitorCreationWizardContent() {
               incidentEnabled: config.incidentEnabled,
               incidentSeverity: config.incidentSeverity,
               autoResolveIncident: config.autoResolveIncident,
+              runbookUrl: config.runbookUrl,
               warnings: config.warnings,
               })
             }

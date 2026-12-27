@@ -488,3 +488,25 @@ describe("enabledAlertConfigError counts enabled warnings as an alert type", () 
     }
   });
 });
+
+describe("normalizeMonitorAlertConfig runbookUrl", () => {
+  const url = "https://wiki.example.com/fix?a=1&b=2";
+  const read = (raw: Record<string, unknown>, stored?: Parameters<typeof normalizeMonitorAlertConfig>[1]) => {
+    const result = normalizeMonitorAlertConfig(raw, stored);
+    return result.ok ? result.value.runbookUrl : result.error;
+  };
+
+  it("stores it trimmed, keeps it when omitted and clears it with null or empty", () => {
+    expect(read({ runbookUrl: ` ${url} ` })).toBe(url);
+    expect(read({ enabled: true }, { runbookUrl: url })).toBe(url);
+    expect(read({ runbookUrl: null }, { runbookUrl: url })).toBeUndefined();
+    expect(read({ runbookUrl: "" }, { runbookUrl: url })).toBeUndefined();
+    expect(read({})).toBeUndefined();
+  });
+
+  it("refuses anything but https without credentials", () => {
+    for (const bad of ["http://wiki.example.com", "javascript:alert(1)", "https://a:b@wiki.example.com"]) {
+      expect(normalizeMonitorAlertConfig({ runbookUrl: bad }).ok).toBe(false);
+    }
+  });
+});

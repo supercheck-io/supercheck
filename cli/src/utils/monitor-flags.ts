@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { CLIError, ExitCode } from './errors.js'
 import { parseIntStrict } from './number.js'
+import { runbookUrlProblem } from './monitor-definition.js'
 
 /** Request, SSL and alert flags of `monitor create` and `monitor update`, written as the same config and alertConfig fields monitoring-as-code uses. */
 export interface MonitorFlagOptions {
@@ -19,6 +20,7 @@ export interface MonitorFlagOptions {
   notify?: string[]
   incident?: boolean
   incidentSeverity?: string
+  runbookUrl?: string
 }
 
 const fail = (message: string): never => { throw new CLIError(message, ExitCode.ConfigError) }
@@ -103,7 +105,7 @@ export function buildRequestConfig(options: MonitorFlagOptions, type: string | u
 /** `alertConfig` fields for the alert flags, or undefined when none is given. `--notify` on create also turns alerts on, unless `--no-alerts` says otherwise. */
 export function buildAlertConfig(options: MonitorFlagOptions, mode: 'create' | 'update', type?: string): Record<string, unknown> | undefined {
   const used = options.alerts !== undefined || options.failureThreshold !== undefined || options.recoveryThreshold !== undefined || options.notify !== undefined
-    || options.incident !== undefined || options.incidentSeverity !== undefined || options.sslAlert !== undefined
+    || options.incident !== undefined || options.incidentSeverity !== undefined || options.runbookUrl !== undefined || options.sslAlert !== undefined
   if (!used) return undefined
   if (type === 'heartbeat' && (options.failureThreshold !== undefined || options.recoveryThreshold !== undefined)) fail('--failure-threshold and --recovery-threshold do not apply to heartbeat monitors: one missed ping is one failure.')
   const alert: Record<string, unknown> = {}
@@ -122,6 +124,10 @@ export function buildAlertConfig(options: MonitorFlagOptions, mode: 'create' | '
     const severity = options.incidentSeverity.trim().toLowerCase()
     if (!['sev1', 'sev2', 'sev3', 'sev4'].includes(severity)) fail(`Invalid value for --incident-severity: "${options.incidentSeverity}". Expected sev1, sev2, sev3 or sev4.`)
     alert.incidentSeverity = severity
+  }
+  if (options.runbookUrl !== undefined) {
+    if (runbookUrlProblem(options.runbookUrl)) fail('--runbook-url must be an https:// address of at most 500 characters, without a username or password ("" removes it).')
+    alert.runbookUrl = options.runbookUrl.trim()
   }
   if (options.sslAlert !== undefined) alert.alertOnSslExpiration = options.sslAlert
   return alert

@@ -507,7 +507,12 @@ export function buildMonitorDefinitions(
     // Pass alertConfig through, stripping only defaults
     if (m.alertConfig && typeof m.alertConfig === 'object') {
       const alert = normalizeAlertConfig(m.alertConfig, m.type)
-      if (alert) def.alertConfig = alert
+      // A masked address is still a valid link, so deploying it would replace the real one. Left out, deploy keeps the stored link.
+      if (alert?.runbookUrl !== undefined && redact(alert.runbookUrl) !== alert.runbookUrl) {
+        delete alert.runbookUrl
+        warnInto(warnings, `Monitor "${m.name}" has a runbook link that may hold a credential, so it was left out. Deploy keeps the stored link.`)
+      }
+      if (alert && Object.keys(alert).length > 0) def.alertConfig = alert
     }
 
     const masked = redact(def)

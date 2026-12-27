@@ -92,6 +92,8 @@ export type IncidentDetail = {
     run: Run | null;
   };
   resources: { type: "service" | "monitor"; id: string; name: string }[];
+  /** Absent from an older server. */
+  runbooks?: { name: string; url: string }[];
   timeline: { id: string; at: string; actor: string | null; title: string; body: string | null }[];
   statusPageIncidents: { id: string; statusPageId: string; statusPageName: string; status: PageStatus; deliverNotifications: boolean }[];
   people: { id: string; name: string }[];

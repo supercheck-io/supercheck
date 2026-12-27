@@ -282,6 +282,9 @@ describe("email shell rules", () => {
   });
 
   it("incident email links to notification settings on the incident's origin", () => {
+    const paged = <IncidentUpdateEmail event="paged" incidentNumber={1} title="t" severity="sev1" statusLabel="Open" incidentUrl="https://app.io/incidents/7" runbooks={[{ name: "Orders", url: "https://wiki.example.com/o" }]} />;
+    expect(render(paged)).toContain('href="https://wiki.example.com/o"');
+    expect(render(paged)).toContain("Open runbook");
     const ok = render(<IncidentUpdateEmail event="created" incidentNumber={1} title="t" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/7" />);
     expect(ok).toContain('href="https://app.io/notifications"');
     expect(render(<IncidentUpdateEmail event="created" incidentNumber={1} title="t" severity="sev2" statusLabel="Open" incidentUrl="not a url" />)).not.toContain("Manage notifications");

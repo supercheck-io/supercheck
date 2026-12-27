@@ -1,7 +1,8 @@
 import { Section, Text } from "@react-email/components";
 import * as React from "react";
 import { PALETTE, type PaletteTone } from "./palette";
-import { BaseLayout, DetailsTable, EmailButton, formatEmailTime, StatusBadge, type DetailField } from "./base-layout";
+import { BaseLayout, DetailsTable, EmailButton, RunbookLinks, formatEmailTime, StatusBadge, type DetailField } from "./base-layout";
+import { runbookLabel, type RunbookLink } from "../lib/runbook-url";
 
 export type IncidentUpdateEvent =
   | "created"
@@ -36,6 +37,8 @@ export interface IncidentUpdateEmailProps {
   assigneeName?: string;
   /** When the event happened; defaults to now. */
   occurredAt?: Date;
+  /** Runbook links of the checks behind the incident. */
+  runbooks?: RunbookLink[];
 }
 
 const SEVERITY: Record<IncidentUpdateSeverity, { label: string; tone: PaletteTone }> = {
@@ -195,6 +198,7 @@ export const IncidentUpdateEmail = ({
   actorName,
   assigneeName,
   occurredAt,
+  runbooks,
 }: IncidentUpdateEmailProps) => {
   const sev = SEVERITY[severity] ?? SEVERITY.sev3;
   const headline = incidentUpdateHeadline(event, actorName, assigneeName);
@@ -237,6 +241,7 @@ export const IncidentUpdateEmail = ({
         <EmailButton href={incidentUrl}>
           {`Open incident #${incidentNumber}`}
         </EmailButton>
+        <RunbookLinks links={runbooks?.map((link) => ({ url: link.url, label: runbookLabel(link, runbooks.length) }))} />
       </Section>
     </BaseLayout>
   );

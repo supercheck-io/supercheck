@@ -85,3 +85,13 @@ describe('pull -> diff round trip for heartbeat monitors', () => {
     expect(change.details?.join('\n')).toContain('heartbeat_late')
   })
 })
+
+it('leaves out a runbook link it would mask, so deploy keeps the stored one', () => {
+  const monitor = (runbookUrl: string) => [{ id: 'm1', name: 'Site', type: 'website', target: 'https://example.com', alertConfig: { enabled: true, runbookUrl } }] as never
+  const warnings: string[] = []
+  const [masked] = buildMonitorDefinitions(monitor('https://wiki.example.com/a?code=checkout'), warnings)
+  expect(masked.alertConfig).toEqual({ enabled: true })
+  expect(warnings.join()).toContain('runbook link')
+  const [plain] = buildMonitorDefinitions(monitor('https://wiki.example.com/a?page=2'))
+  expect(plain.alertConfig).toMatchObject({ runbookUrl: 'https://wiki.example.com/a?page=2' })
+})

@@ -29,6 +29,7 @@ export const WEBHOOK_SAMPLE_TEMPLATE_VARIABLES: Record<string, string> = {
   errorMessage: 'Connection timeout on "health" check',
   monitorType: "http_request",
   dashboardUrl: "https://app.supercheck.io/notification-monitor/test-target-id",
+  runbookUrl: "https://example.com/runbooks/test-monitor",
   alertAction: "trigger",
   eventAction: "trigger",
   pagerDutyEventAction: "trigger",

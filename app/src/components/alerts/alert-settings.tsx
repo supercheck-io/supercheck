@@ -48,6 +48,8 @@ import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { alertSeverity } from "@/lib/sre/alert-severity";
 import { WARNING_KINDS, hasWarningOn, warningKindsForMonitorType } from "@/lib/alerts/warning-kinds";
+import { parseRunbookUrl, RUNBOOK_URL_ERROR, RUNBOOK_URL_MAX } from "@/lib/runbook-url";
+import { Input } from "@/components/ui/input";
 
 interface AlertSettingsProps {
   value?: AlertConfig;
@@ -87,6 +89,36 @@ const defaultConfig: AlertConfig = {
   recoveryThreshold: 1,
   customMessage: "",
 };
+
+function RunbookLinkField({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
+  const invalid = parseRunbookUrl(value) === null;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <Label htmlFor="runbook-url" className="text-sm">
+          Runbook link
+        </Label>
+        <InfoPopover label="About the runbook link" title="Runbook link" description="The page with the steps to fix this. Alerts, pages and the incident show it as Open runbook." contentClassName="w-80" />
+      </div>
+      <Input
+        id="runbook-url"
+        type="url"
+        inputMode="url"
+        placeholder="https://wiki.example.com/runbooks/checkout (optional)"
+        maxLength={RUNBOOK_URL_MAX}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? "runbook-url-error" : undefined}
+      />
+      {invalid && (
+        <p id="runbook-url-error" className="text-sm text-destructive">
+          {RUNBOOK_URL_ERROR}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function AlertSettings({
   value = defaultConfig,
@@ -884,7 +916,13 @@ export function AlertSettings({
               </div>
             </>
           )}
+          <RunbookLinkField value={config.runbookUrl} onChange={(runbookUrl) => updateConfig({ runbookUrl })} />
         </div>
+        )}
+
+        {/* A job's section can be hidden: a set link stays reachable, so a bad one can be fixed. */}
+        {!((config.enabled || context === "monitor") && !jobHasNoIncidentTrigger) && config.runbookUrl && (
+          <RunbookLinkField value={config.runbookUrl} onChange={(runbookUrl) => updateConfig({ runbookUrl })} />
         )}
       </CardContent>
     </Card>

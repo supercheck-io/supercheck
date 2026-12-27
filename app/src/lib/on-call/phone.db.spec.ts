@@ -187,7 +187,7 @@ describe("one outage pages a person once", () => {
   };
   const tickAfter = async (seconds: number) => { await pass(seconds); await onCallTick(); };
   const titles = (messages: PushMessage[]) => messages.map((message) => message.title);
-  const mails = () => mockMail.mock.calls.map(([message]) => message as { subject: string; html: string; to: string });
+  const mails = () => mockMail.mock.calls.map(([message]) => message as { subject: string; html: string; text: string; to: string });
   const pushRows = () => client`SELECT i.title, d.id, d.status, d.joined_id, d.run_id FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id WHERE d.method = 'push' ORDER BY i.incident_number`;
 
   /** Puts the only failing monitor of this incident in maintenance. */
@@ -890,6 +890,26 @@ describe("one outage pages a person once", () => {
     expect(mails()[2]!.html).not.toMatch(/Gone|First|Worse/);
     await tickAfter(300);
     expect(mails()).toHaveLength(3);
+  });
+
+  it("puts each incident's runbook link under it in the one list", async () => {
+    await policy([user(people.you, 30)]);
+    const link = async (id: string, name: string) => {
+      const [monitor, event] = [randomUUID(), randomUUID()];
+      await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status, alert_config) VALUES (${monitor}, ${org}, ${project}, ${name}, 'http_request', 'https://example.test', 5, 'down', ${JSON.stringify({ enabled: true, runbookUrl: `https://wiki.example.test/${name}` })}::text::jsonb)`;
+      await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev2', 't', 'firing', ${event}, ${event}, now())`;
+      await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, 'trigger')`;
+    };
+    const first = await incident({ title: "First", severity: "sev2" });
+    await link(first, "one");
+    const second = await incident({ title: "Second", severity: "sev2" });
+    await link(second, "two");
+    await link(second, "three");
+    await onCallTick();
+    expect(mails()).toHaveLength(1);
+    const { html, text } = mails()[0]!;
+    expect(html).toMatch(/First[\s\S]*href="https:\/\/wiki\.example\.test\/one"[\s\S]*Second[\s\S]*\/two"[\s\S]*\/three"/);
+    expect(text).toMatch(/First\s+Open runbook\s[\s\S]*Second\s+Open runbook: two\s+Open runbook: three/);
   });
 
   it("tells a channel about every incident", async () => {

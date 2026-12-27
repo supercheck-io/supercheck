@@ -10,6 +10,7 @@ import { buildHandledMessage, buildOnCallNotice, buildPushMessage, type AlertCon
 import { listPages, phonesOf, sendToPhones, type Phone } from "@/lib/mobile/push-page";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { buildIncidentUrl, sendToProvider } from "@/lib/sre/incident-notifier";
+import { listIncidentRunbooks, listRunbooks } from "@/lib/sre/incident-runbooks";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
 import { db } from "@/utils/db";
@@ -79,7 +80,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
       batch.quiet = joins && !open.some((row) => row.alarm);
       return (await pagePhones(delivery, phones, open, { tag: groupOf(batch), quiet: batch.quiet })) ? "sent" : "failed";
     }
-    if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(await waitingEmail(open, batch.joined)));
+    if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(await waitingEmail(delivery, open, batch.joined)));
     runId = first.runId;
   }
   if (!runId) {
@@ -133,8 +134,9 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
     occurredAt: incident.reopenedAt ?? incident.createdAt,
   };
   const detail = unstable && `${unstable} ${INCIDENT_EVENT_MESSAGE[event]}`;
+  const runbooks = await listIncidentRunbooks({ organizationId, projectId }, incident.id);
   if (person) {
-    return email(person.email, await renderIncidentUpdateEmail({ event, detail, incidentNumber: incident.number, title, incidentUrl: url, ...shared }));
+    return email(person.email, await renderIncidentUpdateEmail({ event, detail, incidentNumber: incident.number, title, incidentUrl: url, runbooks, ...shared }));
   }
   const channel = channelId ? await pageableChannel(organizationId, projectId, channelId) : null;
   if (!channel) return "failed";
@@ -149,6 +151,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
     body: detail ?? INCIDENT_EVENT_MESSAGE[event],
     fields: incidentUpdateFields({ incidentNumber: incident.number, ...shared }),
     occurredAt: shared.occurredAt,
+    runbooks,
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
   });
   return sent ? "sent" : "failed";
@@ -217,14 +220,15 @@ async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, 
 }
 
 /** Several incidents in one email: those that came while the first was new, or that opened together. */
-async function waitingEmail(open: OpenPage[], more?: boolean) {
+async function waitingEmail(scope: Pick<Delivery, "organizationId" | "projectId">, open: OpenPage[], more?: boolean) {
   const rows = [...new Map(open.map((row) => [row.incidentId, row])).values()];
   const listed = rows.slice(0, MAX_LISTED);
   const unstable = await pageNotes(listed.map((row) => row.incidentId));
+  const runbooks = await listRunbooks(scope, listed.map((row) => row.incidentId));
   const title = `${rows.length} ${more ? "more incidents need" : "incidents need"} someone now`;
   return {
     title, message: "Open each one to acknowledge it. Until then Supercheck keeps paging.", url: `${emailAppUrl()}/incidents`,
-    incidents: listed.map((row) => ({ url: buildIncidentUrl(row.incidentId), text: `#${row.number} [${row.severity.toUpperCase()}] ${safeText(row.title, 300) ?? ""}${unstable.has(row.incidentId) ? `. ${unstable.get(row.incidentId)}` : ""}` })),
+    incidents: listed.map((row) => ({ url: buildIncidentUrl(row.incidentId), runbooks: runbooks.get(row.incidentId), text: `#${row.number} [${row.severity.toUpperCase()}] ${safeText(row.title, 300) ?? ""}${unstable.has(row.incidentId) ? `. ${unstable.get(row.incidentId)}` : ""}` })),
     more: Math.max(rows.length - MAX_LISTED, 0),
   };
 }

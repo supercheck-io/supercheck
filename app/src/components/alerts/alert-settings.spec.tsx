@@ -67,6 +67,18 @@ describe("AlertSettings incidents block", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ autoResolveIncident: false }));
   });
 
+  it("takes a runbook link and says why an address is refused", () => {
+    const onChange = jest.fn();
+    render(<AlertSettings value={base} onChange={onChange} />);
+    const field = screen.getByLabelText("Runbook link");
+    fireEvent.change(field, { target: { value: "http://wiki.example.com" } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ runbookUrl: "http://wiki.example.com" }));
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/must be an https/)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "https://wiki.example.com" } });
+    expect(field).toHaveAttribute("aria-invalid", "false");
+  });
+
   it("shows a stored severity", () => {
     render(<AlertSettings value={{ ...base, incidentSeverity: "sev1" }} />);
     expect(screen.getByLabelText("Severity")).toHaveTextContent("SEV1");

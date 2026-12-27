@@ -1,10 +1,11 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useCheckAndWait } from "@/components/check-now";
-import { CircleCheck, Ellipsis, MessageSquare, RefreshCw, Sparkles, UserRound } from "@/components/icons";
+import { CircleCheck, Ellipsis, ExternalLink, MessageSquare, RefreshCw, Sparkles, UserRound } from "@/components/icons";
 import { PagingCard } from "@/components/paging-card";
 import { Picture } from "@/components/picture";
 import { PostStatusSheet } from "@/components/post-status-sheet";
@@ -88,6 +89,9 @@ export default function IncidentScreen() {
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
+          {data.runbooks?.filter((link) => /^https:/i.test(link.url)).map((link, _, links) => (
+            <Button key={link.url} label={links.length > 1 ? `Open runbook: ${link.name}` : "Open runbook"} icon={ExternalLink} onPress={() => void WebBrowser.openBrowserAsync(link.url).catch(() => toast.failed(new Error("Could not open the runbook")))} />
+          ))}
           {/* The key closes "Someone else" when the incident is handled, so it does not come back by itself after a reopen. */}
           <PagingCard key={open && !incident.acknowledgedAt ? "live" : "handled"} id={id} runId={incident.runId} open={open} needsSomeone={open && !incident.acknowledgedAt} userId={me.data?.user.id} canUpdate={can.updateIncidents} />
 

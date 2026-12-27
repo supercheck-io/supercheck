@@ -454,6 +454,7 @@ Listing `locations` is enough: `enabled`, `strategy` and `threshold` default to 
 | `--notify <provider-id>` | all | Notification provider to alert (see `supercheck notification list`). Repeat or comma-separate. On create it turns alerts on; on update it replaces the list |
 | `--incident` / `--no-incident` | all | Open, or do not open, an incident when the monitor alerts |
 | `--incident-severity <sev>` | all | `sev1`, `sev2`, `sev3` or `sev4` |
+| `--runbook-url <url>` | all | `https` link shown as **Open runbook**. `""` removes it |
 
 `monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--port` and `--protocol` (port checks), `--test-id` (synthetic tests: run another test), `--dry-run`, the flags above and the type options below. Only passed options change; options that do not fit the monitor are refused.
 

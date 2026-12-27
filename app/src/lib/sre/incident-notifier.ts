@@ -47,6 +47,8 @@ import { isUuid } from "@/lib/uuid";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { teamsRejection } from "@/lib/notification-providers/teams-delivery";
 import { db } from "@/utils/db";
+import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
+import { encodeForChatLink, runbookLabel, type RunbookLink } from "@/lib/runbook-url";
 
 const logger = createLogger({ module: "sre-incident-notifier" }) as {
   warn: (data: unknown, message?: string) => void;
@@ -193,6 +195,7 @@ export type Message = {
   fields: DetailField[];
   /** When the event happened (the trigger alert's time for `created`). */
   occurredAt: Date;
+  runbooks?: RunbookLink[];
   email: {
     title: string;
     statusLabel: string;
@@ -255,7 +258,12 @@ function clip(value: string, max: number) {
 
 function plainText(message: Message) {
   const facts = message.fields.map((field) => `${field.title}: ${field.value}`).join("\n");
-  return `${message.text}\n\n${facts}\n\n${message.url}`;
+  return `${message.text}\n\n${facts}\n\n${message.url}${runbookLines(message)}`;
+}
+
+function runbookLines(message: Message) {
+  const links = message.runbooks ?? [];
+  return links.map((link) => `\n${runbookLabel(link, links.length)}: ${link.url}`).join("");
 }
 
 /** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. Resolves how many addresses were accepted (skipped undeliverable ones are not) and which ones failed. */
@@ -304,6 +312,7 @@ async function sendEmailBatch(unique: string[], message: Message): Promise<{ fai
       actorName: message.email.actorName,
       assigneeName: message.email.assigneeName,
       occurredAt: message.occurredAt,
+      runbooks: message.runbooks,
     });
   } catch (error) {
     // Never drop the email because a template failed; send the plain version with the same facts.
@@ -321,7 +330,7 @@ async function sendEmailBatch(unique: string[], message: Message): Promise<{ fai
         assigneeName: message.email.assigneeName,
       }),
       text: plainText(message),
-      html: `<p><b>${escapeHtml(message.headline)}</b></p><p>${escapeHtml(message.text)}</p><table>${rows}</table><p><a href="${escapeHtml(message.url)}">Open incident #${message.incident.number}</a></p>`,
+      html: `<p><b>${escapeHtml(message.headline)}</b></p><p>${escapeHtml(message.text)}</p><table>${rows}</table><p><a href="${escapeHtml(message.url)}">Open incident #${message.incident.number}</a></p>${(message.runbooks ?? []).map((link) => `<p><a href="${escapeHtml(link.url)}">${escapeHtml(runbookLabel(link, message.runbooks!.length))}</a></p>`).join("")}`,
     };
   }
   const result = await EmailService.getInstance().sendEmailToMultiple({ recipients: unique, ...rendered });
@@ -343,6 +352,7 @@ export async function sendToProvider(
   const config = provider.config as Record<string, unknown>;
   const color = INCIDENT_EVENT_COLOR[message.event] ?? "#1f2937";
   const heading = `#${message.incident.number} ${message.email.title}`;
+  const runbooks = (message.runbooks ?? []).map((link, _, all) => ({ label: runbookLabel(link, all.length), url: link.url }));
   switch (provider.type) {
     case "email":
       // All addresses skipped as undeliverable: nothing went out, so not delivered.
@@ -360,6 +370,8 @@ export async function sendToProvider(
             footer: "Supercheck",
             ts: Math.floor(Date.now() / 1000),
           },
+          // On its own, so that link markup is on here and stays off for text people typed.
+          ...(runbooks.length ? [{ color, text: runbooks.map((link) => `<${escapeSlack(encodeForChatLink(link.url))}|${escapeSlack(link.label).replace(/\|/g, "/")}>`).join("\n"), mrkdwn_in: ["text"] }] : []),
         ],
       });
       return true;
@@ -380,7 +392,10 @@ export async function sendToProvider(
                 { type: "TextBlock", text: escapeMarkdown(message.body), wrap: true, spacing: "small" },
                 { type: "FactSet", facts: message.fields.map((field) => ({ title: escapeMarkdown(field.title), value: escapeMarkdown(field.value) })), spacing: "medium" },
               ],
-              actions: [{ type: "Action.OpenUrl", title: `Open incident #${message.incident.number}`, url: message.url }],
+              actions: [
+                { type: "Action.OpenUrl", title: `Open incident #${message.incident.number}`, url: message.url },
+                ...runbooks.map((link) => ({ type: "Action.OpenUrl", title: link.label, url: link.url })),
+              ],
             },
           },
         ],
@@ -395,7 +410,10 @@ export async function sendToProvider(
             url: message.url,
             description: clip(escapeDiscordDescription(message.body), 4096),
             color: parseInt(color.slice(1), 16),
-            fields: message.fields.map((field) => ({ name: clip(escapeMarkdown(field.title), 256), value: clip(escapeMarkdown(field.value), 1024), inline: true })),
+            fields: [
+              ...message.fields.map((field) => ({ name: clip(escapeMarkdown(field.title), 256), value: clip(escapeMarkdown(field.value), 1024), inline: true })),
+              ...runbooks.map((link) => ({ name: "Runbook", value: `[${clip(escapeMarkdown(link.label), 256)}](${encodeForChatLink(link.url)})`, inline: false })),
+            ],
             footer: { text: "Supercheck" },
             timestamp: new Date().toISOString(),
           },
@@ -404,15 +422,17 @@ export async function sendToProvider(
         allowed_mentions: { parse: [] },
       });
       return true;
-    case "telegram":
+    case "telegram": {
       // Plain text: no parse_mode, so incident titles cannot inject markup.
+      const links = `${message.url}${runbookLines(message)}`;
       await post(`https://api.telegram.org/bot${String(config.botToken).trim()}/sendMessage`, {
         chat_id: String(config.chatId).trim(),
-        // Clip the body, never the trailing link (Telegram's limit is 4096 characters).
-        text: `${clip(`${message.headline}\n${plainText({ ...message, url: "" }).trimEnd()}`, 4000)}\n\n${message.url}`,
+        // Clip the body, never the trailing links (Telegram's limit is 4096 characters).
+        text: `${clip(`${message.headline}\n${plainText({ ...message, url: "", runbooks: [] }).trimEnd()}`, 4000 - links.length)}\n\n${links}`,
         disable_web_page_preview: true,
       });
       return true;
+    }
     case "webhook":
       // Presets and body templates shape payloads for one specific receiver; the fixed incident
       // JSON would be wrong for them, so only plain webhooks receive incident messages.
@@ -420,7 +440,7 @@ export async function sendToProvider(
       if (isPagingWebhook("webhook", config)) return false;
       await post(
         String(config.url),
-        { event: `incident.${message.event}`, ...message.incident, title: message.title, text: message.text, url: message.url },
+        { event: `incident.${message.event}`, ...message.incident, title: message.title, text: message.text, url: message.url, ...(message.runbooks?.length ? { runbooks: message.runbooks } : {}) },
         normalizeWebhookHeaders(config.headers),
         fetchChannelWebhookEndpoint,
       );
@@ -658,6 +678,8 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
       reopenedAt: incident.reopenedAt?.toISOString() ?? null,
     }, input.pageId);
 
+    // Nothing left to fix once it is over.
+    const runbooks = ["resolved", "recovered"].includes(input.event) ? [] : await listIncidentRunbooks(input, incident.id);
     const url = buildIncidentUrl(incident.id);
     // A new incident is explained by the alert that opened it: what failed, when, and on which service.
     const created = input.event === "created";
@@ -741,6 +763,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         occurredAt,
       }),
       occurredAt,
+      runbooks,
       email: {
         title,
         statusLabel,

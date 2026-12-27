@@ -636,6 +636,19 @@ describe("Jobs route regressions", () => {
     });
   });
 
+  describe("runbook link", () => {
+    it("is refused unless it is https, before any write", async () => {
+      const response = await POST(new NextRequest("http://localhost/api/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "J", tests: [{ id: TEST_ID }], alertConfig: { enabled: false, notificationProviders: [], failureThreshold: 1, recoveryThreshold: 1, runbookUrl: "http://wiki.example.com" } }),
+      }));
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(await response.json())).toContain("Runbook link must be");
+      expect(mockDb.transaction).not.toHaveBeenCalled();
+    });
+  });
+
   describe("cron and threshold validation (c10, c16)", () => {
     const body = (extra: object) => JSON.stringify({ id: "00000000-0000-4000-8000-000000000005", name: "J", description: "d", cronSchedule: "0 * * * *", tests: [{ id: TEST_ID }], ...extra });
     const post = (extra: object) => POST(new NextRequest("http://localhost/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: body(extra) }));

@@ -770,6 +770,9 @@ export class MonitorAlertService {
           : undefined,
         ...metadata,
         ...(outageSeconds === undefined ? {} : { outageSeconds }),
+        // Nothing to fix on a recovery.
+        runbookUrl:
+          type === 'recovery' ? undefined : monitor.alertConfig.runbookUrl,
         // The check's own time, so the alert shows when the check ran, not when it was sent.
         ...(observedAt ? { observedAt: observedAt.toISOString() } : {}),
       },
@@ -957,6 +960,7 @@ export class MonitorAlertService {
         dashboardUrl,
         targetUrl: monitor.target,
         trigger: 'ssl_expiration_check',
+        runbookUrl: renewed ? undefined : monitor.alertConfig.runbookUrl,
         reason: reason,
         monitorType: monitor.type,
         checkFrequency: monitor.frequencyMinutes
@@ -1057,6 +1061,10 @@ export class MonitorAlertService {
         projectName,
         metadata: {
           ...(monitor.target ? { target: notifiedTarget(monitor) } : {}),
+          // A location that reports again is good news: nothing to fix.
+          runbookUrl: episodeKey.endsWith(':recovered')
+            ? undefined
+            : alertConfig.runbookUrl,
           type: monitor.type,
           monitorType: monitor.type,
           status: 'warning',

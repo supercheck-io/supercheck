@@ -435,7 +435,10 @@ export async function POST(req: NextRequest) {
     // A create with no alertConfig (API, CLI, config-as-code, onboarding) opens incidents like MCP and heartbeat creates;
     // sending alertConfig opts out of these defaults ({enabled:false} turns incidents off), except heartbeat and mcp_server,
     // which re-apply the incident default unless incidentEnabled:false.
-    const requestedAlertConfig = rawData.alertConfig && typeof rawData.alertConfig === "object" ? rawData.alertConfig : { incidentEnabled: true, incidentSeverity: "sev2", autoResolveIncident: true };
+    // A runbook link alone says nothing about alerts or incidents, so it keeps the defaults.
+    const incidentDefaults = { incidentEnabled: true, incidentSeverity: "sev2", autoResolveIncident: true };
+    const sentAlertConfig = rawData.alertConfig && typeof rawData.alertConfig === "object" ? rawData.alertConfig : {};
+    const requestedAlertConfig = Object.keys(sentAlertConfig).some((key) => key !== "runbookUrl") ? sentAlertConfig : { ...incidentDefaults, ...sentAlertConfig };
     {
       const normalized = normalizeMonitorAlertConfig(withMcpAlertDefaults(rawData.type, requestedAlertConfig), null, rawData.type);
       if (!normalized.ok) {

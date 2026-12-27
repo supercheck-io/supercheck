@@ -250,7 +250,7 @@ The whole section is optional. Anything you leave out uses the default. CLI 0.9.
 | `jobType` | `string` | Job runner type (`playwright`, `k6`) |
 | `cronSchedule` | `string` | Cron expression |
 | `tests` | `string[]` | Test file paths or IDs (1-50) |
-| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs; at least one when `enabled`), `alertOnFailure` (on by default), `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and timeout alerts). Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
+| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs; at least one when `enabled`), `alertOnFailure` (on by default), `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and timeout alerts). Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`, `runbookUrl` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
 
 Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value unchanged. Set `cronSchedule: ""` to remove the schedule, or `alertConfig: { enabled: false }` to turn alerts off.
 
@@ -267,7 +267,7 @@ Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value 
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
 | `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds` (at most 300), `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `port` and `protocol` (`tcp` or `udp`) for port checks, both required; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
-| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold` (1 to 100; default 1, or 2 for `mcp_server`; new monitors in the app start at 2, except `heartbeat`), `recoveryThreshold` (1 to 100; default 1), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
+| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold` (1 to 100; default 1, or 2 for `mcp_server`; new monitors in the app start at 2, except `heartbeat`), `recoveryThreshold` (1 to 100; default 1), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`, `runbookUrl` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor (max 10). Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 
 Jobs have no `tags` field; a config containing one fails validation.
@@ -338,6 +338,7 @@ The ping URL is a secret and never part of the config. `deploy` prints it once w
 | `incidentEnabled` | `boolean` | `true` | Open an incident when the check alerts |
 | `incidentSeverity` | `string` | auto | `sev1` to `sev4`. Omit to derive severity from the alert |
 | `autoResolveIncident` | `boolean` | `true` | Resolve the incident when the check recovers, if nobody acknowledged it |
+| `runbookUrl` | `string` | none | `https` address shown as [Open runbook](/docs/app/communicate/alerts#runbook-link). Omit to keep the stored link; `''` removes it |
 
 A monitor created without `alertConfig` gets `incidentEnabled: true`, `incidentSeverity: sev2` and `autoResolveIncident: true`, with alerts off and no channels. Incident notifications still follow the project's incident policy. Add `alertConfig` with `enabled: true` and `notificationProviders` to be notified.
 

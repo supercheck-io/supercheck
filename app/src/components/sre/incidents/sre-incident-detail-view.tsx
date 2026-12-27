@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, CircleCheck, FileText, LayoutDashboard, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, CircleCheck, ExternalLink, FileText, LayoutDashboard, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
 
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 import type { SreServiceListItem } from "@/actions/sre-services";
@@ -33,6 +33,7 @@ import { TableBadge } from "@/components/ui/table-badge";
 import { isNoEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { COLUMN_SCROLL, TAB_TRIGGER } from "@/components/sre/incidents/incident-ui";
+import { runbookLabel } from "@/lib/runbook-url";
 
 type IncidentTab = "overview" | "investigation" | "postmortem";
 /** The `?tab=` values the page accepts: the three tabs plus the legacy `evidence` and `brief` links. */
@@ -212,6 +213,14 @@ export function SreIncidentDetailView({
                 Resolve incident
               </Button>
             )}
+            {detail.runbooks?.map((link) => (
+              <Button key={link.url} asChild variant="outline" size="sm" className="max-w-full">
+                <a href={link.url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <span className="max-w-64 truncate">{runbookLabel(link, detail.runbooks!.length)}</span>
+                </a>
+              </Button>
+            ))}
             {/* Always offered: every project role may ask Copilot (read-only chat). */}
             <Button asChild variant="outline" size="sm">
               <Link href={`/copilot?incident=${incident.id}`}>

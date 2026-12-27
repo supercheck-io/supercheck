@@ -32,6 +32,7 @@ interface AlertParams {
   appUrl?: string;
   /** The monitor or run page: the email's main button. */
   resource?: { url: string; label: string };
+  runbookUrl?: string;
 }
 
 /** 1s, 59s, 1m 05s, 1h 02m. */
@@ -77,6 +78,9 @@ export class EmailTemplateService {
         resourceLabel: params.resource?.label,
         manageUrl: this.appLink(params.appUrl, '/notifications'),
         appUrl: params.appUrl,
+        runbooks: params.runbookUrl
+          ? [{ label: 'Open runbook', url: params.runbookUrl }]
+          : undefined,
       });
       return {
         subject: alertEmailSubject(params.title),
@@ -105,7 +109,7 @@ export class EmailTemplateService {
           `<tr><td style="padding:6px 12px;color:#6b7280"><b>${escapeHtml(f.title)}</b></td><td style="padding:6px 12px">${escapeHtml(f.value)}</td></tr>`,
       )
       .join('');
-    const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><div style="background:${PALETTE.neutral};color:#fff;padding:20px"><h2 style="margin:0">${escapeHtml(params.title)}</h2></div><div style="padding:20px"><p style="margin:0 0 12px;font-size:12px;font-weight:bold;color:#374151">${FALLBACK_LABEL[params.type] ?? 'Alert'}</p><p>${escapeHtml(params.message)}</p><table>${rows}</table>${params.resource ? `<p><a href="${escapeHtml(params.resource.url)}">${escapeHtml(params.resource.label)}</a></p>` : ''}<p style="color:#6b7280;font-size:12px">${escapeHtml(params.footer)}</p></div></body></html>`;
+    const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto"><div style="background:${PALETTE.neutral};color:#fff;padding:20px"><h2 style="margin:0">${escapeHtml(params.title)}</h2></div><div style="padding:20px"><p style="margin:0 0 12px;font-size:12px;font-weight:bold;color:#374151">${FALLBACK_LABEL[params.type] ?? 'Alert'}</p><p>${escapeHtml(params.message)}</p><table>${rows}</table>${params.runbookUrl ? `<p><a href="${escapeHtml(params.runbookUrl)}" rel="noopener noreferrer">Open runbook</a></p>` : ''}${params.resource ? `<p><a href="${escapeHtml(params.resource.url)}">${escapeHtml(params.resource.label)}</a></p>` : ''}<p style="color:#6b7280;font-size:12px">${escapeHtml(params.footer)}</p></div></body></html>`;
     const text = [
       params.title,
       '',
@@ -115,6 +119,7 @@ export class EmailTemplateService {
       ...(params.resource
         ? ['', `${params.resource.label}: ${params.resource.url}`]
         : []),
+      ...(params.runbookUrl ? ['', `Open runbook: ${params.runbookUrl}`] : []),
       '',
       params.footer,
     ].join('\n');
