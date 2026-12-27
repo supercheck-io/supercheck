@@ -1111,6 +1111,27 @@ describe("telling the project admins", () => {
     expect(quiet().filter((message) => message.tag === alarm!.tag)).toHaveLength(1);
   });
 
+  it("does not read everything an admin was ever sent to find the alarm that sounds", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    const old = await unanswered("Old");
+    await onCallTick();
+    await acknowledge(old);
+    await onCallTick();
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, user_id, method, status, severity, sent_at, created_at)
+      SELECT uuidv7(), r.organization_id, r.project_id, 'fallback', r.id, ${people.priya}, 'push', 'sent', 'sev2', now() - interval '3 days', now() - interval '3 days' FROM on_call_runs r, generate_series(1, 10000)`;
+    await client`ANALYZE`;
+    await unanswered("Search");
+    const statements: { query: string; params: unknown[] }[] = [];
+    mockDatabase = drizzle(client, { logger: { logQuery: (query, params) => statements.push({ query, params }) } });
+    try { await onCallTick(); } finally { mockDatabase = drizzle(client); }
+    const [looked] = statements.filter(({ query }) => query.includes("AS alarm") && query.includes("LIMIT 1") && query.includes("'fallback'"));
+    const [{ limit }] = await client`SELECT current_setting('jit_above_cost')::float AS limit` as unknown as [{ limit: number }];
+    // The person's lock is held meanwhile, see the test about alerts nobody has to answer.
+    const [plan] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${looked!.query}`, looked!.params as never[]);
+    expect(plan!["QUERY PLAN"][0].Plan["Total Cost"]).toBeLessThan(limit / 10);
+  });
+
   it("stays when an ordinary page to the same admin is handled", async () => {
     await addPhone(people.priya);
     await policy([user(people.you)]);

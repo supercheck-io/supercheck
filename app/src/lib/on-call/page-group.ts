@@ -166,7 +166,7 @@ export async function claimQuestions(tx: Tx, seed: Delivery): Promise<Batch | un
 
 /** The first message of the group that message `d` is in. */
 const firstOf = (d: SQL) => sql`coalesce((SELECT t.joined_id FROM on_call_deliveries t WHERE t.id = ${d}.joined_id), ${d}.joined_id, ${d}.id)`;
-/** A message to the admins that sounded in the last two minutes and still needs an answer: another one may be quiet for it. */
+/** A message to the admins that sounded in the last two minutes and still needs an answer: another one may be quiet for it. A phone that was sent one has `ring_at` until it was told of the answer: looking for that, also below, reads what is shown now and not all that was ever sent. */
 const adminSounded = sql`(d.status = 'sent' AND d.sent_at > now() - ${WINDOW} AND d.severity IS NOT NULL AND ${runStillNeeded(sql`d.run_id`)}
   AND (d.joined_id IS NULL OR d.severity < (SELECT t.severity FROM on_call_deliveries t WHERE t.id = d.joined_id)))`;
 const adminMessagesOf = (page: Person) => sql`d.organization_id = ${page.organizationId}::uuid AND d.project_id = ${page.projectId}::uuid AND d.user_id = ${page.userId}::uuid AND d.method = ${page.method} AND d.kind = 'fallback'`;
@@ -188,9 +188,9 @@ export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch 
     // Another app is sending the first one now: that may be the alarm. A later attempt is not waited for.
     const [flying] = await tx.execute(sql`SELECT 1 FROM on_call_deliveries d WHERE ${adminMessagesOf(seed)} AND d.status = 'pending' AND d.attempts = 1 AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS})`);
     if (flying) return;
-    [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, f.id AS first, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
-      FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN on_call_deliveries f ON f.id = ${firstOf(sql`d`)}
-      WHERE ${adminMessagesOf(seed)} AND ${adminSounded} AND d.run_id <> ALL(${uuids(rows.map((row) => row.runId))}) ORDER BY d.sent_at DESC, d.severity LIMIT 1`);
+    [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, ${firstOf(sql`d`)} AS first, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
+      FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
+      WHERE ${adminMessagesOf(seed)} AND d.ring_at IS NOT NULL AND ${adminSounded} AND d.run_id <> ALL(${uuids(rows.map((row) => row.runId))}) ORDER BY d.sent_at DESC, d.severity LIMIT 1`);
   }
   const joined = last !== undefined && rows[0]!.severity >= last.severity;
   if (joined && last!.alarm) {
@@ -208,7 +208,7 @@ export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch 
 export const openAdminMessages = (page: Person, first: string | undefined, claimed: Delivery[]): Promise<OpenPage[]> => db.execute<OpenPage>(sql`
   SELECT d.id, d.run_id AS "runId", i.id AS "incidentId", i.incident_number AS number, i.title, i.severity, p.name AS "projectName", false AS rings, false AS alarm, CASE WHEN ${adminSounded} THEN greatest(d.severity, i.severity) END AS "soundedAs"
   FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN projects p ON p.id = d.project_id
-  WHERE ${adminMessagesOf(page)} AND ${runStillNeeded(sql`d.run_id`)} AND (d.id IN (SELECT ${deliveries.id} FROM ${deliveries} WHERE ${or(...claimed.map((row) => ownClaim(row))) ?? sql`false`})
+  WHERE ${adminMessagesOf(page)} AND ${runStillNeeded(sql`d.run_id`)} AND (d.status = 'pending' OR d.ring_at IS NOT NULL) AND (d.id IN (SELECT ${deliveries.id} FROM ${deliveries} WHERE ${or(...claimed.map((row) => ownClaim(row))) ?? sql`false`})
     OR (d.status = 'sent' AND ${firstOf(sql`d`)} = ${first ?? null}::uuid))
   ORDER BY i.severity, i.incident_number`);
 
