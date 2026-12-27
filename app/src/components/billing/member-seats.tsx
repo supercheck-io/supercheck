@@ -28,9 +28,7 @@ export const PENDING_REFRESH_MS = 10_000;
 export const dollars = (cents: number) =>
   `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
-/** The monthly change of moving from `limit` to `next` seats, as shown before buying.
- * shortcut: assumes every Pro subscription includes `included` members; store the number per subscription before
- * changing it while someone is subscribed. */
+/** The monthly change of moving from `limit` to `next` seats, as shown before buying. */
 export function seatChangePreview(seats: Required<Pick<TeamMemberSeats, "limit" | "included" | "extraMemberPriceCents">>, next: number) {
   const extra = (total: number) => Math.max(0, total - seats.included);
   const deltaSeats = extra(next) - extra(seats.limit);
