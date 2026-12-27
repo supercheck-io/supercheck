@@ -595,6 +595,27 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText("Storefront is working")).toBeNull();
   });
 
+  it("does not let an amber sentence say all works above a page Home does not know yet", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ line: LINES.job_failed }),
+      "/api/mobile/on-call": { waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByText(/Everything/)).toBeNull();
+  });
+
+  it("keeps a sentence that already knows of the page's incident", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ line: LINES.checks_stopped, incidents: { open: [row], resolved: [] } }),
+      "/api/mobile/on-call": { waiting: [{ id: row.id, number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }], schedules: [] },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("No fresh results")).toBeTruthy();
+    expect(screen.queryByText("Updating")).toBeNull();
+  });
+
   it.each([[true, 1], [false, 0]])("suggests telling customers it is fixed only when the server says it works (%s)", async (works, count) => {
     serve(ALL, { "/api/mobile/home": home({ works, line: works ? LINES.open_update : LINES.unchecked, statusPages: [{ id: "page", name: "Shop status", incident: { id: "p", name: "Checkout outage", status: "investigating" } }] }) });
     await show(<HomeScreen />);

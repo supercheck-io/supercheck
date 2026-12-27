@@ -49,7 +49,10 @@ export default function HomeScreen() {
   const late = data && (!online || home.isError) ? notLiveLine(data.at) : data && age > NOT_LIVE_AFTER_MS ? updatingLine(data.at) : null;
   // On-call is read on its own: a page it knows of first must not sit above a green sentence.
   const waitsHere = Boolean(onCall?.waiting.some((incident) => incident.project.id === project?.id));
-  const behind = data && onCall?.waiting.length && data.line?.tone === "success" && (data.line.key !== "clear:elsewhere" || waitsHere) ? updatingLine(data.at) : null;
+  const unseen = onCall?.waiting.length && data?.line?.tone === "success" && (data.line.key !== "clear:elsewhere" || waitsHere);
+  // A page here and no open incident: the answer is older than the page, also when its sentence is not green.
+  const older = waitsHere && data?.incidents?.open.length === 0 && data.line?.tone !== "failure";
+  const behind = data?.line && (unseen || older) ? updatingLine(data.at) : null;
   // An older server sends no sentence, and the phone has no rule of its own to make one.
   const line = late ?? behind ?? (unknown && data?.line?.tone === "success" ? noOnCallLine : data?.line);
   // The server's clock moved on by the age of its answer, so a wrong clock on this phone does no harm.
