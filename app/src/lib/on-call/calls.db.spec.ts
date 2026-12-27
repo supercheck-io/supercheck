@@ -243,6 +243,83 @@ describe("calling someone who does not answer", () => {
     expect(mockMail).toHaveBeenCalled();
   });
 
+  describe("when the page itself could not be sent", () => {
+    const refuseAll = () => {
+      mockMail.mockRejectedValue(new Error("mail server away"));
+      mockPush.mockRejectedValue(new Error("push service away"));
+    };
+    /** Every message to this person ended failed. */
+    const giveUp = async (userId = people.you) => {
+      for (let i = 0; i < 8; i += 1) {
+        await client`UPDATE on_call_deliveries SET retry_at = now() WHERE status = 'pending' AND method <> 'call'`;
+        await onCallTick();
+      }
+      expect(await client`SELECT DISTINCT status FROM on_call_deliveries WHERE user_id = ${userId} AND method <> 'call'`).toEqual([{ status: "failed" }]);
+    };
+
+    it("calls once, two minutes after the page was created, about every incident nobody could tell them about", async () => {
+      await phone("you");
+      await addPhone(people.you);
+      await policy([step(people.you)]);
+      refuseAll();
+      for (const title of ["Checkout is down", "Login is slow"]) await incident({ title });
+      await onCallTick();
+      await giveUp();
+      await tickAfter(110);
+      expect(dialled).toHaveLength(0);
+      await tickAfter(15);
+      expect(dialled.map((call) => call.to)).toEqual([NUMBER.you]);
+      expect(dialled[0]!.twiml).toContain("2 incidents need you now.");
+      await ended(dialled[0]!, "no-answer");
+      for (let i = 0; i < 4; i += 1) await tickAfter(125);
+      expect(dialled).toHaveLength(1);
+    });
+
+    it("calls someone who has no app, and the next person too when nobody can be told", async () => {
+      await phone("you");
+      await phone("sam");
+      await policy([step(people.you), step(people.sam)]);
+      refuseAll();
+      await incident();
+      await onCallTick();
+      await giveUp();
+      await giveUp(people.sam);
+      await tickAfter(125);
+      await tickAfter(125);
+      expect(dialled.map((call) => call.to).sort()).toEqual([NUMBER.you, NUMBER.sam].sort());
+    });
+
+    it("waits while a message may still arrive, and then for an answer to it", async () => {
+      await phone("you");
+      await policy([step(people.you)]);
+      mockMail.mockRejectedValue(new Error("mail server away"));
+      await incident();
+      await onCallTick();
+      await client`UPDATE on_call_deliveries SET created_at = created_at - interval '5 minutes'`;
+      await onCallTick();
+      expect(dialled).toHaveLength(0);
+      mockMail.mockResolvedValue({ success: true });
+      await tickAfter(60);
+      await tickAfter(110);
+      expect(dialled).toHaveLength(0);
+      await tickAfter(15);
+      expect(dialled).toHaveLength(1);
+    });
+
+    it.each(["acknowledged", "passed on"])("calls nobody who %s it", async (how) => {
+      await phone("you");
+      await policy([step(people.you)]);
+      refuseAll();
+      const id = await incident();
+      await onCallTick();
+      await giveUp();
+      if (how === "acknowledged") await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.you} WHERE id = ${id}`;
+      else await client`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, actor_user_id, created_at) VALUES (${randomUUID()}, ${id}, 'notification', ${JSON.stringify({ kind: "on_call", state: "passed", assigneeUserId: people.sam })}::text::jsonb, 'user', ${people.you}, now())`;
+      await tickAfter(125);
+      expect(dialled).toHaveLength(0);
+    });
+  });
+
   it("keeps the setting a run started with", async () => {
     await phone("you");
     const id = await policy([step(people.you)]);

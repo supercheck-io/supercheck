@@ -1,7 +1,7 @@
 /**
  * Phones people who do not answer a page, where the policy asks for it. A call comes on top of the app alert and the email
- * and never changes when those go out or when the next step starts. It is queued two minutes after a page that sounded:
- * one that went out quietly with another does not call. A call covers every page of its group that sounded before it; one that
+ * and never changes when those go out or when the next step starts. It is queued two minutes after a page that sounded, or
+ * was written when no message about it could be sent: one that went out quietly with another does not call. A call covers every page of its group that sounded before it; one that
  * sounds later, for a worse incident or in a later step, calls again. One that is held, for maintenance for example, is left out
  * of the call and holds up nobody else's; it calls once the hold ends, if its page is still news.
  */
@@ -43,19 +43,25 @@ const callNeeded = (runId: SQL, userId: SQL, since: SQL) => sql`(${runStillNeede
   AND EXISTS (SELECT 1 FROM on_call_runs cr JOIN sre_incidents ci ON ci.id = cr.incident_id WHERE cr.id = ${runId} AND cr.call_unanswered AND ci.severity IN ('sev1', 'sev2'))
   AND NOT ${passedOn(runId, userId, since)})`;
 
+/** Since when page `p` waits for an answer. One that failed was never sent. */
+const waitsSince = (p: SQL) => sql`coalesce(${p}.sent_at, ${p}.created_at)`;
+/** Page `p` went out, or every message of its step to this person failed. While one may still arrive, nobody is called. */
+const outOrFailed = (p: SQL) => sql`(${p}.status = 'sent' OR (${p}.status = 'failed' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries m
+  WHERE m.run_id = ${p}.run_id AND m.position = ${p}.position AND m.user_id = ${p}.user_id AND m.kind = 'page' AND m.method <> 'call' AND m.status IN ('pending', 'sent'))))`;
+
 /** FROM and WHERE of every page that has waited long enough and was not answered. */
 const unanswered = () => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
     LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
   WHERE d.created_at > now() - make_interval(days => ${MAX_AGE_DAYS}) AND r.call_unanswered AND d.kind = 'page' AND d.user_id IS NOT NULL AND d.position IS NOT NULL
     -- Paging began again: only the pages since then are waiting for an answer.
     AND d.position >= r.first_position
-    AND d.status = 'sent' AND d.sent_at BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.joined_id IS NULL OR d.severity < t.severity)
+    AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < t.severity)
     -- The phone says whether a page sounded. The email does for people without the app.
-    AND (d.method = 'push' OR (d.method = 'email' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = d.run_id AND p.position = d.position AND p.user_id = d.user_id AND p.method = 'push' AND p.status = 'sent')))
+    AND (d.method = 'push' OR (d.method = 'email' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = d.run_id AND p.position = d.position AND p.user_id = d.user_id AND p.method = 'push' AND p.status = d.status)))
     AND ${callNeeded(sql`d.run_id`, sql`d.user_id`, sql`d.created_at`)}
     -- Called since for this group, or told in the log why not. A call that left this incident out does not count.
     AND NOT EXISTS (SELECT 1 FROM on_call_deliveries c JOIN on_call_deliveries g ON g.id = c.joined_id
-      WHERE c.method = 'call' AND c.user_id = d.user_id AND (c.status = 'pending' OR coalesce(c.sent_at, c.created_at) >= d.sent_at) AND g.run_id = coalesce(o.run_id, d.run_id) AND (c.status <> 'cancelled' OR c.call_result IS NOT NULL)
+      WHERE c.method = 'call' AND c.user_id = d.user_id AND (c.status = 'pending' OR coalesce(c.sent_at, c.created_at) >= ${waitsSince(sql`d`)}) AND g.run_id = coalesce(o.run_id, d.run_id) AND (c.status <> 'cancelled' OR c.call_result IS NOT NULL)
         AND NOT (c.status = 'sent' AND EXISTS (SELECT 1 FROM on_call_calls k WHERE k.delivery_id = c.id AND NOT k.refused AND NOT k.incidents @> jsonb_build_array(jsonb_build_object('runId', d.run_id)))))`;
 
 /** Writes the calls that are due now, one for each person and group of incidents. */
@@ -71,7 +77,7 @@ async function queueCalls() {
       SELECT uuidv7(), q.organization_id, q.project_id, 'page', q.run_id, q.position, q.schedule_id, q.user_id, 'call', q.first FROM (
         SELECT DISTINCT ON (d.user_id, coalesce(o.run_id, d.run_id)) d.organization_id, d.project_id, d.run_id, d.position, d.schedule_id, d.user_id, coalesce(o.id, d.id) AS first
         ${unanswered()} AND i.id <> ALL(${`{${held.join(",")}}`}::uuid[])
-        ORDER BY d.user_id, coalesce(o.run_id, d.run_id), i.severity, d.sent_at, d.id) q
+        ORDER BY d.user_id, coalesce(o.run_id, d.run_id), i.severity, ${waitsSince(sql`d`)}, d.id) q
       LIMIT ${MAX_PER_TICK}`);
   });
 }
@@ -116,7 +122,7 @@ async function dial(call: Delivery): Promise<Outcome> {
     incidents: incidents.map(({ incidentId, runId }) => ({ incidentId, runId })),
     // They were paged at least two minutes before this call was written.
     stillNeeded: call.runId ? sql`(${callNeeded(sql`${call.runId}::uuid`, sql`${person.id}::uuid`, sql`(${call.createdAt.toISOString()}::timestamptz - ${WAIT})`)} AND EXISTS (SELECT 1 FROM on_call_deliveries WHERE ${ownClaim(call)})
-      AND EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = ${call.runId}::uuid AND p.position = ${call.position} AND p.user_id = ${person.id}::uuid AND p.kind = 'page' AND p.method <> 'call' AND p.status = 'sent' AND p.sent_at > now() - ${NEWS}))` : undefined,
+      AND EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = ${call.runId}::uuid AND p.position = ${call.position} AND p.user_id = ${person.id}::uuid AND p.kind = 'page' AND p.method <> 'call' AND ${outOrFailed(sql`p`)} AND ${waitsSince(sql`p`)} > now() - ${NEWS}))` : undefined,
     twiml: (url) => (incidents.length ? pageCall(incidents, url) : testCall()),
   });
   if ("callId" in placed) {

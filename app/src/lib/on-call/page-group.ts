@@ -298,7 +298,7 @@ export async function otherIncidents(person: Omit<Person, "method">, runId: stri
   const rows = await db.execute<OtherIncident>(sql`WITH ${grouped(person)}
     SELECT i.id, run.id AS "runId", i.incident_number AS number, i.title FROM on_call_runs run JOIN sre_incidents i ON i.id = run.incident_id
     WHERE run.id <> ${runId}::uuid AND ${runStillNeeded(sql`run.id`)} AND NOT ${passedOnNow(sql`run.id`, sql`${person.userId}::uuid`)} AND run.id IN (SELECT o.run_id FROM mine o JOIN mine g ON g.root = o.root AND g.method = o.method
-      WHERE g.run_id = ${runId}::uuid AND o.status IN ('pending', 'sent') AND (o.ring_at IS NULL OR o.ring_at < 'infinity'))
+      WHERE g.run_id = ${runId}::uuid AND o.status IN ('pending', 'sent', 'failed') AND (o.ring_at IS NULL OR o.ring_at < 'infinity'))
     ORDER BY i.severity, i.incident_number LIMIT 49`);
   return [...rows];
 }
