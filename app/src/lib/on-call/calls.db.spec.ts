@@ -461,6 +461,23 @@ describe("calling someone who does not answer", () => {
     expect(dialled.map((call) => call.to)).toEqual([NUMBER.sam]);
   });
 
+  it("tells the admins after long maintenance when nobody else is left to page, without a call for the old page", async () => {
+    await phone("you");
+    await policy([step(people.you)]);
+    const id = await incident();
+    await onCallTick();
+    const over = await maintain(id);
+    for (let i = 0; i < 4; i += 1) await tickAfter(1200);
+    expect(mockMail).toHaveBeenCalledTimes(1);
+    await over();
+    await tickAfter(61);
+    await onCallTick();
+    expect(dialled).toHaveLength(0);
+    const told = await client`SELECT user_id, status FROM on_call_deliveries WHERE kind = 'fallback'`;
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.every((row) => row.user_id && row.status === "sent")).toBe(true);
+  });
+
   it("does not make a call that was left waiting for hours", async () => {
     await phone("you");
     await policy([step(people.you, 1000)]);
@@ -486,6 +503,8 @@ describe("calling someone who does not answer", () => {
     await tickAfter(125);
     expect(dialled.map((call) => call.to)).toEqual([NUMBER.you]);
     expect(dialled[0]!.twiml).toContain("2 incidents need you now");
+    expect(dialled[0]!.twiml).toContain("Press 1 to acknowledge all 2, or open the app.");
+    expect(await press(dialled[0]!, "2")).toContain("Press 1 to acknowledge all 2,");
     const paging = await incidentPaging(actor(people.you), ids[1]!);
     expect(paging.ok && paging.paging!.others!.map((other) => other.id)).toEqual([ids[2]]);
     expect((await passTo(actor(people.you), ids[2]!, people.sam)).ok).toBe(true);
@@ -505,9 +524,9 @@ describe("calling someone who does not answer", () => {
 
   it("calls again after a crash, unless the provider has reported the first call", async () => {
     const { call } = await called();
-    // The app died after dialling: the claim is still there and runs out.
+    // The app died after dialling: the claim is still there and runs out. The first call may still be going on for a while.
     await client`UPDATE on_call_deliveries SET status = 'pending', call_id = NULL, sent_at = NULL, retry_at = now() WHERE method = 'call'`;
-    await tickAfter(151);
+    await tickAfter(301);
     expect(dialled).toHaveLength(2);
     await client`UPDATE on_call_deliveries SET status = 'pending', call_id = NULL, sent_at = NULL, retry_at = now() WHERE method = 'call'`;
     await ended(call, "no-answer");

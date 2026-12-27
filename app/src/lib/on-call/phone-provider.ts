@@ -5,8 +5,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const START_TIMEOUT_MS = 15_000;
 /** Voicemail often picks up after about 25 seconds, and ringing longer than this wakes nobody. */
 const RING_SECONDS = 30;
-/** The text twice, the prompt and a few wrong keys fit well inside. */
-const MAX_CALL_SECONDS = 90;
+const MAX_CALL_SECONDS = 180;
 export const LONGEST_CALL_SECONDS = RING_SECONDS + MAX_CALL_SECONDS;
 /** The request never left, so no phone rings. After anything else one might. */
 const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"]);

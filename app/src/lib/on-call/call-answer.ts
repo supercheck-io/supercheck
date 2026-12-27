@@ -53,7 +53,7 @@ export async function handleCallback(token: string, params: URLSearchParams): Pr
 async function pressed(call: Call, key: string, token: string, callId: string | null): Promise<string> {
   const { userId, projectId, organizationId } = call;
   if (!call.fresh || !call.incidents.length || !userId || !projectId || !call.deliveryId) return nothing();
-  if (key !== "1") return askAgain(callbackUrl(token));
+  if (key !== "1") return askAgain(callbackUrl(token), call.incidents.length);
   // They may have lost access since the call began.
   if (!(await pageablePerson(organizationId, projectId, userId))) return sayAndEnd("You can no longer acknowledge this.");
   let mine = 0;

@@ -14,7 +14,7 @@ const xml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charC
 const say = (text: string) => `<Say>${xml(text)}</Say>`;
 const twice = (text: string) => `${say(text)}<Pause length="1"/>${say(text)}`;
 const response = (content: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${content}</Response>`;
-const PROMPT = "Press 1 to acknowledge, or open the app.";
+const prompt = (incidents: number) => say(`Press 1 to acknowledge${incidents > 1 ? ` all ${incidents}` : ""}, or open the app.`);
 /** One key. No key at all ends the call. */
 const waitForKey = (callbackUrl: string, content: string) => response(`<Gather input="dtmf" numDigits="1" timeout="10" method="POST" action="${xml(callbackUrl)}">${content}</Gather>`);
 
@@ -29,10 +29,10 @@ export function pageCall(incidents: SpokenIncident[], callbackUrl: string): stri
   const text = incidents.length > 1
     ? `Supercheck alert: ${incidents.length} incidents need you now. The most severe is ${title}, s${about}`
     : `Supercheck alert: ${title}. S${about}`;
-  return waitForKey(callbackUrl, `${twice(text)}${say(PROMPT)}`);
+  return waitForKey(callbackUrl, `${twice(text)}${prompt(incidents.length)}`);
 }
 
-export const askAgain = (callbackUrl: string) => waitForKey(callbackUrl, say(PROMPT));
+export const askAgain = (callbackUrl: string, incidents: number) => waitForKey(callbackUrl, prompt(incidents));
 export const sayAndEnd = (text: string) => response(say(text));
 export const testCall = () => response(twice("This is a test call from Supercheck. We call you like this when you are on call and do not answer a page. There is nothing to do."));
 export const codeCall = (code: string) => response(`${twice(`Your Supercheck code is ${[...code].join(", ")}.`)}${say("If you did not ask for it, hang up.")}`);
