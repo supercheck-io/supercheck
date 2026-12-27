@@ -24,6 +24,7 @@ const MAX_STEPS = 5;
 type StepRow = { key: number; target: string; wait: string };
 
 const REPEATS = ["Do not repeat", "Repeat all steps once", "Repeat all steps 2 times", "Repeat all steps 3 times", "Repeat all steps 4 times", "Repeat all steps 5 times"];
+const ASK_AGAIN = [["off", "Off"], ["30", "30 minutes"], ["60", "1 hour"], ["120", "2 hours"], ["240", "4 hours"]] as const;
 const validWait = (wait: string) => /^\d+$/.test(wait) && Number(wait) >= 1 && Number(wait) <= 1440;
 
 /**
@@ -42,6 +43,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const [name, setName] = useState(policy?.name ?? "");
   const [steps, setSteps] = useState<StepRow[]>(() => policy?.steps.map((step, key) => ({ key, target: `${step.targetType}:${step.targetId}`, wait: String(step.waitMinutes) })) ?? [{ key: 0, target: "", wait: "5" }]);
   const [repeatCount, setRepeatCount] = useState(String(policy?.repeatCount ?? 1));
+  const [askAgain, setAskAgain] = useState(String(policy ? policy.askAgainMinutes ?? "off" : 60));
   const [wholeProject, setWholeProject] = useState(policy?.wholeProject ?? policies.every((other) => !other.wholeProject));
   const [serviceIds, setServiceIds] = useState<string[]>(policy?.services.map((service) => service.id) ?? []);
   const update = (index: number, change: Partial<StepRow>) => setSteps((list) => list.map((step, i) => (i === index ? { ...step, ...change } : step)));
@@ -69,9 +71,9 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const values = {
     name: name.trim(),
     steps: steps.map(({ target, wait }) => ({ targetType: target.split(":")[0], targetId: target.split(":")[1], waitMinutes: Number(wait) })),
-    repeatCount: Number(repeatCount), wholeProject, serviceIds,
+    repeatCount: Number(repeatCount), askAgainMinutes: askAgain === "off" ? null : Number(askAgain), wholeProject, serviceIds,
   };
-  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })), repeatCount: policy.repeatCount, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
+  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })), repeatCount: policy.repeatCount, askAgainMinutes: policy.askAgainMinutes, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
   const changed = JSON.stringify(values) !== JSON.stringify(saved);
   const [initial] = useState(() => JSON.stringify(values));
   const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This policy", onClose);
@@ -150,6 +152,15 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
               </ol>
               <Button type="button" variant="outline" size="sm" disabled={steps.length >= MAX_STEPS} onClick={() => { const key = nextKey.current++; setSteps((list) => [...list, { key, target: "", wait: "5" }]); }}><Plus className="h-4 w-4" />Step</Button>
               {steps.length >= MAX_STEPS && <span className="ml-2 text-xs text-muted-foreground">A policy has at most {MAX_STEPS} steps.</span>}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="ep-ask">Ask again if it&apos;s still open</Label>
+              <Select value={askAgain} onValueChange={setAskAgain}>
+                <SelectTrigger id="ep-ask" aria-describedby="ep-ask-help" className="w-52"><SelectValue /></SelectTrigger>
+                <SelectContent>{ASK_AGAIN.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+              </Select>
+              <p id="ep-ask-help" className="text-xs text-muted-foreground">{askAgain === "off" ? "Once someone acknowledges an incident, nobody is paged for it again." : "Whoever acknowledged is asked if they are still working on it. Without an answer, paging starts again from step 1."}</p>
             </div>
 
             <div className="space-y-2">

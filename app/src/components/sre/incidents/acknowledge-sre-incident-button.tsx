@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BellRing, Loader2 } from "lucide-react";
+import { BellRing, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { acknowledgeSreIncident } from "@/actions/sre-incident-lifecycle";
@@ -51,12 +51,13 @@ function useAcknowledge() {
   return { acknowledge, pending };
 }
 
-export function AcknowledgeSreIncidentButton({ incident }: { incident: Incident }) {
+/** `stillOnIt`: it is acknowledged already, and this answers "Still working on this?". */
+export function AcknowledgeSreIncidentButton({ incident, stillOnIt = false }: { incident: Incident; stillOnIt?: boolean }) {
   const { acknowledge, pending } = useAcknowledge();
   return (
     <Button size="sm" onClick={() => void acknowledge([incident])} disabled={pending}>
-      {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
-      Acknowledge
+      {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : stillOnIt ? <Check className="h-4 w-4" /> : <BellRing className="h-4 w-4" />}
+      {stillOnIt ? "Still on it" : "Acknowledge"}
     </Button>
   );
 }

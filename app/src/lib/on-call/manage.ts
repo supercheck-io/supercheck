@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import {
   escalationPolicies, notificationPolicies, notificationProviders, onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules,
-  member, organization, projectMembers, projects, sreIncidents, sreServices, user, type EscalationStep,
+  member, organization, projectMembers, projects, sreIncidents, sreServices, user, type AskAgainMinutes, type EscalationStep,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
@@ -29,6 +29,7 @@ import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson 
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { watchShifts } from "./shift-changes";
+import { isQuestion, questionOpen } from "./still-needed";
 
 export type { OnCallActor };
 
@@ -77,11 +78,13 @@ const policyFields = {
   name,
   steps: z.array(step).min(1, "Add at least one step").max(5, "A policy has at most 5 steps"),
   repeatCount: z.number().int().min(0).max(5),
+  /** Null: never. */
+  askAgainMinutes: z.literal([30, 60, 120, 240], "Choose 30, 60, 120 or 240 minutes, or null").nullable(),
   /** Use it for every incident of the project that has no policy of its own through its service. */
   wholeProject: z.boolean(),
   serviceIds: z.array(uuid).max(500).refine(unique, "List each service once"),
 };
-export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
+export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), askAgainMinutes: policyFields.askAgainMinutes.default(60), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
 export const policyUpdateSchema = z.strictObject(policyFields).partial();
 const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
 /** Null goes back to the organization's default. */
@@ -118,7 +121,7 @@ export type ScheduleView = {
 /** `person` is null while nobody is on call. */
 export type CalendarShiftView = { person: Person | null; startsAt: Date; endsAt: Date; coverId: string | null; coveringFor: Person[] };
 export type PolicyView = {
-  id: string; name: string; repeatCount: number; wholeProject: boolean;
+  id: string; name: string; repeatCount: number; askAgainMinutes: AskAgainMinutes | null; wholeProject: boolean;
   steps: Array<EscalationStep & { targetName: string | null }>;
   services: Array<{ id: string; name: string }>;
 };
@@ -425,7 +428,7 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   ]);
   const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
   return rows.map((row) => ({
-    id: row.id, name: row.name, repeatCount: row.repeatCount, wholeProject: project[0]?.policyId === row.id,
+    id: row.id, name: row.name, repeatCount: row.repeatCount, askAgainMinutes: row.askAgainMinutes, wholeProject: project[0]?.policyId === row.id,
     steps: row.steps.map((s) => ({ ...s, targetName: targets.get(s.targetId) ?? null })),
     services: services.filter((service) => service.policyId === row.id).map(({ id, name }) => ({ id, name })),
   }));
@@ -652,16 +655,17 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, userId: onCallDeliveries.userId, reopened: sql<boolean>`${onCallRuns.openedAt} > ${sreIncidents.createdAt}`,
+    runId: onCallDeliveries.runId, again: sql<boolean>`coalesce(${onCallDeliveries.createdAt} >= ${onCallRuns.restartedAt}, false)`,
   }).from(onCallDeliveries)
     .leftJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).leftJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .leftJoin(user, eq(user.id, onCallDeliveries.userId)).leftJoin(notificationProviders, eq(notificationProviders.id, onCallDeliveries.channelId))
     .where(where).orderBy(desc(onCallDeliveries.createdAt), desc(onCallDeliveries.id)).limit(limit);
   return rows.map((row) => ({
-    id: row.id, kind: row.kind, method: row.method, status: row.status, at: row.at, sentAt: row.sentAt,
+    id: row.id, kind: isQuestion(row) ? "question" : row.kind, method: row.method, status: row.status, at: row.at, sentAt: row.sentAt,
     ...(row.joinedIncidentNumber && row.status === "sent" ? { joinedIncidentNumber: row.joinedIncidentNumber } : {}),
     ...(row.kind === "page" && row.position === null && !row.userId && row.status === "cancelled"
       ? { method: null, ...(showReason ? { reason: HOLD_EXPIRED_REASON } : {}) } : {}),
-    ...(isUpdate(row) ? { quiet: true as const, note: "Failing again, told without an alarm" } : row.reopened ? { note: "Failing again" } : {}),
+    ...(isUpdate(row) ? { quiet: true as const, note: "Failing again, told without an alarm" } : row.again && row.kind === "page" ? { note: "Paging again: it was acknowledged, but nobody answered" } : row.reopened ? { note: "Failing again" } : {}),
     step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
     channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
@@ -685,8 +689,9 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
     pages(and(eq(onCallDeliveries.projectId, actor.project.id), organizationPages), rows),
     pages(and(sharedNotice, organizationPages), rows),
     // Whatever way the run ended: an answer after the last step counts too. Only the current opening, since acknowledged_at is its own.
+    // The first answer counts: one that comes after "Still working on this?" had no reply says nothing about the page.
     db.execute<{ n: number; median: number | null }>(sql`
-      SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM i.acknowledged_at - r.opened_at) / 60)::float AS median
+      SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM least(i.acknowledged_at, (SELECT min(t.created_at) FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.created_at >= r.opened_at AND t.event_data->>'state' = 'acknowledged')) - r.opened_at) / 60)::float AS median
       FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id
       WHERE r.project_id = ${actor.project.id}::uuid AND r.created_at > now() - interval '30 days' AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND i.acknowledged_at >= r.opened_at`),
     db.execute<{ id: string; name: string; pages: number; night: number }>(sql`
@@ -713,6 +718,8 @@ export type IncidentPaging = {
   /** Send this back to move on: it stops a second click from skipping a step. */
   position: number;
   pagedNow: PageView | null;
+  /** The person who acknowledged is asked "Still working on this?" now. Without an answer `next` is paged. */
+  question?: { person: Person };
   next: { at: Date; type: EscalationStep["targetType"] | "admins"; name: string | null } | null;
   pages: PageView[];
 };
@@ -729,12 +736,18 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   if (!run) return { ok: true, paging: null };
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
-  if (run.status === "paging") {
-    const upcoming = run.position < run.steps.length * (run.repeatCount + 1) ? run.steps[run.position % run.steps.length]! : null;
+  const [asked] = run.askedAt
+    ? await db.select({ id: user.id, name: user.name }).from(sreIncidents).innerJoin(user, eq(user.id, sreIncidents.acknowledgedByUserId)).where(and(eq(sreIncidents.id, incidentId), questionOpen(sql`${run.id}::uuid`))).limit(1)
+    : [];
+  // Without an answer paging starts with the first step.
+  const steps = asked ? 0 : run.position - run.firstPosition;
+  const at = asked ? new Date(run.askedAt!.getTime() + run.steps[0]!.waitMinutes * 60_000) : run.nextStepAt;
+  if (run.status === "paging" || asked) {
+    const upcoming = steps < run.steps.length * (run.repeatCount + 1) ? run.steps[steps % run.steps.length]! : null;
     let target: string | null = null;
     if (upcoming?.targetType === "schedule") {
-      const rotation = await loadRotation(run, upcoming.targetId, run.nextStepAt);
-      const userId = rotation && onCallAt(rotation, run.nextStepAt)?.userId;
+      const rotation = await loadRotation(run, upcoming.targetId, at);
+      const userId = rotation && onCallAt(rotation, at)?.userId;
       target = userId ? ((await names([userId])).get(userId) ?? null) : null;
     } else if (upcoming?.targetType === "user") {
       target = (await names([upcoming.targetId])).get(upcoming.targetId) ?? null;
@@ -742,20 +755,20 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
       const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, upcoming.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
       target = channel?.name ?? null;
     }
-    const told = run.position === 0 && list.find((page) => page.quiet)?.person;
-    next = { at: (told && (await quietUntil(run.id, told.id))) || run.nextStepAt, type: upcoming?.targetType ?? "admins", name: target };
+    const told = !asked && run.position === 0 ? list.find((page) => page.quiet)?.person : undefined;
+    next = { at: (told && (await quietUntil(run.id, told.id))) || at, type: upcoming?.targetType ?? "admins", name: target };
   }
-  const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
+  const pagedNow = run.status === "paging" ? (list.find((page) => page.kind !== "question" && (page.status === "sent" || page.status === "pending") && (!run.restartedAt || page.at >= run.restartedAt)) ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list, ...(others.length ? { others } : {}) } };
+  return { ok: true, paging: { status, position: steps && run.position, pagedNow, ...(asked ? { question: { person: asked } } : {}), next, pages: list, ...(others.length ? { others } : {}) } };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
 
 export async function escalateNow(actor: OnCallActor, incidentId: string, position: unknown): Promise<OnCallResult<object>> {
-  const parsed = z.number().int().min(0).max(1000).safeParse(position);
+  const parsed = z.number().int().min(0).max(32_767).safeParse(position);
   if (!parsed.success) return fail("invalid", "position is required: send the one you read");
   const refused = await gate(actor, "update", { paid: false });
   if (refused) return refused;

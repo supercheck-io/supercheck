@@ -146,7 +146,7 @@ export async function acknowledgeSreIncident(
     refresh(parsed.data.incidentId);
     return {
       success: true,
-      message: result.changed ? "Incident acknowledged" : "Incident was already acknowledged",
+      message: result.changed ? "Incident acknowledged" : result.stillOnIt ? "Still on it" : "Incident was already acknowledged",
     };
   } catch (error) {
     logger.error({ error }, "Error acknowledging SRE incident");

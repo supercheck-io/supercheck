@@ -437,7 +437,7 @@ function normalizeJobTestsToIds(tests: string[] | undefined): string[] | undefin
 type Named = { id: string; name: string }
 /** The parts of the on-call API answers that a config holds. */
 export interface RemoteOnCallSchedule extends Named { timezone: string; rotation: string; handoffTime: string; handoffWeekday: number | null; members: Named[] }
-export interface RemoteEscalationPolicy extends Named { steps: Array<{ targetType: string; targetId: string; waitMinutes: number }>; repeatCount: number; wholeProject: boolean; services: Named[] }
+export interface RemoteEscalationPolicy extends Named { steps: Array<{ targetType: string; targetId: string; waitMinutes: number }>; repeatCount: number; /** Missing from a server that cannot ask yet. */ askAgainMinutes?: number | null; wholeProject: boolean; services: Named[] }
 
 /** Also what `pull` writes, so pull -> diff is stable. */
 export const onCallScheduleToDefinition = ({ id, name, timezone, rotation, handoffTime, handoffWeekday, members }: RemoteOnCallSchedule): Record<string, unknown> => ({
@@ -445,10 +445,12 @@ export const onCallScheduleToDefinition = ({ id, name, timezone, rotation, hando
   ...(rotation === 'weekly' && handoffWeekday !== null ? { handoffWeekday } : {}),
   memberIds: members.map((member) => member.id),
 })
-export const escalationPolicyToDefinition = ({ id, name, steps, repeatCount, wholeProject, services }: RemoteEscalationPolicy): Record<string, unknown> => ({
+export const escalationPolicyToDefinition = ({ id, name, steps, repeatCount, askAgainMinutes, wholeProject, services }: RemoteEscalationPolicy): Record<string, unknown> => ({
   id, name,
   steps: steps.map(({ targetType, targetId, waitMinutes }) => ({ targetType, targetId, waitMinutes })),
-  repeatCount, wholeProject,
+  repeatCount,
+  ...(askAgainMinutes !== undefined ? { askAgainMinutes } : {}),
+  wholeProject,
   serviceIds: services.map((service) => service.id).sort(),
 })
 export const fetchOnCallSchedules = async (client: ReturnType<typeof getApiClient>) => (await client.get<{ schedules: RemoteOnCallSchedule[] }>('/api/on-call/schedules')).data.schedules ?? []

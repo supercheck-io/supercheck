@@ -73,6 +73,15 @@ export function prepareNotifications(): Promise<void> {
       // iOS shows this on a lock screen that hides previews.
       { previewPlaceholder: "An incident needs a look" },
     );
+    // The same answer: on an acknowledged incident it means "Still on it".
+    await Notifications.setNotificationCategoryAsync(
+      "still_working",
+      [
+        { identifier: ACKNOWLEDGE, buttonTitle: "Still on it", options: { opensAppToForeground: false, isAuthenticationRequired: true } },
+        { identifier: "open", buttonTitle: "Open incident", options: { opensAppToForeground: true } },
+      ],
+      { previewPlaceholder: "Still working on this?" },
+    );
   })().catch((error: unknown) => {
     prepared = undefined;
     throw error;

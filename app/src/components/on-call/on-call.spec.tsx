@@ -42,7 +42,7 @@ const schedule: Schedule = {
   next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
 };
 const policy: Policy = {
-  id: "pol-1", name: "Production", repeatCount: 1, wholeProject: true, services: [],
+  id: "pol-1", name: "Production", repeatCount: 1, askAgainMinutes: null, wholeProject: true, services: [],
   steps: [{ targetType: "schedule", targetId: "sch-1", waitMinutes: 5, targetName: "Primary" }, { targetType: "user", targetId: "sam", waitMinutes: 10, targetName: "Sam" }],
 };
 const page = (over: Partial<Page> = {}): Page => ({ id: "d-1", kind: "page", method: "email", status: "sent", at: "2026-01-01T09:00:00.000Z", sentAt: "2026-01-01T09:00:01.000Z", step: 1, person: sam, channel: null, incident: null, ...over });
@@ -323,7 +323,7 @@ describe("policy form", () => {
     await pick("Who step 1 pages", "Sam");
     expect(screen.getByRole("button", { name: "Create policy" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
-    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, wholeProject: true, serviceIds: [] } }]));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, askAgainMinutes: 60, wholeProject: true, serviceIds: [] } }]));
   });
 
   it("does not offer a channel the server would refuse as a step", async () => {
@@ -442,7 +442,7 @@ describe("page log", () => {
 describe("incident paging", () => {
   const now = Date.now();
   const paging = (over: Partial<Paging> = {}): Paging => ({ status: "paging", position: 1, pagedNow: page(), next: { at: new Date(now + 4 * 60_000 + 5_000).toISOString(), type: "user", name: "Priya" } as Paging["next"], pages: [page()], ...over });
-  const card = (props: Partial<Parameters<typeof IncidentPagingCard>[0]> = {}) => show(<IncidentPagingCard incidentId="i-1" number={12} needsSomeone canUpdate {...props} />);
+  const card = (props: Partial<Parameters<typeof IncidentPagingCard>[0]> = {}) => show(<IncidentPagingCard incidentId="i-1" number={12} open needsSomeone canUpdate {...props} />);
   const answer = (value: Paging | null) => { replies["/api/sre/incidents/i-1/paging"] = { paging: value }; };
 
   it("escalates from the step on screen", async () => {
@@ -469,6 +469,23 @@ describe("incident paging", () => {
     expect(within(await screen.findByTestId("incident-paging")).getByText("Sam")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Paging has stopped.");
+  });
+
+  it("asks the person who acknowledged, and tells others who is asked and what follows", async () => {
+    const asked = paging({ status: "acknowledged", pagedNow: null, question: { person: me }, pages: [page({ kind: "question", step: null, person: me })] });
+    answer(asked);
+    const { unmount } = card({ needsSomeone: false });
+    expect(await screen.findByText(/^Still working on this\? Without an answer, Priya is paged in \d min\.$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Still on it" }));
+    await waitFor(() => expect(mockAcknowledge.mock.calls.map(([input]) => input.incidentId)).toEqual(["i-1"]));
+    unmount();
+    answer({ ...asked, question: { person: sam } });
+    const other = card({ needsSomeone: false });
+    expect(await screen.findByText(/^Sam was asked if they are still working on this\. Without an answer, Priya is paged in \d min\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    other.unmount();
+    card({ needsSomeone: false, open: false });
+    expect(await screen.findByRole("status")).toHaveTextContent("Paging has stopped.");
   });
 
   it("lists the incidents paged together with this one while it needs someone", async () => {
@@ -701,7 +718,7 @@ describe("escalation policies panel", () => {
     await pick("Who step 1 pages", "Sam");
     expect(screen.getByRole("button", { name: "Create policy" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
-    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, wholeProject: true, serviceIds: [] } }]));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, askAgainMinutes: 60, wholeProject: true, serviceIds: [] } }]));
   });
 
   it("runs a policy's menu actions: test page, edit, and delete", async () => {

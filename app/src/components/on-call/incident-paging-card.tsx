@@ -6,7 +6,7 @@ import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
 
 import { inMinutes, personName } from "@/components/on-call/format";
 import { methodText, paged, PageStatus } from "@/components/on-call/page-log-panel";
-import { AcknowledgeAllButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
+import { AcknowledgeAllButton, AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
 import { Button } from "@/components/ui/button";
@@ -32,17 +32,27 @@ export function pagingText(paging: Paging, now: number, currentUserId?: string):
   return `${current} ${who} ${inMinutes(next.at, now)}.`;
 }
 
+/** "Sam was asked if they are still working on this. Without an answer, Priya is paged in 4 min." */
+export function questionText(paging: Paging, now: number, currentUserId?: string): string {
+  const { question, next } = paging;
+  const you = question?.person.id === currentUserId;
+  const who = you && next?.name === question?.person.name ? "you are" : `${next?.name ?? "the first step"} is`;
+  return `${you ? "Still working on this?" : `${question?.person.name} was asked if they are still working on this.`} Without an answer, ${who} paged ${next ? inMinutes(next.at, now) : "again"}.`;
+}
+
 /** Who is being paged for this incident, who is next, and the pages so far. Nothing without the beta or before the first page. */
-export function IncidentPagingCard({ incidentId, number, needsSomeone, canUpdate }: {
+export function IncidentPagingCard({ incidentId, number, open, needsSomeone, canUpdate }: {
   incidentId: string;
   number: number;
+  open: boolean;
   /** Open and not acknowledged. The incident says so, not the run: the run ends up to 15 seconds later. */
   needsSomeone: boolean;
   canUpdate: boolean;
 }) {
   const currentUserId = useSession().data?.user?.id;
-  const { data } = useIncidentPaging(incidentId, { enabled: true, live: needsSomeone });
+  const { data } = useIncidentPaging(incidentId, { enabled: true, every: needsSomeone ? 10_000 : open ? 30_000 : false });
   const paging = data?.paging;
+  const asked = open && !needsSomeone && paging?.question;
   const live = needsSomeone && paging?.status === "paging";
   const people = useOnCallPeople(Boolean(live && canUpdate));
   const { save, pending } = useOnCallSave();
@@ -82,13 +92,13 @@ export function IncidentPagingCard({ incidentId, number, needsSomeone, canUpdate
                 </Button>
               )}
             </div>
-          ) : undefined}
+          ) : asked && canUpdate && asked.person.id === currentUserId ? <AcknowledgeSreIncidentButton incident={{ id: incidentId, number }} stillOnIt /> : undefined}
         >
           Paging
         </SectionTitle>
       </CardHeader>
       <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
-        <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : "Paging has stopped."}</p>
+        <p className="text-sm font-medium" role="status">{needsSomeone ? pagingText(paging, now, currentUserId) : asked ? questionText(paging, now, currentUserId) : "Paging has stopped."}</p>
         {needsSomeone && paging.others?.length ? (
           <div className="space-y-1.5 text-sm">
             <p className="text-muted-foreground">You were also paged for</p>
@@ -108,7 +118,7 @@ export function IncidentPagingCard({ incidentId, number, needsSomeone, canUpdate
                 <span className="min-w-0 truncate font-medium">{paged(page, currentUserId)}</span>
                 <span className="text-muted-foreground">{methodText(page)}</span>
                 <PageStatus page={page} />
-                {page.note && <span className="text-muted-foreground">{page.note}</span>}
+                {(page.kind === "question" || page.note) && <span className="text-muted-foreground">{page.kind === "question" ? "Still working on this?" : page.note}</span>}
               </li>
             ))}
           </ol>

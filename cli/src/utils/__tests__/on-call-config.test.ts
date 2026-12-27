@@ -18,7 +18,7 @@ const schedule = {
   members: [{ id: PRIYA, name: 'Priya' }, { id: SAM, name: 'Sam' }], covers: [], onCallNow: null, next: null,
 }
 const policy = {
-  id: POLICY, name: 'Production', repeatCount: 1, wholeProject: true,
+  id: POLICY, name: 'Production', repeatCount: 1, askAgainMinutes: null as number | null, wholeProject: true,
   steps: [
     { targetType: 'schedule', targetId: PRIMARY, waitMinutes: 5, targetName: 'Primary' },
     { targetType: 'user', targetId: SAM, waitMinutes: 10, targetName: 'Sam' },

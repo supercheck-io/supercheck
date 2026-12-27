@@ -45,7 +45,7 @@ export default function IncidentScreen() {
   const canPost = open && can.postStatus && page !== undefined;
 
   // One next step at a time: take it, see if it still fails, close it.
-  const next = !open || !can.updateIncidents ? null : incident.displayStatus === "triggered" ? "acknowledge" : down && can.updateMonitors && monitor?.type !== "heartbeat" ? "check" : "resolve";
+  const next = !open || !can.updateIncidents ? null : !incident.acknowledgedAt ? "acknowledge" : down && can.updateMonitors && monitor?.type !== "heartbeat" ? "check" : "resolve";
   const footer = next || canPost ? (
     <>
       {next === "acknowledge" ? (
@@ -88,7 +88,7 @@ export default function IncidentScreen() {
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
-          {open && !incident.acknowledgedAt ? <PagingCard id={id} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
+          {open ? <PagingCard id={id} acknowledged={Boolean(incident.acknowledgedAt)} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
 
           {incident.rootCause || incident.suggestedFix ? (
             <View style={[styles.copilot, { borderColor: colors.border }]}>

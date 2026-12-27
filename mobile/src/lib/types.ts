@@ -147,7 +147,7 @@ export type OnCallSchedule = {
   mine: { startsAt: string; endsAt: string | null; then: Person | null }[];
 };
 export type OnCall = {
-  waiting: { id: string; /** Missing from an older server. */ runId?: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
+  waiting: { id: string; /** Missing from an older server. */ runId?: string; /** They have it, and are asked whether they are still on it. */ asked?: boolean; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
   schedules: OnCallSchedule[];
 };
 export type ScheduleDetail = { id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
@@ -157,6 +157,8 @@ export type Paging = {
   status: string;
   position: number;
   pagedNow: { person: Person | null; channel: { name: string } | null; /** Told without an alarm. */ quiet?: true } | null;
+  /** Asked now whether they are still on it. Without an answer `next` is alerted. */
+  question?: { person: Person };
   next: { at: string; type: "schedule" | "user" | "channel" | "admins"; name: string | null } | null;
 };
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

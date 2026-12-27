@@ -71,8 +71,8 @@ export default function HomeScreen() {
   const problem = phone && device && (current.length ? pageProblem(phone, device) : alertHealth(phone, device).reached ? null : { title: "This phone does not get alerts", text: "" });
   const data = home.data;
   const newest = data?.incidents?.open[0]?.id;
-  const waiting = onCall?.waiting.filter((incident) => incident.id !== newest) ?? [];
-  const here = data && verdict(data, me.data?.user.id, waiting.length || unknown ? project?.name : undefined, onCall?.waiting.some((incident) => incident.id === newest));
+  const waiting = onCall?.waiting.filter((incident) => incident.asked || incident.id !== newest) ?? [];
+  const here = data && verdict(data, me.data?.user.id, waiting.length || unknown ? project?.name : undefined, onCall?.waiting.some((incident) => !incident.asked && incident.id === newest));
   const now = here && unknown && here.tone === "success" ? { ...here, text: "No open incidents in this project." } : here;
   const header = (
     <View style={styles.header}>

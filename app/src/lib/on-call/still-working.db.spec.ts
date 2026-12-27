@@ -47,6 +47,7 @@ jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 import type { PushMessage } from "@/lib/mobile/push-client";
 import { incidentPaging, pageLog, type OnCallActor } from "@/lib/on-call/manage";
 import { acknowledgeIncident, addIncidentUpdate, applySourceRecovery, findOpenIncidentForSource, noteFailureReturned, reopenRecentlyAutoResolved, resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { getMobileOnCall } from "@/lib/mobile/on-call";
 import { deliverIncidentPush } from "@/lib/mobile/push-deliver";
 
 import { onCallTick, passRun } from "./engine";
@@ -253,6 +254,30 @@ describe("an acknowledged incident that stays open", () => {
     await after(5);
     expect([mails().map((mail) => mail.to), rings().length]).toEqual([["you@example.test"], 1]);
     expect(await states(id)).toEqual(["paged", "acknowledged", "asked", "still_on_it", "asked"]);
+  });
+
+  it("shows who is asked and what happens next, in the paging card, the page log and the app", async () => {
+    await policy([user(people.you), user(people.sam)]);
+    const id = await asked();
+    const card = async () => { const result = await incidentPaging(reader, id); if (!result.ok) throw new Error(result.error); return result.paging!; };
+    const waiting = async (person: string) => (await getMobileOnCall(person)).waiting.map((row) => [row.id, row.asked]);
+    const question = await card();
+    expect(question).toMatchObject({ status: "acknowledged", question: { person: { id: people.you, name: "You" } }, next: { type: "user", name: "You" } });
+    const wait = new Date(question.next!.at).getTime() - Date.now();
+    expect(wait).toBeGreaterThan(4 * MINUTE);
+    expect(wait).toBeLessThanOrEqual(5 * MINUTE);
+    expect([await waiting(people.you), await waiting(people.sam)]).toEqual([[[id, true]], []]);
+    const logged = await pageLog(reader);
+    expect(logged.ok && logged.pages.map((page) => page.kind).sort()).toEqual(["page", "question"]);
+
+    await after(5.1);
+    const again = await card();
+    expect(again).toMatchObject({ status: "paging", pagedNow: { person: { id: people.you } }, next: { name: "Sam" } });
+    expect(again).not.toHaveProperty("question");
+    expect(again.pages.at(-1)).toMatchObject({ step: 1, note: "Paging again: it was acknowledged, but nobody answered" });
+    expect(await waiting(people.you)).toEqual([[id, false]]);
+    await acknowledge(id);
+    expect([(await card()).next, await waiting(people.you)]).toEqual([null, []]);
   });
 
   it("pages again from the first step when nobody answers", async () => {

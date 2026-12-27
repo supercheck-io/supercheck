@@ -57,7 +57,7 @@ it("creates every channel the server names, because Android hides an alert for a
   expect(alarm).toMatch(/^[a-z][a-z0-9_]*\.wav$/);
 });
 
-it.each([["android", 0], ["ios", 1]] as const)("offers Acknowledge on a notification only where the phone is unlocked first (%s)", async (os, times) => {
+it.each([["android", 0], ["ios", 2]] as const)("offers Acknowledge on a notification only where the phone is unlocked first (%s)", async (os, times) => {
   // The setup runs once per start of the app, so each system needs a fresh copy.
   let run = Promise.resolve();
   let category!: jest.Mock;
@@ -68,6 +68,10 @@ it.each([["android", 0], ["ios", 1]] as const)("offers Acknowledge on a notifica
   });
   await run;
   expect(category).toHaveBeenCalledTimes(times);
+  if (times) expect(category).toHaveBeenCalledWith("still_working", [
+    expect.objectContaining({ identifier: "acknowledge", buttonTitle: "Still on it", options: { opensAppToForeground: false, isAuthenticationRequired: true } }),
+    expect.objectContaining({ buttonTitle: "Open incident", options: { opensAppToForeground: true } }),
+  ], expect.anything());
 });
 
 it("tells the server that an Android phone can wake its owner only once both loud channels may", async () => {

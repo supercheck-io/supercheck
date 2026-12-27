@@ -15653,7 +15653,7 @@
       "post": {
         "operationId": "acknowledgeSreIncident",
         "summary": "Acknowledge an incident",
-        "description": "Stamps who acknowledged and when. If the incident is unassigned, the acknowledger becomes the assignee. Repeating the call is a no-op.",
+        "description": "Stamps who acknowledged and when. If the incident is unassigned, the acknowledger becomes the assignee. On an incident that is already acknowledged, it means \"still on it\" when its escalation policy asks again: the time until the next question starts over. Otherwise repeating the call changes nothing.",
         "tags": [
           "AI SRE"
         ],
@@ -18579,7 +18579,7 @@
                       "position": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 1000,
+                        "maximum": 32767,
                         "description": "The position read from GET; must be above 0."
                       }
                     },
@@ -19220,6 +19220,21 @@
                     "default": 1,
                     "description": "How many more times all steps run before project admins are emailed."
                   },
+                  "askAgainMinutes": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "enum": [
+                      30,
+                      60,
+                      120,
+                      240,
+                      null
+                    ],
+                    "default": 60,
+                    "description": "Minutes after an acknowledge until that person is asked whether they are still working on the open incident. Without an answer within the first step's wait, paging starts again from the first step. Null never asks."
+                  },
                   "wholeProject": {
                     "type": "boolean",
                     "default": false
@@ -19438,6 +19453,20 @@
                     "maximum": 5,
                     "default": 1,
                     "description": "How many more times all steps run before project admins are emailed."
+                  },
+                  "askAgainMinutes": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "enum": [
+                      30,
+                      60,
+                      120,
+                      240,
+                      null
+                    ],
+                    "description": "Minutes after an acknowledge until that person is asked whether they are still working on the open incident. Without an answer within the first step's wait, paging starts again from the first step. Null never asks."
                   },
                   "wholeProject": {
                     "type": "boolean",
@@ -26005,6 +26034,20 @@
             "minimum": 0,
             "maximum": 5
           },
+          "askAgainMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "enum": [
+              30,
+              60,
+              120,
+              240,
+              null
+            ],
+            "description": "Minutes after an acknowledge until that person is asked whether they are still working on the open incident. Without an answer within the first step's wait, paging starts again from the first step. Null never asks."
+          },
           "wholeProject": {
             "type": "boolean"
           },
@@ -26069,6 +26112,7 @@
           "id",
           "name",
           "repeatCount",
+          "askAgainMinutes",
           "wholeProject",
           "steps",
           "services"
@@ -26086,6 +26130,7 @@
             "enum": [
               "page",
               "fallback",
+              "question",
               "shift",
               "upcoming",
               "removed",
@@ -26271,6 +26316,30 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "question": {
+            "type": "object",
+            "description": "Whoever acknowledged is being asked whether they are still working on it. Without an answer, `next` is paged. Left out when nobody is asked.",
+            "properties": {
+              "person": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "person"
             ]
           },
           "next": {
