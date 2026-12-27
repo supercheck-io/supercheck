@@ -64,7 +64,7 @@ const uuids = (ids: string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
 const free = (ids: SQL, extra: SQL) => sql`(SELECT x.id FROM on_call_deliveries x WHERE x.id IN (${ids}) AND ${extra} FOR UPDATE SKIP LOCKED)`;
 
 /** `wait`: until when a quiet page would cut off the alarm of its group. `again`: one of these incidents was in it already, so its next step, or its new outage, must be heard. */
-type Sound = { id: string; first: string; root: string; severity: Severity; until: string; wait: string | null; again: boolean };
+type Sound = { id: string; first: string; root: string; severity: Severity; until: string; wait: string | null; again: boolean; /** That was an outage before this one. */ reopened: boolean };
 type InFlight = { severity: Severity; until: string };
 
 /** What sounded for this person in the last two minutes and still needs them, and what is going out now. One statement: a page that is sent meanwhile is in exactly one of the two. */
@@ -72,12 +72,13 @@ async function soundsOf(tx: Tx, page: Person, incidentIds: string[]): Promise<{ 
   const rows = await tx.execute<Sound & { flying: boolean }>(sql`WITH ${grouped(page, page.method)}
     SELECT false AS flying, m.id, m.first, m.root, ${soundedAs} AS severity, m.sent_at AS at, least(m.sent_at + ${WINDOW}, r.next_step_at - ${BEFORE_STEP_ENDS}) AS until,
       CASE WHEN ${alarmEnds(sql`next.ring`)} > now() THEN ${alarmEnds(sql`next.ring`)} END AS wait,
-      EXISTS (SELECT 1 FROM mine g JOIN on_call_runs gr ON gr.id = g.run_id WHERE g.root = m.root AND g.status = 'sent' AND gr.incident_id = ANY(${uuids(incidentIds)})) AS again
+      EXISTS (SELECT 1 FROM mine g JOIN on_call_runs gr ON gr.id = g.run_id WHERE g.root = m.root AND g.status = 'sent' AND gr.incident_id = ANY(${uuids(incidentIds)})) AS again,
+      EXISTS (SELECT 1 FROM mine g JOIN on_call_runs gr ON gr.id = g.run_id JOIN sre_incidents gi ON gi.id = gr.incident_id WHERE g.root = m.root AND gi.id = ANY(${uuids(incidentIds)}) AND gr.opened_at <> coalesce(gi.reopened_at, gi.created_at)) AS reopened
     FROM mine m JOIN on_call_deliveries d ON d.id = m.id JOIN on_call_runs r ON r.id = m.run_id JOIN sre_incidents i ON i.id = r.incident_id
       CROSS JOIN LATERAL (SELECT min(g.ring_at) AS ring FROM mine g JOIN on_call_deliveries d ON d.id = g.id JOIN on_call_runs r ON r.id = g.run_id WHERE g.root = m.root AND g.ring_at < 'infinity' AND ${stepWaits}) next
     WHERE ${sounding(page.method)}
     UNION ALL
-    SELECT true, f.id, f.first, f.root, f.severity, NULL, f.retry_at - make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}), NULL, false
+    SELECT true, f.id, f.first, f.root, f.severity, NULL, f.retry_at - make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}), NULL, false, false
     FROM mine f JOIN on_call_deliveries d ON d.id = f.id JOIN on_call_runs r ON r.id = f.run_id WHERE ${stepWaits} AND f.status = 'pending' AND f.joined_id IS NULL AND f.severity IS NOT NULL
       AND f.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS})
     ORDER BY at DESC NULLS LAST`);
@@ -89,7 +90,7 @@ export function ringOrJoin(severity: Severity, { sounds, inFlight }: { sounds: S
   const join = sounds.find((sound) => severity >= sound.severity && !sound.again);
   if (join) return { join };
   const ahead = inFlight.find((page) => severity >= page.severity);
-  return ahead ? { wait: ahead.until } : { ring: true, group: sounds.find((sound) => severity < sound.severity) };
+  return ahead ? { wait: ahead.until } : { ring: true, group: sounds.find((sound) => severity < sound.severity && !sound.reopened) };
 }
 
 /** Claims this page with everything else that is due for the person, as one message. Undefined when it has to wait, or someone else has it. */

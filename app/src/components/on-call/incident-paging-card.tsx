@@ -96,7 +96,7 @@ export function IncidentPagingCard({ incidentId, number, needsSomeone, canUpdate
                 <li key={other.id}><Link href={`/incidents/${other.id}`} className="block truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={other.title}>#{other.number} {other.title}</Link></li>
               ))}
             </ul>
-            {canUpdate && <AcknowledgeAllButton incidents={[{ id: incidentId, number }, ...paging.others]} />}
+            {canUpdate && <AcknowledgeAllButton incidents={[{ id: incidentId, number, runId: paging.runId }, ...paging.others]} />}
           </div>
         ) : null}
         {pages.length > 0 && (

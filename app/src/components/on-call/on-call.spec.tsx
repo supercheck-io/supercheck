@@ -461,12 +461,12 @@ describe("incident paging", () => {
   });
 
   it("lists the incidents paged together with this one while it needs someone", async () => {
-    answer(paging({ others: [{ id: "i-2", runId: "r-2", number: 13, title: "Payments failing" }] }));
+    answer(paging({ runId: "r-1", others: [{ id: "i-2", runId: "r-2", number: 13, title: "Payments failing" }] }));
     const { unmount } = card();
     expect(await screen.findByRole("link", { name: "#13 Payments failing" })).toHaveAttribute("href", "/incidents/i-2");
     // Beside the list, never without it: it answers for these incidents only.
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge all (2)" }));
-    await waitFor(() => expect(mockAcknowledge.mock.calls.map(([input]) => input.incidentId)).toEqual(["i-1", "i-2"]));
+    await waitFor(() => expect(mockAcknowledge.mock.calls.map(([input]) => input)).toEqual([{ incidentId: "i-1", runId: "r-1" }, { incidentId: "i-2", runId: "r-2" }]));
     unmount();
     card({ needsSomeone: false });
     await screen.findByTestId("incident-paging");

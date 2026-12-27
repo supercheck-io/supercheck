@@ -154,6 +154,8 @@ export type ScheduleDetail = { id: string; name: string; timezone: string; membe
 export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {
+  /** Missing from an older server. */
+  runId?: string;
   status: string;
   position: number;
   pagedNow: { person: Person | null; channel: { name: string } | null } | null;

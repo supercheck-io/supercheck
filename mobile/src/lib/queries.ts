@@ -175,6 +175,7 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
   });
 }
 
+const withRun = (runId: string | undefined) => (runId ? `?runId=${runId}` : "");
 const incidentPath = (id: string, action: string) => `/api/sre/incidents/${encodeURIComponent(id)}/${action}`;
 
 /** Acknowledges the incidents on screen one by one, never "everything open". Resolves to the ones that were refused. */
@@ -183,9 +184,9 @@ export function useAcknowledgeAll() {
   return useMutation({
     mutationFn: async (waiting: OnCall["waiting"]) => {
       const failed: string[] = [];
-      for (const item of waiting.slice(0, 50)) {
+      for (const item of waiting) {
         try {
-          await api(`${incidentPath(item.id, "acknowledge")}${item.runId ? `?runId=${item.runId}` : ""}`, { method: "POST", projectId: item.project.id });
+          await api(`${incidentPath(item.id, "acknowledge")}${withRun(item.runId)}`, { method: "POST", projectId: item.project.id });
         } catch {
           failed.push(`#${item.number}`);
         }
@@ -196,7 +197,7 @@ export function useAcknowledgeAll() {
   });
 }
 
-export const useAcknowledge = (id: string) => useProjectMutation((_: void, projectId) => api(incidentPath(id, "acknowledge"), { method: "POST", projectId }));
+export const useAcknowledge = (id: string) => useProjectMutation((runId: string | undefined, projectId) => api(`${incidentPath(id, "acknowledge")}${withRun(runId)}`, { method: "POST", projectId }));
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */

@@ -835,6 +835,51 @@ describe("one outage pages a person once", () => {
     expect(mails().filter(({ to, html }) => to === address && html.includes("Second"))).toHaveLength(1);
   });
 
+  it("remembers the severity a page sounded for when it was raised after its claim", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    await incident({ title: "First", severity: "sev2" });
+    await onCallTick();
+    const second = await incident({ title: "Second", severity: "sev2" });
+    await tickAfter(5);
+    mockAfterClaim = () => client`UPDATE sre_incidents SET severity = 'sev1' WHERE id = ${second}`;
+    await tickAfter(26);
+    expect(rings()).toHaveLength(2);
+    const result = await pageLog(you);
+    expect(result.ok && result.pages.find((page) => page.method === "push" && page.incident!.id === second)!.joinedIncidentNumber).toBeUndefined();
+    await incident({ title: "Third", severity: "sev1" });
+    await tickAfter(31);
+    expect(rings()).toHaveLength(2);
+    expect(titles(quiet())).toEqual(["Second, and 2 more"]);
+  });
+
+  it.each(["opened again", "went to its next step"])("handles a more severe incident of the group that %s", async (why) => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30), user(people.you, 30)]);
+    await incident({ title: "First", severity: "sev2" });
+    const second = await incident({ title: "Second", severity: "sev2" });
+    await onCallTick();
+    const reopened = why === "opened again";
+    await client`UPDATE sre_incidents SET severity = 'sev1', reopened_at = CASE WHEN ${reopened} THEN now() ELSE reopened_at END WHERE id = ${second}`;
+    if (!reopened) expect(await escalateRun({ organizationId: org, projectId: project, userId: people.you }, second, 1)).toBe(true);
+    await onCallTick();
+    expect(rings()).toHaveLength(2);
+    expect(rings()[1]!.title).toMatch(/^Second/);
+    // A new outage gets its own notification; a later step stays on the one of its group.
+    expect(rings()[1]!.tag === rings()[0]!.tag).toBe(!reopened);
+  });
+
+  it("names the page run on screen, but not one of an earlier outage", async () => {
+    await policy([user(people.you, 30)]);
+    const id = await incident({ title: "One" });
+    await onCallTick();
+    const [{ id: runId }] = await client`SELECT id FROM on_call_runs WHERE incident_id = ${id}` as unknown as [{ id: string }];
+    expect(await incidentPaging(you, id)).toMatchObject({ paging: { runId } });
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${id}`;
+    const result = await incidentPaging(you, id);
+    expect(result.ok && result.paging!.runId).toBeUndefined();
+  });
+
   it("sends the first email at once and the later ones as one list, without the acknowledged ones", async () => {
     await policy([user(people.you, 30)]);
     await incident({ title: "First", severity: "sev2" });
@@ -1044,7 +1089,7 @@ describe("telling the phones who has it", () => {
     expect(quiet()).toEqual([expect.objectContaining({ to: priyaToken, body: "Sam has it", channelId: "quiet" })]);
   });
 
-  it("sends nothing and clears ring_at when the incident was reopened first", async () => {
+  it("quietly replaces the old notification when the incident was reopened first", async () => {
     await addPhone(people.you);
     await policy([user(people.you)]);
     const id = await incident();
@@ -1053,7 +1098,8 @@ describe("telling the phones who has it", () => {
     await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${id}`;
     await client`UPDATE sre_incidents SET acknowledged_at = NULL, reopened_at = now() WHERE id = ${id}`;
     await onCallTick();
-    expect(quiet()).toEqual([]);
+    expect(quiet()).toEqual([expect.objectContaining({ tag: `incident-${oldRun}`, body: "This one is over. It opened again since" })]);
+    expect(rings().at(-1)!.tag).toBe(`incident-${(await run(id)).id}`);
     const old = await client`SELECT ring_at FROM on_call_deliveries WHERE run_id = ${oldRun}`;
     expect(old.length).toBeGreaterThan(0);
     expect(old.every((row) => row.ring_at === null)).toBe(true);

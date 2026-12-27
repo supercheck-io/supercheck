@@ -16,7 +16,7 @@ import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
-import { RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
+import { RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, usePaging, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
 
@@ -37,6 +37,7 @@ export default function IncidentScreen() {
 
   const incident = data?.incident;
   const open = incident !== undefined && incident.displayStatus !== "resolved";
+  const paging = usePaging(id, open && !incident.acknowledgedAt);
   const status = incident && (INCIDENT_STATUS[incident.displayStatus] ?? { label: "Open", tone: "neutral" as const });
   const mine = incident?.assigneeUserId != null && incident.assigneeUserId === me.data?.user.id;
   const down = monitor ? monitorState(monitor) === "down" : false;
@@ -54,7 +55,7 @@ export default function IncidentScreen() {
           label="Acknowledge"
           busy={acknowledge.isPending}
           onPress={() =>
-            acknowledge.mutate(undefined, {
+            acknowledge.mutate(paging.data?.paging?.runId, {
               onSuccess: () => {
                 void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
                 toast.done("Acknowledged. Reminders stop.");

@@ -703,6 +703,8 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
 export type IncidentPaging = {
   /** Open incidents the reader was paged for together with this one. */
   others?: OtherIncident[];
+  /** Send this back to acknowledge what is on screen, not a later outage. Left out when the incident opened again since. */
+  runId?: string;
   status: string;
   /** Send this back to move on: it stops a second click from skipping a step. */
   position: number;
@@ -742,7 +744,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list, ...(others.length ? { others } : {}) } };
+  return { ok: true, paging: { ...(run.openedAt.getTime() === incident.openedAt.getTime() ? { runId: run.id } : {}), status, position: run.position, pagedNow, next, pages: list, ...(others.length ? { others } : {}) } };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
