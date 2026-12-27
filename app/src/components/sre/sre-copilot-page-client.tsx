@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { NAV } from "@/lib/nav-areas";
 import {
   SUBSCRIPTION_STATUS_QUERY_KEY,
@@ -135,6 +136,7 @@ function CopilotGateShell({ children }: { children: ReactNode }) {
             description="Ask questions about incidents and evidence"
             icon={NAV.copilot.icon}
             tone={NAV.copilot.tone}
+            titleAdornment={<PageHelp page="copilot" />}
           />
           {children}
         </div>

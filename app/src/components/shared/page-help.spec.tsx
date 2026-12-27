@@ -35,3 +35,11 @@ describe("PageHelp", () => {
     expect(screen.getByRole("dialog", { name: "About monitors" })).toBeInTheDocument();
   });
 });
+
+// Every sidebar destination opens the same help: a new link without an entry fails here.
+it("covers every page in the sidebar", () => {
+  const sidebar = fs.readFileSync(path.resolve(__dirname, "../app-sidebar.tsx"), "utf8");
+  const linked = [...new Set([...sidebar.matchAll(/title: NAV\.(\w+)\.title/g)].map((match) => match[1]))];
+  expect(linked.length).toBeGreaterThan(10);
+  expect(linked.filter((page) => !(page in PAGE_HELP))).toEqual([]);
+});

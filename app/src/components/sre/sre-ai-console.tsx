@@ -41,6 +41,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { TableBadge } from "@/components/ui/table-badge";
 import { cn } from "@/lib/utils";
+import { PageHelp } from "@/components/shared/page-help";
 import { NAV } from "@/lib/nav-areas";
 import { ACTION_ICON } from "@/lib/action-icons";
 
@@ -359,6 +360,7 @@ export function SreAiConsole({
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
                 <h1 className="truncate text-2xl font-semibold">Copilot</h1>
+                <PageHelp page="copilot" />
                 {incidentId && <TableBadge tone="info" compact>Incident</TableBadge>}
               </div>
               <p className="truncate text-sm text-muted-foreground">
