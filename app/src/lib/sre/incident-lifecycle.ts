@@ -1034,6 +1034,8 @@ async function noteMissedRecovery(
     const [since, failedAt] = [new Date(seen.since), new Date(seen.failed)];
     if (failedAt.getTime() - since.getTime() <= INCIDENT_REOPEN_WINDOW_MS) continue;
     await endAlerts(tx, source);
+    const others = incidentHasFailingCheck(new Date(since.getTime() + INCIDENT_REOPEN_WINDOW_MS));
+    if ((await tx.select({ id: sreIncidents.id }).from(sreIncidents).where(and(eq(sreIncidents.id, incident.id), others)).limit(1)).length) continue;
     await tx.insert(sreIncidentTimelineEvents).values({
       incidentId: incident.id,
       eventType: "state_change",

@@ -981,6 +981,17 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
       expect([mails().length, await taken(id)]).toEqual([1, true]);
     });
 
+    it("notes no recovery while another check of the incident failed all along", async () => {
+      const { web, id, recoveredAt } = await late(40);
+      const api = await check("API");
+      await client`UPDATE sre_alert_events SET fired_at = now() - interval '2 hours' WHERE id = ${api.event}`;
+      await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${api.event}, 'trigger')`;
+      await web.recover(recoveredAt());
+      await onCallTick();
+      expect([mails(), await taken(id)]).toEqual([[], true]);
+      expect(await client`SELECT event_data->>'state' AS state FROM sre_incident_timeline_events WHERE incident_id = ${id} AND event_data->>'state' IN ('recovered', 'failure_returned')`).toEqual([]);
+    });
+
     it("changes nothing after 25 minutes", async () => {
       const { web, id, recoveredAt } = await late(25);
       await web.recover(recoveredAt());
