@@ -312,6 +312,21 @@ describe("an acknowledged incident that stays open", () => {
     expect([(await card()).next, await waiting(people.you)]).toEqual([null, []]);
   });
 
+  it("says that the person who acknowledged can no longer be paged, when that is why paging starts again", async () => {
+    const phone = await addPhone(people.sam);
+    await policy([user(people.you), user(people.sam)]);
+    const id = await asked();
+    clear();
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.you}`;
+    await after(0.25);
+    const text = "It was acknowledged, but that person can no longer be paged for this project.";
+    expect(mails().map((mail) => [mail.to, mail.html.includes(text), mail.html.includes("nobody answered")])).toEqual([["sam@example.test", true, false]]);
+    expect(rings().map((message) => [message.to, message.body.includes(text)])).toEqual([[phone, true]]);
+    const card = await incidentPaging(reader, id);
+    expect(card.ok && card.paging!.pages.find((page) => page.person?.id === people.sam)).toMatchObject({ note: "Paging again: whoever acknowledged it can no longer be paged for this project" });
+    await client`UPDATE "user" SET banned = false WHERE id = ${people.you}`;
+  });
+
   it("pages again from the first step when nobody answers", async () => {
     const [phone] = [await addPhone(people.you), await addPhone(people.sam)];
     await policy([user(people.you), user(people.sam, 10)]);

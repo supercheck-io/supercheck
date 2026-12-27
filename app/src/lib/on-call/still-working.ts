@@ -103,7 +103,12 @@ async function stillFails(tx: Tx, incidentId: string) {
 /** Where a run that starts again begins. A gap, so no earlier page counts as one of the step that runs. A multiple of the steps, so it is the first. */
 export const startAgain = sql`(jsonb_array_length(${onCallRuns.steps}) * (${onCallRuns.position} / jsonb_array_length(${onCallRuns.steps}) + 2))`;
 
-async function pageAgain(tx: Tx, run: Run, incident: { acknowledgedBy: string | null; assignee: string | null }, reason: "no_answer" | "cannot_be_paged") {
+type AgainReason = "no_answer" | "cannot_be_paged";
+/** Why a page of run `runId` that was written at `time` is one of a round that started again. Null when it is not. */
+export const againReason = (runId: SQL, time: SQL) => sql<AgainReason | null>`(SELECT t.event_data->>'reason' FROM sre_incident_timeline_events t JOIN on_call_runs ar ON ar.incident_id = t.incident_id
+  WHERE ar.id = ${runId} AND ar.restarted_at IS NOT NULL AND t.event_data->>'state' = 'paging_again' AND t.created_at >= ar.opened_at AND t.created_at <= ${time} ORDER BY t.created_at DESC LIMIT 1)`;
+
+async function pageAgain(tx: Tx, run: Run, incident: { acknowledgedBy: string | null; assignee: string | null }, reason: AgainReason) {
   // Whoever acknowledged became the assignee: left there, the incident would still look taken, also by the next person.
   await tx.update(sreIncidents).set({ acknowledgedAt: null, acknowledgedByUserId: null, updatedAt: new Date(), ...(incident.assignee === incident.acknowledgedBy ? { assigneeUserId: null } : {}) }).where(eq(sreIncidents.id, run.incidentId));
   // Nothing of the earlier round may go out now, or replace the new page on a phone. A question has a notification of its own, which is cleared.
@@ -119,10 +124,10 @@ async function pageAgain(tx: Tx, run: Run, incident: { acknowledgedBy: string | 
 export async function pageNotes(incidentIds: string[]): Promise<Map<string, string>> {
   const notes = await unstableText(incidentIds);
   try {
-    const again = await db.select({ id: sreIncidents.id }).from(sreIncidents)
+    const again = await db.select({ id: sreIncidents.id, reason: againReason(sql`${onCallRuns.id}`, sql`now()`) }).from(sreIncidents)
       .innerJoin(onCallRuns, and(eq(onCallRuns.incidentId, sreIncidents.id), sql`${onCallRuns.openedAt} = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})`))
       .where(and(inArray(sreIncidents.id, incidentIds), sql`${onCallRuns.restartedAt} IS NOT NULL`));
-    for (const { id } of again) notes.set(id, ["It was acknowledged, but nobody answered whether they are still on it.", notes.get(id)].filter(Boolean).join(" "));
+    for (const { id, reason } of again) notes.set(id, [`It was acknowledged, but ${reason === "cannot_be_paged" ? "that person can no longer be paged for this project" : "nobody answered whether they are still on it"}.`, notes.get(id)].filter(Boolean).join(" "));
   } catch (error) {
     logger.error({ err: error }, "Could not tell which pages started again");
   }

@@ -35,6 +35,7 @@ import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, t
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
+import { againReason } from "./still-working";
 import { whoIsPaged, whyNotPaged, type NotPaged, type WhoIsPaged } from "./who-is-paged";
 
 export type { OnCallActor };
@@ -769,7 +770,7 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt, callResult: onCallDeliveries.callResult,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, userId: onCallDeliveries.userId, reopened: sql<boolean>`${onCallRuns.openedAt} > ${sreIncidents.createdAt}`,
-    runId: onCallDeliveries.runId, again: sql<boolean>`coalesce(${onCallDeliveries.createdAt} >= ${onCallRuns.restartedAt}, false)`,
+    runId: onCallDeliveries.runId, again: againReason(sql`${onCallRuns.id}`, sql`${onCallDeliveries.createdAt}`),
   }).from(onCallDeliveries)
     .leftJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).leftJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .leftJoin(user, eq(user.id, onCallDeliveries.userId)).leftJoin(notificationProviders, eq(notificationProviders.id, onCallDeliveries.channelId))
@@ -779,7 +780,7 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     ...(row.joinedIncidentNumber && row.status === "sent" ? { joinedIncidentNumber: row.joinedIncidentNumber } : {}),
     ...(row.kind === "page" && row.position === null && !row.userId && row.status === "cancelled"
       ? { method: null, ...(showReason ? { reason: HOLD_EXPIRED_REASON } : {}) } : {}),
-    ...(isUpdate(row) ? { quiet: true as const, note: "Failing again, told without an alarm" } : row.again && row.kind === "page" ? { note: "Paging again: it was acknowledged, but nobody answered" } : row.reopened ? { note: "Failing again" } : {}),
+    ...(isUpdate(row) ? { quiet: true as const, note: "Failing again, told without an alarm" } : row.again && row.kind === "page" ? { note: row.again === "no_answer" ? "Paging again: it was acknowledged, but nobody answered" : "Paging again: whoever acknowledged it can no longer be paged for this project" } : row.reopened ? { note: "Failing again" } : {}),
     ...(row.callResult ? { callResult: row.callResult } : {}),
     step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
