@@ -1,6 +1,8 @@
 import type { SreIncidentTimelineRefs } from "@/actions/sre-incident-lifecycle";
 import { PAGING_SERVICE_NAMES } from "@/lib/notification-providers/constants";
 
+export const HOLD_EXPIRED_REASON = "Checks were paused or in maintenance for too long.";
+
 type Channel = { providerId?: unknown; type?: unknown; ok?: unknown };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -88,6 +90,8 @@ export function describeNotificationEvent(
       case "failed": return { title: `Page to ${who || "the on-call person"} could not be sent`, body: data.retrying === true ? "Supercheck keeps trying." : null, warning: true };
       case "escalated_now": return { title: "Moved to the next escalation step", body: null, warning: false };
       case "passed": return { title: `Page passed to ${who || "someone else"}`, body: null, warning: false };
+      case "paging_held": return { title: "Paging paused", body: "Checks are paused or in maintenance.", warning: false };
+      case "hold_expired": return { title: "Paging stopped", body: HOLD_EXPIRED_REASON, warning: false };
       case "exhausted": return { title: "Nobody acknowledged the pages", body: emailed ? `Every step was tried. Emailing ${plural(emailed, "project admin")}.` : "Every step was tried, and no project admin could be emailed.", warning: true };
     }
   }

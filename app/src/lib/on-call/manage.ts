@@ -14,6 +14,7 @@ import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { usersWithPhone } from "@/lib/mobile/push-page";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
+import { HOLD_EXPIRED_REASON } from "@/lib/sre/incident-notification-event";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
 import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
@@ -627,14 +628,15 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
 }
 
 export type PageView = {
-  id: string; kind: string; method: string; status: string; at: Date; sentAt: Date | null;
-  /** 1 is the first step. Null for a test or a shift notice. */
+  id: string; kind: string; method: string | null; status: string; at: Date; sentAt: Date | null;
+  reason?: string;
+  /** 1 is the first step. Null when no step was taken. */
   step: number | null;
   person: Person | null; channel: { id: string; name: string } | null;
   incident: { id: string; number: number; title: string } | null;
 };
 
-async function pages(where: ReturnType<typeof and>, limit: number): Promise<PageView[]> {
+async function pages(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> {
   const rows = await db.select({
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
@@ -645,6 +647,8 @@ async function pages(where: ReturnType<typeof and>, limit: number): Promise<Page
     .where(where).orderBy(desc(onCallDeliveries.createdAt), desc(onCallDeliveries.id)).limit(limit);
   return rows.map((row) => ({
     id: row.id, kind: row.kind, method: row.method, status: row.status, at: row.at, sentAt: row.sentAt,
+    ...(row.kind === "page" && row.position === null && row.status === "cancelled"
+      ? { method: null, ...(showReason ? { reason: HOLD_EXPIRED_REASON } : {}) } : {}),
     step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
     channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
@@ -708,7 +712,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
   if (!incident) return fail("not_found", "Incident not found");
   if (!run) return { ok: true, paging: null };
-  const list = await pages(eq(onCallDeliveries.runId, run.id), 100);
+  const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
   if (run.status === "paging") {
     const upcoming = run.position < run.steps.length * (run.repeatCount + 1) ? run.steps[run.position % run.steps.length]! : null;

@@ -11,9 +11,12 @@ export const stillNeeded = sql`(i.status <> 'resolved' AND i.acknowledged_at IS 
   AND ${notInPendingOrganization(sql`o.id`)}
   AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
 
-export const runStillNeeded = (runId: SQL) => sql`EXISTS (
+const runWhere = (runId: SQL, condition: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
-  WHERE r.id = ${runId} AND ${stillNeeded})`;
+  WHERE r.id = ${runId} AND ${condition})`;
+/** Whether the run may still page. Not the same as sending now: a raised severity can bring a run back whose hold is too old. */
+export const runOpen = (runId: SQL) => runWhere(runId, stillNeeded);
+export const runStillNeeded = (runId: SQL) => runWhere(runId, sql`${stillNeeded} AND NOT ${expiredHold}`);
 
 /** A phone rings for the step that is running, not for one that is over. `d` is the page, `r` its run. A page passed on before the first step has position 0 too. */
 export const stepStillRuns = sql`(r.status = 'paging' AND d.position >= r.position - 1)`;
@@ -28,6 +31,19 @@ export const raisedWithin = (interval: string) => sql`EXISTS (SELECT 1 FROM sre_
         WHERE t.incident_id = i.id AND t.created_at > now() - ${interval}::interval AND t.event_data->>'state' = 'incident_updated'
           AND t.event_data->'current'->>'severity' < t.event_data->'previous'->>'severity')`;
 
+const fresh = (opened: SQL) => sql`(${opened} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})`;
+// A hold can end just before the cutoff and go unnoticed until the next minute's check.
+export const runFresh = fresh(sql`r.opened_at + interval '2 minutes'`);
+
+// A hold belongs to one step, so a short pause cannot shorten a later wait or repeat.
+export const stepHeld = sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
+  WHERE t.incident_id = r.incident_id AND t.event_data->>'state' = 'paging_held'
+    AND t.event_data->>'runId' = r.id::text AND t.event_data->>'position' = r.position::text
+    AND NOT EXISTS (SELECT 1 FROM sre_incident_timeline_events p WHERE p.incident_id = t.incident_id
+      AND p.event_data->>'state' = 'passed' AND p.created_at > t.created_at))`;
+
+export const expiredHold = sql`(r.status = 'paging' AND NOT ${runFresh} AND ${stepHeld})`;
+
 /** FROM and WHERE for every incident that should page and has no run in this open period. */
 export const incidentsToPage = sql`
     FROM sre_incidents i
@@ -40,5 +56,5 @@ export const incidentsToPage = sql`
       AND ${notInPendingOrganization(sql`o.id`)}
       AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
       AND i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities))
-      AND (${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS}) OR ${raisedWithin(`${MAX_AGE_DAYS} days`)})
+      AND ${fresh(openedAt)}
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})`;
