@@ -4,7 +4,15 @@ description: Page the right person when an incident needs someone, with schedule
 icon: PhoneCall
 ---
 
-On-call pages people one step at a time, until someone acknowledges the incident. For example, with waits of 5 and 10 minutes:
+import { onCallExplainer } from "../../../../src/lib/on-call-explainer";
+
+On-call pages people one step at a time, until someone acknowledges the incident.
+
+When something breaks, one named person's phone rings. If they don't answer, the next person's rings. It goes on until someone says "I have it".
+
+<Explainer {...onCallExplainer} />
+
+For example, with waits of 5 and 10 minutes:
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":160}}}%%
@@ -34,7 +42,7 @@ You need two things:
 
 ## One schedule, many projects
 
-Create a schedule once and use it in the policy of every project that needs it. A project that needs different people uses a different schedule.
+Create one schedule and use it in any project's policy. A project with different people uses its own schedule.
 
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":40,"padding":12,"wrappingWidth":160}}}%%
@@ -55,21 +63,21 @@ flowchart LR
 <Step>
 ### Fill in the short form
 
-Open **Respond → On-call** and select **Set up on-call**. Add the people who take turns, when the turn changes, and how long to wait for an answer. Only organization owners and admins can do this.
+Open **Respond → On-call** and select **Set up on-call**. Add who takes turns, when the turn changes, and how long to wait for an answer. Only organization owners and admins can do this.
 </Step>
 <Step>
 ### Select Save and test
 
-This makes a schedule and an escalation policy for the whole project. The person on call is paged first, then the next person in turn, then the project admins. With one person, the project admins are next.
+This creates a schedule and an escalation policy for the whole project. It pages the person on call, then the next person in turn, then the project admins. With one person, it pages the project admins next.
 </Step>
 <Step>
 ### Send a test page
 
-Select **Send test page**. It goes to the person on call now. Nothing is broken, and there is nothing to acknowledge.
+Select **Send test page**. It goes to the person on call now. Nothing is broken; there is nothing to acknowledge.
 </Step>
 </Steps>
 
-You see the form while the organization has no schedule and the project has no escalation policy. After that, or for more choices, use **Advanced settings**.
+The form shows while the organization has no schedule and the project has no escalation policy. After that, use **Advanced settings** for more choices.
 
 ## Advanced settings
 
@@ -77,43 +85,43 @@ You see the form while the organization has no schedule and the project has no e
 <Step>
 ### Create a schedule
 
-Open **Respond → On-call → Schedules** and select **New schedule**. Choose **Every week** or **Every day**, set the handoff time, and add people in the order they take turns.
+Open **Respond → On-call → Schedules** and select **New schedule**. Choose **Every week** or **Every day**, set the handoff time, and add people in turn order.
 </Step>
 <Step>
 ### Create an escalation policy
 
 Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Paging-service webhooks cannot be a step.
 
-After a step that pages a schedule, a later step can page the **Next person in** that schedule: whoever has the next turn and was not paged yet. When someone covers, they are paged first, and the person they cover for comes last. If nobody is left, the steps do not repeat and the project admins are paged.
+After a schedule step, a later step can page the **Next person in** that schedule: the next person in turn not paged yet. Someone covering is paged first, and the person they cover for comes last. If nobody is left, steps do not repeat and the project admins are paged.
 
-Set how long to wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next one is paged right away. After the last step, all steps repeat once. You can choose 0 to 5 repeats.
+Set the wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next step is paged right away. After the last step, all steps repeat once. Choose 0 to 5 repeats.
 
-**Ask again if it's still open** sets when whoever acknowledged is asked if they are still working on it: after 30 minutes, 1, 2 or 4 hours, or never. New policies ask after 1 hour. Policies made before this setting existed are **Off** until you change them.
+**Ask again if it's still open** sets when whoever acknowledged is asked if they are still working: after 30 minutes, 1, 2 or 4 hours, or never. New policies ask after 1 hour. Policies made before this setting existed are **Off** until you change them.
 </Step>
 <Step>
 ### Choose what it covers
 
-In **Used for**, pick **Whole project**, one or more services, or both. A service's own policy is used before the project's. Only incidents that open after this are paged.
+In **Used for**, pick **Whole project**, one or more services, or both. A service's policy is used before the project's. Only incidents opened after this are paged.
 </Step>
 <Step>
 ### Choose the severities
 
 **Page for** says which severities page someone. Keep the **Organization default** (SEV1 and SEV2 at first), or select **Choose for this project**. Owners and admins change the default under **Organization → On-call**.
 
-When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too.
+Adding a severity also pages open unacknowledged incidents of that severity from the last 2 days.
 </Step>
 <Step>
 ### Send a test page
 
-Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. If the policy calls people, they get a test call too. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
+Open the policy and select **Send test page**. Everyone it would page now gets a test email, and an alarm on their phone if they use the mobile app. If the policy calls people, they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
 ## Schedules and cover
 
-Open a schedule to see who is on call now, a calendar and the next 30 days of shifts. A dashed bar in the calendar means nobody is on call.
+A schedule shows who is on call now, a calendar and the next 30 days of shifts. A dashed bar means nobody is on call.
 
-**Cover** puts someone else on call for a set time of up to a year, for example during a holiday. The rotation itself does not change.
+**Cover** puts someone else on call for a set time up to a year, such as a holiday. The rotation does not change.
 
 | | Tue | Wed | Thu | Fri |
 |---|---|---|---|---|
@@ -159,21 +167,21 @@ Paging stops.
 
 ### Several incidents at once
 
-When more incidents in one project open within two minutes, your phone rings once for all of them, and emails after the first arrive together. A more severe incident always gets its own page. The phone keeps ringing until each one is acknowledged: select **Acknowledge all** to answer for every incident listed.
+When more incidents in one project open within two minutes, your phone rings once for all, and later emails arrive together. A more severe incident gets its own page. The phone keeps ringing until each is acknowledged: **Acknowledge all** answers for every listed incident.
 
 ### A check that keeps failing and passing
 
-When it fails again and nobody acknowledged it before, paging goes on from the step it had reached, so the next person is paged on time. If the wait of the last step ended in the meantime, the project admins are told and paging starts again with the first step. When you acknowledged it, it was resolved, and it fails again within 10 minutes of your last page, you get an update without an alarm. If it is still open after those 10 minutes, or it becomes more severe or someone else is on call, it pages as normal. An incident that a person opens again always does.
+When it fails again and nobody acknowledged it, paging continues from the step it reached, so the next person is paged on time. If the last step's wait ended meanwhile, the project admins are told and paging restarts at step 1. If you acknowledged it, it was resolved, and it fails again within 10 minutes of your last page, you get an update without an alarm. If it is still open after those 10 minutes, becomes more severe, or someone else is on call, it pages as normal. An incident a person reopens always pages.
 
 ### Still working on this?
 
-When you acknowledged an incident and it is still open after the time set in the policy, you get an email and a notification that asks if you are still on it. Open the incident and select **Still on it**. Opening it is not an answer. The time starts again after each answer, and after anything you do on the incident, such as a note or a status change.
+When an acknowledged incident is still open after the policy's time, you get an email and notification asking if you are still on it. Open it and select **Still on it**. Opening is not an answer. The timer restarts after each answer and after any action on the incident, such as a note or status change.
 
-If nobody answers within the first step's wait (5 minutes in the example above), paging starts again from the first step. You are not asked while the check passes again, during a maintenance window, while all its checks are paused, or after someone lowers the severity.
+If nobody answers within the first step's wait (5 minutes in the example above), paging restarts at step 1. You are not asked while the check passes again, during a maintenance window, while all its checks are paused, or after someone lowers the severity.
 
 ### Move a page on
 
-The **Paging** card on the incident shows who was paged, who is next and when. If you cannot take it, anyone who can update the incident (project editors and above) can move it on:
+The incident's **Paging** card shows who was paged, who is next and when. If you cannot take it, anyone who can update the incident (project editors and above) can move it on:
 
 | Select | What happens |
 |---|---|
@@ -235,7 +243,7 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 
 ## Page log
 
-**Page log** lists the newest 200 pages, tests and shift notices, with who got them and why. Entries are kept for 90 days. *Sent* means the message left Supercheck, not that someone read it. The top of the page shows the last 30 days: time to acknowledge, pages sent, and pages at night (22:00 to 07:00 in the schedule's time zone).
+**Page log** lists the newest 200 pages, tests and shift notices, with who got them and why. Entries last 90 days. *Sent* means the message left Supercheck, not that anyone read it. The top shows the last 30 days: time to acknowledge, pages sent, and pages at night (22:00 to 07:00 in the schedule's time zone).
 
 ## Who can do what
 

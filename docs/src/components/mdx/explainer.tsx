@@ -1,0 +1,240 @@
+"use client";
+
+import { useId, useState, type ReactElement } from "react";
+import {
+  buildScenarioView,
+  formatClock,
+  keyItems,
+  percentAt,
+  type ExplainerContent,
+  type ResolvedMoment,
+  type ScenarioView,
+  type Tone,
+} from "../../lib/explainer";
+
+const TONE_CLASS: Record<Tone, string> = {
+  alert: "z-10 border-explainer-ringing bg-explainer-ringing text-explainer-ringing-foreground",
+  quiet: "z-0 border-fd-border bg-fd-muted text-fd-muted-foreground",
+};
+
+const BUTTON =
+  "inline-flex min-h-10 items-center justify-center rounded-md border px-3 text-sm transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary disabled:cursor-not-allowed disabled:opacity-50";
+const CHOICE = (pressed: boolean) =>
+  `${BUTTON} ${pressed ? "border-fd-foreground bg-fd-muted font-semibold text-fd-foreground" : "border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50"}`;
+const CONTROL = `${BUTTON} border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50`;
+
+function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: number | null }): ReactElement {
+  const marker = activeMinute === null ? null : percentAt(view, activeMinute);
+  return (
+    <div aria-hidden="true" className="select-none">
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] tabular-nums text-fd-muted-foreground">
+        <span aria-hidden="true" className="w-22 shrink-0 sm:w-30" />
+        <span className="flex flex-1 justify-between">
+          <span>{formatClock(view.axisStart)}</span>
+          <span>{formatClock(view.axisEnd)}</span>
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {view.rows.map((row) => (
+          <div key={row.id} className="flex items-center gap-2">
+            <div className="w-22 shrink-0 truncate text-xs font-medium sm:w-30">{row.label}</div>
+            <div className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-fd-border bg-fd-background">
+              {row.bars.map((bar) => {
+                const lit = activeMinute !== null && activeMinute >= bar.from && activeMinute < bar.to;
+                return (
+                  <div
+                    key={`${bar.row}-${bar.from}-${bar.to}-${bar.label}`}
+                    className={`absolute top-0.5 bottom-0.5 flex items-center justify-end overflow-hidden rounded border px-1 text-[10px] leading-none font-medium ${TONE_CLASS[bar.tone]} ${lit ? "outline outline-2 outline-offset-[-2px] outline-fd-foreground" : ""}`}
+                    style={{ left: `${bar.left}%`, width: `${bar.width}%`, minWidth: "1.5rem" }}
+                  >
+                    <span className="truncate">{bar.label}</span>
+                  </div>
+                );
+              })}
+              {marker !== null && (
+                <span
+                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-0.5 bg-fd-foreground"
+                  style={{ left: `${marker}%` }}
+                />
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MomentList({ view, activeIndex }: { view: ScenarioView; activeIndex: number | null }): ReactElement {
+  return (
+    <ol aria-label="Story times" className="divide-y divide-fd-border border-t border-fd-border text-sm">
+      {view.moments.map((moment, index) => (
+        <li
+          key={moment.id}
+          aria-current={index === activeIndex ? "step" : undefined}
+          className={`flex gap-3 border-l-2 px-2 py-2 transition-colors motion-reduce:transition-none ${
+            index === activeIndex
+              ? "border-fd-foreground bg-fd-accent font-medium text-fd-foreground"
+              : "border-transparent text-fd-foreground"
+          }`}
+        >
+          <span className="w-12 shrink-0 tabular-nums text-fd-muted-foreground">{moment.time}</span>
+          <span className="min-w-0">{moment.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function activeMomentOf(view: ScenarioView, index: number | null): ResolvedMoment | null {
+  if (index === null) return null;
+  return view.moments[index] ?? null;
+}
+
+/** A clickable explainer: scenario buttons, a wait control, a timeline, a key, a time list and glossary. */
+export function Explainer(content: ExplainerContent): ReactElement {
+  const waitId = useId();
+  const [scenarioId, setScenarioId] = useState(content.defaultScenarioId);
+  const [wait, setWait] = useState(content.defaultWait);
+  const [cursor, setCursor] = useState<number | null>(null);
+
+  const views = content.scenarios.map((scenario) => buildScenarioView(scenario, wait, content.startMinute));
+  const active = views.find((view) => view.id === scenarioId) ?? views[0]!;
+  const activeMoment = activeMomentOf(active, cursor);
+  const key = keyItems([...new Set(views.flatMap((view) => view.tones))]);
+  const status = activeMoment
+    ? `Moment ${cursor! + 1} of ${active.moments.length}: ${activeMoment.time} ${activeMoment.text}`
+    : `${active.label}. ${content.waitLabel} ${wait} ${wait === 1 ? "minute" : "minutes"}. Showing all ${active.moments.length} moments.`;
+
+  const pickScenario = (id: string) => {
+    setScenarioId(id);
+    setCursor(null);
+  };
+  const pickWait = (minutes: number) => {
+    setWait(minutes);
+    setCursor(null);
+  };
+  const showMoment = (index: number | null) => setCursor(index);
+
+  return (
+    <div className="not-prose my-6 rounded-xl border border-fd-border bg-fd-card p-4 text-fd-card-foreground sm:p-6">
+      <p className="sr-only" role="status" aria-live="polite">
+        {status}
+      </p>
+
+      <div role="group" aria-label="Story" className="flex flex-wrap gap-2">
+        {views.map((view) => (
+          <button
+            key={view.id}
+            type="button"
+            aria-pressed={view.id === scenarioId}
+            onClick={() => pickScenario(view.id)}
+            className={CHOICE(view.id === scenarioId)}
+          >
+            {view.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <label htmlFor={waitId} className="text-sm text-fd-muted-foreground">
+          {content.waitLabel}
+        </label>
+        <select
+          id={waitId}
+          value={wait}
+          onChange={(event) => pickWait(Number(event.target.value))}
+          className="h-10 rounded-md border border-fd-border bg-fd-background px-3 text-sm text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
+        >
+          {content.waits.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {minutes} {minutes === 1 ? "minute" : "minutes"}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="mt-6 grid">
+        {views.map((view) => {
+          const isActive = view.id === scenarioId;
+          return (
+            <div
+              key={view.id}
+              className={`col-start-1 row-start-1 min-w-0 ${isActive ? "visible" : "invisible"}`}
+              aria-hidden={isActive ? undefined : true}
+            >
+              <Timeline view={view} activeMinute={isActive ? (activeMoment?.minute ?? null) : null} />
+            </div>
+          );
+        })}
+      </div>
+
+      <ul aria-label="Colour key" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-fd-muted-foreground">
+        {key.map((item) => (
+          <li key={item.tone} className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`inline-block h-3 w-6 rounded border ${item.tone === "alert" ? "border-explainer-ringing bg-explainer-ringing" : "border-fd-border bg-fd-muted"}`}
+            />
+            {item.label}
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-4 grid">
+        {views.map((view) => {
+          const isActive = view.id === scenarioId;
+          return (
+            <div
+              key={view.id}
+              className={`col-start-1 row-start-1 min-w-0 ${isActive ? "visible" : "invisible"}`}
+              aria-hidden={isActive ? undefined : true}
+            >
+              <MomentList view={view} activeIndex={isActive ? cursor : null} />
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => showMoment(cursor === null || cursor === 0 ? null : cursor - 1)}
+          disabled={cursor === null}
+          className={CONTROL}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          onClick={() => showMoment(cursor === null ? 0 : Math.min(active.moments.length - 1, cursor + 1))}
+          disabled={cursor === active.moments.length - 1}
+          className={CONTROL}
+        >
+          Next
+        </button>
+        <button type="button" onClick={() => showMoment(null)} disabled={cursor === null} className={CONTROL}>
+          Show all
+        </button>
+      </div>
+
+      <div className="mt-4">
+        <a
+          href={content.link.href}
+          className="inline-flex min-h-10 items-center text-sm font-medium text-fd-primary underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
+        >
+          {content.link.label}
+        </a>
+      </div>
+
+      <dl className="mt-5 grid gap-x-6 gap-y-2 border-t border-fd-border pt-4 text-sm sm:grid-cols-2">
+        {content.glossary.map((entry) => (
+          <div key={entry.term} className="min-w-0">
+            <dt className="inline font-medium">{entry.term} </dt>
+            <dd className="inline text-fd-muted-foreground">{entry.definition}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}

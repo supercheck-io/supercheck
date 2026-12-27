@@ -40,6 +40,9 @@
   --type-rose: oklch(0.6 0.21 357);
   --organization: oklch(0.52 0.1 80);
   --statuspage: var(--success);
+  /* Docs explainer accent: ringing, or needs someone now. Same in light and dark. */
+  --explainer-ringing: #ffd84a;
+  --explainer-ringing-foreground: #101418;
 }
 
 .dark {
@@ -105,6 +108,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-failure: var(--failure);
+  --color-explainer-ringing: var(--explainer-ringing);
+  --color-explainer-ringing-foreground: var(--explainer-ringing-foreground);
 }
 
 html {
