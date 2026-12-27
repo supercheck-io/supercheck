@@ -140,7 +140,7 @@ const runOptions = [
   },
   {
     title: "No server to run",
-    body: "Supercheck Cloud runs and updates the platform. Start with a 30-day free trial, no card required, then stay on the Free plan or upgrade.",
+    body: "Supercheck Cloud runs and updates the platform. Start with a 30-day free trial, no card required.",
     link: { href: "/pricing", label: "See Cloud plans" },
   },
   {

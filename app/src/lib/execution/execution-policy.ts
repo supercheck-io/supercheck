@@ -1,7 +1,6 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { executionEntitlements, executionReservations } from "@/db/schema";
 import { db } from "@/utils/db";
-import { FREE_RUN_MESSAGE, isOnFreePlan } from "@/lib/billing/free-plan";
 import { isCloudHosted, isPolarEnabled } from "@/lib/feature-flags";
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 
@@ -55,12 +54,6 @@ export async function getExecutionPolicy(organizationId: string): Promise<Execut
   return policy;
 }
 
-/** No trial left and no paid plan: the Free plan, or a subscription that could not be confirmed. */
-async function noRunAccessError(organizationId: string): Promise<ExecutionWorkloadError> {
-  return new ExecutionWorkloadError(
-    (await isOnFreePlan(organizationId)) ? FREE_RUN_MESSAGE : "Execution entitlement required or trial expired", 402);
-}
-
 async function resolveExecutionPolicy(organizationId: string): Promise<ExecutionPolicy> {
   if (!isCloudHosted()) return { tier: "paid", priority: 0, ...selfHostedCapacity() };
   if (isPolarEnabled()) {
@@ -76,7 +69,7 @@ async function resolveExecutionPolicy(organizationId: string): Promise<Execution
   }
   const trial = await db.query.executionEntitlements.findFirst({ where: eq(executionEntitlements.organizationId, organizationId) });
   if (!trial || !Number.isFinite(trial.expiresAt.getTime()) || trial.expiresAt.getTime() <= Date.now()) {
-    throw await noRunAccessError(organizationId);
+    throw new ExecutionWorkloadError("Execution entitlement required or trial expired", 402);
   }
   return {
     tier: "trial", priority: 1, runningCapacity: trial.runningCapacity, queuedCapacity: trial.queuedCapacity,
@@ -94,7 +87,7 @@ async function resolveExecutionPolicy(organizationId: string): Promise<Execution
 async function freshTrialRemaining(organizationId: string) {
   const entitlement = await db.query.executionEntitlements.findFirst({ where: eq(executionEntitlements.organizationId, organizationId) });
   // Mirrors worker admission: an expired entitlement has no allowance.
-  if (!entitlement || entitlement.expiresAt.getTime() <= Date.now()) throw await noRunAccessError(organizationId);
+  if (!entitlement || entitlement.expiresAt.getTime() <= Date.now()) throw new ExecutionWorkloadError("Execution entitlement required or trial expired", 402);
   const [held] = await db
     .select({
       playwrightHeldMs: sql<number>`coalesce(sum(case when ${executionReservations.kind} = 'playwright' then ${executionReservations.reservedMs} else 0 end),0)::bigint`,

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
-import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { getTrialSummary } from "@/lib/execution/trial-limits";
 import { eq } from "drizzle-orm";
 import { organization } from "@/db/schema";
@@ -49,12 +48,11 @@ export async function GET(request: NextRequest) {
     }
 
     // A trial is separate from a paid subscription: isActive stays false for it.
-    const [trial, org, free] = access.isActive
-      ? [undefined, undefined, false]
+    const [trial, org] = access.isActive
+      ? [undefined, undefined]
       : await Promise.all([
           getTrialSummary(organizationId),
           db.query.organization.findFirst({ where: eq(organization.id, organizationId), columns: { subscriptionId: true } }),
-          isOnFreePlan(organizationId),
         ]);
 
     return NextResponse.json({
@@ -64,7 +62,6 @@ export async function GET(request: NextRequest) {
       plan: access.plan,
       status: access.status,
       reason: access.reason,
-      free,
       subscriptionEndsAt: access.subscriptionEndsAt,
       // The plan is cleared when a subscription is revoked, so it cannot tell whether one ever existed.
       hasSubscribed: access.isActive || !!org?.subscriptionId,
