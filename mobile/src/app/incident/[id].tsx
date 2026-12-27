@@ -31,13 +31,14 @@ export default function IncidentScreen() {
   const { me, can } = useProject();
   const query = useIncident(id);
   const statusPages = useHome().data?.statusPages;
-  const acknowledge = useAcknowledge(id);
   const [sheet, setSheet] = useState<Open>(null);
   const data = query.data;
   const monitor = data?.trigger.monitor;
   const check = useCheckAndWait(monitor?.id ?? "", monitor?.lastCheckAt);
 
   const incident = data?.incident;
+  // An outage that paged nobody has no run to name: then when it opened names it.
+  const acknowledge = useAcknowledge(id, incident && !incident.runId ? incident.reopenedAt ?? incident.createdAt : undefined);
   const open = incident !== undefined && incident.displayStatus !== "resolved";
   const status = incident && (INCIDENT_STATUS[incident.displayStatus] ?? { label: "Open", tone: "neutral" as const });
   const mine = incident?.assigneeUserId != null && incident.assigneeUserId === me.data?.user.id;

@@ -446,7 +446,7 @@ describe("Incident", () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident() });
     await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
-    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/acknowledge", body: undefined }]));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: `/api/sre/incidents/i1/acknowledge?opening=${encodeURIComponent(now)}`, body: undefined }]));
     expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
   });
 
@@ -1030,7 +1030,7 @@ describe("On-call on the phone", () => {
     expect(sent).toHaveLength(51);
   });
 
-  it.each([["r1", "?runId=r1"], [undefined, ""]])("acknowledges the outage the incident shows (%s), whatever paging says", async (runId, sentRun) => {
+  it.each([["r1", "?runId=r1"], [undefined, `?opening=${encodeURIComponent(now)}`]])("acknowledges the outage the incident shows (%s), whatever paging says", async (runId, sentRun) => {
     serve(ALL, { "/api/mobile/incidents/i1": incident({ runId }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
     await show(<IncidentScreen />);
     await screen.findByText(/Alerting you/);

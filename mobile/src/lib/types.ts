@@ -92,6 +92,7 @@ export type IncidentDetail = {
     suggestedFix: string | null;
     /** The outage shown. Missing from an older server, null before anyone is paged. */
     runId?: string | null;
+    reopenedAt?: string | null;
   };
   /** The newest AI investigation. Null before the first one; missing from an older server. */
   investigation?: { id: string; status: "running" | "completed" | "failed" | "aborted" | "timed_out"; partial: boolean; errorCode: string | null } | null;
