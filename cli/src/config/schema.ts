@@ -284,6 +284,8 @@ export const escalationPolicyDefinitionSchema = z.object({
   repeatCount: z.number().int().min(0).max(5).optional(),
   /** Minutes until whoever acknowledged is asked if they are still on it. Null never asks. */
   askAgainMinutes: z.literal([30, 60, 120, 240]).nullable().optional(),
+  /** Call people who don't answer a SEV1 or SEV2 page. Left out keeps what the server has. */
+  callUnanswered: z.boolean().optional(),
   /** Use it for every incident whose service has no policy of its own. */
   wholeProject: z.boolean().optional(),
   serviceIds: z.array(idSchema).max(500).refine(allDifferent, 'List each service once').optional(),

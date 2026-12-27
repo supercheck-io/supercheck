@@ -18,7 +18,7 @@ const schedule = {
   members: [{ id: PRIYA, name: 'Priya' }, { id: SAM, name: 'Sam' }], covers: [], onCallNow: null, next: null,
 }
 const policy = {
-  id: POLICY, name: 'Production', repeatCount: 1, askAgainMinutes: null as number | null, wholeProject: true,
+  id: POLICY, name: 'Production', repeatCount: 1, askAgainMinutes: null as number | null, callUnanswered: true, wholeProject: true,
   steps: [
     { targetType: 'schedule', targetId: PRIMARY, waitMinutes: 5, targetName: 'Primary' },
     { targetType: 'user', targetId: SAM, waitMinutes: 10, targetName: 'Sam' },
@@ -62,6 +62,18 @@ describe('on-call as config', () => {
     expect(await actions(definition)).toEqual(['no-change onCallSchedule', 'no-change escalationPolicy'])
     expect(await actions({ ...definition, steps: [0, 1].map(() => ({ targetType: 'schedule', targetId: PRIMARY, waitMinutes: 5 })) })).toEqual(['no-change onCallSchedule', 'update escalationPolicy'])
     get.mockImplementation(original)
+  })
+
+  it('pulls and compares calling people who do not answer, and leaves it alone when the config does not say', async () => {
+    const definition = escalationPolicyToDefinition(policy)
+    expect(definition.callUnanswered).toBe(true)
+    expect(generateConfigContent({ orgId: 'org', projectId: 'project', baseUrl: 'https://example.com', monitors: [], jobs: [], variables: [], tags: [], notificationProviders: [], statusPages: [], ...pulled })).toMatch(/callUnanswered["']?: true/)
+    const actions = async (escalationPolicy: object) => (await plan(parse({ ...pulled, escalationPolicies: [escalationPolicy] }))).map(({ action, type }) => `${action} ${type}`)
+    expect(await actions({ ...definition, callUnanswered: false })).toEqual(['no-change onCallSchedule', 'update escalationPolicy'])
+    const older: Record<string, unknown> = { ...definition }
+    delete older.callUnanswered
+    expect(parse({ ...pulled, escalationPolicies: [older] }).escalationPolicies![0]).not.toHaveProperty('callUnanswered')
+    expect(await actions(older)).toEqual(['no-change onCallSchedule', 'no-change escalationPolicy'])
   })
 
   it('leaves the weekday out of a daily schedule, which the server returns as null', () => {
