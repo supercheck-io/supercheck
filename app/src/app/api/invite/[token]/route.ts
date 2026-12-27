@@ -15,6 +15,7 @@ import { isOrgPendingDeletion, pendingDeletionResponse, readOrgPendingOn } from 
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { invitedProjectIds } from "@/lib/invitation-project-info";
+import { hasOnCall } from "@/lib/on-call/plan";
 import { isUuid } from "@/lib/uuid";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 
@@ -106,7 +107,7 @@ export async function GET(
         ...(canViewEmail ? { email: invite.email } : {}),
         role: invite.role,
         expiresAt: invite.expiresAt.toISOString(),
-        onCall: isSreEnabled(),
+        onCall: isSreEnabled() && (await hasOnCall(invite.organizationId)),
         ...(canViewPersonalDetails ? {
           inviterName: invite.inviterName,
           inviterEmail: invite.inviterEmail,

@@ -38,6 +38,7 @@ import { onCallTick, stopOnCallTimer } from "./engine";
 import { onCallIsBehind } from "./health";
 import { createPolicy, createSchedule, setUpOnCall, deletePolicy, updateSchedule, type OnCallActor } from "./manage";
 import { watchShifts } from "./shift-changes";
+import { whoIsPaged, whyNotPaged } from "./who-is-paged";
 import { tellOnCallEnded, warnOnCallEnding } from "./plan-ending";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -208,6 +209,24 @@ describe("paging follows the plan", () => {
     await onCallTick();
     expect(await runs()).toBe(expected);
     expect(mockSend).toHaveBeenCalledTimes(expected);
+  });
+
+  it("says that the plan is why nobody is paged, also when someone took the incident", async () => {
+    await policies();
+    const scope = { organizationId: org, projectId: project };
+    expect(await whoIsPaged(scope, "sev1")).toMatchObject({ paged: true });
+    await billing({ plan: null, status: "none", customer: null });
+    expect(await whoIsPaged(scope, "sev1")).toEqual({ paged: false, reason: "not_in_plan" });
+    for (const taken of [null, "5 seconds", "5 minutes"]) {
+      const id = await incident();
+      if (taken) await client`UPDATE sre_incidents SET acknowledged_at = created_at + ${taken}::interval WHERE id = ${id}`;
+      await onCallTick();
+      expect(await runs()).toBe(0);
+      expect(await whyNotPaged(id)).toEqual({ reason: "not_in_plan" });
+    }
+    // The reason goes away with a new plan.
+    await billing({});
+    expect(await whoIsPaged(scope, "sev1")).toMatchObject({ paged: true });
   });
 
   it("goes on with more policies than Plus includes", async () => {

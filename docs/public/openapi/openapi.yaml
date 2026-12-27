@@ -18911,6 +18911,7 @@ components:
         reason:
           type: string
           enum:
+            - not_in_plan
             - no_policy
             - opened_before_policy
             - severity_not_paged
@@ -18921,7 +18922,8 @@ components:
             - nobody_reachable
             - maintenance
             - checks_off
-          description: "`no_policy`: no escalation policy covers the incident.
+          description: "`not_in_plan`: the organization's plan does not include on-call.
+            `no_policy`: no escalation policy covers the incident.
             `opened_before_policy`: it opened before the policy covered it.
             `severity_not_paged`: the project does not page for its severity.
             `acknowledged`, `resolved`, `severity_lowered`: this happened before

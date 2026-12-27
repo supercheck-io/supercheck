@@ -4,9 +4,9 @@ import { escalationPolicies, notificationPolicies, notificationProviders, onCall
 import type { AuthContext } from "@/lib/auth-context";
 import { loadRotation } from "@/lib/on-call/load-rotation";
 import { pageablePeople } from "@/lib/on-call/people";
+import { hasOnCall } from "@/lib/on-call/plan";
 import { shiftsBetween } from "@/lib/on-call/rotation";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { lapsedWriteBlock } from "@/lib/sre/lapsed-org-gate";
 import { db } from "@/utils/db";
 
 import type { OnCallNow } from "./types";
@@ -21,6 +21,15 @@ const LOOK_AHEAD_MS = 30 * 86_400_000;
  */
 export async function onCallNow(context: AuthContext, now: Date): Promise<{ part: OnCallNow; nobody: boolean; nextAt: string | null }> {
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
+  // Nobody is paged without on-call in the plan, whatever is still set up: show where the alerts go instead.
+  if (!(await hasOnCall(scope.organizationId))) {
+    const channels = checkPermissionWithContext("notification", "view", context)
+      ? await db.select({ name: notificationProviders.name }).from(notificationProviders)
+        .where(and(eq(notificationProviders.organizationId, scope.organizationId), eq(notificationProviders.projectId, scope.projectId), eq(notificationProviders.isEnabled, true)))
+        .orderBy(notificationProviders.name).limit(MAX_TURNS)
+      : [];
+    return { part: { kind: "off", channels: channels.map((channel) => channel.name) }, nobody: false, nextAt: null };
+  }
   const policies = await db.select({ steps: escalationPolicies.steps }).from(escalationPolicies)
     .where(and(
       eq(escalationPolicies.organizationId, scope.organizationId), eq(escalationPolicies.projectId, scope.projectId),
@@ -34,15 +43,6 @@ export async function onCallNow(context: AuthContext, now: Date): Promise<{ part
   const names = async (ids: string[]) => new Map(ids.length ? (await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids))).map((row) => [row.id, row.name]) : []);
 
   if (!policies.length) {
-    // An organization that cannot set on-call up is shown where its alerts go instead.
-    if (await lapsedWriteBlock(scope.organizationId)) {
-      const channels = checkPermissionWithContext("notification", "view", context)
-        ? await db.select({ name: notificationProviders.name }).from(notificationProviders)
-          .where(and(eq(notificationProviders.organizationId, scope.organizationId), eq(notificationProviders.projectId, scope.projectId), eq(notificationProviders.isEnabled, true)))
-          .orderBy(notificationProviders.name).limit(MAX_TURNS)
-        : [];
-      return { part: { kind: "off", channels: channels.map((channel) => channel.name) }, nobody: false, nextAt: null };
-    }
     return { part: { kind: "none", canSetUp: checkPermissionWithContext("sre_incident", "configure", context) }, nobody: false, nextAt: null };
   }
 

@@ -3,6 +3,7 @@ import "server-only";
 import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { invitation, member, organization, user, userPreferences } from "@/db/schema";
 import { pageablePeople } from "@/lib/on-call/people";
+import { hasOnCall } from "@/lib/on-call/plan";
 import { PROJECT_ROLE_ORDER } from "@/lib/rbac/effective-project-role";
 import { getUserProjects } from "@/lib/session";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
@@ -43,7 +44,7 @@ export async function getMemberFirstScreen(userId: string, current: { id: string
       .where(and(eq(invitation.organizationId, organizationId), eq(sql`lower(${invitation.email})`, joined.email.toLowerCase()), eq(invitation.status, "accepted")))
       .orderBy(desc(invitation.createdAt))
       .limit(1),
-    isSreEnabled() ? pageablePeople(organizationId, null, [userId]) : [],
+    isSreEnabled() && (await hasOnCall(organizationId)) ? pageablePeople(organizationId, null, [userId]) : [],
   ]);
   const open = projects.find((project) => project.id === current.id);
   if (!open) return null;

@@ -388,6 +388,13 @@ describe("AlertSettings paging line", () => {
     expect(screen.queryByRole("link", { name: "Set up on-call" })).toBeNull();
   });
 
+  it("says that the plan has no on-call, without offering to set it up", async () => {
+    mockWho = { sev2: no("not_in_plan") };
+    await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent(/^Nobody will be paged\. On-call is not in your plan\.$/);
+    expect(screen.queryByRole("link", { name: "Set up on-call" })).toBeNull();
+  });
+
   it("says that a policy reaches nobody", async () => {
     mockWho = { sev2: no("nobody_reachable") };
     await show(<AlertSettings value={base} />);
@@ -435,15 +442,16 @@ describe("AlertSettings paging line", () => {
     expect(open({}, [{ isEnabled: true, configUnavailable: true }])).toEqual([]);
   });
 
-  it("says that a job without a working channel pages nobody, and what to change", async () => {
+  it("pages for a job without a working channel, but not when one cannot be read", async () => {
     mockWho = { sev2: pages("Primary on-call") };
     const none = await show(<AlertSettings value={{ ...base, notificationProviders: [] }} context="job" />);
-    expect(line()).toHaveTextContent("Nobody is paged: a job opens no incident without a channel. Select one above.");
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\.$/);
     none.unmount();
     channels({ ...on, isEnabled: false });
     const off = await show(<AlertSettings value={base} context="job" />);
-    expect(line()).toHaveTextContent("Nobody is paged: every selected channel is switched off, and a job opens no incident without one. Select another channel.");
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\.$/);
     off.unmount();
+    mockAsked.mockClear();
     channels(on, { ...on, id: "p2", configUnavailable: true });
     await show(<AlertSettings value={{ ...base, notificationProviders: ["p1", "p2"] }} context="job" />);
     expect(line()).toHaveTextContent("Nobody is paged: a selected channel cannot be read, so no incident opens. Remove it, or save it again.");
@@ -539,7 +547,8 @@ const JOB_INCIDENT_CONTRACT: Array<[boolean, boolean, "on" | "off" | "unreadable
   [true, false, "on", "job_failed", "job_failed"],
   [false, true, "on", null, "job_timeout"],
   [false, false, "on", null, null],
-  [true, true, "off", null, null],
+  // Without a working channel the incident opens all the same.
+  [true, true, "off", "job_failed", "job_timeout"],
   [true, true, "unreadable", null, null],
 ];
 

@@ -18,8 +18,8 @@ jest.mock("@/lib/mobile/home", () => {
   const actual = jest.requireActual<typeof import("@/lib/mobile/home")>("@/lib/mobile/home");
   return { ...actual, failedJobs: jest.fn(actual.failedJobs) };
 });
-const mockLapsed = jest.fn();
-jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: () => mockLapsed() }));
+let mockPolar = false;
+jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 
 import type { AuthContext } from "@/lib/auth-context";
 import { failedJobs } from "@/lib/mobile/home";
@@ -133,7 +133,7 @@ const data = <T,>(part: { data: T } | "failed" | null): T => {
 
 beforeEach(async () => {
   await client`TRUNCATE organization, "user" CASCADE`;
-  mockLapsed.mockReset().mockResolvedValue(null);
+  mockPolar = false;
   number = 0;
   org = await addOrg("ours");
   otherOrg = await addOrg("theirs");
@@ -394,8 +394,9 @@ describe("on call", () => {
     await mockDatabase.delete(schema.member).where(eq(schema.member.userId, sam));
     expect((await load()).line.kind).toBe("nobody_on_call");
   });
-  it("shows where alerts go when on-call is off, without a warning", async () => {
-    mockLapsed.mockResolvedValue({ ok: false });
+  it("shows where alerts go when the plan has no on-call, without a warning, although a policy is still in use", async () => {
+    mockPolar = true;
+    await addSchedule("Primary", [me]);
     await mockDatabase.insert(schema.notificationProviders).values([
       { ...scope(org), name: "Email address", type: "email", config: {} },
       { ...scope(org), name: "Off", type: "email", config: {}, isEnabled: false },

@@ -683,6 +683,7 @@ describe("incident paging", () => {
   const production = { id: "pol-1", name: "Production" };
   it.each<[NotPaged, string, string | null]>([
     [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident.", "Set up a policy"],
+    [{ reason: "not_in_plan" }, "Nobody was paged. On-call is not in your plan.", null],
     [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project.", "Change severities"],
     [{ reason: "opened_before_policy", policy: production }, "Nobody was paged. It opened before the policy Production covered it.", null],
     [{ reason: "acknowledged" }, "Nobody was paged before the incident was acknowledged.", null],

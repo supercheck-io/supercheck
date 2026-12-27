@@ -210,18 +210,20 @@ The **Alert Settings** of a monitor or job say who its incidents page, under **I
 | You see | What to do |
 |---|---|
 | **Pages: Primary on-call** | Nothing. This is who the first step pages |
+| **On-call is not in your plan** | Move to a plan that includes on-call |
 | **No escalation policy covers this monitor** | Create a policy, or add the project or the monitor's service to **Used for** |
 | **SEV3 incidents don't page anyone** | Pick another **Severity**, or add this one to **Page for** |
 | **No step of the policy reaches anyone** | Replace people who left and channels that are switched off |
 | **Nobody is paged without an incident** | Turn on **Open an incident when this alerts** |
 | **Nobody is paged: failure alerts are off** | Turn on **Alert on failure** |
-| **A job, or an SSL certificate alert, opens no incident without a channel** | Select a notification channel that is switched on |
+| **An SSL certificate alert opens no incident without a channel** | Select a notification channel that is switched on |
+| **A selected channel cannot be read** | Remove it, or save it again |
 
 ## When nobody is paged
 
 The **Paging** card on the incident then says why. An incident pages nobody, or not yet, when:
 
-- The trial or plan has ended. Nobody is told they are on call then either, and both start again with a new plan.
+- On-call is not in your plan, for example because the trial or plan has ended. Nobody is told they are on call then either, and both start again with a new plan.
 - The severity is not selected in **Page for**.
 - No escalation policy covers the service or the project.
 - The incident opened before the policy was set up.

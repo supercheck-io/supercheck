@@ -322,7 +322,8 @@ describe('JobNotificationService', () => {
     [true, false, 'on', 'job_failed', 'job_failed'],
     [false, true, 'on', null, 'job_timeout'],
     [false, false, 'on', null, null],
-    [true, true, 'off', null, null],
+    // Without a working channel the incident opens all the same.
+    [true, true, 'off', 'job_failed', 'job_timeout'],
     [true, true, 'unreadable', null, null],
   ];
 
@@ -361,10 +362,16 @@ describe('JobNotificationService', () => {
           notificationService.sendNotificationToMultipleProviders.mock.calls.map(
             ([, payload]) => payload.type,
           ),
-        ).toEqual(type ? [type] : []);
+        ).toEqual(type && channel === 'on' ? [type] : []);
+        // The incident opens from the sent alert, or directly when there is nobody to send it to.
         expect(
           sreAlertTriageQueueService.enqueueAlertHistoryRows,
-        ).toHaveBeenCalledTimes(type ? 1 : 0);
+        ).toHaveBeenCalledTimes(type && channel === 'on' ? 1 : 0);
+        expect(
+          sreAlertTriageQueueService.enqueueSourceFailure.mock.calls.map(
+            ([failure]) => failure.type,
+          ),
+        ).toEqual(type && channel === 'off' ? [type] : []);
       }
     },
   );

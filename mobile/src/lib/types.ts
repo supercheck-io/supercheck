@@ -182,6 +182,6 @@ export type NotPaged = { reason: string; reopened?: boolean; severity?: string; 
 /** Who a new incident pages first (app/src/lib/on-call/who-is-paged.ts). `person` is on call on the schedule `target`. */
 export type WhoIsPaged =
   | { paged: true; target: string; person?: string }
-  | { paged: false; reason: "no_policy" }
+  | { paged: false; reason: "not_in_plan" | "no_policy" }
   | { paged: false; reason: "severity_not_paged" | "nobody_reachable"; policy: { name: string } };
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

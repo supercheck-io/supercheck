@@ -18,6 +18,8 @@ jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn() }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
 jest.mock("@/lib/email-service", () => ({ ...jest.requireActual("@/lib/email-service"), isEmailConfigured: jest.fn(() => false) }));
 jest.mock("@/lib/feature-flags", () => ({ isCloudHosted: jest.fn(() => true), isPolarEnabled: jest.fn(() => true) }));
+const mockHasOnCall = jest.fn();
+jest.mock("@/lib/on-call/plan", () => ({ hasOnCall: (...a: unknown[]) => mockHasOnCall(...a) }));
 
 import { logAuditEvent } from "@/lib/audit-logger";
 import { GET, POST } from "./route";
@@ -55,6 +57,7 @@ describe("invitation privacy and acceptance", () => {
     (isCloudHosted as unknown as jest.Mock).mockReturnValue(true);
     // Polar follows cloud mode unless a test overrides it.
     (isPolarEnabled as jest.Mock).mockImplementation(() => (isCloudHosted as jest.Mock)());
+    mockHasOnCall.mockResolvedValue(true);
     db.select.mockReturnValue(selectRows([invite]));
     auth.api.getSession.mockResolvedValue(null);
     requireUserAuthContext.mockResolvedValue({ userId: "user-1" });
@@ -135,6 +138,13 @@ describe("invitation privacy and acceptance", () => {
     const res = await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context);
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("EMAIL_MISMATCH");
+  });
+
+  it.each([true, false])("says that the role can be on call only when the plan has it: %s", async (included) => {
+    mockHasOnCall.mockResolvedValue(included);
+    const response = await GET(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111"), context);
+    expect((await response.json()).data.onCall).toBe(included);
+    expect(mockHasOnCall).toHaveBeenCalledWith(invite.organizationId);
   });
 
   it("shows invite details to the verified invited account in cloud mode", async () => {

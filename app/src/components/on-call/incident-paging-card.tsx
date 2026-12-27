@@ -44,6 +44,7 @@ export function questionText(paging: Paging, now: number, currentUserId?: string
 /** Why nobody was paged, and what to change so that the next incident does page. */
 function notPagedText(why: NotPaged): { text: string; fix?: string } {
   switch (why.reason) {
+    case "not_in_plan": return { text: "On-call is not in your plan." };
     case "no_policy": return { text: "No escalation policy covers this incident.", fix: "Set up a policy" };
     case "opened_before_policy": return { text: `It opened before the policy ${why.policy.name} covered it.` };
     case "severity_not_paged": return { text: `${why.severity.toUpperCase()} incidents don't page anyone in this project.`, fix: "Change severities" };

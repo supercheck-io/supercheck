@@ -285,6 +285,7 @@ describe("Report incident", () => {
   });
 
   it("says when no step reaches anyone, and lets long lists be searched", async () => {
+    expect(pagingText({ paged: false, reason: "not_in_plan" }, "sev1")).toBe("Nobody is paged. On-call is not in your plan.");
     expect(pagingText({ paged: false, reason: "nobody_reachable", policy: { name: "Nights" } }, "sev1")).toBe("No step of Nights reaches anyone, so the project admins are told instead.");
     serve(ALL, { ...list, [`${whoIs}*`]: nobody, "/api/sre/services": { services: Array.from({ length: 12 }, (_, n) => ({ id: `s${n}`, name: `Service ${n}` })) } });
     await show(<IncidentsScreen />);
@@ -1314,6 +1315,7 @@ describe("On-call on the phone", () => {
 
   it.each([
     [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident."],
+    [{ reason: "not_in_plan" }, "Nobody was paged. On-call is not in your plan."],
     [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project."],
     [{ reason: "opened_before_policy", policy: { name: "Production" } }, "Nobody was paged. It opened before the policy Production covered it."],
     [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered."],

@@ -81,6 +81,7 @@ export function notPagedText(why: NotPaged): string {
 
 function whyText({ reason, severity, policy }: NotPaged): string {
   switch (reason) {
+    case "not_in_plan": return "Nobody was paged. On-call is not in your plan.";
     case "no_policy": return "Nobody was paged. No escalation policy covers this incident.";
     case "opened_before_policy": return `Nobody was paged. It opened before the policy ${policy?.name} covered it.`;
     case "severity_not_paged": return `Nobody was paged. ${severity?.toUpperCase()} incidents don't page anyone in this project.`;

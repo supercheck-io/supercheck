@@ -13,6 +13,8 @@ jest.mock("server-only", () => ({}));
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/utils/auth", () => ({ auth: { api: { getSession: jest.fn() } } }));
+let mockPolar = false;
+jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
 
 import { setUserPersona } from "@/lib/setup/setup-state";
@@ -63,6 +65,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  mockPolar = false;
   delete process.env.SRE_ENABLED;
   await client`DELETE FROM project_members`;
   await client`DELETE FROM member WHERE user_id = ${sam}`;
@@ -90,6 +93,12 @@ describe("what each role sees", () => {
   it("uses the lowest project role, so it promises nothing that is not true everywhere", async () => {
     await join("project_admin", [[storefront, "project_admin"], [checkout, "project_viewer"]]);
     expect(await getMemberFirstScreen(sam, at(storefront))).toMatchObject({ role: "project_viewer", projects: ["Storefront", "Checkout"], canBeOnCall: false });
+  });
+
+  it("leaves on-call out when the plan does not include it", async () => {
+    mockPolar = true;
+    await join("org_admin");
+    expect((await getMemberFirstScreen(sam, at(storefront)))?.canBeOnCall).toBe(false);
   });
 
   it("leaves on-call out where the installation has it off", async () => {

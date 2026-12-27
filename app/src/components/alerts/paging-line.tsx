@@ -13,7 +13,7 @@ export type IncidentTrigger = { type: AlertType; severity: SreSeverity; blocked?
 /** Why the worker opens no incident for this alert with these selected channels. */
 function blockedBy(type: AlertType, channels: Channel[]): Blocked | undefined {
   const on = channels.filter((channel) => channel.isEnabled);
-  if (type !== "monitor_failure" && !on.length) return channels.length ? "channels_off" : "no_channel";
+  if (type === "ssl_expiring" && !on.length) return channels.length ? "channels_off" : "no_channel";
   // One unreadable channel fails the whole alert of a job; a monitor skips it.
   const unreadable = on.filter((channel) => channel.configUnavailable).length;
   return unreadable && (type.startsWith("job_") || unreadable === on.length) ? "unreadable" : undefined;
@@ -36,12 +36,11 @@ export function incidentTriggers(
   return types.filter(([, on]) => on).map(([type]) => ({ type, severity: alertSeverity(type), blocked: config.enabled ? blockedBy(type, channels) : undefined }));
 }
 
-function blockedText({ type, blocked }: IncidentTrigger) {
-  const alert = type === "ssl_expiring" ? "an SSL certificate alert" : "a job";
+function blockedText({ blocked }: IncidentTrigger) {
   if (blocked === "unreadable") return "a selected channel cannot be read, so no incident opens. Remove it, or save it again.";
   return blocked === "no_channel"
-    ? `${alert} opens no incident without a channel. Select one above.`
-    : `every selected channel is switched off, and ${alert} opens no incident without one. Select another channel.`;
+    ? "an SSL certificate alert opens no incident without a channel. Select one above."
+    : "every selected channel is switched off, and an SSL certificate alert opens no incident without one. Select another channel.";
 }
 
 const list = (severities: SreSeverity[]) => [...severities].sort().map((severity) => severity.toUpperCase()).join(" and ");
@@ -80,6 +79,7 @@ export function PagingLine({ incidentsOn, triggers, severity, channels, context,
     if (!open.length) return `Nobody is paged: ${blockedText(triggers[0]!)}`;
     const who = answers.flatMap(({ data }) => (data ? [data.who] : []));
     if (who.length < asked.length) return "Checking who would be paged...";
+    if (who.some((answer) => !answer.paged && answer.reason === "not_in_plan")) return "Nobody will be paged. On-call is not in your plan.";
     if (who.some((answer) => !answer.paged && answer.reason === "no_policy")) {
       return <>Nobody will be paged. No escalation policy covers this {context}.{canConfigure && <> <PoliciesLink>Set up on-call</PoliciesLink></>}</>;
     }

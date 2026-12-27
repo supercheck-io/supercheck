@@ -25,6 +25,7 @@ export function pagingText(who: WhoIsPaged, severity: Severity) {
   if (who.paged) return `Pages first: ${who.person ? `${who.person}, on call for ${who.target}` : who.target}.`;
   if (who.reason === "severity_not_paged") return `Nobody is paged for ${severityName(severity).toLowerCase()} incidents in this project.`;
   if (who.reason === "nobody_reachable") return `No step of ${who.policy.name} reaches anyone, so the project admins are told instead.`;
+  if (who.reason === "not_in_plan") return "Nobody is paged. On-call is not in your plan.";
   return "Nobody is paged. No escalation policy covers this.";
 }
 

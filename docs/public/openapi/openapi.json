@@ -26600,6 +26600,7 @@
           "reason": {
             "type": "string",
             "enum": [
+              "not_in_plan",
               "no_policy",
               "opened_before_policy",
               "severity_not_paged",
@@ -26611,7 +26612,7 @@
               "maintenance",
               "checks_off"
             ],
-            "description": "`no_policy`: no escalation policy covers the incident. `opened_before_policy`: it opened before the policy covered it. `severity_not_paged`: the project does not page for its severity. `acknowledged`, `resolved`, `severity_lowered`: this happened before anyone was paged. `too_old`: it has been open for more than 2 days. `nobody_reachable`: no step reached anyone. `maintenance`, `checks_off`: the first page waits until maintenance ends, or while every check behind the incident is paused or deleted. More reasons may be added."
+            "description": "`not_in_plan`: the organization's plan does not include on-call. `no_policy`: no escalation policy covers the incident. `opened_before_policy`: it opened before the policy covered it. `severity_not_paged`: the project does not page for its severity. `acknowledged`, `resolved`, `severity_lowered`: this happened before anyone was paged. `too_old`: it has been open for more than 2 days. `nobody_reachable`: no step reached anyone. `maintenance`, `checks_off`: the first page waits until maintenance ends, or while every check behind the incident is paused or deleted. More reasons may be added."
           },
           "severity": {
             "type": "string",
