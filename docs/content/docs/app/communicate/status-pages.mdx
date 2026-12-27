@@ -4,7 +4,11 @@ description: Publish a public status page showing system health, incidents and m
 icon: Tally4
 ---
 
+import { statusPageExplainer } from "../../../../src/lib/page-explainers";
+
 A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
+
+<Explainer {...statusPageExplainer} />
 
 ## Create and publish
 

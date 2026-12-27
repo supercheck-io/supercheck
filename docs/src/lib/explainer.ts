@@ -39,13 +39,15 @@ export type GlossaryEntry = { term: string; definition: string };
 
 export type ExplainerContent = {
   startMinute: number;
-  waitLabel: string;
-  waits: number[];
-  defaultWait: number;
-  defaultScenarioId: string;
+  waitLabel?: string;
+  waits?: number[];
+  defaultWait?: number;
+  defaultScenarioId?: string;
   scenarios: ExplainerScenario[];
-  glossary: GlossaryEntry[];
-  link: { label: string; href: string };
+  glossary?: GlossaryEntry[];
+  link?: { label: string; href: string };
+  /** Page words for the colour key; defaults to the shared tone labels. */
+  keyLabels?: Partial<Record<Tone, string>>;
 };
 
 export type ResolvedMoment = { id: string; minute: number; time: string; text: string };
@@ -83,9 +85,9 @@ export function percentAt(view: Pick<ScenarioView, "axisStart" | "axisEnd">, min
   return Math.min(100, Math.max(0, ((minute - view.axisStart) / span) * 100));
 }
 
-export function keyItems(tones: Tone[]): { tone: Tone; label: string }[] {
+export function keyItems(tones: Tone[], keyLabels: Partial<Record<Tone, string>> = {}): { tone: Tone; label: string }[] {
   const used = new Set(tones);
-  return TONE_IDS.filter((tone) => used.has(tone)).map((tone) => ({ tone, label: TONES[tone].label }));
+  return TONE_IDS.filter((tone) => used.has(tone)).map((tone) => ({ tone, label: keyLabels[tone] ?? TONES[tone].label }));
 }
 
 /** Resolves a scenario's times for one wait and lays its bars on a shared time axis. */
@@ -93,6 +95,7 @@ export function buildScenarioView(
   scenario: ExplainerScenario,
   waitMinutes: number,
   startMinute: number,
+  keyLabels: Partial<Record<Tone, string>> = {},
 ): ScenarioView {
   const anchors = new Map<string, number>();
 
@@ -154,6 +157,6 @@ export function buildScenarioView(
     axisStart,
     axisEnd,
     tones,
-    key: keyItems(tones),
+    key: keyItems(tones, keyLabels),
   };
 }

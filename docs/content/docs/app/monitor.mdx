@@ -4,7 +4,11 @@ description: Check endpoints, ports, MCP servers and browser journeys on a sched
 icon: Globe
 ---
 
-Monitors check your services on a schedule and alert you when they fail.
+import { monitorExplainer } from "../../../src/lib/page-explainers";
+
+Monitors check your services on a schedule and alert you when they fail. The form waits for two failures in a row by default.
+
+<Explainer {...monitorExplainer} />
 
 ![Monitors List](/screenshots/monitors-list.webp)
 

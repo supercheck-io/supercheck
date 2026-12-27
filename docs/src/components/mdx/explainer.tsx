@@ -74,7 +74,7 @@ function MomentList({ view, activeIndex }: { view: ScenarioView; activeIndex: nu
           aria-current={index === activeIndex ? "step" : undefined}
           className={`flex gap-3 border-l-2 px-2 py-2 transition-colors motion-reduce:transition-none ${
             index === activeIndex
-              ? "border-fd-foreground bg-fd-accent font-medium text-fd-foreground"
+              ? "border-fd-foreground bg-fd-accent text-fd-foreground"
               : "border-transparent text-fd-foreground"
           }`}
         >
@@ -94,17 +94,24 @@ function activeMomentOf(view: ScenarioView, index: number | null): ResolvedMomen
 /** A clickable explainer: scenario buttons, a wait control, a timeline, a key, a time list and glossary. */
 export function Explainer(content: ExplainerContent): ReactElement {
   const waitId = useId();
-  const [scenarioId, setScenarioId] = useState(content.defaultScenarioId);
-  const [wait, setWait] = useState(content.defaultWait);
+  const waits = content.waits?.length ? content.waits : undefined;
+  const [scenarioId, setScenarioId] = useState(content.defaultScenarioId ?? content.scenarios[0]!.id);
+  const [wait, setWait] = useState(content.defaultWait ?? waits?.[1] ?? 1);
   const [cursor, setCursor] = useState<number | null>(null);
 
-  const views = content.scenarios.map((scenario) => buildScenarioView(scenario, wait, content.startMinute));
+  const views = content.scenarios.map((scenario) => buildScenarioView(scenario, wait, content.startMinute, content.keyLabels));
   const active = views.find((view) => view.id === scenarioId) ?? views[0]!;
   const activeMoment = activeMomentOf(active, cursor);
-  const key = keyItems([...new Set(views.flatMap((view) => view.tones))]);
-  const status = activeMoment
-    ? `Moment ${cursor! + 1} of ${active.moments.length}: ${activeMoment.time} ${activeMoment.text}`
-    : `${active.label}. ${content.waitLabel} ${wait} ${wait === 1 ? "minute" : "minutes"}. Showing all ${active.moments.length} moments.`;
+  const key = keyItems([...new Set(views.flatMap((view) => view.tones))], content.keyLabels);
+  const status = [
+    activeMoment
+      ? `Moment ${cursor! + 1} of ${active.moments.length}: ${activeMoment.time} ${activeMoment.text}`
+      : active.label,
+    activeMoment ? null : waits ? `${content.waitLabel ?? "Wait"} ${wait} ${wait === 1 ? "minute" : "minutes"}.` : null,
+    activeMoment ? null : `Showing all ${active.moments.length} moments.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const pickScenario = (id: string) => {
     setScenarioId(id);
@@ -122,39 +129,43 @@ export function Explainer(content: ExplainerContent): ReactElement {
         {status}
       </p>
 
-      <div role="group" aria-label="Story" className="flex flex-wrap gap-2">
-        {views.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            aria-pressed={view.id === scenarioId}
-            onClick={() => pickScenario(view.id)}
-            className={CHOICE(view.id === scenarioId)}
-          >
-            {view.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <label htmlFor={waitId} className="text-sm text-fd-muted-foreground">
-          {content.waitLabel}
-        </label>
-        <select
-          id={waitId}
-          value={wait}
-          onChange={(event) => pickWait(Number(event.target.value))}
-          className="h-10 rounded-md border border-fd-border bg-fd-background px-3 text-sm text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
-        >
-          {content.waits.map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {minutes} {minutes === 1 ? "minute" : "minutes"}
-            </option>
+      {views.length > 1 && (
+        <div role="group" aria-label="Story" className="flex flex-wrap gap-2">
+          {views.map((view) => (
+            <button
+              key={view.id}
+              type="button"
+              aria-pressed={view.id === scenarioId}
+              onClick={() => pickScenario(view.id)}
+              className={CHOICE(view.id === scenarioId)}
+            >
+              {view.label}
+            </button>
           ))}
-        </select>
-      </div>
+        </div>
+      )}
 
-      <div className="mt-6 grid">
+      {waits && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <label htmlFor={waitId} className="text-sm text-fd-muted-foreground">
+            {content.waitLabel ?? "Wait"}
+          </label>
+          <select
+            id={waitId}
+            value={wait}
+            onChange={(event) => pickWait(Number(event.target.value))}
+            className="h-10 rounded-md border border-fd-border bg-fd-background px-3 text-sm text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
+          >
+            {waits.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes} {minutes === 1 ? "minute" : "minutes"}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className={`${views.length > 1 || waits ? "mt-6" : ""} grid`}>
         {views.map((view) => {
           const isActive = view.id === scenarioId;
           return (
@@ -218,23 +229,27 @@ export function Explainer(content: ExplainerContent): ReactElement {
         </button>
       </div>
 
-      <div className="mt-4">
-        <a
-          href={content.link.href}
-          className="inline-flex min-h-10 items-center text-sm font-medium text-fd-primary underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
-        >
-          {content.link.label}
-        </a>
-      </div>
+      {content.link && (
+        <div className="mt-4">
+          <a
+            href={content.link.href}
+            className="inline-flex min-h-10 items-center text-sm font-medium text-fd-primary underline underline-offset-4 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
+          >
+            {content.link.label}
+          </a>
+        </div>
+      )}
 
-      <dl className="mt-5 grid gap-x-6 gap-y-2 border-t border-fd-border pt-4 text-sm sm:grid-cols-2">
-        {content.glossary.map((entry) => (
-          <div key={entry.term} className="min-w-0">
-            <dt className="inline font-medium">{entry.term} </dt>
-            <dd className="inline text-fd-muted-foreground">{entry.definition}</dd>
-          </div>
-        ))}
-      </dl>
+      {content.glossary?.length ? (
+        <dl className="mt-5 grid gap-x-6 gap-y-2 border-t border-fd-border pt-4 text-sm sm:grid-cols-2">
+          {content.glossary.map((entry) => (
+            <div key={entry.term} className="min-w-0">
+              <dt className="inline font-medium">{entry.term} </dt>
+              <dd className="inline text-fd-muted-foreground">{entry.definition}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
     </div>
   );
 }
