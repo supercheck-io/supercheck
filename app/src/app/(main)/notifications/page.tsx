@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
 import { Plus, BellRing, History, Smartphone, Users } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
 import { CallNumber } from "@/components/alerts/call-number";
 import { Phones } from "@/components/alerts/phones";
@@ -48,8 +48,15 @@ import {
   type NotificationProvider,
 } from "@/hooks/use-alerts";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { SectionTabs } from "@/components/shared/section-tabs";
 import { ListErrorState } from "@/components/shared/list-states";
 import { NAV } from "@/lib/nav-areas";
+
+const TABS = [
+  { value: "channels", label: "Channels", icon: BellRing },
+  { value: "history", label: "Delivery history", icon: History },
+  { value: "phones", label: "My phones", icon: Smartphone },
+];
 
 function NotificationsPage() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -264,20 +271,7 @@ function NotificationsPage() {
                   }
                   actions={
                     <div className="flex flex-wrap items-center gap-2">
-                      <TabsList>
-                        <TabsTrigger value="channels" className="gap-2">
-                          <BellRing className="h-4 w-4" />
-                          Channels
-                        </TabsTrigger>
-                        <TabsTrigger value="history" className="gap-2">
-                          <History className="h-4 w-4" />
-                          Delivery history
-                        </TabsTrigger>
-                        <TabsTrigger value="phones" className="gap-2">
-                          <Smartphone className="h-4 w-4" />
-                          My phones
-                        </TabsTrigger>
-                      </TabsList>
+                      <SectionTabs tabs={TABS} value={tab} onValueChange={onTabChange} />
                       {tab === "channels" && (providers.length > 0 || providersLoading) ? (
                         <Button onClick={() => openCreateDialog()} disabled={!canCreate}>
                           <Plus className="h-4 w-4" />
