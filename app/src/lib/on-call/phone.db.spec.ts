@@ -1092,7 +1092,7 @@ describe("telling the project admins", () => {
     expect(rings().map((message) => message.title)).toEqual(["Login"]);
   });
 
-  it("keeps the notification until every incident of it has an answer", async () => {
+  it.each(["1 minute", "3 days"])("keeps the notification until every incident of it has an answer, also after %s", async (age) => {
     await addPhone(people.priya);
     await policy([user(people.you)]);
     const ids = [await incident({ title: "Search" }), await incident({ title: "Login" })];
@@ -1102,6 +1102,7 @@ describe("telling the project admins", () => {
     const [alarm] = rings();
     expect(alarm!.title).toBe("Search, and 1 more");
     clear();
+    await client`UPDATE on_call_deliveries SET created_at = created_at - ${age}::interval, sent_at = sent_at - ${age}::interval`;
     await acknowledge(ids[0]!);
     await onCallTick();
     expect(pushed().filter((message) => message.tag === alarm!.tag)).toEqual([]);

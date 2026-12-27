@@ -260,7 +260,7 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
     sql`WITH ${grouped(seed, seed.method, sql`d.ring_at IS NOT NULL`)},
       -- Read once. For each row it takes so long to plan that every other sender waits for this person.
       unanswered AS MATERIALIZED (SELECT ${firstOf(sql`q`)} AS first FROM on_call_deliveries q WHERE q.organization_id = ${seed.organizationId}::uuid AND q.project_id = ${seed.projectId}::uuid AND q.user_id = ${seed.userId}::uuid
-        AND q.kind IN ('test', 'fallback') AND q.status = 'sent' AND q.created_at > now() - interval '2 days' AND ${messageNeeded(sql`q.kind`, sql`q.run_id`)})
+        AND q.kind IN ('test', 'fallback') AND q.ring_at IS NOT NULL AND ${messageNeeded(sql`q.kind`, sql`q.run_id`)})
     SELECT d.id FROM on_call_deliveries d WHERE d.organization_id = ${seed.organizationId}::uuid AND d.project_id = ${seed.projectId}::uuid AND d.user_id IS NOT DISTINCT FROM ${seed.userId}::uuid
       AND d.ring_at IS NOT NULL AND NOT ${messageNeeded(sql`d.kind`, sql`d.run_id`)}
       -- One question, or one message to an admin, can be about several incidents. It stays until all have an answer.
