@@ -36,7 +36,8 @@ function useNotificationTaps(signedIn: boolean) {
       openedNotifications.add(key);
       // Or a restart of the app opens it once more.
       Notifications.clearLastNotificationResponse();
-      if (!target) return router.push("/on-call");
+      // Back to the tabs that are already there, not a second set of them.
+      if (!target) return router.dismissTo("/on-call");
       openProject(target.projectId);
       const params = { id: target.targetId };
       if (target.kind === "incident") router.push({ pathname: "/incident/[id]", params });
@@ -96,7 +97,7 @@ function Navigation() {
         <Stack.Screen name="incident/[id]" options={{ title: "Incident" }} />
         <Stack.Screen name="monitor/[id]" options={{ title: "Monitor" }} />
         <Stack.Screen name="run/[id]" options={{ title: "Run" }} />
-        <Stack.Screen name="on-call" options={{ title: "On-call" }} />
+        <Stack.Screen name="runs" options={{ title: "Runs" }} />
         <Stack.Screen name="schedule/[id]" options={{ title: "Schedule" }} />
         <Stack.Screen name="alerts" options={{ title: "Alerts" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />

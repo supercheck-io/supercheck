@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { RunRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Button, Empty, Heading, List, Segments } from "@/components/ui";
-import { useHome, useRuns, type RunFilter } from "@/lib/queries";
+import { useHome, useProject, useRuns, type RunFilter } from "@/lib/queries";
 
 const FILTERS = [["all", "All"], ["failed", "Failed"], ["error", "Error"], ["running", "Running"], ["passed", "Passed"]] as const;
 
@@ -12,15 +12,22 @@ export default function RunsScreen() {
   const [filter, setFilter] = useState<RunFilter>("all");
   const runs = useRuns(filter);
   const home = useHome();
+  const { me, project } = useProject();
   const attention = filter === "all" ? (home.data?.failedJobs ?? []) : [];
   const listed = new Set(attention.map((job) => job.runId));
   // A run that starts while pages are read can move a row onto two of them.
   const all = new Map(runs.data?.pages.flatMap((page) => page.data).map((run) => [run.id, run]));
   const rest = [...all.values()].filter((run) => !listed.has(run.id));
+  // Without a project the runs are never asked for.
+  if (!project) {
+    return (
+      <Screen query={me}>
+        <Empty title="No project yet" text="Create a project on the web, or ask a colleague to invite you." />
+      </Screen>
+    );
+  }
   return (
     <Screen
-      top
-      title="Runs"
       query={runs}
       refresh={() => home.refetch()}
       controls={
@@ -50,4 +57,4 @@ export default function RunsScreen() {
   );
 }
 
-const styles = StyleSheet.create({ filters: { marginBottom: 16 }, more: { marginTop: 14 } });
+const styles = StyleSheet.create({ filters: { marginTop: 12, marginBottom: 16 }, more: { marginTop: 14 } });

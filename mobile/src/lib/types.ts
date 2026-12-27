@@ -151,10 +151,12 @@ export type OnCallSchedule = {
   mine: { startsAt: string; endsAt: string | null; then: Person | null }[];
 };
 export type OnCall = {
+  /** Set by the app, not the server: this server has no on-call. */
+  off?: boolean;
   waiting: { id: string; /** Missing from an older server. */ runId?: string; /** They have it, and are asked whether they are still on it. */ asked?: boolean; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
   schedules: OnCallSchedule[];
 };
-export type ScheduleDetail = { id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
+export type ScheduleDetail = { canCover: boolean; id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
 export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {

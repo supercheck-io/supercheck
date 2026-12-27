@@ -2,10 +2,10 @@ import { Redirect, Tabs } from "expo-router";
 import { useEffect, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ClipboardList, Globe, House, Siren } from "@/components/icons";
+import { Globe, House, PhoneCall, Siren } from "@/components/icons";
 import type { Icon } from "@/components/ui";
 import { getAlertPermission } from "@/lib/notifications";
-import { useHome } from "@/lib/queries";
+import { useHome, useOnCall } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import { FONT, useColors } from "@/lib/theme";
 
@@ -13,7 +13,7 @@ const icon = (TabIcon: Icon) =>
   function TabBarIcon({ color }: { color: unknown }) {
     return <TabIcon size={23} color={color as string} />;
   };
-const TABS = { index: icon(House), incidents: icon(Siren), monitors: icon(Globe), runs: icon(ClipboardList) };
+const TABS = { index: icon(House), incidents: icon(Siren), "on-call": icon(PhoneCall), monitors: icon(Globe) };
 
 /** Asks once for permission to alert, right after signing in: an app that cannot alert is of little use. */
 function useAskForAlerts() {
@@ -35,6 +35,10 @@ export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const home = useHome().data;
   const ask = useAskForAlerts();
+  const onCall = useOnCall().data;
+  const { preferences } = useSession();
+  // Until the server answers, what it said last time.
+  const noOnCall = onCall ? onCall.off : preferences.noOnCall;
   // Five is the most Home lists; more than that is "5+".
   const open = home?.incidents?.open.length ?? 0;
   const down = home?.monitors?.counts.down ?? 0;
@@ -55,8 +59,9 @@ export default function TabLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Home", tabBarIcon: TABS.index }} />
       <Tabs.Screen name="incidents" options={{ title: "Incidents", tabBarIcon: TABS.incidents, tabBarBadge: open ? (open >= 5 ? "5+" : open) : undefined }} />
+      {/* A server without on-call gets no tab; the route stays, for links. */}
+      <Tabs.Screen name="on-call" options={{ title: "On-call", tabBarIcon: TABS["on-call"], href: noOnCall ? null : undefined }} />
       <Tabs.Screen name="monitors" options={{ title: "Monitors", tabBarIcon: TABS.monitors, tabBarBadge: down ? (down > 99 ? "99+" : down) : undefined }} />
-      <Tabs.Screen name="runs" options={{ title: "Runs", tabBarIcon: TABS.runs }} />
     </Tabs>
   );
 }

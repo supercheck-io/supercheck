@@ -92,7 +92,7 @@ export default function SettingsScreen() {
             <SwitchRow first title="Break through silent mode" detail="Severity 1 and 2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
             <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
             <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
-            {onCall?.schedules.length ? <Row title="On-call pages always ring" detail="Also in quiet hours and for projects that are off" left={<PhoneCall size={20} color={colors.text} />} onPress={() => router.push("/on-call")} /> : null}
+            {onCall?.schedules.length ? <Row title="On-call pages always ring" detail="Also in quiet hours and for projects that are off" left={<PhoneCall size={20} color={colors.text} />} onPress={() => router.dismissTo("/on-call")} /> : null}
             {device.quietHours ? <Row title="Change quiet hours" onPress={() => setSheet("quiet")} /> : null}
             <SwitchRow title="Hide details on the lock screen" detail="Alerts do not say what is down" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
           </List>
