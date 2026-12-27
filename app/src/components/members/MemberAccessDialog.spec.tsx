@@ -103,12 +103,16 @@ describe("inviting several people", () => {
     expect((screen.getByRole("button", { name: "Send 3 invitations" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("warns with the extra-member price before a Pro batch goes over the seats", async () => {
+  it("does not send a batch over the seats, and says the price of extra members on Pro", async () => {
     await openInvite({ seats: { plan: "pro", current: 9, limit: 10, extraMemberPriceCents: 1234 } });
     type("a@x.com b@x.com");
     expect(screen.getByText(/9 of 10 seats used\. This sends 2 invitations\./)).toBeTruthy();
-    expect(screen.getByRole("alert").textContent).toContain("Only 1 seat is free.");
+    expect(screen.getByRole("alert").textContent).toContain("11 seats needed, your plan has 10.");
     expect(screen.getByRole("alert").textContent).toContain("$12.34 per member per month");
+    const button = () => screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    type("a@x.com");
+    expect(button().disabled).toBe(false);
   });
 
   it("shows no numbers when the seats cannot be read, and no seat line without a limit", async () => {

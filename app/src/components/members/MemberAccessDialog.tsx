@@ -434,8 +434,7 @@ export function MemberAccessDialog({
   };
 
   const overBatch = emails.length - maxPerBatch;
-  const freeSeats = seats ? Math.max(0, seats.limit - seats.current) : 0;
-  const overSeats = seats ? emails.length > freeSeats : false;
+  const overSeats = seats && emails.length > 0 ? seats.current + emails.length > seats.limit : false;
 
   const requiresProjectSelection = rolesRequiringProjectSelection.has(
     formData.role
@@ -543,8 +542,7 @@ export function MemberAccessDialog({
                   <TriangleAlert />
                   <AlertDescription>
                     <p>
-                      {freeSeats === 0 ? "No seats are free." : `Only ${freeSeats} ${freeSeats === 1 ? "seat is" : "seats are"} free.`}{" "}
-                      Invitations over the limit are refused.
+                      {seats.current + emails.length} seats needed, your plan has {seats.limit}.
                     </p>
                     {seats.plan === "pro" && (
                       <p>
@@ -743,7 +741,7 @@ export function MemberAccessDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
             {results.length > 0 ? "Close" : "Cancel"}
           </Button>
-          <Button onClick={handleSubmit} disabled={isLoading || sending || (mode === "invite" && overBatch > 0)}>
+          <Button onClick={handleSubmit} disabled={isLoading || sending || (mode === "invite" && (overBatch > 0 || overSeats))}>
             {isLoading || sending ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
