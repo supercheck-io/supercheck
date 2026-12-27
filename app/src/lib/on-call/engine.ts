@@ -21,6 +21,7 @@ import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
+import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
 import { incidentsToPage, isQuestion, MAX_AGE_DAYS, messageNeeded, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
 import { askNext, note } from "./still-working";
@@ -243,10 +244,11 @@ async function announceShift(): Promise<boolean> {
       .for("update", { of: onCallSchedules, skipLocked: true });
     if (!schedule) return false;
     const now = new Date();
-    const usedBy = await projectsUsing(schedule.organizationId, [schedule.id], tx);
-    // Being on call means nothing until a policy pages the schedule. Whoever it is then is told.
+    const included = await hasOnCall(schedule.organizationId, tx);
+    const usedBy = included ? await projectsUsing(schedule.organizationId, [schedule.id], tx) : [];
+    // Being on call means nothing until a policy pages the schedule, or while the plan has no on-call. Whoever it is then is told.
     if (!usedBy.length) {
-      await tx.update(onCallSchedules).set({ announcedUserId: null, nextCheckAt: sql`now() + interval '1 hour'` }).where(eq(onCallSchedules.id, schedule.id));
+      await tx.update(onCallSchedules).set({ announcedUserId: null, nextCheckAt: included ? sql`now() + interval '1 hour'` : sql`now() + interval '5 minutes'` }).where(eq(onCallSchedules.id, schedule.id));
       return true;
     }
     // Who is really paged: people without access to any of these projects are passed over.
@@ -395,8 +397,13 @@ async function runHeld(runId: string): Promise<boolean> {
 
 /** Drops a page that is too old, puts off one that maintenance holds now, and says whether this one goes out. */
 async function mayGo(page: Delivery, batch: Batch): Promise<boolean> {
-  if (!page.runId) return true;
   const mine = ownClaim(page);
+  if (!page.runId) {
+    // A shift notice that waited while the plan ended: nobody is on call any more.
+    if (page.kind === "test" || (await hasOnCall(page.organizationId))) return true;
+    await db.update(onCallDeliveries).set({ status: "cancelled" }).where(mine);
+    return false;
+  }
   // Retries end within minutes, so one this old was held. It still goes out while its run may page.
   if (Date.now() - page.createdAt.getTime() >= MAX_AGE_DAYS * DAY_MS) {
     const [recent] = await db.execute(sql`SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${page.runId}::uuid AND ${runFresh}`);

@@ -5,6 +5,7 @@ import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
 import { canRespond, listResponders, messagesTo } from "./people";
+import { hasOnCall } from "./plan";
 import { anchorFor, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 
@@ -18,7 +19,7 @@ const MAX_NOTICES = 3;
  * goes after it, with the time that changed. The timer announces shifts that start within a day, except to someone who is on call already.
  */
 export async function watchShifts(tx: Tx, schedule: { id: string; organizationId: string }, actorUserId: string, now: Date) {
-  const usedBy = await projectsUsing(schedule.organizationId, [schedule.id], tx);
+  const usedBy = (await hasOnCall(schedule.organizationId, tx)) ? await projectsUsing(schedule.organizationId, [schedule.id], tx) : [];
   // Whoever is really paged, as in the engine.
   const load = () => loadRotation({ organizationId: schedule.organizationId, projectId: usedBy.map((project) => project.id) }, schedule.id, now, tx);
   const before = usedBy.length ? await load() : null;

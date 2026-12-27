@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lte, not, or, sql } from "drizzle-orm";
 
-import { member, organization, user } from "@/db/schema";
+import { member, onCallScheduleMembers, onCallSchedules, organization, user } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { renderOnCallEndingEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
@@ -8,11 +8,47 @@ import { isPolarEnabled } from "@/lib/feature-flags";
 import { trialSubscribeUrl } from "@/lib/execution/trial-reminder-delivery";
 import { db } from "@/utils/db";
 
+import { organizationHasOnCall } from "./plan";
+
 const NOTICE_MS = 7 * 86_400_000;
+const BATCH = 50;
+
+type Org = { id: string; name: string };
+type Told = Partial<Pick<typeof organization.$inferInsert, "onCallEndingNotifiedFor" | "onCallEndedNotifiedAt">>;
+
+const usesOnCall = sql`EXISTS (SELECT 1 FROM escalation_policies ep JOIN projects p ON p.id = ep.project_id AND p.status <> 'deleted' WHERE ep.organization_id = ${organization.id})`;
+
+/** Emails who manages each organization, then records it: a failed send is tried again on the next run. Returns how many went out. */
+async function tell<T extends Org>(due: T[], now: Date, admins: "too" | "instead", content: (org: T) => Promise<Parameters<typeof renderOnCallEndingEmail>[0]>, told: (org: T) => Told): Promise<number> {
+  let sent = 0;
+  for (const org of due) {
+    try {
+      const people = await db.select({ email: user.email, role: member.role }).from(member).innerJoin(user, eq(user.id, member.userId)).where(and(
+        eq(member.organizationId, org.id), inArray(member.role, ["org_owner", "org_admin"]), eq(user.emailVerified, true),
+        or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
+      ));
+      const owners = people.filter((person) => person.role === "org_owner");
+      const recipients = [...new Set((admins === "instead" && owners.length ? owners : people).map((person) => person.email))];
+      if (recipients.length) {
+        const result = await EmailService.getInstance().sendEmailToMultiple({ recipients, ...(await renderOnCallEndingEmail(await content(org))) });
+        const done = result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true;
+        // Every other email would fail too.
+        if (!done && result.serverFailed) return sent;
+        if (!done) continue;
+        sent += 1;
+      }
+      await db.update(organization).set(told(org)).where(eq(organization.id, org.id));
+    } catch (error) {
+      // One organization's failure must not hold up everyone else's email.
+      console.error(`On-call ending email for org ${org.id} failed:`, error instanceof Error ? error.name : "unknown error");
+    }
+  }
+  return sent;
+}
 
 /**
- * Tells the owners up to 7 days before a cancelled plan ends that paging ends with it. Once per end date, so someone who
- * subscribes and cancels again is told again. Marked after the send: a failed one is tried again on the next run.
+ * Tells the owners (the admins when no owner has a verified address) up to 7 days before a cancelled plan ends that paging
+ * ends with it. Once per end date, so someone who subscribes and cancels again is told again.
  */
 export async function warnOnCallEnding(now = new Date()): Promise<number> {
   if (!isPolarEnabled()) return 0;
@@ -22,34 +58,25 @@ export async function warnOnCallEnding(now = new Date()): Promise<number> {
     gt(organization.subscriptionEndsAt, now),
     lte(organization.subscriptionEndsAt, new Date(now.getTime() + NOTICE_MS)),
     sql`${organization.onCallEndingNotifiedFor} IS DISTINCT FROM ${organization.subscriptionEndsAt}`,
-    sql`EXISTS (SELECT 1 FROM escalation_policies ep JOIN projects p ON p.id = ep.project_id AND p.status <> 'deleted' WHERE ep.organization_id = ${organization.id})`,
+    usesOnCall,
     notInPendingOrganization(organization.id),
-  )).orderBy(organization.subscriptionEndsAt).limit(50);
+  )).orderBy(organization.subscriptionEndsAt).limit(BATCH);
+  return tell(due, now, "instead", async (org) => ({ organizationName: org.name, endsAt: org.endsAt, plansUrl: trialSubscribeUrl() }), (org) => ({ onCallEndingNotifiedFor: org.endsAt }));
+}
 
-  let sent = 0;
-  for (const org of due) {
-    try {
-      const people = await db.select({ email: user.email, role: member.role }).from(member).innerJoin(user, eq(user.id, member.userId)).where(and(
-        eq(member.organizationId, org.id), inArray(member.role, ["org_owner", "org_admin"]), eq(user.emailVerified, true),
-        or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
-      ));
-      // Owners first; when none has a verified address, the admins hear about it instead.
-      const owners = people.filter((person) => person.role === "org_owner");
-      const recipients = [...new Set((owners.length ? owners : people).map((person) => person.email))];
-      if (recipients.length) {
-        const email = await renderOnCallEndingEmail({ organizationName: org.name, endsAt: org.endsAt!, plansUrl: trialSubscribeUrl() });
-        const result = await EmailService.getInstance().sendEmailToMultiple({ recipients, ...email });
-        const done = result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true;
-        // Every other email would fail too.
-        if (!done && result.serverFailed) return sent;
-        if (!done) continue;
-        sent += 1;
-      }
-      await db.update(organization).set({ onCallEndingNotifiedFor: org.endsAt }).where(eq(organization.id, org.id));
-    } catch (error) {
-      // One organization's failure must not hold up everyone else's warning.
-      console.error(`On-call ending email for org ${org.id} failed:`, error instanceof Error ? error.name : "unknown error");
-    }
-  }
-  return sent;
+/** Tells owners and admins once that on-call stopped with the plan or trial, and who was on the schedules. Again only after a plan that ended again. */
+export async function tellOnCallEnded(now = new Date()): Promise<number> {
+  if (!isPolarEnabled()) return 0;
+  await db.update(organization).set({ onCallEndedNotifiedAt: null }).where(and(sql`${organization.onCallEndedNotifiedAt} IS NOT NULL`, organizationHasOnCall(organization.id)));
+  const due = await db.select({ id: organization.id, name: organization.name }).from(organization)
+    .where(and(isNull(organization.onCallEndedNotifiedAt), not(organizationHasOnCall(organization.id)), usesOnCall, notInPendingOrganization(organization.id)))
+    // In no order, so addresses that always fail cannot hold up everyone after them.
+    .orderBy(sql`random()`).limit(BATCH);
+  return tell(due, now, "too", async (org) => {
+    const rows = await db.select({ schedule: onCallSchedules.name, id: onCallSchedules.id, person: user.name }).from(onCallSchedules)
+      .innerJoin(onCallScheduleMembers, eq(onCallScheduleMembers.scheduleId, onCallSchedules.id)).innerJoin(user, eq(user.id, onCallScheduleMembers.userId))
+      .where(eq(onCallSchedules.organizationId, org.id)).orderBy(asc(onCallSchedules.name), asc(onCallSchedules.id), asc(onCallScheduleMembers.position));
+    const schedules = [...Map.groupBy(rows, (row) => row.id).values()].map((people) => ({ title: people[0]!.schedule, value: people.map((row) => row.person).join(", ") }));
+    return { organizationName: org.name, endsAt: null, schedules, plansUrl: trialSubscribeUrl() };
+  }, () => ({ onCallEndedNotifiedAt: now }));
 }

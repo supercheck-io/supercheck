@@ -848,6 +848,13 @@
       "when": 1798330323410,
       "tag": "0119_on_call_still_working",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798323835321,
+      "tag": "0120_on_call_ended_notice",
+      "breakpoints": true
     }
   ]
 }

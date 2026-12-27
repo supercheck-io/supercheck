@@ -1,8 +1,9 @@
 /** What an organization's plan says about on-call. Self-hosted installs have no limits. */
-import { sql, type SQL } from "drizzle-orm";
+import { sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { subscriptionService } from "@/lib/services/subscription-service";
+import { db } from "@/utils/db";
 
 const NOUN = { schedule: ["on-call schedule", "on-call schedules"], policy: ["escalation policy", "escalation policies"] } as const;
 
@@ -31,3 +32,11 @@ export const onCallIncluded = (): SQL => !isPolarEnabled() ? sql`true` : sql`(
   (coalesce(o.polar_customer_id, '') <> '' AND o.subscription_plan IN ('plus', 'pro')
     AND (o.subscription_status IN ('active', 'past_due') OR (o.subscription_status = 'canceled' AND o.subscription_ends_at > now())))
   OR EXISTS (SELECT 1 FROM execution_entitlements e WHERE e.organization_id = o.id AND e.expires_at > now()))`;
+
+/** The same for the organization a query names by id. */
+export const organizationHasOnCall = (organizationId: AnyColumn | string) => sql`EXISTS (SELECT 1 FROM organization o WHERE o.id = ${organizationId} AND ${onCallIncluded()})`;
+
+export async function hasOnCall(organizationId: string, executor: Pick<typeof db, "execute"> = db): Promise<boolean> {
+  const rows = await executor.execute(sql`SELECT 1 WHERE ${organizationHasOnCall(organizationId)}`);
+  return rows.length > 0;
+}

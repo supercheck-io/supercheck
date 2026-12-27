@@ -29,6 +29,8 @@ jest.mock("@/lib/mobile/push-client", () => ({
   getPushReceipts: jest.fn(),
 }));
 const mockSession = jest.fn();
+let mockPolar = false;
+jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
 
 import { GET } from "@/app/api/mobile/on-call/route";
@@ -238,6 +240,20 @@ describe("getMobileOnCall", () => {
     const me = await addUser("Maya", org, "org_owner", { [project]: "project_admin" });
     await addSchedule(org, "Unused", [me]);
     expect((await getMobileOnCall(me)).schedules).toEqual([]);
+  });
+
+  it("shows nobody on call while the plan does not include it", async () => {
+    const org = await addOrg("Acme");
+    const project = await addProject(org, "P");
+    const me = await addUser("Maya", org, "org_owner", { [project]: "project_admin" });
+    await addPolicy(org, project, await addSchedule(org, "Primary", [me]));
+    expect((await getMobileOnCall(me)).schedules).toHaveLength(1);
+    mockPolar = true;
+    try {
+      expect((await getMobileOnCall(me)).schedules).toEqual([]);
+    } finally {
+      mockPolar = false;
+    }
   });
 
   it("returns a schedule used by two projects once", async () => {

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { PagingOffNotice } from "@/components/on-call/paging-off-notice";
 import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
 import { inMinutes, shiftRange } from "./format";
@@ -889,5 +890,16 @@ describe("info icons", () => {
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, shifts: [] } };
     show(<ScheduleDetail id="sch-1" canManage />);
     expect(await open("About schedules")).toHaveTextContent("Rotation and cover");
+  });
+});
+
+describe("PagingOffNotice", () => {
+  it("says nobody is paged, and links only the owner to the plans", () => {
+    const { rerender } = render(<PagingOffNotice isOwner />);
+    expect(screen.getByRole("status")).toHaveTextContent("Paging is off.");
+    expect(screen.getByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
+    rerender(<PagingOffNotice isOwner={false} />);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Ask an organization owner to choose a plan.");
   });
 });
