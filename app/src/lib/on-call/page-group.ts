@@ -10,7 +10,7 @@ import { onCallDeliveries as deliveries, onCallRuns, sreIncidents } from "@/db/s
 import { db } from "@/utils/db";
 
 import type { Delivery } from "./engine";
-import { messageNeeded, passedOnNow, questionOpen, runStillNeeded, stepStillRuns } from "./still-needed";
+import { messageNeeded, passedOn, passedOnNow, questionOpen, runStillNeeded, stepStillRuns } from "./still-needed";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Severity = NonNullable<Delivery["severity"]>;
@@ -52,7 +52,7 @@ const grouped = (page: Omit<Person, "method">, method?: Person["method"], only =
 
 /** The only pages another one may be quiet for: it sounded in the last two minutes, and its step still waits for this person. `m` is the page in `mine`, `d` its row, `r` the run, `i` the incident. */
 const sounding = (method: Person["method"]) => sql`(m.status = 'sent' AND m.sounded AND m.severity IS NOT NULL AND m.sent_at > now() - ${WINDOW} AND ${runStillNeeded(sql`m.run_id`)}
-  AND ${stepWaits} AND ${method === "push" ? sql`m.ring_at < 'infinity'` : sql`true`})`;
+  AND ${stepWaits} AND ${method === "push" ? sql`m.ring_at < 'infinity'` : sql`NOT ${passedOn(sql`m.run_id`, sql`d.user_id`, sql`d.created_at`)}`})`;
 /** The less severe of what it sounded for and what it is now. */
 const soundedAs = sql`greatest(m.severity, i.severity)`;
 
@@ -212,10 +212,12 @@ export const openAdminMessages = (page: Person, first: string | undefined, claim
     OR (d.status = 'sent' AND ${firstOf(sql`d`)} = ${first ?? null}::uuid))
   ORDER BY i.severity, i.incident_number`);
 
-/** Emails that joined another one go out now when its step, or their own, ended early: acknowledged, or escalated by hand. */
+/** Emails that joined another one go out now when its step, or their own, ended early: acknowledged, or escalated by hand. Also when the person passed that one on, or theirs is more severe by now. */
 export const releaseEmails = () => db.execute(sql`UPDATE on_call_deliveries SET retry_at = now() WHERE id IN ${free(sql`SELECT e.id FROM on_call_deliveries e
   WHERE e.kind = 'page' AND e.method = 'email' AND e.status = 'pending' AND e.attempts = 0 AND e.joined_id IS NOT NULL AND e.retry_at > now()
-    AND EXISTS (SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE d.id IN (e.id, e.joined_id) AND NOT (${stepWaits} AND ${runStillNeeded(sql`d.run_id`)}))`, sql`x.status = 'pending' AND x.attempts = 0`)}`);
+    AND (EXISTS (SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE d.id IN (e.id, e.joined_id) AND NOT (${stepWaits} AND ${runStillNeeded(sql`d.run_id`)}))
+      OR EXISTS (SELECT 1 FROM on_call_deliveries m JOIN on_call_runs r ON r.id = m.run_id JOIN sre_incidents i ON i.id = r.incident_id WHERE m.id = e.joined_id
+        AND (${passedOn(sql`m.run_id`, sql`m.user_id`, sql`m.created_at`)} OR ${soundedAs} > (SELECT ei.severity FROM on_call_runs er JOIN sre_incidents ei ON ei.id = er.incident_id WHERE er.id = e.run_id))))`, sql`x.status = 'pending' AND x.attempts = 0`)}`);
 
 /** Which page each one of a message went out with: the first one sounded for the others. */
 export const joinedTo = (batch: Batch, page: Delivery, first: Delivery) =>

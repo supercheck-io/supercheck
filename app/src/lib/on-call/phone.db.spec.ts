@@ -62,7 +62,7 @@ import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
 
 import { onCallDeliveries } from "@/db/schema";
 
-import { escalateRun, onCallTick } from "./engine";
+import { escalateRun, onCallTick, passRun } from "./engine";
 import { sendDelivery } from "./page-send";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -959,6 +959,44 @@ describe("one outage pages a person once", () => {
     expect(results).toEqual([true, true, false]);
     expect(await client`SELECT 1 FROM sre_incidents WHERE id = ${foreign} AND acknowledged_at IS NULL`).toHaveLength(1);
     await client`DELETE FROM projects WHERE id = ${other}`;
+  });
+});
+
+describe("someone without the app", () => {
+  const mailed = (name: string) => mockMail.mock.calls.map(([message]) => message as { subject: string; html: string; to: string }).filter((message) => message.to === `${name}@example.test`);
+  /** One email went out, and this incident waits to go out with the next. */
+  async function waiting() {
+    await policy([user(people.you, 30)]);
+    const first = await incident({ title: "Search", severity: "sev2" });
+    await onCallTick();
+    const second = await incident({ title: "Login", severity: "sev2" });
+    await onCallTick();
+    expect(mailed("you").map((message) => message.html.includes("Search"))).toEqual([true]);
+    mockMail.mockClear();
+    return { first, second };
+  }
+
+  it("gets the waiting email on the next tick once its incident is more severe", async () => {
+    const { second } = await waiting();
+    await onCallTick();
+    expect(mailed("you")).toEqual([]);
+    await client`UPDATE sre_incidents SET severity = 'sev1' WHERE id = ${second}`;
+    await onCallTick();
+    expect(mailed("you").map((message) => message.html.includes("Login"))).toEqual([true]);
+    await onCallTick();
+    expect(mailed("you")).toHaveLength(1);
+  });
+
+  it("gets the waiting email on the next tick once the page it waits for was passed on, and the next one at once", async () => {
+    const { first } = await waiting();
+    expect(await passRun({ organizationId: org, projectId: project, userId: people.you }, first, people.sam)).toBe(true);
+    await onCallTick();
+    expect(mailed("you").map((message) => message.html.includes("Login"))).toEqual([true]);
+    await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '3 minutes' WHERE run_id = (SELECT id FROM on_call_runs WHERE incident_id <> ${first})`;
+    mockMail.mockClear();
+    await incident({ title: "Reports", severity: "sev2" });
+    await onCallTick();
+    expect(mailed("you").map((message) => message.html.includes("Reports"))).toEqual([true]);
   });
 });
 
