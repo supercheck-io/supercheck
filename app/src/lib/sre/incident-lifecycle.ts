@@ -819,7 +819,8 @@ const recoveryThreshold = sql<number | null>`(coalesce(${monitors.alertConfig}, 
 /**
  * In the same query: true when the check failed again after its alert ended and has not recovered since, by its own
  * recovery threshold. Its new alert may still be queued (or never come, below the failure threshold), so the check's own
- * state decides, not only the alert row. `by`: only when it had already failed then.
+ * state decides, not only the alert row. `by`: only when it had already failed then, the reopen window after a recovery. A
+ * repeat has moved the time of a job's alert, so its runs since that recovery say when it began to fail.
  */
 const sourceFailedAgain = (by?: SQL) => {
   const needed = sql`greatest(1, floor(coalesce(${recoveryThreshold}, 1)))`;
@@ -832,15 +833,15 @@ const sourceFailedAgain = (by?: SQL) => {
     ),
     // Cancelled runs say nothing about the job, as in the worker.
     sql`exists (select 1 from ${runs}
-      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runCancelledSql}
+      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${by ? sql`coalesce(${sreAlertEvents.resolvedAt}, ${by} - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000}))` : sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runCancelledSql}
         and (select count(*) from ${runs} passed
           where passed.job_id = ${jobs.id} and passed.status = 'passed' and passed.completed_at > ${runs.completedAt}) < ${needed})`,
   );
 };
 
-/** In a query on incidents: true while a check grouped into the incident still fails and still counts. `other`: one besides this source, that had already failed at `by`. */
-export const incidentHasFailingCheck = (other?: Pick<SourceRef, "sourceType" | "sourceId"> & { by: Date }) => {
-  const by = other && sql`${other.by.toISOString()}::timestamptz`;
+/** In a query on incidents: true while a check grouped into the incident still fails and still counts. `failedBy`: one that had already failed then. */
+export const incidentHasFailingCheck = (failedBy?: Date) => {
+  const by = failedBy && sql`${failedBy.toISOString()}::timestamptz`;
   // Each repeat moves the time of an alert, so a monitor that is down says since when.
   const firing = and(eq(sreAlertEvents.status, "firing"), by && sql`least(${sreAlertEvents.firedAt}, case when ${monitors.status} = 'down' then ${monitors.lastStatusChangeAt} end) <= ${by}`);
   return exists(
@@ -850,8 +851,7 @@ export const incidentHasFailingCheck = (other?: Pick<SourceRef, "sourceType" | "
       .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
       .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
       .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
-      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(firing, sourceFailedAgain(by)), recoverableTrigger(), sourceStillCounts(),
-        other && not(and(eq(sreAlertEvents.sourceType, other.sourceType), eq(sreAlertEvents.sourceId, other.sourceId))!))),
+      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(firing, sourceFailedAgain(by)), recoverableTrigger(), sourceStillCounts())),
   );
 };
 
@@ -984,6 +984,70 @@ export const recoveryInCurrentOpenPeriod = (at: SQL) =>
     or(isNull(sreIncidents.createdByUserId), sql`${at} >= ${sreIncidents.createdAt}`),
   );
 
+/** Ends the source's failure alerts from before this recovery. */
+const endAlerts = (tx: Executor, source: SourceRef & { recoveredAt: Date }) =>
+  tx
+    .update(sreAlertEvents)
+    .set({ status: "resolved", resolvedAt: source.recoveredAt })
+    .where(
+      and(
+        eq(sreAlertEvents.organizationId, source.organizationId),
+        eq(sreAlertEvents.projectId, source.projectId),
+        eq(sreAlertEvents.sourceType, source.sourceType),
+        eq(sreAlertEvents.sourceId, source.sourceId),
+        eq(sreAlertEvents.status, "firing"),
+        lte(sreAlertEvents.firedAt, source.recoveredAt),
+        recoverableTrigger(),
+      ),
+    )
+    .returning({ id: sreAlertEvents.id });
+
+/**
+ * The check failed again before this recovery was read. When everything had passed for longer than the reopen window in
+ * between, both are noted now, and an incident that pages nobody any more starts a new open period, see `noteFailureReturned`.
+ */
+async function noteMissedRecovery(
+  tx: Executor,
+  source: SourceRef & { recoveredAt: Date },
+  open: { id: string; createdAt: Date; reopenedAt: Date | null }[],
+): Promise<{ reopened?: { id: string; assigneeUserId: string | null }[] }> {
+  const at = sql`${source.recoveredAt.toISOString()}::timestamptz`;
+  const reopened: { id: string; assigneeUserId: string | null }[] = [];
+  for (const incident of new Map(open.map((row) => [row.id, row])).values()) {
+    // This open period began after the recovery.
+    if ((incident.reopenedAt ?? incident.createdAt) >= source.recoveredAt) continue;
+    const isMonitor = source.sourceType === "monitor";
+    // Without an alert row (no channel) the check itself says since when it fails. `noted`: another report of this recovery was read in time.
+    const [seen] = await tx.execute<{ since: string; failed: string | null; noted: boolean }>(sql`
+      SELECT greatest(${at}, (SELECT max(e.resolved_at) FROM sre_incident_alerts a JOIN sre_alert_events e ON e.id = a.alert_event_id WHERE a.incident_id = ${incident.id}::uuid))::text AS since,
+        least(
+          (SELECT min(coalesce(h.observed_at, h.sent_at)) FROM alert_history h WHERE ${isMonitor ? sql`h.monitor_id` : sql`h.job_id`} = ${source.sourceId}::uuid AND ${inArray(sql`h.type`, RECOVERABLE_ALERT_TYPES)} AND coalesce(h.observed_at, h.sent_at) > ${at}),
+          (SELECT min(e.fired_at) FROM sre_incident_alerts a JOIN sre_alert_events e ON e.id = a.alert_event_id
+            WHERE a.incident_id = ${incident.id}::uuid AND e.source_type = ${source.sourceType} AND e.source_id = ${source.sourceId}::uuid AND e.status = 'firing' AND e.fired_at > ${at}),
+          ${isMonitor
+            ? sql`(SELECT m.last_status_change_at FROM monitors m WHERE m.id = ${source.sourceId}::uuid AND m.status = 'down' AND m.last_status_change_at > ${at})`
+            : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runCancelledSql}
+                AND NOT EXISTS (SELECT 1 FROM ${runs} passed WHERE passed.job_id = ${runs.jobId} AND passed.status = 'passed' AND passed.completed_at > ${runs.completedAt}))`}
+        )::text AS failed,
+        EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.created_at > ${at} AND t.event_data->>'state' IN ('recovered', 'failure_returned')) AS noted`);
+    if (!seen?.failed || seen.noted) continue;
+    const [since, failedAt] = [new Date(seen.since), new Date(seen.failed)];
+    if (failedAt.getTime() - since.getTime() <= INCIDENT_REOPEN_WINDOW_MS) continue;
+    await endAlerts(tx, source);
+    await tx.insert(sreIncidentTimelineEvents).values({
+      incidentId: incident.id,
+      eventType: "state_change",
+      eventData: { state: "recovered", comment: "The check recovered", recoveredAt: since.toISOString() },
+      actorType: "system",
+      // Read late: before the failure that is noted next.
+      createdAt: since,
+    });
+    const newOutage = await noteFailureReturned(tx, incident.id, failedAt, source);
+    if (newOutage) reopened.push({ id: incident.id, ...newOutage });
+  }
+  return reopened.length ? { reopened } : {};
+}
+
 /**
  * Handle a recovery signal for a monitor/job: auto-resolve open, unacknowledged
  * trigger incidents (when allowed), otherwise leave a `recovered` note for the owner.
@@ -992,7 +1056,7 @@ export const recoveryInCurrentOpenPeriod = (at: SQL) =>
 export async function applySourceRecovery(
   tx: Executor,
   source: SourceRef & { targetName: string; autoResolve: boolean; recoveredAt: Date },
-) {
+): Promise<{ resolved: { id: string }[]; recovered: { id: string; assigneeUserId: string | null }[]; reopened?: { id: string; assigneeUserId: string | null }[] }> {
   const open = await tx
     .select({
       id: sreIncidents.id,
@@ -1042,7 +1106,7 @@ export async function applySourceRecovery(
     )
     .limit(1);
   if (newerFailure) {
-    return { resolved: [], recovered: [] };
+    return { resolved: [], recovered: [], ...(await noteMissedRecovery(tx, source, open)) };
   }
   // A failure signalled without an alert row (no channel, or alerts off) still refreshes this source's alert event.
   const [newerSignal] = await tx
@@ -1061,26 +1125,12 @@ export async function applySourceRecovery(
     )
     .limit(1);
   if (newerSignal) {
-    return { resolved: [], recovered: [] };
+    return { resolved: [], recovered: [], ...(await noteMissedRecovery(tx, source, open)) };
   }
 
   // The failure alerts themselves end with the recovery, so the service "firing" count falls.
   // Only alerts that fired before the recovery, and only types a passing check really ends.
-  const ended = await tx
-    .update(sreAlertEvents)
-    .set({ status: "resolved", resolvedAt: source.recoveredAt })
-    .where(
-      and(
-        eq(sreAlertEvents.organizationId, source.organizationId),
-        eq(sreAlertEvents.projectId, source.projectId),
-        eq(sreAlertEvents.sourceType, source.sourceType),
-        eq(sreAlertEvents.sourceId, source.sourceId),
-        eq(sreAlertEvents.status, "firing"),
-        lte(sreAlertEvents.firedAt, source.recoveredAt),
-        recoverableTrigger(),
-      ),
-    )
-    .returning({ id: sreAlertEvents.id });
+  const ended = await endAlerts(tx, source);
 
   if (open.length === 0) return { resolved: [], recovered: [] };
 
@@ -1403,7 +1453,7 @@ export async function noteFailureReturned(tx: Executor, incidentId: string, fire
           reopenedAt: now,
           updatedAt: now,
         })
-        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), or(lt(sreIncidents.acknowledgedAt, firedAt), pagingEnded), not(incidentHasFailingCheck({ ...source, by: new Date(recoveredAt.getTime() + INCIDENT_REOPEN_WINDOW_MS) }))))
+        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), or(lt(sreIncidents.acknowledgedAt, firedAt), pagingEnded), not(incidentHasFailingCheck(new Date(recoveredAt.getTime() + INCIDENT_REOPEN_WINDOW_MS)))))
         .returning({ assigneeUserId: sreIncidents.assigneeUserId })
     : [];
   await tx.insert(sreIncidentTimelineEvents).values({

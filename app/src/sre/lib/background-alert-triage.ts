@@ -217,6 +217,12 @@ export async function handleSourceRecovery(input: SourceRecoveryInput) {
       discriminator,
     });
   }
+  for (const { id, assigneeUserId } of recovery.reopened ?? []) {
+    await announceSystemTransition(source.organizationId, source.projectId, id, "reopened", {
+      assigneeUserId,
+      discriminator,
+    });
+  }
   return recovery;
 }
 

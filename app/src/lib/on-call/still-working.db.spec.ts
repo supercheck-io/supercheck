@@ -794,6 +794,8 @@ describe("an acknowledged incident that stays open", () => {
   });
 });
 
+const failsBeforeItsAlertIsRead = (monitor: string, minutesAgo = 0) => client`UPDATE monitors SET status = 'down', last_status_change_at = now() - make_interval(mins => ${minutesAgo}) WHERE id = ${monitor}`;
+
 describe("a new outage on an incident someone acknowledged long ago", () => {
   /** Failed, acknowledged and passing again. */
   async function recovered(askAgain: number | null) {
@@ -867,6 +869,41 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
       expect(mails()).toHaveLength(1);
     });
 
+    it("pages nobody for an outage that began within half an hour, when a repeat of its alert is read first", async () => {
+      await policy([user(people.you)], askAgain);
+      const web = await check();
+      const id = await web.fail();
+      await onCallTick();
+      await after(6);
+      await web.recover(new Date(), false);
+      await after(35);
+      clear();
+      await failsBeforeItsAlertIsRead(web.id, 25);
+      await web.fail();
+      await onCallTick();
+      expect([mails(), (await run(id))!.status]).toEqual([[], "exhausted"]);
+    });
+
+    it("pages whoever is on call now, once, when the recovery is read after the next failure", async () => {
+      await policy([user(people.you)], askAgain);
+      const web = await check();
+      const id = await web.fail();
+      await onCallTick();
+      await after(6);
+      expect((await run(id))!.status).toBe("exhausted");
+      await after(41);
+      clear();
+      await failsBeforeItsAlertIsRead(web.id);
+      await web.fail();
+      await onCallTick();
+      const recoveredAt = new Date(Date.now() - 40 * 60_000);
+      for (let i = 0; i < 2; i += 1) {
+        await web.recover(recoveredAt, false);
+        await onCallTick();
+        expect(mails()).toHaveLength(1);
+      }
+    });
+
     it("stays quiet when the check fails again within half an hour", async () => {
       const { id } = await unanswered(25);
       expect([mails(), (await run(id))!.status]).toEqual([[], "exhausted"]);
@@ -896,6 +933,71 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
       expect([mails(), await taken(id)]).toEqual([[], true]);
       await web.recover();
     }
+  });
+
+  it("is no new outage when the check had failed again after minutes and a repeat of its alert is read first", async () => {
+    const { web, id } = await recovered(null);
+    await after(35);
+    clear();
+    await failsBeforeItsAlertIsRead(web.id, 25);
+    await web.fail();
+    await onCallTick();
+    expect([mails(), await taken(id)]).toEqual([[], true]);
+  });
+
+  describe("when the recovery is read after the next failure", () => {
+    /** Failed and acknowledged; then this check recovered, and failed again this many minutes later. Only the second failure was read, `read`: or not even that. */
+    async function late(minutesWell: number, read = true) {
+      await policy([user(people.you), user(people.sam)], null);
+      const web = await check();
+      const id = await web.fail();
+      await onCallTick();
+      await acknowledge(id);
+      await onCallTick();
+      await after(minutesWell + 10);
+      clear();
+      const recoveredAt = () => new Date(Date.now() - (minutesWell + shifted) * 60_000);
+      let shifted = 0;
+      await client`UPDATE monitors SET status = 'down', last_status_change_at = now() WHERE id = ${web.id}`;
+      if (read) await web.fail();
+      else await client`INSERT INTO alert_history (id, project_id, monitor_id, type, message, target, target_type, provider, status, sent_at, observed_at) VALUES (${randomUUID()}, ${project}, ${web.id}, 'monitor_failure', 'm', 'Checkout', 'monitor', 'email', 'sent', now(), now())`;
+      await onCallTick();
+      expect([mails(), await taken(id)]).toEqual([[], true]);
+      const pass = async (minutes: number) => { shifted += minutes; await after(minutes); await client`UPDATE monitors SET last_status_change_at = last_status_change_at - make_interval(mins => ${minutes})`; await client`UPDATE alert_history SET observed_at = observed_at - make_interval(mins => ${minutes})`; };
+      return { web, id, recoveredAt, pass };
+    }
+
+    it.each([["was read", true], ["was not read yet", false]] as const)("pages whoever is on call now after 40 minutes, when that failure %s", async (_name, read) => {
+      const { web, id, recoveredAt, pass } = await late(40, read);
+      await pass(2);
+      await web.recover(recoveredAt());
+      if (!read) await web.fail();
+      await onCallTick();
+      expect([mails().map((mail) => mail.to), await taken(id)]).toEqual([["you@example.test"], false]);
+      // The same recovery reported again changes nothing.
+      await acknowledge(id);
+      await web.recover(recoveredAt());
+      await onCallTick();
+      expect([mails().length, await taken(id)]).toEqual([1, true]);
+    });
+
+    it("changes nothing after 25 minutes", async () => {
+      const { web, id, recoveredAt } = await late(25);
+      await web.recover(recoveredAt());
+      await onCallTick();
+      expect([mails(), await taken(id)]).toEqual([[], true]);
+    });
+
+    it("keeps an acknowledgement that came after the second failure, also when it was reported again since", async () => {
+      const { web, id, recoveredAt, pass } = await late(40);
+      await pass(5);
+      await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${id}`;
+      await pass(5);
+      await web.fail();
+      await web.recover(recoveredAt());
+      await onCallTick();
+      expect([mails(), await taken(id)]).toEqual([[], true]);
+    });
   });
 
   it("rings although this person was paged minutes ago", async () => {
@@ -949,7 +1051,6 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
     await acknowledge(id);
     return { web, search, id };
   }
-  const failsBeforeItsAlertIsRead = (monitor: string, minutesAgo = 0) => client`UPDATE monitors SET status = 'down', last_status_change_at = now() - make_interval(mins => ${minutesAgo}) WHERE id = ${monitor}`;
 
   it.each([["the first", 0], ["the second", 1]])("pages once when both checks of an incident fail together, whichever alert is read first: %s", async (_name, order) => {
     const { web, search, id } = await two();
