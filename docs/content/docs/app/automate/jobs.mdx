@@ -4,9 +4,11 @@ description: Create Supercheck jobs that group tests and run on a schedule, on d
 icon: CalendarClock
 ---
 
-import { jobsWalkthrough } from "../../../../src/lib/walkthroughs";
+import { jobsWalkthrough, scheduledJobWalkthrough } from "../../../../src/lib/walkthroughs";
 
 A job groups tests and runs them on a schedule, on demand or from CI/CD, for example nightly regression or post-deploy smoke tests. A Playwright job runs its tests one after another. A k6 job runs one test.
+
+<Walkthrough {...scheduledJobWalkthrough} />
 
 ![Jobs List](/screenshots/jobs-list.webp)
 

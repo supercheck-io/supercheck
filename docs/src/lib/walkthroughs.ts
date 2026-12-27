@@ -205,3 +205,326 @@ export const cliLoginWalkthrough: WalkthroughContent = single("Sign in from the 
   { from: "cli", to: "app", text: "The CLI waits for that, or you run login again." },
   { from: "app", to: "cli", text: "It gets a key for that project, valid for 90 days." },
 ]);
+
+export const projectSetupWalkthrough: WalkthroughContent = {
+  actors: [you, app, { id: "site", label: "Your website" }],
+  stories: [
+    {
+      id: "works",
+      label: "The site works",
+      steps: [
+        { from: "you", to: "app", text: "You enter a website address and an alert email." },
+        { from: "app", to: "site", text: "The first check starts at once." },
+        { from: "app", to: "you", text: "The page shows the result and response time." },
+        { from: "app", to: "site", text: "After that, Supercheck checks every 5 minutes." },
+        { from: "app", to: "you", text: "You get an email when the site stops working." },
+      ],
+    },
+    {
+      id: "fails",
+      label: "The check fails",
+      steps: [
+        { from: "app", to: "site", text: "The first check finds an error page." },
+        { from: "app", to: "you", text: "You see: Your site answered with an error." },
+        { from: "you", to: "app", text: "Choose Check again, Continue or Change address." },
+        { from: "app", to: "site", text: "The website stays watched." },
+        { from: "app", to: "you", text: "If the next check fails too, you get an email." },
+      ],
+    },
+  ],
+};
+
+export const heartbeatWalkthrough: WalkthroughContent = {
+  actors: [{ id: "job", label: "Your job" }, app, you],
+  stories: [
+    {
+      id: "arrives",
+      label: "Ping arrives",
+      steps: [
+        { from: "job", text: "Your job runs on its own schedule." },
+        { from: "job", to: "app", text: "When it finishes, it calls the secret ping URL." },
+        { from: "app", to: "you", text: "The monitor shows Up." },
+      ],
+    },
+    {
+      id: "missed",
+      label: "Ping is missed",
+      steps: [
+        { from: "app", text: "The interval passes without a ping. The monitor is Late." },
+        { from: "app", text: "The grace period passes too. The monitor goes Down." },
+        { from: "app", to: "you", text: "You get a failure alert, and an incident opens." },
+        { from: "job", to: "app", text: "The next ping arrives." },
+        { from: "app", to: "you", text: "You get a recovery alert." },
+      ],
+    },
+  ],
+};
+
+export const automateWalkthrough: WalkthroughContent = single("From a test to scheduled results", [you, app], [
+  { from: "you", to: "app", text: "Write a test in the Playground, with AI help." },
+  { from: "you", to: "app", text: "Run it, review the result and save it." },
+  { from: "you", to: "app", text: "Add the test to a job." },
+  { from: "you", to: "app", text: "Configure alerts for the job." },
+  { from: "app", text: "The job runs on its schedule or from CI/CD." },
+  { from: "app", to: "you", text: "You review the results, screenshots, traces and logs." },
+]);
+
+export const apiTestWalkthrough: WalkthroughContent = single("Check an API", [you, app, { id: "api", label: "Your API" }], [
+  { from: "you", to: "app", text: "Go to Create → Test → API Test and write it." },
+  { from: "you", to: "app", text: "Select Run." },
+  { from: "app", to: "api", text: "The test sends HTTP or GraphQL requests." },
+  { from: "api", to: "app", text: "Your checks compare the status, headers and body." },
+  { from: "you", to: "app", text: "When it passes, select Save." },
+]);
+
+export const browserTestWalkthrough: WalkthroughContent = single("Check a user flow", [you, app, { id: "site", label: "Your site" }], [
+  { from: "you", to: "app", text: "Write the flow, or record it with the Recorder." },
+  { from: "you", to: "app", text: "Select Run." },
+  { from: "app", to: "site", text: "A browser opens pages, fills forms and clicks." },
+  { from: "site", to: "app", text: "The test checks what appears on the page." },
+  { from: "you", to: "app", text: "When it passes, select Save." },
+]);
+
+export const databaseTestWalkthrough: WalkthroughContent = single("Check a database", [you, app, { id: "db", label: "Your database" }], [
+  { from: "you", to: "app", text: "Store the password as a secret." },
+  { from: "you", to: "app", text: "Write your query and add assertions." },
+  { from: "you", to: "app", text: "Select Run." },
+  { from: "app", to: "db", text: "The test connects to your publicly reachable database." },
+  { from: "db", to: "app", text: "The rows are checked against your assertions." },
+  { from: "you", to: "app", text: "When it passes, select Save." },
+]);
+
+export const customTestWalkthrough: WalkthroughContent = single("Check a multi-step workflow", [you, app, { id: "services", label: "Your services" }], [
+  { from: "you", to: "app", text: "Go to Create → Test → Custom Test." },
+  { from: "you", to: "app", text: "Write a TypeScript or JavaScript script, then select Run." },
+  { from: "app", to: "services", text: "It runs your steps, such as create, read and delete." },
+  { from: "services", to: "app", text: "Your assertions check each answer." },
+  { from: "you", to: "app", text: "Debug it until it passes, then save it." },
+]);
+
+export const performanceTestWalkthrough: WalkthroughContent = single("Load test your application", [you, app, { id: "target", label: "Your app" }], [
+  { from: "you", to: "app", text: "Write a k6 script with virtual users and duration." },
+  { from: "you", to: "app", text: "Select Run." },
+  { from: "app", to: "target", text: "Virtual users send load to your application." },
+  { from: "app", to: "you", text: "You watch the logs live." },
+  { from: "app", to: "you", text: "The report shows response time, errors and throughput." },
+]);
+
+export const agentTestWalkthrough: WalkthroughContent = single("Test your AI agent", [you, app, { id: "agent", label: "Your agent" }], [
+  { from: "you", to: "app", text: "Open Create → Test → Agent Test and pick a template." },
+  { from: "you", to: "app", text: "Select Run." },
+  { from: "app", to: "agent", text: "The same prompt is sent several times." },
+  { from: "agent", to: "app", text: "Your checks decide whether each reply passes." },
+  { from: "app", to: "you", text: "Agent results show the pass rate and failures." },
+]);
+
+export const requirementsWalkthrough: WalkthroughContent = single("From a requirement to its coverage", [you, app], [
+  { from: "you", to: "app", text: "Choose Create requirement, or upload a document." },
+  { from: "you", to: "app", text: "Link the tests that verify it." },
+  { from: "you", to: "app", text: "Add those tests to a job and run it." },
+  { from: "app", text: "Coverage updates when the job completes." },
+  { from: "app", to: "you", text: "You see Covered, Failing or Missing." },
+]);
+
+export const runsWalkthrough: WalkthroughContent = single("Find out why a run failed", [you, app], [
+  { from: "app", text: "A test or job runs and records its results." },
+  { from: "you", to: "app", text: "Open Check → Runs and select the run." },
+  { from: "app", to: "you", text: "You get logs, screenshots, videos and a step-by-step trace." },
+  { from: "you", to: "app", text: "On a job run, select AI Analyze." },
+  { from: "app", to: "you", text: "You get a report with failure analysis and recommendations." },
+]);
+
+export const variablesWalkthrough: WalkthroughContent = single("Use a secret in a test", [you, app, { id: "test", label: "Your test" }], [
+  { from: "you", to: "app", text: "Open Variables and select Add variable." },
+  { from: "you", to: "app", text: "Choose the Secret type, then enter a name and value." },
+  { from: "you", to: "test", text: "Read it in your script with getSecret()." },
+  { from: "app", to: "test", text: "At run time, the test gets the value." },
+  { from: "app", to: "you", text: "Execution output masks it. Screenshots and traces do not." },
+]);
+
+export const scheduledJobWalkthrough: WalkthroughContent = single("A scheduled job", [you, app, team], [
+  { from: "you", to: "app", text: "Select Create job and pick your tests." },
+  { from: "you", to: "app", text: "Set a schedule in UTC and your alerts." },
+  { from: "app", text: "On schedule, Supercheck runs the tests." },
+  { from: "app", to: "team", text: "A failed run sends the alert you turned on." },
+  { from: "you", to: "app", text: "Open the report to see what failed." },
+]);
+
+export const commandCenterWalkthrough: WalkthroughContent = single("Something needs you", [you, app, team], [
+  { from: "you", to: "app", text: "Open the Command Center, your project's home page." },
+  { from: "app", to: "you", text: "The top line shows the most important thing first." },
+  { from: "you", to: "app", text: "Select Acknowledge on an open incident." },
+  { from: "app", to: "team", text: "Your team sees you have it, and paging stops." },
+  { from: "app", to: "you", text: "The page refreshes every 30 seconds while open." },
+]);
+
+export const rolesWalkthrough: WalkthroughContent = {
+  actors: [{ id: "member", label: "You" }, app],
+  stories: [
+    {
+      id: "editor",
+      label: "Project Editor",
+      steps: [
+        { from: "member", to: "app", text: "You open a project assigned to you." },
+        { from: "member", to: "app", text: "You create, edit and run tests there." },
+        { from: "app", to: "member", text: "Deleting them needs Project Admin or above." },
+      ],
+    },
+    {
+      id: "viewer",
+      label: "Project Viewer",
+      steps: [
+        { from: "member", to: "app", text: "You open any project." },
+        { from: "app", to: "member", text: "You can view tests, runs and monitors." },
+        { from: "app", to: "member", text: "Creating or running needs Project Editor or above." },
+      ],
+    },
+  ],
+};
+
+export const twoFactorWalkthrough: WalkthroughContent = {
+  actors: [you, app, { id: "phone", label: "Authenticator" }],
+  stories: [
+    {
+      id: "setup",
+      label: "Turn it on",
+      steps: [
+        { from: "you", to: "app", text: "Open Account → Security and select Set up two-factor authentication." },
+        { from: "you", to: "phone", text: "Scan the QR code with your authenticator app." },
+        { from: "you", to: "app", text: "Type the 6-digit code and select Turn on." },
+        { from: "app", to: "you", text: "You get 10 backup codes. Store them safely." },
+      ],
+    },
+    {
+      id: "signin",
+      label: "Sign in",
+      steps: [
+        { from: "you", to: "app", text: "Sign in with your password, GitHub or Google." },
+        { from: "app", to: "you", text: "Supercheck asks for a code." },
+        { from: "phone", to: "you", text: "Your app shows a 6-digit code." },
+        { from: "you", to: "app", text: "Enter it, or use a backup code." },
+      ],
+    },
+  ],
+};
+
+export const subscriptionWalkthrough: WalkthroughContent = single("Choose a plan and watch usage", [{ id: "owner", label: "Organization owner" }, app], [
+  { from: "owner", to: "app", text: "Open Settings → Organization → Subscription." },
+  { from: "owner", to: "app", text: "Select Choose a plan and complete checkout." },
+  { from: "app", text: "Your projects share the plan's allowances." },
+  { from: "app", to: "owner", text: "Subscription shows your usage and estimated bill." },
+  { from: "owner", to: "app", text: "Set your cap under Overage cap and alerts." },
+  { from: "app", to: "owner", text: "Alert emails tell you when usage nears the cap." },
+]);
+
+export const selfHostedWalkthrough: WalkthroughContent = single("From install to first sign-in", [you, { id: "server", label: "Your server" }, app], [
+  { from: "you", to: "server", text: "Download the installer." },
+  { from: "you", to: "server", text: "Run it with sudo." },
+  { from: "server", text: "It installs every service and checks their health." },
+  { from: "server", to: "you", text: "It prints the URL to open." },
+  { from: "you", to: "app", text: "Open the URL and create your account." },
+  { from: "you", to: "server", text: "On a public server, turn off open sign-up." },
+]);
+
+export const superAdminWalkthrough: WalkthroughContent = {
+  actors: [{ id: "admin", label: "Administrator" }, app, { id: "user", label: "User" }],
+  stories: [
+    {
+      id: "enable",
+      label: "Enable",
+      steps: [
+        { from: "user", to: "app", text: "The person signs up first." },
+        { from: "admin", to: "app", text: "Run the bootstrap script with their email." },
+        { from: "app", to: "user", text: "They are signed out." },
+        { from: "user", to: "app", text: "They sign in again as a super admin." },
+      ],
+    },
+    {
+      id: "impersonate",
+      label: "Help a user",
+      steps: [
+        { from: "admin", to: "app", text: "Open Super Admin → Users and select Impersonate." },
+        { from: "app", to: "admin", text: "You see the platform as that user does." },
+        { from: "app", text: "The session is logged for audit." },
+        { from: "admin", to: "app", text: "Select Stop to return to your admin session." },
+      ],
+    },
+  ],
+};
+
+export const recorderWalkthrough: WalkthroughContent = single("From clicks to a saved test", [you, { id: "recorder", label: "Recorder" }, { id: "playground", label: "Playground" }], [
+  { from: "you", to: "playground", text: "In a browser test, select Start Recording." },
+  { from: "you", to: "recorder", text: "Click the recorder icon and use your site." },
+  { from: "recorder", to: "you", text: "You see the Playwright code as you go." },
+  { from: "recorder", to: "playground", text: "Select Save to send the code to the Playground." },
+  { from: "you", to: "playground", text: "In the Playground, select Save to keep the test." },
+]);
+
+export const cliWalkthrough: WalkthroughContent = single("From install to your first commands", [you, { id: "cli", label: "CLI" }, app], [
+  { from: "you", to: "cli", text: "Install it, then run supercheck login." },
+  { from: "you", to: "app", text: "Approve the code in your browser." },
+  { from: "you", to: "cli", text: "Run a command, such as supercheck monitor list." },
+  { from: "cli", to: "app", text: "The CLI asks Supercheck for your project." },
+  { from: "app", to: "cli", text: "You see the answer in your terminal." },
+]);
+
+export const ciCdWalkthrough: WalkthroughContent = {
+  actors: [{ id: "ci", label: "Your pipeline" }, app],
+  stories: [
+    {
+      id: "passes",
+      label: "Run passes",
+      steps: [
+        { from: "ci", to: "app", text: "The pipeline runs job trigger with --wait." },
+        { from: "app", text: "Supercheck runs the job." },
+        { from: "app", to: "ci", text: "The run passes and the command exits 0." },
+        { from: "ci", text: "Your pipeline continues." },
+      ],
+    },
+    {
+      id: "fails",
+      label: "Run fails",
+      steps: [
+        { from: "ci", to: "app", text: "The pipeline runs job trigger with --wait." },
+        { from: "app", text: "Supercheck runs the job." },
+        { from: "app", to: "ci", text: "The run fails and the command exits 1." },
+        { from: "ci", text: "The step fails and the deployment is blocked." },
+      ],
+    },
+  ],
+};
+
+export const afterShipWalkthrough: WalkthroughContent = {
+  actors: [you, { id: "agent", label: "Coding agent" }, app],
+  stories: [
+    {
+      id: "passes",
+      label: "Checks pass",
+      steps: [
+        { from: "you", to: "agent", text: "You give your agent the prompt and name a job." },
+        { from: "agent", to: "app", text: "After each deploy, it runs that job and waits." },
+        { from: "app", to: "agent", text: "The run passes." },
+        { from: "agent", to: "you", text: "It reports the run URL and continues." },
+      ],
+    },
+    {
+      id: "fails",
+      label: "A check fails",
+      steps: [
+        { from: "agent", to: "app", text: "After a deploy, it runs the job and waits." },
+        { from: "app", to: "agent", text: "The run fails." },
+        { from: "agent", to: "app", text: "It stops and fetches the run details." },
+        { from: "agent", to: "you", text: "It tells you which test failed, without retrying." },
+      ],
+    },
+  ],
+};
+
+export const agentQuickstartWalkthrough: WalkthroughContent = single("From a repository to a verified run", [you, { id: "agent", label: "Coding agent" }, app], [
+  { from: "you", to: "agent", text: "You give your agent the prompt." },
+  { from: "agent", text: "It writes tests and runs them locally until they pass." },
+  { from: "you", to: "app", text: "You approve the sign-in in your browser." },
+  { from: "agent", to: "you", text: "It shows the deploy plan and waits for you." },
+  { from: "agent", to: "app", text: "After you confirm, it deploys and verifies." },
+  { from: "agent", to: "you", text: "It names the repository secret you add for CI." },
+]);

@@ -4,7 +4,11 @@ description: Track requirements and the tests that verify them, see coverage as 
 icon: Target
 ---
 
+import { requirementsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Requirements keep testable expectations next to the tests that verify them, so you can see what is covered, failing or untested.
+
+<Walkthrough {...requirementsWalkthrough} />
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
 <Card icon={<CheckCircle className="text-success" />} title="Covered">

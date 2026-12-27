@@ -4,7 +4,11 @@ description: Have a coding agent run a Supercheck job after each deploy and stop
 icon: ShieldCheck
 ---
 
+import { afterShipWalkthrough } from "../../../src/lib/walkthroughs";
+
 Give your coding agent this prompt to run a Supercheck job after every deploy and stop on failure.
+
+<Walkthrough {...afterShipWalkthrough} />
 
 ## Prompt
 
