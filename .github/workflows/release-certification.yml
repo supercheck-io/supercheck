@@ -89,7 +89,9 @@ jobs:
           COVERAGE_SUMMARY: ${{ matrix.package }}/coverage/coverage-summary.json
           TEST_OUTCOME: ${{ steps.tests.outcome }}
 
+      # The app's database tests and build run in the jobs below, beside this one.
       - name: Database integration tests
+        if: matrix.package == 'worker'
         working-directory: ${{ matrix.package }}
         run: npm run test:db
         env:
@@ -97,12 +99,81 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
 
       - name: Build shipped toolchain
-        working-directory: ${{ matrix.package }}
+        if: matrix.package == 'worker'
+        working-directory: worker
+        run: npm run build
+
+  # Each spec makes its own database, so the files can be split over several machines.
+  certify-app-database:
+    name: Certify app database (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: postgres:18-alpine
         env:
-          PACKAGE: ${{ matrix.package }}
-        run: |
-          if [ "$PACKAGE" = "app" ]; then
-            SKIP_ENV_VALIDATION=true npm run build:webpack
-          else
-            npm run build
-          fi
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: execution_usage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install reproducible dependencies
+        working-directory: app
+        run: npm ci --prefer-offline --no-audit
+
+      - name: Database integration tests
+        working-directory: app
+        run: npm run test:db -- --shard=${{ matrix.shard }}/4
+        env:
+          NODE_ENV: test
+          TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+
+  certify-app-build:
+    name: Certify app build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install reproducible dependencies
+        working-directory: app
+        run: npm ci --prefer-offline --no-audit
+
+      - name: Build shipped toolchain
+        working-directory: app
+        env:
+          SKIP_ENV_VALIDATION: "true"
+        run: npm run build:webpack
