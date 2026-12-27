@@ -17,7 +17,7 @@ type ScheduleUse = Named & { skipped: Named[] }
 type Schedule = Named & { timezone: string; onCallNow: Shift | null; next: Shift | null; usedBy: ScheduleUse[]; canCover: boolean } & Record<string, unknown>
 type Policy = Named & { wholeProject: boolean; services: Named[]; steps: Array<{ targetName: string | null; waitMinutes: number }> } & Record<string, unknown>
 type Settings = { severities: string[]; defaultSeverities: string[]; usesDefault: boolean }
-type Page = { joinedIncidentNumber?: number; reason?: string; sentAt: string | null; at: string; person: Named | null; channel: Named | null; kind: string; method: string | null; status: string; incident: { number: number; title: string } | null }
+type Page = { joinedIncidentNumber?: number; reason?: string; note?: string; sentAt: string | null; at: string; person: Named | null; channel: Named | null; kind: string; method: string | null; status: string; incident: { number: number; title: string } | null }
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 const SEVERITIES = ['sev1', 'sev2', 'sev3', 'sev4']
@@ -80,7 +80,7 @@ onCallCommand.command('log')
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new CLIError('--limit must be a whole number from 1 to 200.', ExitCode.ConfigError)
     const { pages } = await get<{ pages: Page[] }>('Fetching page log', '/api/on-call/pages', { limit: String(limit) })
     output(pages.map((page) => {
-      const about = page.incident ? `#${page.incident.number} ${page.incident.title}` : page.kind
+      const about = `${page.incident ? `#${page.incident.number} ${page.incident.title}` : page.kind}${page.note ? `. ${page.note}` : ''}`
       return {
         ...page, time: page.sentAt ?? page.at, who: page.person?.name ?? page.channel?.name ?? null,
         about: page.reason ? `${about}. Paging stopped. ${page.reason}` : page.joinedIncidentNumber ? `${about}. Sent together with #${page.joinedIncidentNumber}` : about,

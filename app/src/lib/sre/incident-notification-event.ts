@@ -85,7 +85,8 @@ export function describeNotificationEvent(
     const who = (typeof data.assigneeUserId === "string" && refs?.users?.[data.assigneeUserId]) || reachedText({ channels: Array.isArray(data.channels) ? data.channels.map((channel: Channel) => ({ ...channel, ok: true })) : [] }, refs);
     const emailed = typeof data.emailed === "number" ? data.emailed : 0;
     switch (data.state) {
-      case "paged": return { title: `Paged ${who || "the on-call person"}`, body: `Step ${data.step}`, warning: false };
+      case "paged": return { title: `Paged ${who || "the on-call person"}`, body: `Step ${data.step}${data.again === true ? ". The incident opened again." : ""}`, warning: false };
+      case "told_quietly": return { title: `Told ${who || "the on-call person"} without an alarm`, body: "It is failing again soon after they acknowledged it. It rings if it stays open.", warning: false };
       case "nobody": return { title: `Step ${data.step} reached nobody`, body: who ? `${who} cannot be paged for this project.` : "Nobody was on call.", warning: true };
       case "failed": return { title: `Page to ${who || "the on-call person"} could not be sent`, body: data.retrying === true ? "Supercheck keeps trying." : null, warning: true };
       case "escalated_now": return { title: "Moved to the next escalation step", body: null, warning: false };

@@ -51,12 +51,14 @@ describe('on-call CLI', () => {
       { method: null, status: 'cancelled', incident: { number: 7, title: 'Down' }, reason },
       { method: 'push', kind: 'test' },
       { method: 'push', status: 'sent', incident: { number: 8, title: 'Slow' }, joinedIncidentNumber: 7 },
+      { method: 'push', status: 'sent', incident: { number: 9, title: 'Shop' }, note: 'Failing again' },
     ] } })
     await run('log')
     expect(mockOutput).toHaveBeenCalledWith([
       expect.objectContaining({ method: null, about: `#7 Down. Paging stopped. ${reason}` }),
       expect.objectContaining({ method: 'push', about: 'test' }),
       expect.objectContaining({ method: 'push', about: '#8 Slow. Sent together with #7' }),
+      expect.objectContaining({ method: 'push', about: '#9 Shop. Failing again' }),
     ], expect.anything())
   })
 

@@ -22,6 +22,7 @@ import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-i
 import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
+import { isUpdate, quietUntil } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
@@ -633,6 +634,10 @@ export type PageView = {
   /** The incident whose page this one was sent together with. */
   joinedIncidentNumber?: number;
   reason?: string;
+  /** What is special about it: the check failed again after it had passed. */
+  note?: string;
+  /** An update without an alarm, not a page. */
+  quiet?: true;
   /** 1 is the first step. Null when no step was taken. */
   step: number | null;
   person: Person | null; channel: { id: string; name: string } | null;
@@ -646,7 +651,7 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
       WHERE d.id = ${onCallDeliveries.joinedId} AND ${onCallDeliveries.severity} >= d.severity)`,
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
-    incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title,
+    incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, userId: onCallDeliveries.userId, reopened: sql<boolean>`${onCallRuns.openedAt} > ${sreIncidents.createdAt}`,
   }).from(onCallDeliveries)
     .leftJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).leftJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .leftJoin(user, eq(user.id, onCallDeliveries.userId)).leftJoin(notificationProviders, eq(notificationProviders.id, onCallDeliveries.channelId))
@@ -654,8 +659,9 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
   return rows.map((row) => ({
     id: row.id, kind: row.kind, method: row.method, status: row.status, at: row.at, sentAt: row.sentAt,
     ...(row.joinedIncidentNumber && row.status === "sent" ? { joinedIncidentNumber: row.joinedIncidentNumber } : {}),
-    ...(row.kind === "page" && row.position === null && row.status === "cancelled"
+    ...(row.kind === "page" && row.position === null && !row.userId && row.status === "cancelled"
       ? { method: null, ...(showReason ? { reason: HOLD_EXPIRED_REASON } : {}) } : {}),
+    ...(isUpdate(row) ? { quiet: true as const, note: "Failing again, told without an alarm" } : row.reopened ? { note: "Failing again" } : {}),
     step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
     channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
@@ -688,7 +694,7 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
       SELECT u.id, u.name, count(DISTINCT (d.run_id, d.position))::int AS pages,
         count(DISTINCT (d.run_id, d.position)) FILTER (WHERE extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) >= 22 OR extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) < 7)::int AS night
       FROM on_call_deliveries d JOIN "user" u ON u.id = d.user_id LEFT JOIN on_call_schedules s ON s.id = d.schedule_id
-      WHERE d.project_id = ${actor.project.id}::uuid AND d.created_at > now() - interval '30 days' AND d.kind IN ('page', 'fallback') AND d.status = 'sent'
+      WHERE d.project_id = ${actor.project.id}::uuid AND d.created_at > now() - interval '30 days' AND (d.kind = 'fallback' OR (d.kind = 'page' AND d.position IS NOT NULL)) AND d.status = 'sent'
       GROUP BY u.id, u.name ORDER BY pages DESC, u.name LIMIT 50`),
   ]);
   return {
@@ -736,7 +742,8 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
       const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, upcoming.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
       target = channel?.name ?? null;
     }
-    next = { at: run.nextStepAt, type: upcoming?.targetType ?? "admins", name: target };
+    const told = run.position === 0 && list.find((page) => page.quiet)?.person;
+    next = { at: (told && (await quietUntil(run.id, told.id))) || run.nextStepAt, type: upcoming?.targetType ?? "admins", name: target };
   }
   const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.

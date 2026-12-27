@@ -26,7 +26,8 @@ export function pagingText(paging: Paging, now: number, currentUserId?: string):
   if (paging.status !== "paging" || !paging.next) return "Paging has stopped.";
   if (paging.position === 0 && !paging.pagedNow) return "Nobody has been paged yet.";
   const { pagedNow, next } = paging;
-  const current = pagedNow ? `Paging ${pagedNow.person?.id === currentUserId ? "you" : paged(pagedNow)}.` : "The last page did not go out.";
+  const you = pagedNow?.person?.id === currentUserId;
+  const current = pagedNow?.quiet ? `${you ? "You were" : `${paged(pagedNow)} was`} told without an alarm.` : pagedNow ? `Paging ${you ? "you" : paged(pagedNow)}.` : "The last page did not go out.";
   const who = next.type === "admins" ? "Project admins" : (next.name ?? "Next step");
   return `${current} ${who} ${inMinutes(next.at, now)}.`;
 }
@@ -109,6 +110,7 @@ export function IncidentPagingCard({ incidentId, number, runId, needsSomeone, ca
                 <span className="min-w-0 truncate font-medium">{paged(page, currentUserId)}</span>
                 <span className="text-muted-foreground">{methodText(page)}</span>
                 <PageStatus page={page} />
+                {page.note && <span className="text-muted-foreground">{page.note}</span>}
               </li>
             ))}
           </ol>

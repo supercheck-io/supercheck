@@ -359,7 +359,7 @@ describe("stopping", () => {
     expect(await run(id)).toMatchObject({ status: "acknowledged" });
   });
 
-  it("starts again when the incident reopens", async () => {
+  it("pages again when the incident reopens", async () => {
     await policy([user(people.you), user(people.sam)]);
     const id = await incident();
     await onCallTick();

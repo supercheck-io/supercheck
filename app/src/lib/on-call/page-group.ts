@@ -4,7 +4,7 @@
  * was quiet, a more severe one sounded and continued the group. A group is the run of its first page: that is one incident
  * in one open period, so a later step stays in it and an incident that was opened again does not.
  */
-import { and, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries as deliveries, onCallRuns, sreIncidents } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -104,7 +104,7 @@ export async function claimPages(tx: Tx, seed: Delivery): Promise<Batch | undefi
   }).from(deliveries).innerJoin(onCallRuns, eq(onCallRuns.id, deliveries.runId)).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .where(and(
       eq(deliveries.organizationId, seed.organizationId), eq(deliveries.projectId, seed.projectId), eq(deliveries.userId, seed.userId!), eq(deliveries.method, seed.method),
-      eq(deliveries.kind, "page"), eq(deliveries.status, "pending"),
+      eq(deliveries.kind, "page"), eq(deliveries.status, "pending"), isNotNull(deliveries.position),
       // One that only waits for another goes along with whatever is sent now.
       sql`(${deliveries.retryAt} <= now() OR ${deliveries.attempts} = 0)`,
       runStillNeeded(sql`${deliveries.runId}`),
@@ -197,7 +197,7 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
     sql`x.ring_at IS NOT NULL`)}`).returning();
   if (!done.length) return [];
   const roots = await tx.execute<{ id: string; root: string }>(sql`SELECT DISTINCT ON (root) id, root FROM (
-    SELECT d.id, d.run_id, d.created_at, coalesce(o.run_id, d.run_id) AS root
+    SELECT d.id, d.run_id, d.created_at, coalesce(o.run_id, CASE WHEN d.kind = 'page' AND d.position IS NULL THEN d.id ELSE d.run_id END) AS root
     FROM on_call_deliveries d LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
     WHERE d.id = ANY(${uuids(done.map((page) => page.id))})) page
     ORDER BY root, run_id = root DESC, created_at DESC`);

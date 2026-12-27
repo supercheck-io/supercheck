@@ -26141,6 +26141,14 @@
             "type": "string",
             "description": "Why paging stopped. No message was sent for this entry."
           },
+          "note": {
+            "type": "string",
+            "description": "Set when the check failed again after it had passed."
+          },
+          "quiet": {
+            "type": "boolean",
+            "description": "True for an update without an alarm. Left out for a page."
+          },
           "person": {
             "anyOf": [
               {
