@@ -6,6 +6,7 @@ describe("userText", () => {
     ["Dr. J. O'Brien-Smith", "Dr. J. O'Brien-Smith"],
     ["Acme Inc.", "Acme Inc."],
     ["Team: QA", "Team: QA"],
+    ["Team 2024-2025", "Team 2024-2025"],
     ["Acme 2026 (EU-1)", "Acme 2026 (EU-1)"],
     ["Łukasz 山田", "Łukasz 山田"],
   ])("keeps an ordinary name: %s", (value, expected) => expect(userText(value)).toBe(expected));
@@ -26,6 +27,8 @@ describe("userText", () => {
     ["Call 1.800.555.0100", "Call"],
     ["Call 1–800–555–0199", "Call"],
     ["Call 1/800/555/0199", "Call"],
+    // Accepted: a long number in a name is dropped too.
+    ["Studio 1234567", "Studio"],
     ["Call 555•123•4567", "Call"],
     ["Claim at evil․com/login", "Claim at"],
     ["evil﹒com", "evil com"],

@@ -115,9 +115,10 @@ function dueReminders(database: Reader, now: Date, only?: string) {
     .limit(BATCH_SIZE);
 }
 
-async function claimReminder(tx: Transaction, due: { id: string; organizationId: string }, now: Date): Promise<Claimed | null> {
-  // Organization first, then invitation: the order accepting takes them in, so the two cannot deadlock.
+async function claimReminder(tx: Transaction, due: { id: string; organizationId: string; inviterId: string }, now: Date): Promise<Claimed | null> {
+  // Organization, inviter, invitation: the order accepting and deleting an account take them in, so none can deadlock.
   await readOrgPendingOn(tx, due.organizationId, "share");
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, due.inviterId)).for("key share");
   await tx.select({ id: invitation.id }).from(invitation).where(eq(invitation.id, due.id)).for("update");
   // Read after the locks, so an answer, a cancellation or another run that finished first is seen.
   const [current] = await dueReminders(tx, now, due.id);
@@ -162,7 +163,7 @@ type Group = { inviterId: string; organizationId: string };
 const unannouncedJoins = (database: Reader, now: Date, only?: Group) => database
   .select({
     kind: joinedKind, inviterId: invitation.inviterId, inviterEmail: user.email, organizationId: invitation.organizationId,
-    organizationName: organization.name, name: joiner.name, email: joiner.email, role: joinerMember.role, joinedAt: auditLogs.createdAt,
+    organizationName: organization.name, joinerId: joiner.id, name: joiner.name, email: joiner.email, role: joinerMember.role, joinedAt: auditLogs.createdAt,
   })
   .from(auditLogs)
   .innerJoin(invitation, and(sql`${invitation.id}::text = ${auditLogs.details}->>'invitationId'`, eq(invitation.organizationId, auditLogs.organizationId)))
@@ -196,7 +197,8 @@ async function claimJoined(tx: Transaction, due: Group, now: Date): Promise<Clai
     to: people[0].inviterEmail,
     render: () => renderMembersJoinedEmail({
       organizationName: people[0].organizationName,
-      members: people,
+      // Someone who joined, left and joined again is one person.
+      members: [...new Map(people.map((person) => [person.joinerId, person])).values()],
       membersUrl: `${emailAppUrl()}/org-admin?tab=members`,
     }),
   };

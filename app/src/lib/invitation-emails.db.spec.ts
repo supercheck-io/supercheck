@@ -164,6 +164,21 @@ describe("reminder", () => {
     expect(await claims()).toHaveLength(0);
   });
 
+  it("does not deadlock with the inviter's account being deleted", async () => {
+    const at = await team();
+    await invite(at);
+    let running: Promise<unknown> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.select().from(schema.user).where(eq(schema.user.id, at.inviterId)).for("update");
+      running = remind();
+      await waitForLock();
+      await tx.delete(schema.user).where(eq(schema.user.id, at.inviterId));
+    });
+    await running;
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(logs.join("\n")).not.toContain("failed:");
+  });
+
   it("is sent again only for a new expiry date", async () => {
     const at = await team();
     const { id } = await invite(at);
@@ -253,6 +268,18 @@ describe("joined note", () => {
     await Promise.all([tell(), tell(), tell()]);
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(await claims()).toHaveLength(3);
+  });
+
+  it("counts a person once who joined, left and joined again", async () => {
+    const at = await team();
+    const { id } = await join(at, 1, "Ada");
+    const { id: again } = await invite(at, { status: "accepted" });
+    await mockDatabase.insert(schema.auditLogs).values({ userId: id, organizationId: at.orgId, action: "member_joined", details: { invitationId: again } as never, createdAt: inHours(-0.5) });
+    await tell();
+    await tell();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockSend.mock.calls[0][0].subject).toBe("[Supercheck] Ada joined Acme");
+    expect(await claims()).toHaveLength(2);
   });
 
   it("keeps organizations apart, and skips old joins, people who left and inviters who can no longer invite", async () => {
