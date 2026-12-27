@@ -17,8 +17,8 @@ type Severity = NonNullable<Delivery["severity"]>;
 export type Person = Pick<Delivery, "organizationId" | "projectId" | "userId" | "method">;
 /** Pages that go out as one message, most severe first. `root`: the group they become part of, `first` its first page. `passed`: someone chose this person for it. `joined`: another page sounded for them. `quiet`: the phone made no sound, decided when it was sent. */
 export type Batch = { pages: Delivery[]; root?: string; first?: string; passed?: boolean; joined?: boolean; quiet?: boolean };
-/** The group of a message, also of one that starts its own. */
-export const groupOf = (batch: Batch) => batch.root ?? batch.pages[0]!.runId!;
+/** The group of a message, also of one that starts its own. One to an admin is no page: with the group of a page they also got, whatever ends the page would replace it. */
+export const groupOf = ({ pages: [page], root, first }: Batch) => page!.kind === "fallback" ? first ?? page!.id : root ?? page!.runId!;
 
 /** Longer than any send can take (page-send bounds it), so a live app never loses its claim. More than 20 seconds above the longest retry wait, see `inFlight`. */
 export const LEASE_SECONDS = 150;
@@ -183,12 +183,12 @@ export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch 
   const order = rows.map((row) => row.id);
   if (!order.includes(seed.id)) return;
   const these = sql`${deliveries.id} = ANY(${uuids(order)})`;
-  let last: { id: string; first: string; root: string; severity: Severity; alarm: string | null } | undefined;
+  let last: { id: string; first: string; severity: Severity; alarm: string | null } | undefined;
   if (seed.method === "push") {
     // Another app is sending the first one now: that may be the alarm. A later attempt is not waited for.
     const [flying] = await tx.execute(sql`SELECT 1 FROM on_call_deliveries d WHERE ${adminMessagesOf(seed)} AND d.status = 'pending' AND d.attempts = 1 AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS})`);
     if (flying) return;
-    [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, f.id AS first, f.run_id AS root, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
+    [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, f.id AS first, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
       FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN on_call_deliveries f ON f.id = ${firstOf(sql`d`)}
       WHERE ${adminMessagesOf(seed)} AND ${adminSounded} AND d.run_id <> ALL(${uuids(rows.map((row) => row.runId))}) ORDER BY d.sent_at DESC, d.severity LIMIT 1`);
   }
@@ -201,7 +201,7 @@ export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch 
     attempts: sql`${deliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})`, joinedId: joined ? last!.id : null,
     severity: sql`(SELECT i.severity FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${deliveries.runId})`,
   }).where(these).returning();
-  return { pages: pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), root: last?.root, first: last?.first, joined };
+  return { pages: pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), first: last?.first, joined };
 }
 
 /** What a message to an admin shows: the claimed ones and those its notification already shows, as long as nobody acknowledged them. Most severe first. */
@@ -269,7 +269,7 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
     sql`x.ring_at IS NOT NULL`)}`).returning();
   if (!done.length) return [];
   const roots = await tx.execute<{ id: string; root: string }>(sql`SELECT DISTINCT ON (root) id, root FROM (
-    SELECT d.id, d.run_id, d.created_at, CASE WHEN d.kind = 'test' THEN coalesce(o.id, d.id) ELSE coalesce(o.run_id, CASE WHEN d.kind = 'page' AND d.position IS NULL THEN d.id ELSE d.run_id END) END AS root
+    SELECT d.id, d.run_id, d.created_at, CASE WHEN d.kind IN ('test', 'fallback') THEN coalesce(o.id, d.id) ELSE coalesce(o.run_id, CASE WHEN d.kind = 'page' AND d.position IS NULL THEN d.id ELSE d.run_id END) END AS root
     FROM on_call_deliveries d LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
     WHERE d.id = ANY(${uuids(done.map((page) => page.id))})) page
     ORDER BY root, root IN (id, run_id) DESC, created_at DESC`);

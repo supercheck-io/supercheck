@@ -1110,6 +1110,30 @@ describe("telling the project admins", () => {
     expect(quiet().filter((message) => message.tag === alarm!.tag)).toHaveLength(1);
   });
 
+  it("stays when an ordinary page to the same admin is handled", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    const ids = [await incident({ title: "Search" }), await incident({ title: "Login" })];
+    await onCallTick();
+    expect(await passRun({ organizationId: org, projectId: project, userId: people.you }, ids[0]!, people.priya)).toBe(true);
+    await onCallTick();
+    const page = rings().find((message) => message.title === "Search")!;
+    await waitOver();
+    clear();
+    await onCallTick();
+    const [alarm] = rings();
+    expect(alarm!.title).toBe("Search, and 1 more");
+    clear();
+    await acknowledge(ids[0]!);
+    await onCallTick();
+    // Only the page is replaced: the alarm is the last thing that says nobody has the other one.
+    expect(quiet().map((message) => message.tag)).toContain(page.tag);
+    expect(pushed().filter((message) => message.tag === alarm!.tag)).toEqual([]);
+    await acknowledge(ids[1]!);
+    await onCallTick();
+    expect(quiet().filter((message) => message.tag === alarm!.tag)).toHaveLength(1);
+  });
+
   it("tries all of them again when the mail server is away", async () => {
     await policy([user(people.you)]);
     for (const title of ["Search", "Login"]) await incident({ title });
