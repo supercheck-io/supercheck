@@ -4,7 +4,11 @@ description: Run tests, monitors, jobs and incident workflows from the terminal,
 icon: Terminal
 ---
 
+import { cliWalkthrough } from "../../../src/lib/walkthroughs";
+
 The Supercheck CLI ([`@supercheck/cli`](https://www.npmjs.com/package/@supercheck/cli)) runs tests, monitors, jobs and incident workflows from the terminal, CI and coding agents.
+
+<Walkthrough {...cliWalkthrough} />
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<Bot className="text-automate" />} title="Agent guidance" href="/docs/cli/agent-quickstart">

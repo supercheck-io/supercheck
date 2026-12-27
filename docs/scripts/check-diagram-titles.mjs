@@ -53,6 +53,8 @@ function checkEmbeds(directory) {
     const content = readFileSync(path, 'utf8');
     for (const match of content.matchAll(/```mermaid\r?\n([\s\S]*?)```/gu)) {
       const block = match[1];
+      // The self-hosted architecture keeps the look it has in the README.
+      if (/deployment[\\/](self-hosted|multi-server)\.mdx$/u.test(path) && /^flowchart TB/u.test(block)) continue;
       if (/classDef\b/u.test(block)) errors.push(`${path}: mermaid block must not define classDef`);
       if (/\bstyle\s/u.test(block)) errors.push(`${path}: mermaid block must not set style`);
       if (/\blinkStyle\b/u.test(block)) errors.push(`${path}: mermaid block must not set linkStyle`);

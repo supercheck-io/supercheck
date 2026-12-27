@@ -4,7 +4,11 @@ description: Configure services, read-only integrations, saved queries and Priva
 icon: Wrench
 ---
 
+import { aiSreSetupWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Organization owners and admins configure AI SRE from **Settings → Organization**. Project admins can read connectors through the API. Responders start from **Respond → Incidents**. **Copilot** is under **Respond** and **Services** under **More**. Open **Setup guide** (under **More** on Integrations, or beside **Add service** and **Add query**) to check setup status.
+
+<Walkthrough {...aiSreSetupWalkthrough} />
 
 Connectors and Private Agents are optional. Start with stored evidence.
 

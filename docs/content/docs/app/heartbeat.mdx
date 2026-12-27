@@ -4,7 +4,11 @@ description: "Monitor cron jobs, backups and scheduled agents: your job calls a 
 icon: HeartPulse
 ---
 
+import { heartbeatWalkthrough } from "../../../src/lib/walkthroughs";
+
 A heartbeat monitor watches work that runs on its own schedule, such as cron jobs, backups and scheduled AI agents. Your job calls a secret **ping URL** when it finishes, and the monitor goes down when a ping is late. It waits for the first ping before it can go down. Supercheck never calls your service.
+
+<Walkthrough {...heartbeatWalkthrough} />
 
 ## How it works
 

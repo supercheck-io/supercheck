@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState, type ReactElement } from "react";
-import { ArrowLeft, ArrowRight, RotateCcw, type LucideIcon } from "lucide-react";
 import {
   buildScenarioView,
   formatClock,
@@ -12,36 +11,20 @@ import {
   type ScenarioView,
   type Tone,
 } from "../../lib/explainer";
+import { StoryIcon } from "./story-icons";
+import { BOX, StepButtons, StoryButtons, stepRow } from "./step-controls";
 
 const TONE_CLASS: Record<Tone, string> = {
   alert: "z-10 border-explainer-ringing bg-explainer-ringing text-explainer-ringing-foreground",
   quiet: "z-[1] border-transparent text-fd-muted-foreground",
 };
 
-const BUTTON =
-  "inline-flex min-h-10 items-center justify-center rounded-md border px-3 text-sm transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
-const CHOICE = (pressed: boolean) =>
-  `${BUTTON} ${pressed ? "border-fd-foreground bg-fd-muted font-semibold text-fd-foreground" : "border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50"}`;
-
-/** `aria-disabled`, not `disabled`: at the first and last step the button keeps the keyboard focus. */
-function StepButton({ icon: Icon, label, iconAfter, main, compact, off, onStep }: { icon: LucideIcon; label: string; iconAfter?: boolean; main?: boolean; compact?: boolean; off: boolean; onStep: () => void }): ReactElement {
-  const tone = main
-    ? "border-fd-foreground bg-fd-foreground text-fd-background hover:bg-fd-foreground/90"
-    : "border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50";
-  return (
-    <button type="button" aria-disabled={off} onClick={off ? undefined : onStep} className={`${BUTTON} gap-1.5 px-2.5 sm:px-3 ${tone} ${iconAfter ? "flex-row-reverse" : ""}`}>
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
-      <span className={compact ? "max-[359px]:sr-only" : undefined}>{label}</span>
-    </button>
-  );
-}
-
 function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: number | null }): ReactElement {
   const marker = activeMinute === null ? null : percentAt(view, activeMinute);
   return (
     <div aria-hidden="true" className="select-none">
       <div className="mb-1.5 flex items-center gap-2 text-[11px] tabular-nums text-fd-muted-foreground">
-        <span aria-hidden="true" className="w-22 shrink-0 sm:w-30" />
+        <span aria-hidden="true" className="w-28 shrink-0 sm:w-34" />
         <span className="flex flex-1 justify-between">
           <span>{formatClock(view.axisStart)}</span>
           <span>{formatClock(view.axisEnd)}</span>
@@ -50,7 +33,10 @@ function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: nu
       <div className="space-y-1.5">
         {view.rows.map((row) => (
           <div key={row.id} className="flex items-center gap-2">
-            <div className="w-22 shrink-0 truncate text-xs font-medium sm:w-30">{row.label}</div>
+            <div className="flex w-28 shrink-0 items-center gap-1.5 text-xs font-medium sm:w-34">
+              <StoryIcon name={row.label} />
+              <span className="truncate">{row.label}</span>
+            </div>
             <div className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-fd-border bg-fd-muted">
               {row.bars.map((bar) => {
                 const lit = bar.tone === "alert" && activeMinute !== null && activeMinute >= bar.from && activeMinute < bar.to;
@@ -86,9 +72,7 @@ function MomentList({ view, activeIndex, onPick }: { view: ScenarioView; activeI
           <button
             type="button"
             onClick={() => onPick(index)}
-            className={`flex min-h-10 w-full cursor-pointer gap-3 border-l-2 px-2 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-fd-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fd-primary ${
-              index === activeIndex ? "border-fd-foreground bg-fd-accent" : "border-transparent"
-            } ${activeIndex !== null && index > activeIndex ? "text-fd-muted-foreground" : "text-fd-foreground"}`}
+            className={`flex gap-3 ${stepRow(index, activeIndex)}`}
           >
             <span className="w-12 shrink-0 tabular-nums text-fd-muted-foreground">{moment.time}</span>
             <span className="min-w-0">{moment.text}</span>
@@ -136,26 +120,12 @@ export function Explainer(content: ExplainerContent): ReactElement {
   };
 
   return (
-    <div className="not-prose my-6 rounded-xl border border-fd-border bg-fd-card p-4 text-fd-card-foreground sm:p-6">
+    <div className={BOX}>
       <p className="sr-only" role="status" aria-live="polite">
         {status}
       </p>
 
-      {views.length > 1 && (
-        <div role="group" aria-label="Story" className="flex flex-wrap justify-center gap-2">
-          {views.map((view) => (
-            <button
-              key={view.id}
-              type="button"
-              aria-pressed={view.id === scenarioId}
-              onClick={() => pickScenario(view.id)}
-              className={CHOICE(view.id === scenarioId)}
-            >
-              {view.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <StoryButtons stories={views} active={scenarioId} onPick={pickScenario} />
 
       {waits && (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -177,14 +147,7 @@ export function Explainer(content: ExplainerContent): ReactElement {
         </div>
       )}
 
-      <div role="group" aria-label="Steps" className={`${views.length > 1 || waits ? "mt-4" : ""} flex items-center justify-center gap-1 sm:gap-2`}>
-        <StepButton icon={ArrowLeft} label="Back" off={cursor === null} onStep={() => setCursor(cursor ? cursor - 1 : null)} />
-        <span aria-hidden="true" className="w-14 whitespace-nowrap text-center text-sm tabular-nums text-fd-muted-foreground sm:w-16">
-          {cursor === null ? `${active.moments.length} steps` : `${cursor + 1} of ${active.moments.length}`}
-        </span>
-        <StepButton icon={ArrowRight} label="Next" iconAfter main off={cursor === active.moments.length - 1} onStep={() => setCursor(cursor === null ? 0 : cursor + 1)} />
-        <StepButton icon={RotateCcw} label="Reset" compact off={cursor === null} onStep={() => setCursor(null)} />
-      </div>
+      <StepButtons count={active.moments.length} cursor={cursor} onStep={setCursor} spaced={views.length > 1 || Boolean(waits)} />
 
       <div className="mt-5 grid">
         {views.map((view) => {

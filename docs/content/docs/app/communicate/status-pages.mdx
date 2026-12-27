@@ -5,6 +5,7 @@ icon: Tally4
 ---
 
 import { statusPageExplainer } from "../../../../src/lib/page-explainers";
+import { statusPageUpdatesWalkthrough } from "../../../../src/lib/walkthroughs";
 
 A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
 
@@ -229,30 +230,7 @@ Use **Scheduled** status and set the window. The maintenance activates at the st
 
 Visitors follow the whole page or choose **Only specific components** (shown when the page has more than one). To follow one incident, they open it and choose **Subscribe**; this needs incident subscriptions on in **Settings → Subscriptions**, where you also turn channels on or off. Subscribers get created, updated, resolved and maintenance updates only when **Notify subscribers** was selected.
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Subscriber updates diagram" tabIndex={0}>
-<div className="min-w-[44rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Status page updates
-    accDescr: Subscribe, publish an incident, notify subscribers, and share recovery updates.
-    autonumber
-    participant You as Your team
-    participant App as Status page
-    participant Environment as Subscriber
-
-    Environment->>App: Subscribe and verify if required
-    You->>App: Create incident and choose components
-    You->>App: Select Notify subscribers
-    App-->>Environment: Incident notification
-    You->>App: Publish progress and recovery
-    Environment->>App: Read incident timeline
-```
-
-</div>
-</div>
+<Walkthrough {...statusPageUpdatesWalkthrough} />
 
 <Tabs items={['Email', 'Slack', 'Webhook']}>
 <Tab value="Email">

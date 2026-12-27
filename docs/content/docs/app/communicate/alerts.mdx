@@ -4,7 +4,11 @@ description: Set up notification channels, thresholds and warnings for failed ch
 icon: BellRing
 ---
 
+import { alertsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has **Channels** and **Delivery history** tabs. See [when a failing check sends an alert](/docs/app/monitor).
+
+<Walkthrough {...alertsWalkthrough} />
 
 ![Notification Channels](/screenshots/notification-channels.webp)
 
@@ -40,34 +44,6 @@ Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stac
 | Email test sends | 5 per 10 minutes per user, only to your own address or organization members, at most 5 recipients |
 | Other test sends | 20 per 10 minutes per user |
 | Deleting a channel | Blocked while a monitor or job uses it. Remove it from them first |
-
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Notification channel setup diagram" tabIndex={0}>
-<div className="min-w-[44rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Configure and respond to alerts
-    accDescr: Configure and test a channel, attach it, and follow an enabled notification.
-    autonumber
-    participant You as You
-    participant App as Supercheck
-    participant Environment as Your alert channel
-
-    You->>App: Configure notification channel
-    You->>App: Select Test connection
-    Environment-->>You: Test notification
-    You->>App: Attach channel and set thresholds
-    opt An enabled alert condition occurs
-        Environment-->>You: Failure or recovery notification
-        App-->>You: Incident opened (or joined) for the check
-        You->>App: Open linked monitor, run, or incident
-    end
-```
-
-</div>
-</div>
 
 ## Channel settings [#provider-configuration]
 

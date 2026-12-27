@@ -4,7 +4,11 @@ description: Turn on two-factor authentication (2FA) for your Supercheck account
 icon: ShieldCheck
 ---
 
+import { twoFactorWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Two-factor authentication (2FA) asks for a 6-digit authenticator-app code after your password or GitHub or Google sign-in. It works with any TOTP app (1Password, Google Authenticator, Authy) on every plan. No SMS or email codes.
+
+<Walkthrough {...twoFactorWalkthrough} />
 
 ```text
   Sign in            Two-factor check              Signed in

@@ -4,6 +4,8 @@ description: Let AI tools such as Claude, Cursor and VS Code work with one Super
 icon: Blocks
 ---
 
+import { mcpWalkthrough } from "../../../src/lib/walkthroughs";
+
 The Supercheck MCP server lets an AI tool that supports the [Model Context Protocol](https://modelcontextprotocol.io) read one project: tests, jobs, runs, monitors, requirements and coverage, status pages, services, variable names, incidents and AI SRE investigations. Ask "which runs failed overnight?" without copying data between tabs.
 
 It is **read-only** by default. Two optional permissions, ticked on the approval screen, let the tool work incidents and maintenance windows (`mcp:incidents:write`) or start AI SRE analysis (`mcp:sre`). Creating, changing or deploying tests and monitors goes through the [CLI](/docs/cli).
@@ -21,27 +23,7 @@ It is **read-only** by default. Two optional permissions, ticked on the approval
 
 ## How a connection works
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="MCP connection diagram" tabIndex={0}>
-<div className="min-w-[44rem]">
-
-```mermaid
-sequenceDiagram
-    participant A as AI tool
-    participant S as Supercheck
-    participant U as You
-    A->>S: POST /api/mcp (no token)
-    S-->>A: 401 + where to sign in
-    A->>U: Open browser to sign in
-    U->>S: Sign in, pick a project, Approve
-    S-->>A: Access token (15 min) + refresh token (30 days)
-    A->>S: Tools calls with the token
-    S-->>A: Redacted, project-scoped results
-```
-
-</div>
-</div>
+<Walkthrough {...mcpWalkthrough} />
 
 ## What the AI tool can and cannot do
 

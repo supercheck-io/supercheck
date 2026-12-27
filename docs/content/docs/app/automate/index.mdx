@@ -4,7 +4,11 @@ description: "Automate testing in Supercheck: pick a test type, write it in the 
 icon: Code
 ---
 
+import { automateWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Write tests in the Playground with AI help, then schedule them or trigger them from CI/CD. Use **Create** at the top of the sidebar to add a test, job or monitor. **All options** opens every option.
+
+<Walkthrough {...automateWalkthrough} />
 
 ![Create page with every create option](/screenshots/quick-create.webp)
 
