@@ -5,6 +5,7 @@ const mockTransaction = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { execute: jest.fn(), transaction: (...args: unknown[]) => mockTransaction(...args) } }));
 jest.mock("./held", () => ({ pagingHeld: async () => null }));
 jest.mock("./page-send", () => ({}));
+jest.mock("./calls", () => ({ makeCalls: async () => undefined }));
 jest.mock("./people", () => ({}));
 jest.mock("./load-rotation", () => ({}));
 jest.mock("@/lib/sre/incident-watchers", () => ({ listProjectAdmins: async () => [] }));
