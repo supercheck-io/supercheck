@@ -116,19 +116,11 @@ export class InvitePage extends BasePage {
   }
 
   /**
-   * Decline the invitation
+   * Decline the invitation and confirm
    */
   async decline(): Promise<void> {
     await this.declineButton.click();
-  }
-
-  /**
-   * Decline invitation and wait for redirect
-   */
-  async declineAndWaitForRedirect(): Promise<void> {
-    await this.decline();
-    // May redirect to sign-in or show confirmation
-    await this.waitForNavigation(/\/(sign-in|declined)/);
+    await this.page.getByRole('alertdialog').getByRole('button', { name: 'Decline invitation' }).click();
   }
 
   /**

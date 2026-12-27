@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { member, user as userTable, invitation, projectMembers, projects } from '@/db/schema';
-import { eq, desc, and, or } from 'drizzle-orm';
-import { withEffectiveStatus } from '@/lib/invitation-project-info';
+import { eq, desc, and } from 'drizzle-orm';
+import { listedInvitations, withEffectiveStatus } from '@/lib/invitation-project-info';
 import { getUserOrgRole } from '@/lib/rbac/middleware';
 import { requireUserAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { Role } from '@/lib/rbac/permissions';
@@ -46,7 +46,7 @@ export async function GET() {
         .where(eq(member.organizationId, organizationId))
         .orderBy(desc(member.id)), // UUIDv7 is time-ordered (PostgreSQL 18+)
 
-      // Get pending and expired invitations for this organization
+      // Every invitation: listedInvitations needs the settled ones to tell which declines still matter
       db
         .select({
           id: invitation.id,
@@ -59,15 +59,7 @@ export async function GET() {
         })
         .from(invitation)
         .innerJoin(userTable, eq(invitation.inviterId, userTable.id))
-        .where(
-          and(
-            eq(invitation.organizationId, organizationId),
-            or(
-              eq(invitation.status, 'pending'),
-              eq(invitation.status, 'expired')
-            )
-          )
-        )
+        .where(eq(invitation.organizationId, organizationId))
         .orderBy(desc(invitation.expiresAt)),
 
       // Get current user's role in the organization
@@ -115,7 +107,7 @@ export async function GET() {
       success: true,
       data: {
         members: membersWithProjects,
-        invitations: invitations.map(withEffectiveStatus),
+        invitations: listedInvitations(invitations.map(withEffectiveStatus), members.map((m) => m.email)),
         currentUserRole: currentUserRole[0]?.role || 'project_viewer'
       }
     });

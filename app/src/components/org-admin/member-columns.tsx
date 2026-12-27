@@ -75,7 +75,7 @@ export interface PendingInvitation {
   id: string;
   email: string;
   role: string;
-  status: "pending" | "expired";
+  status: "pending" | "expired" | "rejected";
   expiresAt: string;
   inviterName: string;
   inviterEmail: string;
@@ -135,6 +135,10 @@ const statusBadgeConfig: Record<string, { label: string; tone: TableBadgeTone }>
     label: "Expired",
     tone: "danger",
   },
+  rejected: {
+    label: "Declined",
+    tone: "slate",
+  },
 };
 
 export const formatRoleLabel = (role: string | null | undefined) => {
@@ -181,7 +185,7 @@ const RoleBadge = ({
   );
 };
 
-const StatusBadge = ({ status }: { status: "active" | "pending" | "expired" }) => {
+const StatusBadge = ({ status }: { status: "active" | PendingInvitation["status"] }) => {
   const config = statusBadgeConfig[status];
 
   return (
@@ -545,6 +549,7 @@ const InvitationActionsCell = ({
   invitation: PendingInvitation;
   onMemberUpdate: () => void;
 }) => {
+  const declined = invitation.status === "rejected";
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [resending, setResending] = useState(false);
 
@@ -580,7 +585,7 @@ const InvitationActionsCell = ({
       const data = await response.json();
 
       if (data.success) {
-        toast.success("Invitation cancelled");
+        toast.success(declined ? "Invitation removed" : "Invitation cancelled");
         onMemberUpdate();
       } else {
         toast.error(data.error || "Failed to cancel invitation");
@@ -607,16 +612,19 @@ const InvitationActionsCell = ({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={handleResendInvitation} disabled={resending}>
-            <Mail className="mr-2 h-3.5 w-3.5" />
-            Resend invitation
-          </DropdownMenuItem>
+          {!declined && (
+            <DropdownMenuItem onClick={handleResendInvitation} disabled={resending}>
+              <Mail className="mr-2 h-3.5 w-3.5" />
+              Resend invitation
+            </DropdownMenuItem>
+          )}
+          {/* A declined invitation is already over, so clearing it from the list needs no confirmation. */}
           <DropdownMenuItem
             variant="destructive"
-            onClick={() => setShowCancelDialog(true)}
+            onClick={() => declined ? void handleCancelInvitation() : setShowCancelDialog(true)}
           >
             <XCircle className="mr-2 h-3.5 w-3.5" />
-            Cancel invitation
+            {declined ? "Remove from list" : "Cancel invitation"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -758,7 +766,7 @@ export const createMemberColumns = (
       return (
         <div className="flex items-center h-8">
           <StatusBadge
-            status={status as "active" | "pending" | "expired"}
+            status={status}
           />
         </div>
       );
