@@ -60,7 +60,7 @@ Sections are optional. Keep the order: intro, task, reference, troubleshooting, 
 | Reference data | Markdown tables. `TypeTable` for options, fields and env vars where it fits |
 | Code and files | Fenced block with a language. Add `title="path/to/file"` when it is a file |
 | Diagrams | Mermaid, ASCII or `<DiagramEmbed>`. Keep every existing diagram. Mermaid flows left to right, uses short labels, adds no colours in pages (only `class X ok`, `bad` or `start`), and keeps every diagram |
-| Interactive process over time (paging, escalation) | `<Explainer>` with scenario data. Timeline is `aria-hidden`; the time list is the text version |
+| Interactive process over time (paging, escalation) | `<Explainer>` with scenario data. Step buttons are on top, the timeline is `aria-hidden`, the list of steps is the text version. Only for behaviour over time that differs by case; steps and settings stay lists and tables |
 
 - Never use `type="error"`. At most 2 callouts per page, never adjacent.
 - Do not use Tabs for sequential steps, to hide content, or for a status-like list. A table does that.

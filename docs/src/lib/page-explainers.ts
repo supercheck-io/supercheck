@@ -166,3 +166,50 @@ export const statusPageExplainer: ExplainerContent = {
     },
   ],
 };
+
+/** A failure during a maintenance window is silent. One that outlasts it is not. */
+export const maintenanceExplainer: ExplainerContent = {
+  startMinute,
+  defaultScenarioId: "back",
+  keyLabels,
+  scenarios: [
+    {
+      id: "back",
+      label: "Back before it ends",
+      rows: [{ id: "window", label: "Window" }, check, team],
+      bars: [
+        { row: "window", from: { at: 0 }, to: { at: 12 }, tone: "quiet", label: "Maintenance" },
+        { row: "window", from: { at: 12 }, to: { at: 22 }, tone: "quiet", label: "Ended" },
+        { row: "check", from: { at: 0 }, to: { at: 2 }, tone: "quiet", label: "" },
+        { row: "check", from: { at: 2 }, to: { at: 9 }, tone: "quiet", label: "Failing" },
+        { row: "check", from: { at: 9 }, to: { at: 22 }, tone: "quiet", label: "Passing" },
+        { row: "team", from: { at: 0 }, to: { at: 22 }, tone: "quiet", label: "Not alerted" },
+      ],
+      moments: [
+        { id: "start", time: { at: 0 }, text: "The window starts. Checks keep running." },
+        { id: "fail", time: { at: 2 }, text: "The check fails. No alert, no incident." },
+        { id: "pass", time: { at: 9 }, text: "The check passes. Uptime is not affected." },
+        { id: "end", time: { at: 12 }, text: "The window ends. Nobody was alerted." },
+      ],
+    },
+    {
+      id: "down",
+      label: "Still down after it",
+      rows: [{ id: "window", label: "Window" }, check, team],
+      bars: [
+        { row: "window", from: { at: 0 }, to: { at: 12 }, tone: "quiet", label: "Maintenance" },
+        { row: "window", from: { at: 12 }, to: { at: 22 }, tone: "quiet", label: "Ended" },
+        { row: "check", from: { at: 0 }, to: { at: 2 }, tone: "quiet", label: "" },
+        { row: "check", from: { at: 2 }, to: { at: 22 }, tone: "quiet", label: "Failing" },
+        { row: "team", from: { at: 0 }, to: { at: 14 }, tone: "quiet", label: "Not alerted" },
+        { row: "team", from: { at: 14 }, to: { at: 22 }, tone: "alert", label: "Alerted" },
+      ],
+      moments: [
+        { id: "start", time: { at: 0 }, text: "The window starts. Checks keep running." },
+        { id: "fail", time: { at: 2 }, text: "The check fails. No alert, no incident." },
+        { id: "end", time: { at: 12 }, text: "The window ends. Failures count from zero." },
+        { id: "alert", time: { at: 14 }, text: "It failed twice more. Your team is alerted." },
+      ],
+    },
+  ],
+};

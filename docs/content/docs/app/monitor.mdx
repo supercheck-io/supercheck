@@ -4,7 +4,7 @@ description: Check endpoints, ports, MCP servers and browser journeys on a sched
 icon: Globe
 ---
 
-import { monitorExplainer } from "../../../src/lib/page-explainers";
+import { maintenanceExplainer, monitorExplainer } from "../../../src/lib/page-explainers";
 
 Monitors check your services on a schedule and alert you when they fail. The form waits for two failures in a row by default.
 
@@ -402,6 +402,8 @@ A failed synthetic check keeps a detailed report once its upload succeeds. Passi
 ## Maintenance windows
 
 Schedule a window before planned work so nobody is paged for expected downtime. Open **Monitors → Maintenance**, or use **Schedule maintenance** on a monitor or service page, the **Create** menu or Cmd+K.
+
+<Explainer {...maintenanceExplainer} />
 
 ![Maintenance windows](/screenshots/maintenance-windows.webp)
 

@@ -5,12 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Explainer } from "../src/components/mdx/explainer.tsx";
 import { buildScenarioView, keyItems, type ExplainerContent } from "../src/lib/explainer.ts";
 import { onCallExplainer } from "../src/lib/on-call-explainer.ts";
-import { incidentsExplainer, monitorExplainer, statusPageExplainer, welcomeExplainer } from "../src/lib/page-explainers.ts";
+import { incidentsExplainer, maintenanceExplainer, monitorExplainer, statusPageExplainer, welcomeExplainer } from "../src/lib/page-explainers.ts";
 
 const explainers: { name: string; content: ExplainerContent; compact?: boolean }[] = [
   { name: "on-call", content: onCallExplainer },
   { name: "welcome", content: welcomeExplainer, compact: true },
   { name: "monitor", content: monitorExplainer, compact: true },
+  { name: "maintenance", content: maintenanceExplainer, compact: true },
   { name: "incidents", content: incidentsExplainer, compact: true },
   { name: "status pages", content: statusPageExplainer, compact: true },
 ];
@@ -91,7 +92,7 @@ test("on-call lines and word list are at most 12 words", () => {
   for (const entry of onCallExplainer.glossary ?? []) assert.ok(words(entry.definition) <= 12, entry.definition);
 });
 
-test("the four page explainers stay small and use no wait control, word list or link", () => {
+test("the page explainers stay small and use no wait control, word list or link", () => {
   for (const { name, content, compact } of explainers) {
     if (!compact) continue;
     assert.ok(content.scenarios.length <= 3, `${name} choices`);
@@ -106,5 +107,16 @@ test("the four page explainers stay small and use no wait control, word list or 
     const html = renderToStaticMarkup(createElement(Explainer, content));
     assert.ok(!html.includes("<select"), `${name} has no wait control`);
     assert.ok(html.includes("Colour key"), `${name} has a key`);
+  }
+});
+
+test("the step buttons come before the timeline, and every step can be picked", () => {
+  for (const { name, content } of explainers) {
+    const html = renderToStaticMarkup(createElement(Explainer, content));
+    const steps = html.indexOf('aria-label="Steps"');
+    assert.ok(steps > 0 && steps < html.indexOf('aria-label="Colour key"'), `${name} controls on top`);
+    for (const label of ["Back", "Next", "Reset"]) assert.match(html.slice(steps), new RegExp(`</svg>${label}</button>`), `${name} ${label}`);
+    const picks = html.split("<ol").slice(1).join("").match(/<button/g)?.length;
+    assert.equal(picks, content.scenarios.reduce((sum, scenario) => sum + scenario.moments.length, 0), `${name} pickable steps`);
   }
 });
