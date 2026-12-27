@@ -70,7 +70,8 @@ export async function tellOnCallEnded(now = new Date()): Promise<number> {
   await db.update(organization).set({ onCallEndedNotifiedAt: null }).where(and(sql`${organization.onCallEndedNotifiedAt} IS NOT NULL`, organizationHasOnCall(organization.id)));
   const due = await db.select({ id: organization.id, name: organization.name }).from(organization)
     .where(and(isNull(organization.onCallEndedNotifiedAt), not(organizationHasOnCall(organization.id)), usesOnCall, notInPendingOrganization(organization.id)))
-    .orderBy(organization.id).limit(BATCH);
+    // In no order, so addresses that always fail cannot hold up everyone after them.
+    .orderBy(sql`random()`).limit(BATCH);
   return tell(due, now, "too", async (org) => {
     const rows = await db.select({ schedule: onCallSchedules.name, id: onCallSchedules.id, person: user.name }).from(onCallSchedules)
       .innerJoin(onCallScheduleMembers, eq(onCallScheduleMembers.scheduleId, onCallSchedules.id)).innerJoin(user, eq(user.id, onCallScheduleMembers.userId))

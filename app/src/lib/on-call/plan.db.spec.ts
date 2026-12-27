@@ -332,6 +332,19 @@ describe("after a plan or trial has ended", () => {
     expect(await notices()).toBe(2);
   });
 
+  it("a notice that still waits when the plan ends is dropped", async () => {
+    await setUp();
+    mockSend.mockRejectedValue(new Error("mail server down"));
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalled();
+    await over();
+    mockSend.mockClear();
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second'`;
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect((await client`SELECT DISTINCT status FROM on_call_deliveries`).map((row) => row.status)).toEqual(["cancelled"]);
+  });
+
   it("self-hosted goes on as before", async () => {
     mockPolar = false;
     await over();

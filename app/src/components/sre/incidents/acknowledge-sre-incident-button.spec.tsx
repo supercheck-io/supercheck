@@ -26,9 +26,10 @@ it("acknowledges the one incident", async () => {
 
 it("acknowledges exactly the incidents given, and names the one that was refused", async () => {
   mockAcknowledge.mockImplementation(async ({ incidentId }: { incidentId: string }) => incidentId === "i-2" ? { success: false, error: "Incident not found" } : { success: true, message: "Incident acknowledged" });
-  show(<AcknowledgeAllButton incidents={[{ id: "i-1", number: 1 }, { id: "i-2", number: 2 }, { id: "i-3", number: 3 }]} />);
+  show(<AcknowledgeAllButton incidents={[{ id: "i-1", number: 1 }, { id: "i-2", number: 2 }, { id: "i-3", number: 3, runId: "r-3" }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Acknowledge all (3)" }));
   await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith("Not acknowledged: #2. Open it and try again."));
   expect(mockAcknowledge.mock.calls.map(([input]) => input.incidentId)).toEqual(["i-1", "i-2", "i-3"]);
+  expect(mockAcknowledge).toHaveBeenLastCalledWith({ incidentId: "i-3", runId: "r-3" });
   expect(mockToast.success).not.toHaveBeenCalled();
 });

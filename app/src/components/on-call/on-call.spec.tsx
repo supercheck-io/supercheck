@@ -488,7 +488,7 @@ describe("incident paging", () => {
   });
 
   it("lists the incidents paged together with this one while it needs someone", async () => {
-    answer(paging({ others: [{ id: "i-2", number: 13, title: "Payments failing" }] }));
+    answer(paging({ others: [{ id: "i-2", runId: "r-2", number: 13, title: "Payments failing" }] }));
     const { unmount } = card();
     expect(await screen.findByRole("link", { name: "#13 Payments failing" })).toHaveAttribute("href", "/incidents/i-2");
     // Beside the list, never without it: it answers for these incidents only.
