@@ -1167,8 +1167,8 @@ export async function applySourceRecovery(
       eventData: {
         state: "recovered",
         comment: `${source.targetName} recovered; resolve when you've confirmed`,
-        // When the check recovered, so a failure processed late is not mistaken for a new one.
-        recoveredAt: source.recoveredAt.toISOString(),
+        // When the last check recovered, so a failure processed late is not mistaken for a new one.
+        recoveredAt: now.toISOString(),
       },
       actorType: "system",
       createdAt: new Date(),

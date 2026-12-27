@@ -149,8 +149,8 @@ async function check(name = "Checkout") {
         return incident;
       });
     },
-    async recover() {
-      return mockDatabase.transaction((tx) => applySourceRecovery(tx as never, { ...source, targetName: name, autoResolve: true, recoveredAt: new Date() }));
+    async recover(at = new Date()) {
+      return mockDatabase.transaction((tx) => applySourceRecovery(tx as never, { ...source, targetName: name, autoResolve: true, recoveredAt: at }));
     },
   };
 }
@@ -909,6 +909,18 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
     await after(40);
     clear();
     await failsBeforeItsAlertIsRead(search.id, 30);
+    await web.fail();
+    await onCallTick();
+    expect([mails(), await taken(id)]).toEqual([[], true]);
+  });
+
+  it("counts from the moment the last check passed, also when the recovery of the first is read late", async () => {
+    const { web, search, id } = await two();
+    await after(60);
+    clear();
+    await client`UPDATE monitors SET status = 'up', last_status_change_at = now() - interval '5 minutes' WHERE id = ${search.id}`;
+    await web.recover(new Date(Date.now() - 45 * 60_000));
+    expect(await states(id)).toContain("recovered");
     await web.fail();
     await onCallTick();
     expect([mails(), await taken(id)]).toEqual([[], true]);
