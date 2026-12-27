@@ -30,6 +30,7 @@ dependency on the app being up.
 | Template | Audience | Rendered by |
 |---|---|---|
 | `password-reset`, `email-verification`, `organization-invitation`, `test-email` | user | app |
+| `members-joined` | the person who sent the invitations | app |
 | `usage-notification`, `trial-notification` | org owners | app |
 | `setup-nudge` (setup reminder) | owners of a trial with nothing set up | app |
 | `status-page-verification`, `status-page-welcome` (sent once a subscriber verifies), `incident-notification` | public status-page subscribers | app |
@@ -38,7 +39,7 @@ dependency on the app being up.
 
 Subjects: account and alert emails are `[Supercheck] <What happened>: <name>` in sentence case
 (`alertEmailSubject` keeps acronyms such as SSL); team incident emails are `[SEV2] #15 <title>: <event>`, cut to
-about 70 characters (`incidentUpdateSubject`); status-page emails use the page's language and `[STATUS] ...`.
+about 70 characters (`incidentUpdateSubject`); invitations name the inviter first (`organizationInvitationSubject`); status-page emails use the page's language and `[STATUS] ...`.
 Job and monitor alerts share one field builder in the worker (`buildEmailFields`).
 
 Every email follows the same rules (`transactional-checklist.spec.tsx` checks them):
@@ -55,6 +56,24 @@ Every email follows the same rules (`transactional-checklist.spec.tsx` checks th
 `monitor-alert` takes `resourceUrl`/`resourceLabel` (the monitor or run, the main button) and an optional
 `incidentsUrl` (failure and warning emails link "View incidents" as text); every alert shows a status badge
 (recovery: "Resolved").
+
+Names that users type go through `userText` (`user-text.ts`) in invitation emails, subject included: one line, a limited
+length and nothing a mail app would turn into a link. Use it in any email that shows one person's text to another.
+
+## Invitation emails
+
+Every install with mail settings sends them; without mail settings nothing is claimed or sent. The `invitation_emails`
+job (`InvitationEmailsStrategy` in `lib/data-lifecycle-service.ts`, every 15 minutes) runs `lib/invitation-emails.ts`.
+
+| Email | When | To |
+|---|---|---|
+| Invitation | at once, and when sent again | the invited address |
+| Reminder (`reminder`) | 24 to 48 hours before it expires, once per expiry date | the invited address |
+| Joined (`members-joined`) | 30 minutes after the first person joined, for everyone who joined by then | the inviter |
+
+A reminder is sent only for an invitation that could be accepted at that moment. Both are claimed in `lifecycle_emails` on
+the inviter's account; the `kind` holds the invitation id, which is also its link, so never log it. Failed sends follow
+the rules under **Send record** below. What each role can do is worded in `ROLE_ACCESS` (`organization-invitation.tsx`).
 
 ## Onboarding and trial emails
 

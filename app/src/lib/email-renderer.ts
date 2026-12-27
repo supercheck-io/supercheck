@@ -15,6 +15,11 @@ import {
   twoFactorChangeSubject,
   type TwoFactorChange,
   OrganizationInvitationEmail,
+  organizationInvitationSubject,
+  type OrganizationInvitationEmailProps,
+  MembersJoinedEmail,
+  membersJoinedSubject,
+  type MembersJoinedEmailProps,
   StatusPageVerificationEmail,
   StatusPageWelcomeEmail,
   IncidentNotificationEmail,
@@ -119,18 +124,24 @@ export async function renderEmailVerificationEmail(params: {
 }
 
 /**
- * Organization Invitation Email
+ * Organization Invitation Email, and its reminder
  */
-export async function renderOrganizationInvitationEmail(params: {
-  inviteUrl: string;
-  organizationName: string;
-  role: string;
-  projectInfo?: string;
-}): Promise<RenderedEmail> {
+export async function renderOrganizationInvitationEmail(params: OrganizationInvitationEmailProps): Promise<RenderedEmail> {
   const component = OrganizationInvitationEmail(params);
 
   return {
-    subject: `[Supercheck] You're invited: ${params.organizationName}`,
+    subject: organizationInvitationSubject(params),
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+/** Tells the inviter who accepted. */
+export async function renderMembersJoinedEmail(params: MembersJoinedEmailProps): Promise<RenderedEmail> {
+  const component = MembersJoinedEmail(params);
+
+  return {
+    subject: membersJoinedSubject(params),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

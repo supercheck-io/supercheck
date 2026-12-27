@@ -248,11 +248,11 @@ describe("urgent queue split", () => {
   const urgent = (entityType: CleanupEntityType) =>
     ({ entityType, enabled: true, cronSchedule: "*/2 * * * *" }) as CleanupStrategyConfig;
 
-  it("lists trial lifecycle, deletion sweep and credential revocation retry as urgent", () => {
-    expect([...URGENT_CLEANUP_ENTITY_TYPES].sort()).toEqual(["credential_revocation_retry", "deletion_sweep", "trial_lifecycle"]);
+  it("lists trial lifecycle, deletion sweep, credential revocation retry and invitation emails as urgent", () => {
+    expect([...URGENT_CLEANUP_ENTITY_TYPES].sort()).toEqual(["credential_revocation_retry", "deletion_sweep", "invitation_emails", "trial_lifecycle"]);
   });
 
-  it.each(["trial_lifecycle", "deletion_sweep", "credential_revocation_retry"] as CleanupEntityType[])(
+  it.each(["trial_lifecycle", "deletion_sweep", "credential_revocation_retry", "invitation_emails"] as CleanupEntityType[])(
     "schedules %s on the urgent queue and removes its scheduler from the heavy queue",
     async (entityType) => {
       await new DataLifecycleService([urgent(entityType)]).initialize(redis);

@@ -104,6 +104,7 @@ const QUEUE_EVENTS_READY_TIMEOUT_MS = 10_000;
  * - "audit_logs": User/system/security audit records
  * - "telemetry_retention": Agent heartbeats, finished private agent jobs, SRE health snapshots/observations/alert events, notification outbox events
  * - "trial_lifecycle": Ends expired trials (pauses monitors, archives status pages)
+ * - "invitation_emails": Reminds invited people before the invitation expires and tells inviters who joined
  * 
  * DATA PROCESSING (Aggregation Operations):
  * - "monitor_aggregation_hourly": Computes hourly metrics from raw results
@@ -123,7 +124,8 @@ export type CleanupEntityType =
   | "alert_history"
   | "audit_logs"
   | "telemetry_retention"
-  | "trial_lifecycle";
+  | "trial_lifecycle"
+  | "invitation_emails";
 
 /**
  * Cleanup strategy configuration
@@ -194,6 +196,7 @@ export const URGENT_CLEANUP_ENTITY_TYPES: ReadonlySet<CleanupEntityType> = new S
   "trial_lifecycle",
   "deletion_sweep",
   "credential_revocation_retry",
+  "invitation_emails",
 ]);
 
 /** Lock TTL is longer than the longest run budget; a live holder renews it well before it lapses. */
@@ -2698,6 +2701,43 @@ export class TrialLifecycleStrategy implements ICleanupStrategy {
   }
 }
 
+/** Sends the due invitation reminders and the notes to inviters whose invitations were accepted. */
+export class InvitationEmailsStrategy implements ICleanupStrategy {
+  entityType: CleanupEntityType = "invitation_emails";
+  config: CleanupStrategyConfig;
+
+  constructor(config: CleanupStrategyConfig) {
+    this.config = config;
+  }
+
+  validate(): void {}
+
+  async getStats(): Promise<{ totalRecords: number; oldRecords: number }> {
+    return { totalRecords: 0, oldRecords: 0 };
+  }
+
+  async execute(dryRun = false): Promise<CleanupOperationResult> {
+    const startTime = Date.now();
+    const result: CleanupOperationResult = {
+      success: true, entityType: this.entityType, recordsDeleted: 0, duration: 0, errors: [], details: { dryRun },
+    };
+    if (!dryRun) {
+      const { sendInvitationReminders, sendJoinedNotes } = await import("@/lib/invitation-emails");
+      for (const [name, send] of [["reminders", sendInvitationReminders], ["joined", sendJoinedNotes]] as const) {
+        try {
+          result.details = { ...result.details, [name]: await send() };
+        } catch (error) {
+          // The name only: a database error quotes its parameters, and an invitation's id is its link.
+          result.success = false;
+          result.errors.push(`Invitation emails (${name}) failed: ${error instanceof Error ? error.name : "unknown error"}`);
+        }
+      }
+    }
+    result.duration = Date.now() - startTime;
+    return result;
+  }
+}
+
 // ============================================================================
 // UNIFIED DATA LIFECYCLE SERVICE
 // ============================================================================
@@ -2768,6 +2808,9 @@ export class DataLifecycleService {
           break;
         case "trial_lifecycle":
           strategy = new TrialLifecycleStrategy(config);
+          break;
+        case "invitation_emails":
+          strategy = new InvitationEmailsStrategy(config);
           break;
         default:
           console.warn(
@@ -3324,6 +3367,13 @@ export function createDataLifecycleService(): DataLifecycleService {
       cronSchedule: parseCronSchedule(process.env.TRIAL_LIFECYCLE_CRON, "*/15 * * * *"),
       batchSize: 50,
       maxRecordsPerRun: 50,
+    },
+
+    // Invitation reminders and "joined" notes; does nothing without mail settings
+    {
+      entityType: "invitation_emails",
+      enabled: true,
+      cronSchedule: "*/15 * * * *",
     },
   ];
 

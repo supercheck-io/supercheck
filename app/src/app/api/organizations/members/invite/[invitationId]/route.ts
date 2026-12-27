@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { invitation, member, organization, projects, user as userTable } from "@/db/schema";
-import { buildInvitationProjectInfo, invitedProjectIds } from "@/lib/invitation-project-info";
+import { invitedProjectIds } from "@/lib/invitation-project-info";
 import { eq, and, gte, inArray, sql } from "drizzle-orm";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
@@ -242,6 +242,7 @@ export async function POST(
         expiresAt: invitation.expiresAt,
         selectedProjects: invitation.selectedProjects,
         organizationId: invitation.organizationId,
+        inviterId: invitation.inviterId,
         orgName: organization.name,
       })
       .from(invitation)
@@ -364,12 +365,16 @@ export async function POST(
     const emailService = EmailService.getInstance();
     const inviteUrl = `${emailAppUrl()}/invite/${invite.id}`;
 
+    // The person who invited them, not whoever sends it again.
+    const inviter = await db.query.user.findFirst({ where: eq(userTable.id, invite.inviterId), columns: { name: true, email: true } });
     const emailContent = await renderOrganizationInvitationEmail({
       inviteUrl,
       organizationName: invite.orgName,
       role: invite.role ?? "project_viewer",
-
-      projectInfo: buildInvitationProjectInfo(invite.role ?? "project_viewer", assignedProjects.map((p) => p.name)),
+      projectNames: assignedProjects.map((p) => p.name),
+      inviterName: inviter?.name,
+      inviterEmail: inviter?.email,
+      expiresAt: isExpired ? newExpiresAt : invite.expiresAt,
     });
 
     heldReservation = undefined; // from here the provider may have accepted the message: the slot stays counted

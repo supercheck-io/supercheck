@@ -1,0 +1,39 @@
+/**
+ * Text that users type (names of people, organizations and projects), made safe to put in an email to someone else:
+ * one line, a limited length, and nothing a mail app would turn into a link. React escapes the HTML.
+ */
+
+const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+
+/** The cleaned name, or "" when nothing readable is left, so the caller can word the sentence without it. */
+export function userText(value: string | null | undefined, maxLength = 60): string {
+  // Cut first: the patterns below are slow on a very long value.
+  const cleaned = (value ?? "").slice(0, 500)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}<>]+/gu, " ")
+    // Invisible and direction-changing characters; the joiners of Persian and Indic names stay.
+    .replace(/(?![\u200C\u200D])\p{Cf}/gu, "")
+    .replace(/[\u3002\uFF0E\uFF61]/g, ".")
+    // Web and email addresses, with or without a scheme.
+    .replace(/\S*:\/\/\S*|\b(?:https?|mailto|tel|sms):\S*|\bwww\.\S*|\S+@\S+\.\S+|\S+\.\S+\/\S*/giu, " ")
+    // Phone numbers.
+    .replace(/\+?\p{Nd}(?:[\s().-]*\p{Nd}){6,}/gu, " ")
+    // "acme.io" becomes "acme io"; "Acme Inc." and "J. Smith" stay (same rule as nameSchema).
+    .replace(/(?<=\S)\.(?=[\p{L}\p{M}\p{N}\u200C\u200D]{2})/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!/[\p{L}\p{N}]/u.test(cleaned)) return "";
+  const characters = Array.from(cleaned);
+  const short = characters.length > maxLength ? `${characters.slice(0, maxLength - 1).join("").trimEnd()}…` : cleaned;
+  // Isolated, so a right-to-left name cannot reorder the words around it.
+  return RTL.test(short) ? `\u2068${short}\u2069` : short;
+}
+
+/** An email address to show, or "" when it is not a plain one. */
+export const userEmailText = (value: string | null | undefined): string =>
+  value && value.length <= 254 && /^[\w.!#$%&'*+/=?^`{|}~-]+@[\p{L}\p{N}.-]+$/u.test(value) ? value : "";
+
+/** "A", "A and B", "A, B and 3 more". */
+export function shortList(items: string[], max = 5): string {
+  const shown = items.length > max ? [...items.slice(0, max), `${items.length - max} more`] : items;
+  return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}

@@ -17,6 +17,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Invitation emails.** An invitation now says who invited you, what your role can do, which projects you get and the date it expires. If you have not answered, you get one reminder about 2 days before that date. When people join, the person who invited them gets an email.
 - **Declining an invitation.** **Decline** now ends the invitation and frees its seat at once. The Members page shows it as **Declined**, and you can invite the same address again.
 - **Trial emails match your account.** The emails near the end of a trial now name the monitors and status pages affected, and no longer say anything is paused when you have not set any up.
 - **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.

@@ -5,6 +5,7 @@ import {
   ExistingAccountEmail,
   IncidentNotificationEmail,
   IncidentUpdateEmail,
+  MembersJoinedEmail,
   MonitorAlertEmail,
   OrganizationDeletionEmail,
   OrganizationInvitationEmail,
@@ -29,7 +30,9 @@ const templates: Array<[string, React.ReactElement]> = [
   ["password-reset", <PasswordResetEmail key="1" resetUrl="https://app.io/reset-password?token=t" userEmail="u@x.io" />],
   ["existing-account", <ExistingAccountEmail key="2" signInUrl="https://app.io/sign-in" resetUrl="https://app.io/forgot-password" userEmail="u@x.io" />],
   ["email-verification", <EmailVerificationEmail key="3" verificationUrl="https://app.io/api/auth/verify-email?token=t" userEmail="u@x.io" userName="Ada" />],
-  ["organization-invitation", <OrganizationInvitationEmail key="4" inviteUrl="https://app.io/invite/i" organizationName="Acme" role="project_editor" projectInfo="Editor in Checkout." />],
+  ["organization-invitation", <OrganizationInvitationEmail key="4" inviteUrl="https://app.io/invite/i" organizationName="Acme" role="project_editor" projectNames={["Checkout"]} inviterName="Priya" inviterEmail="priya@acme.io" expiresAt={at} />],
+  ["organization-invitation-reminder", <OrganizationInvitationEmail key="17" inviteUrl="https://app.io/invite/i" organizationName="Acme" role="project_viewer" expiresAt={at} reminder />],
+  ["members-joined", <MembersJoinedEmail key="18" organizationName="Acme" members={[{ name: "Ada", email: "ada@x.io", role: "project_viewer" }]} membersUrl="https://app.io/org-admin?tab=members" />],
   ["status-page-verification", <StatusPageVerificationEmail key="5" verificationUrl="https://app.io/status/verify/t" statusPageName="Acme Status" />],
   ["status-page-welcome", <StatusPageWelcomeEmail key="6" statusPageName="Acme Status" statusPageUrl="https://status.acme.io" unsubscribeUrl="https://app.io/status/unsubscribe/t" />],
   [
@@ -101,7 +104,7 @@ describe.each(templates)("%s follows the transactional email checklist", (_name,
 });
 
 describe("timestamps carry a time zone", () => {
-  it.each(templates.filter(([name]) => ["test-email", "usage-notification", "organization-deletion", "incident-update", "monitor-alert", "incident-notification"].includes(name)))(
+  it.each(templates.filter(([name]) => ["test-email", "organization-invitation", "organization-invitation-reminder", "usage-notification", "organization-deletion", "incident-update", "monitor-alert", "incident-notification"].includes(name)))(
     "%s",
     (_name, element) => expect(renderToStaticMarkup(element)).toContain("UTC"),
   );
@@ -277,6 +280,7 @@ describe("account emails (F13, F15, F16)", () => {
       "email-verification": "Verify your email address",
       "existing-account": "You already have an account",
       "organization-invitation": "Join Acme on Supercheck",
+      "members-joined": "Ada joined Acme",
       "test-email": "Test email",
       "usage-notification": "Usage at 80% of your plan",
     });

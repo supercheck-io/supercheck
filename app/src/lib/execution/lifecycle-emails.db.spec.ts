@@ -361,6 +361,13 @@ it("holds the day-3 tip for a day after a nudge, and drops it for someone who sa
   ]);
 });
 
+it("does not hold the day-3 tip because of an invitation email", async () => {
+  const at = await trial(3.5 * DAY);
+  await monitor(at);
+  await mockDatabase.insert(schema.lifecycleEmails).values({ userId: at.userId, organizationId: at.orgId, kind: "memberJoined:x", status: "sent", claimedAt: NOW });
+  expect(await tips()).toMatchObject([{ organizationId: at.orgId }]);
+});
+
 it("removes the send record and the choice with their user or organization", async () => {
   const at = await trial(3 * DAY);
   await run();
