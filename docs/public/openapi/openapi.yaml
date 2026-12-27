@@ -7818,6 +7818,11 @@ paths:
               schema:
                 type: object
                 properties:
+                  requestedAt:
+                    type: string
+                    format: date-time
+                    description: When this check was requested. A result that started earlier
+                      belongs to an older check.
                   success:
                     type: boolean
                   message:

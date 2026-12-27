@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { SETUP_FEATURES, type SetupFeatures } from "@/lib/setup/features";
 
 export interface AppConfig {
   hosting: {
@@ -19,7 +18,6 @@ export interface AppConfig {
   };
   mcp?: { enabled: boolean };
   monitors?: { allowInternalTargets: boolean };
-  setup?: SetupFeatures;
   showCommunityLinks: boolean;
   limits: {
     maxJobNotificationChannels: number;
@@ -33,9 +31,6 @@ export interface AppConfig {
   };
 }
 
-// AI steps stay hidden until the server says a provider is configured
-const DEFAULT_SETUP_FEATURES: SetupFeatures = { ...SETUP_FEATURES, aiTests: false, aiSre: false };
-
 const DEFAULT_CONFIG: AppConfig = {
   hosting: { selfHosted: false, cloudHosted: true },
   authProviders: {
@@ -48,7 +43,6 @@ const DEFAULT_CONFIG: AppConfig = {
     allowedEmailDomains: [],
   },
   mcp: { enabled: false },
-  setup: DEFAULT_SETUP_FEATURES,
   showCommunityLinks: false,
   limits: {
     maxJobNotificationChannels: 10,
@@ -100,7 +94,6 @@ export function useAppConfig() {
     isSelfHosted: effectiveConfig.hosting?.selfHosted ?? false,
     isCloudHosted: effectiveConfig.hosting?.cloudHosted ?? true,
     isMcpEnabled: effectiveConfig.mcp?.enabled ?? false,
-    setupFeatures: effectiveConfig.setup ?? DEFAULT_SETUP_FEATURES,
     showCommunityLinks: effectiveConfig.showCommunityLinks ?? false,
     isGithubEnabled: effectiveConfig.authProviders?.github?.enabled ?? false,
     isGoogleEnabled: effectiveConfig.authProviders?.google?.enabled ?? false,

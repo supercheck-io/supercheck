@@ -17,6 +17,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from '../../fixtures/access';
 import { assertStagingTarget, capture, DOCS_SIZE, LANDING_SIZE, lookupIds, open, SRE_SIZE, stagingHosts, useProject, visit, type Ids, type Output } from './lib';
 import { seedShowcase } from './seed';
+import { showSetupForm } from '../../utils/setup-test-data';
 
 const isLanding = (file: string) => file.startsWith('site/') || file === 'supercheck-screenshot.webp';
 
@@ -126,7 +127,10 @@ const SHOTS: Record<string, Shot> = {
   'maintenance-windows': { files: ['maintenance-windows.webp'], go: at('/monitors?tab=maintenance') },
   'notification-channel-dialog': { files: ['notification-channel-dialog.webp'], go: at('/notifications?create=true') },
   'agent-test-editor': { files: ['agent-test-editor.webp'], go: at(id((v) => `/playground/${v}`, 'agentTest')) },
-  'project-setup': { files: ['project-setup.webp'], go: at('/setup') },
+  'project-setup': { files: ['project-setup.webp'], go: async (c) => {
+    await showSetupForm(c.page);
+    await at('/setup')(c);
+  } },
 
   // Batch 3 (P2): chrome drift.
   'jobs-list': { files: ['jobs-list.webp'], go: at('/jobs') },

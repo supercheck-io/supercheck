@@ -1,4 +1,3 @@
-import { SETUP_FEATURES } from "@/lib/setup/features";
 import { renderHook } from "@testing-library/react";
 import { useStatusPageDetail, useStatusPages } from "./use-status-pages";
 import { useAppConfig } from "./use-app-config";
@@ -109,7 +108,6 @@ function makeAppConfig(overrides: Partial<ReturnType<typeof useAppConfig>> = {})
     isSelfHosted: false,
     isCloudHosted: true,
     isMcpEnabled: false,
-    setupFeatures: SETUP_FEATURES,
     showCommunityLinks: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,

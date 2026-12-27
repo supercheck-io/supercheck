@@ -90,7 +90,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       metadata: { monitorName: monitor.name, projectId: context.project.id },
       success: true,
     });
-    return NextResponse.json({ success: true, message: "Check started" }, { status: 202 });
+    return NextResponse.json({ success: true, message: "Check started", requestedAt: new Date(now).toISOString() }, { status: 202 });
   } catch (error) {
     if (isAuthError(error)) return authErrorResponse(error);
     const denied = subscriptionDeniedResponse(error);

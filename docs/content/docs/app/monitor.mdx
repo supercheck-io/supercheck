@@ -159,6 +159,13 @@ The **SSL Check** toggle needs an `https://` target. A new monitor lets you turn
 
 ![Create Website Monitor](/screenshots/create-website-monitor.webp)
 
+### Allow Supercheck [#allow-supercheck]
+
+An answer such as `401`, `403` or `429` often means a firewall or bot protection stopped the check, while people can still open the page. You can:
+
+- **Allow our checks.** HTTP and website checks send the header `User-Agent: Supercheck-Monitor/1.0`. Allow it in your firewall or bot protection. If anyone could copy that header, add a secret **custom header** to the monitor and allow that instead.
+- **Count the answer as working.** Set **Expected Status Codes** to include it, for example `200-299,403`.
+
 ## Ping monitor
 
 Checks TCP reachability and latency for hosts without an HTTP endpoint, such as servers and VPN endpoints.
