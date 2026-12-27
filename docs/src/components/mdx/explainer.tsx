@@ -15,7 +15,7 @@ import {
 
 const TONE_CLASS: Record<Tone, string> = {
   alert: "z-10 border-explainer-ringing bg-explainer-ringing text-explainer-ringing-foreground",
-  quiet: "z-0 border-transparent text-fd-muted-foreground",
+  quiet: "z-[1] border-transparent text-fd-muted-foreground",
 };
 
 const BUTTON =
@@ -26,7 +26,7 @@ const CHOICE = (pressed: boolean) =>
 /** `aria-disabled`, not `disabled`: at the first and last step the button keeps the keyboard focus. */
 function StepButton({ icon: Icon, label, iconAfter, main, compact, off, onStep }: { icon: LucideIcon; label: string; iconAfter?: boolean; main?: boolean; compact?: boolean; off: boolean; onStep: () => void }): ReactElement {
   const tone = main
-    ? "border-fd-primary bg-fd-primary text-fd-primary-foreground hover:bg-fd-primary/90"
+    ? "border-fd-foreground bg-fd-foreground text-fd-background hover:bg-fd-foreground/90"
     : "border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50";
   return (
     <button type="button" aria-disabled={off} onClick={off ? undefined : onStep} className={`${BUTTON} gap-1.5 px-2.5 sm:px-3 ${tone} ${iconAfter ? "flex-row-reverse" : ""}`}>
@@ -66,7 +66,7 @@ function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: nu
               })}
               {marker !== null && (
                 <span
-                  className="pointer-events-none absolute top-0 bottom-0 z-20 w-0.5 bg-fd-foreground"
+                  className="pointer-events-none absolute top-0 bottom-0 z-0 w-0.5 bg-fd-foreground/35"
                   style={{ left: `${marker}%` }}
                 />
               )}
@@ -177,7 +177,7 @@ export function Explainer(content: ExplainerContent): ReactElement {
         </div>
       )}
 
-      <div role="group" aria-label="Steps" className={`${views.length > 1 || waits ? "mt-4" : ""} flex items-center justify-center gap-1.5 sm:gap-2`}>
+      <div role="group" aria-label="Steps" className={`${views.length > 1 || waits ? "mt-4" : ""} flex items-center justify-center gap-1 sm:gap-2`}>
         <StepButton icon={ArrowLeft} label="Back" off={cursor === null} onStep={() => setCursor(cursor ? cursor - 1 : null)} />
         <span aria-hidden="true" className="w-14 whitespace-nowrap text-center text-sm tabular-nums text-fd-muted-foreground sm:w-16">
           {cursor === null ? `${active.moments.length} steps` : `${cursor + 1} of ${active.moments.length}`}
