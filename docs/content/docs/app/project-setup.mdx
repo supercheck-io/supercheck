@@ -11,14 +11,13 @@ icon: Rocket
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Project setup steps diagram" tabIndex={0}>
-<div className="min-w-[56rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    A[Website address and alert email] --> B[First check runs]
-    B --> C[Result and response time]
-    C --> D[Command Center: next steps]
+    A[Website and<br/>alert email] --> B[First check runs]
+    B --> C[Result and<br/>response time]
+    C --> D[Command Center:<br/>next steps]
     D --> E[Explore more]
 ```
 

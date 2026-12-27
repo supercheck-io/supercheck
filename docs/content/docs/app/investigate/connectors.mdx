@@ -28,22 +28,24 @@ For OpenTelemetry, connect the backend your collector exports to. Slack, Teams a
 
 ## Choose how to connect
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Connector setup diagram" tabIndex={0}>
+<div className="min-w-[52rem]">
+
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
-flowchart TB
-    Provider[Choose a provider] --> Reachable{Can Supercheck reach it directly?}
+flowchart LR
+    Provider[Choose<br/>provider] --> Reachable{Directly<br/>reachable?}
     Reachable -->|Yes| Direct[Direct]
     Reachable -->|No| Agent[Private Agent]
-    Direct --> Configure[Set endpoint, credentials, and service scope]
+    Direct --> Configure[Set endpoint<br/>and scope]
     Agent --> Configure
-    Configure --> Validate[Validate and run a known-result query]
-    Validate --> Use[Enable live sources in an investigation]
-
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
-    class Provider,Direct,Agent,Configure,Validate,Use action
-    class Reachable decision
+    Configure --> Validate[Validate<br/>known-result query]
+    Validate --> Use[Enable live<br/>sources]
 ```
+
+</div>
+</div>
 
 | Your provider | Choose | What to do |
 |---|---|---|

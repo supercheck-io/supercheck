@@ -4,7 +4,11 @@ description: Check endpoints, ports, MCP servers and browser journeys on a sched
 icon: Globe
 ---
 
-Monitors check your services on a schedule and alert you when they fail.
+import { maintenanceExplainer, monitorExplainer } from "../../../src/lib/page-explainers";
+
+Monitors check your services on a schedule and alert you when they fail. The form waits for two failures in a row by default.
+
+<Explainer {...monitorExplainer} />
 
 ![Monitors List](/screenshots/monitors-list.webp)
 
@@ -13,19 +17,15 @@ Monitors check your services on a schedule and alert you when they fail.
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Monitor setup workflow" tabIndex={0}>
-<div className="min-w-[72rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    Create[Create a monitor] --> Target[Set endpoint or select a saved test]
-    Target --> Schedule[Choose check interval]
-    Schedule --> Alerts[Select channel and alert thresholds]
-    Alerts --> Save[Save and review the first result]
-    Save --> Review[Compare results and investigate failures]
-
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    class Create,Target,Schedule,Alerts,Save,Review action
+    Create[Create a<br/>monitor] --> Target[Set endpoint<br/>or test]
+    Target --> Schedule[Choose check<br/>interval]
+    Schedule --> Alerts[Select channel<br/>and thresholds]
+    Alerts --> Save[Save, review<br/>first result]
+    Save --> Review[Compare and<br/>investigate]
 ```
 
 </div>
@@ -402,6 +402,8 @@ A failed synthetic check keeps a detailed report once its upload succeeds. Passi
 ## Maintenance windows
 
 Schedule a window before planned work so nobody is paged for expected downtime. Open **Monitors → Maintenance**, or use **Schedule maintenance** on a monitor or service page, the **Create** menu or Cmd+K.
+
+<Explainer {...maintenanceExplainer} />
 
 ![Maintenance windows](/screenshots/maintenance-windows.webp)
 

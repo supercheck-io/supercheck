@@ -105,7 +105,7 @@ Create a trigger key, store it as a CI secret and call the trigger URL after eac
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Jobs workflow diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
+<div className="min-w-[44rem]">
 
 ```mermaid
 sequenceDiagram
@@ -116,19 +116,13 @@ sequenceDiagram
     participant App as Supercheck
     participant Environment as Your pipeline
 
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Create job trigger key
-        App-->>You: Trigger key and job ID
-        You->>Environment: Store keys and CLI token as secrets
-    end
-    rect rgba(59, 130, 246, 0.08)
-        You->>Environment: Configure CLI trigger --wait
-        Environment->>App: Trigger job and wait
-        App-->>Environment: Completed run result
-    end
-    rect rgba(16, 185, 129, 0.08)
-        Environment-->>You: Pipeline success or failure
-    end
+    You->>App: Create job trigger key
+    App-->>You: Trigger key and job ID
+    You->>Environment: Store keys and CLI token as secrets
+    You->>Environment: Configure CLI trigger --wait
+    Environment->>App: Trigger job and wait
+    App-->>Environment: Completed run result
+    Environment-->>You: Pipeline success or failure
 ```
 
 </div>

@@ -83,17 +83,11 @@ Tests and jobs run in parallel up to your capacity limit, and extra runs wait. T
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Test automation workflow" tabIndex={0}>
-<div className="min-w-[72rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    A[Write a test] --> B[Run and review] --> C[Save the test] --> D[Add to a job] --> E[Configure alerts] --> F[Review scheduled results]
-
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class A,B,D,E,F action
-    class C complete
+    A[Write a test] --> B[Run and review] --> C[Save the test] --> D[Add to a job] --> E[Configure alerts] --> F[Review<br/>scheduled results]
 ```
 
 </div>

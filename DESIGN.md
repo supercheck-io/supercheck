@@ -15,6 +15,7 @@ Every colour has one job. New code uses the token, never a raw palette class or 
 | Main action | `bg-primary` (black; white in dark mode) | Primary buttons. Never give a primary button another colour. |
 | Secondary action | `variant="outline"` / `variant="ghost"` | Everything else that is clickable |
 | Link, focus | blue (`--color-fd-primary` on the site, the `ring` token in the app) | Text links, focus rings |
+| Docs explainer "needs someone now" | `--explainer-ringing` (`#ffd84a`), text `--explainer-ringing-foreground` (`#101418`), same in light and dark | Only a docs `<Explainer>` timeline bar and key. It means ringing, or needs someone now, and nothing else. |
 | Area: Respond (incidents, on-call, Copilot) | `respond` (orange) | Sidebar, Cmd+K, Create menu, page header |
 | Connected apps rows | A `type-*` tone | Each app row gets a letter tile tinted by a hash of its name (teal, cobalt, aqua, lime, clay, olive), which marks identity rather than type, as the on-call calendar does for people. Granted permissions show as small bordered chips with the approval screen's icon and label (violet icon only for AI SRE). |
 | Area: Check (monitors, tests, jobs, runs) | `automate` (sky) | Same |
@@ -41,6 +42,8 @@ Action icons:
 - Status badges never use an area colour: `indigo` is reserved for the Communicate area, so Fixing and monitor Maintenance use `purple`.
 - Charts use `var(--chart-1)` to `var(--chart-5)`, and raw `var(--success)`, `var(--warning)` and `var(--failure)` for bright fills. Never write `hsl(var(--token))`: the tokens are oklch.
 - Contrast: Tailwind classes (`text-success`, `bg-warning/10`, `text-automate`, ...) resolve to shades that meet WCAG AA (4.5:1) on cards in light mode (`--success-strong`, `--warning-strong`, `--failure-strong`, and the 700-shade area values; 600 for communicate, still above 6:1 on white). The three `-strong` status shades also meet it on their own 10% tint. In dark mode only `--failure-strong` needs its own lighter shade. `bg-destructive` is the fill of delete buttons and badges (white text on it); `text-destructive`, `border-destructive` and `ring-destructive` resolve to the text-safe `--failure-strong`, so red text, icons and invalid fields stay readable in both themes (`status-contrast.spec.ts` checks it). Style a tag's own colour with `tagStyle` (`app/src/lib/tag-style.ts`), which keeps any picked colour readable. Don't use the raw chart `var()`s for text.
+- Mermaid diagrams use the one neutral `base` theme in `docs/src/components/mdx/mermaid.tsx` (14px type, 1px borders, left to right, light/dark tokens only); pages never set colours and may only add the `ok`, `bad` or `start` class.
+
 
 ## 3. Typography
 

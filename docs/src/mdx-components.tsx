@@ -10,6 +10,7 @@ import { Mermaid } from "./components/mdx/mermaid";
 import { DiagramEmbed } from "./components/mdx/diagram-embed";
 import { DemoVideo } from "./components/mdx/demo-video";
 import { AlertTiming } from "./components/mdx/alert-timing";
+import { Explainer } from "./components/mdx/explainer";
 import { APIPage } from "./components/api-page";
 import { Brand, BrandMark, Brands } from "./components/mdx/brands";
 import { K6Mark, PlaywrightMark } from "./components/landing/tool-logos";
@@ -34,6 +35,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     DiagramEmbed,
     DemoVideo,
     AlertTiming,
+    Explainer,
     APIPage,
     OpenAPIPage: APIPage,
     Brand,

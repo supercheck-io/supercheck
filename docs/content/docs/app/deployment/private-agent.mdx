@@ -19,7 +19,7 @@ Connect private services to AI SRE investigations through an outbound-only, read
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Private Agent setup diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
+<div className="min-w-[44rem]">
 
 ```mermaid
 sequenceDiagram
@@ -30,21 +30,15 @@ sequenceDiagram
     participant App as Supercheck
     participant Environment as Your Docker host
 
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Register agent
-        App-->>You: Agent ID and token
-        You->>Environment: Configure .env and start Compose
-    end
-    rect rgba(59, 130, 246, 0.08)
-        You->>App: Confirm connected status
-        You->>App: Add connector and select agent
-        You->>App: Validate and test a query
-        App-->>You: Validation result
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Enable live sources and investigate
-        App-->>You: Cited findings and evidence gaps
-    end
+    You->>App: Register agent
+    App-->>You: Agent ID and token
+    You->>Environment: Configure .env and start Compose
+    You->>App: Confirm connected status
+    You->>App: Add connector and select agent
+    You->>App: Validate and test a query
+    App-->>You: Validation result
+    You->>App: Enable live sources and investigate
+    App-->>You: Cited findings and evidence gaps
 ```
 
 </div>

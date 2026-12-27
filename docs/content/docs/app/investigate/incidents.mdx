@@ -4,7 +4,11 @@ description: Open incidents, run read-only AI investigations and write post-mort
 icon: Siren
 ---
 
+import { incidentsExplainer } from "../../../../src/lib/page-explainers";
+
 Incidents are the responder queue: open one, investigate, confirm recovery, then write it up.
+
+<Explainer {...incidentsExplainer} />
 
 ## First response
 

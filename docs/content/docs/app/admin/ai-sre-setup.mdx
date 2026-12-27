@@ -165,25 +165,27 @@ Validate the connector, then enable live sources in an investigation.
 
 ## Setup order
 
-```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
-flowchart TB
-    Incident[Open an incident] --> Native[Investigate stored evidence]
-    Native --> Need{Need external evidence?}
-    Need -->|No| Review[Review cited findings]
-    Need -->|Yes| Services[Add service and link incident]
-    Services --> Reach{Can Supercheck reach it directly?}
-    Reach -->|No| Agent[Deploy a Private Agent]
-    Reach -->|Yes| Connectors[Add connector and validate query]
-    Agent --> Connectors
-    Connectors --> Live[Enable live sources and investigate]
-    Live --> Review
+<p className="text-sm">Scroll horizontally to view the full diagram.</p>
 
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
-    class Incident,Native,Services,Agent,Connectors,Live,Review action
-    class Need,Reach decision
+<div className="overflow-x-auto" role="region" aria-label="AI SRE setup order diagram" tabIndex={0}>
+<div className="min-w-[80rem]">
+
+```mermaid
+flowchart LR
+    Incident[Open an<br/>incident] --> Native[Investigate<br/>stored evidence]
+    Native --> Need{Need external<br/>evidence?}
+    Need -->|No| Review[Review cited<br/>findings]
+    Need -->|Yes| Services[Add service,<br/>link incident]
+    Services --> Reach{Directly<br/>reachable?}
+    Reach -->|No| Agent[Deploy Private<br/>Agent]
+    Reach -->|Yes| Connectors[Add, validate<br/>connector]
+    Agent --> Connectors
+    Connectors --> Live[Enable live<br/>sources,<br/>investigate]
+    Live --> Review
 ```
+
+</div>
+</div>
 
 Optionally save a query for repeated questions, and validate each connector with live sources enabled before an incident.
 

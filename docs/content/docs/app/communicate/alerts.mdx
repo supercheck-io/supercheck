@@ -4,7 +4,7 @@ description: Set up notification channels, thresholds and warnings for failed ch
 icon: BellRing
 ---
 
-Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has **Channels** and **Delivery history** tabs.
+Notifications tell your team when monitors fail, jobs break or services recover. **Communicate → Notifications** has **Channels** and **Delivery history** tabs. See [when a failing check sends an alert](/docs/app/monitor).
 
 ![Notification Channels](/screenshots/notification-channels.webp)
 
@@ -44,7 +44,7 @@ Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stac
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Notification channel setup diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
+<div className="min-w-[44rem]">
 
 ```mermaid
 sequenceDiagram
@@ -55,12 +55,10 @@ sequenceDiagram
     participant App as Supercheck
     participant Environment as Your alert channel
 
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Configure notification channel
-        You->>App: Select Test connection
-        Environment-->>You: Test notification
-        You->>App: Attach channel and set thresholds
-    end
+    You->>App: Configure notification channel
+    You->>App: Select Test connection
+    Environment-->>You: Test notification
+    You->>App: Attach channel and set thresholds
     opt An enabled alert condition occurs
         Environment-->>You: Failure or recovery notification
         App-->>You: Incident opened (or joined) for the check

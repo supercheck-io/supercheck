@@ -15,7 +15,7 @@ The editor has TypeScript and JavaScript highlighting, Playwright IntelliSense a
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Playground workflow diagram" tabIndex={0}>
-<div className="min-w-[36rem]">
+<div className="min-w-[32rem]">
 
 ```mermaid
 sequenceDiagram
@@ -25,18 +25,14 @@ sequenceDiagram
     participant You as You
     participant App as Playground
 
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Write script or choose template
-        You->>App: Select Run
-        App-->>You: Status, logs, and report
-    end
+    You->>App: Write script or choose template
+    You->>App: Select Run
+    App-->>You: Status, logs, and report
     opt Run failed
         You->>App: Review edits or AI Fix
         You->>App: Run again to verify
     end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Save the test
-    end
+    You->>App: Save the test
 ```
 
 </div>

@@ -4,7 +4,11 @@ description: Publish a public status page showing system health, incidents and m
 icon: Tally4
 ---
 
+import { statusPageExplainer } from "../../../../src/lib/page-explainers";
+
 A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
+
+<Explainer {...statusPageExplainer} />
 
 ## Create and publish
 
@@ -15,20 +19,15 @@ Open **Communicate → Status Pages**, then **Manage** to edit a page.
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Status page setup diagram" tabIndex={0}>
-<div className="min-w-[50rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
 flowchart LR
-    A[Create page<br/>draft] --> B[Add components]
+    A[Create page draft] --> B[Add components]
     B --> C[Link monitors]
     C --> D[Configure Settings]
     D --> E[Publish]
     E --> F[Post incidents]
-
-    classDef step fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef live fill:#047857,stroke:#34d399,color:#fff
-    class A,B,C,D step
-    class E,F live
 ```
 
 </div>
@@ -118,13 +117,13 @@ A component is a public service. It can link to an internal service without publ
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Component status diagram" tabIndex={0}>
-<div className="min-w-[50rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
 flowchart LR
-    M[Linked monitors] --> T{Failing monitors<br/>at or above threshold?}
+    M[Linked monitors] --> T{Failing monitors<br/>at threshold?}
     T -- No --> O[Operational]
-    T -- Yes --> A[Aggregation method<br/>decides status]
+    T -- Yes --> A[Aggregation method]
     A --> C[Component status]
     O --> C
     C --> P[Page banner and badge]
@@ -191,24 +190,17 @@ A CLI token with status page update access can post and update public incidents 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Status update stages diagram" tabIndex={0}>
-<div className="min-w-[36rem]">
+<div className="min-w-[32rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
     A[Investigating] --> B[Identified]
     B --> C[Monitoring]
     C --> D[Resolved]
     S[Scheduled] --> C
 
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
-    classDef pending fill:#475569,stroke:#94a3b8,color:#fff
-    classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class C action
-    class A,B decision
-    class S pending
-    class D complete
+    class D ok
+    class S start
 ```
 
 </div>
@@ -240,7 +232,7 @@ Visitors follow the whole page or choose **Only specific components** (shown whe
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Subscriber updates diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
+<div className="min-w-[44rem]">
 
 ```mermaid
 sequenceDiagram
@@ -251,18 +243,12 @@ sequenceDiagram
     participant App as Status page
     participant Environment as Subscriber
 
-    rect rgba(139, 92, 246, 0.08)
-        Environment->>App: Subscribe and verify if required
-        You->>App: Create incident and choose components
-    end
-    rect rgba(59, 130, 246, 0.08)
-        You->>App: Select Notify subscribers
-        App-->>Environment: Incident notification
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Publish progress and recovery
-        Environment->>App: Read incident timeline
-    end
+    Environment->>App: Subscribe and verify if required
+    You->>App: Create incident and choose components
+    You->>App: Select Notify subscribers
+    App-->>Environment: Incident notification
+    You->>App: Publish progress and recovery
+    Environment->>App: Read incident timeline
 ```
 
 </div>
@@ -341,20 +327,14 @@ Use a subdomain such as `status.example.net`. Apex domains are not supported.
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Custom domain setup diagram" tabIndex={0}>
-<div className="min-w-[50rem]">
+<div className="min-w-[47rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
     Domain[Save hostname in Settings] --> DNS[Add CNAME and TXT]
     DNS --> Verify[Verify DNS]
     Verify --> Publish[Publish]
-    Publish --> Share[Share the URL]
-
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class Domain,DNS,Verify,Publish action
-    class Share complete
+    Publish --> Share[Share URL]
 ```
 
 </div>
