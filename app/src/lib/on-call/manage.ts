@@ -25,8 +25,9 @@ import { db } from "@/utils/db";
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
-import { onCallLimit } from "./plan";
-import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
+import { monthlyCallLimit, onCallLimit } from "./plan";
+import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
+import { callsConfigured } from "./phone-provider";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { watchShifts } from "./shift-changes";
@@ -78,11 +79,13 @@ const policyFields = {
   name,
   steps: z.array(step).min(1, "Add at least one step").max(5, "A policy has at most 5 steps"),
   repeatCount: z.number().int().min(0).max(5),
+  /** Phone people who do not answer a page. */
+  callUnanswered: z.boolean(),
   /** Use it for every incident of the project that has no policy of its own through its service. */
   wholeProject: z.boolean(),
   serviceIds: z.array(uuid).max(500).refine(unique, "List each service once"),
 };
-export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
+export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), callUnanswered: policyFields.callUnanswered.default(false), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
 export const policyUpdateSchema = z.strictObject(policyFields).partial();
 const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
 /** Null goes back to the organization's default. */
@@ -119,7 +122,7 @@ export type ScheduleView = {
 /** `person` is null while nobody is on call. */
 export type CalendarShiftView = { person: Person | null; startsAt: Date; endsAt: Date; coverId: string | null; coveringFor: Person[] };
 export type PolicyView = {
-  id: string; name: string; repeatCount: number; wholeProject: boolean;
+  id: string; name: string; repeatCount: number; callUnanswered: boolean; wholeProject: boolean;
   steps: Array<EscalationStep & { targetName: string | null }>;
   services: Array<{ id: string; name: string }>;
 };
@@ -428,7 +431,7 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   ]);
   const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
   return rows.map((row) => ({
-    id: row.id, name: row.name, repeatCount: row.repeatCount, wholeProject: project[0]?.policyId === row.id,
+    id: row.id, name: row.name, repeatCount: row.repeatCount, callUnanswered: row.callUnanswered, wholeProject: project[0]?.policyId === row.id,
     steps: row.steps.map((s) => ({ ...s, targetName: targets.get(s.targetId) ?? null })),
     services: services.filter((service) => service.policyId === row.id).map(({ id, name }) => ({ id, name })),
   }));
@@ -623,7 +626,9 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   if (!people.size) return fail("conflict", "Nobody would be paged right now");
   const tooMany = limited(await checkOnCallTestRateLimit(actor.project.id), "Too many test pages. Try again in a few minutes.");
   if (tooMany) return tooMany;
-  await db.insert(onCallDeliveries).values(await messagesTo([...people.keys()], { ...scopeOf(actor), kind: "test" }));
+  const ids = [...people.keys()];
+  const calls = policy.callUnanswered ? [...(await usersWithCallNumber(ids))].map((userId) => ({ ...scopeOf(actor), kind: "test" as const, userId, method: "call" as const })) : [];
+  await db.insert(onCallDeliveries).values([...(await messagesTo(ids, { ...scopeOf(actor), kind: "test" })), ...calls]);
   await audit(actor, "on_call_test_page_sent", "escalation_policy", policyId, { people: people.size });
   return { ok: true, people: [...people.values()] };
 }
@@ -638,11 +643,24 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
   return { ok: true, people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })) };
 }
 
+/** Whether policies here can call people, and who of those the caller sees has no verified number. Null where the switch is not shown. */
+export async function callSetup(actor: OnCallActor): Promise<OnCallResult<{ calls: { included: boolean; noNumber: string[] } | null }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  if (!callsConfigured()) return { ok: true, calls: null };
+  const [list, max] = await Promise.all([listOnCallPeople(actor), monthlyCallLimit(actor.organizationId)]);
+  if (!list.ok) return list;
+  const reachable = await usersWithCallNumber(list.people.map((person) => person.id));
+  return { ok: true, calls: { included: max !== 0, noNumber: list.people.filter((person) => !reachable.has(person.id)).map((person) => person.id) } };
+}
+
 export type PageView = {
   id: string; kind: string; method: string | null; status: string; at: Date; sentAt: Date | null;
   /** The incident whose page this one was sent together with. */
   joinedIncidentNumber?: number;
   reason?: string;
+  /** Phone calls only: what became of it, or why there was none. */
+  callResult?: string;
   /** 1 is the first step. Null when no step was taken. */
   step: number | null;
   person: Person | null; channel: { id: string; name: string } | null;
@@ -654,7 +672,7 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     // A more severe page sounded itself, also when it continued a group.
     joinedIncidentNumber: sql<number | null>`(SELECT i.incident_number FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
       WHERE d.id = ${onCallDeliveries.joinedId} AND ${onCallDeliveries.severity} >= d.severity)`,
-    id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
+    id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt, callResult: onCallDeliveries.callResult,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title,
   }).from(onCallDeliveries)
@@ -666,6 +684,7 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     ...(row.joinedIncidentNumber && row.status === "sent" ? { joinedIncidentNumber: row.joinedIncidentNumber } : {}),
     ...(row.kind === "page" && row.position === null && row.status === "cancelled"
       ? { method: null, ...(showReason ? { reason: HOLD_EXPIRED_REASON } : {}) } : {}),
+    ...(row.callResult ? { callResult: row.callResult } : {}),
     step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
     channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
@@ -748,7 +767,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     }
     next = { at: run.nextStepAt, type: upcoming?.targetType ?? "admins", name: target };
   }
-  const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
+  const pagedNow = run.status === "paging" ? (list.find((page) => page.method !== "call" && (page.status === "sent" || page.status === "pending")) ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);

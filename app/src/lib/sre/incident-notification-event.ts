@@ -88,6 +88,7 @@ export function describeNotificationEvent(
       case "paged": return { title: `Paged ${who || "the on-call person"}`, body: `Step ${data.step}`, warning: false };
       case "nobody": return { title: `Step ${data.step} reached nobody`, body: who ? `${who} cannot be paged for this project.` : "Nobody was on call.", warning: true };
       case "failed": return { title: `Page to ${who || "the on-call person"} could not be sent`, body: data.retrying === true ? "Supercheck keeps trying." : null, warning: true };
+      case "call_failed": return { title: `${who || "The on-call person"} could not be called`, body: "The app alert and the email are not affected.", warning: true };
       case "escalated_now": return { title: "Moved to the next escalation step", body: null, warning: false };
       case "passed": return { title: `Page passed to ${who || "someone else"}`, body: null, warning: false };
       case "paging_held": return { title: "Paging paused", body: "Checks are paused or in maintenance.", warning: false };

@@ -14,6 +14,7 @@ import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
+import { makeCalls } from "./calls";
 import { loadRotation } from "./load-rotation";
 import { afterSend, claimGroupRing, claimHandledPages, claimPages, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
@@ -46,8 +47,8 @@ const MAX_PER_TICK = 200;
 /** Opens a run for every incident that should page and has none in this open period. */
 async function openRuns() {
   await db.execute(sql`
-    INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
-    SELECT uuidv7(), i.organization_id, i.project_id, i.id, ${openedAt}, ep.id, ep.steps, ep.repeat_count
+    INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count, call_unanswered)
+    SELECT uuidv7(), i.organization_id, i.project_id, i.id, ${openedAt}, ep.id, ep.steps, ep.repeat_count, ep.call_unanswered
     ${incidentsToPage()}
     ORDER BY ${openedAt} LIMIT ${MAX_PER_TICK}
     ON CONFLICT (incident_id, opened_at) DO NOTHING`);
@@ -260,7 +261,7 @@ async function claimNext<T>(find: (tx: Tx, skip: SQL | undefined) => Promise<Del
 async function claimDelivery(lane: Lane): Promise<Batch | undefined> {
   const served = servedBy[lane];
   // Checked here too: someone may have acknowledged since the stale ones were dropped.
-  const isDue = and(eq(onCallDeliveries.status, "pending"), lane === "phone" ? eq(onCallDeliveries.method, "push") : ne(onCallDeliveries.method, "push"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`);
+  const isDue = and(eq(onCallDeliveries.status, "pending"), lane === "phone" ? eq(onCallDeliveries.method, "push") : inArray(onCallDeliveries.method, ["email", "chat"]), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`);
   // Organizations take turns, so many incidents in one do not delay another: the one served longest ago goes first.
   const turn = sql`array_position(${`{${served.join(",")}}`}::uuid[], ${onCallDeliveries.organizationId}) NULLS FIRST`;
   const batch = await claimNext<Batch>(
@@ -476,7 +477,7 @@ export async function onCallTick(beforeSending?: () => void): Promise<void> {
   await guarded(cancelStale);
   await guarded(releaseEmails);
   beforeSending?.();
-  await Promise.all([sendDue("mail", guarded), sendDue("phone", guarded)]);
+  await Promise.all([sendDue("mail", guarded), sendDue("phone", guarded), guarded(() => makeCalls(() => stopping))]);
   if (errors.length) throw errors[0];
 }
 
