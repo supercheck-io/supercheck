@@ -126,7 +126,9 @@ beforeEach(async () => {
     dialled.push(call);
     return provider ? provider(call) : Response.json({ sid: call.sid }, { status: 201 });
   }) as typeof fetch;
-  await client`TRUNCATE TABLE on_call_calls, on_call_phone_numbers, on_call_deliveries, on_call_runs, on_call_schedules, escalation_policies, notification_policies, sre_incidents, maintenance_windows, sre_alert_events, mobile_alerts, mobile_deliveries, mobile_devices, session CASCADE`;
+  // An acknowledgement in the test before may still be telling people about it, which can deadlock with this.
+  const clear = () => client`TRUNCATE TABLE on_call_calls, on_call_phone_numbers, on_call_deliveries, on_call_runs, on_call_schedules, escalation_policies, notification_policies, sre_incidents, maintenance_windows, sre_alert_events, mobile_alerts, mobile_deliveries, mobile_devices, session CASCADE`;
+  await clear().catch(clear);
   await client`UPDATE organization SET on_call_calls_used_notified_at = NULL, polar_customer_id = NULL, subscription_plan = NULL, subscription_status = 'none', subscription_ends_at = NULL WHERE id = ${org}`;
 });
 afterEach(() => {
