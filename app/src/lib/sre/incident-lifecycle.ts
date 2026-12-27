@@ -1019,7 +1019,7 @@ async function noteMissedRecovery(
     if ((incident.reopenedAt ?? incident.createdAt) >= source.recoveredAt) continue;
     const isMonitor = source.sourceType === "monitor";
     // Without an alert row (no channel) the check itself says since when it fails. `noted`: this recovery, or a later one, was read before; when it was read says nothing.
-    const [seen] = await tx.execute<{ since: string; failed: string | null; noted: boolean }>(sql`
+    const [seen] = await tx.execute<{ since: string; failed: string | null; noted: boolean; last: string | null }>(sql`
       SELECT greatest(${at}, (SELECT max(e.resolved_at) FROM sre_incident_alerts a JOIN sre_alert_events e ON e.id = a.alert_event_id WHERE a.incident_id = ${incident.id}::uuid))::text AS since,
         least(
           (SELECT min(coalesce(h.observed_at, h.sent_at)) FROM alert_history h WHERE ${isMonitor ? sql`h.monitor_id` : sql`h.job_id`} = ${source.sourceId}::uuid AND ${inArray(sql`h.type`, RECOVERABLE_ALERT_TYPES)} AND coalesce(h.observed_at, h.sent_at) > ${at}),
@@ -1030,7 +1030,8 @@ async function noteMissedRecovery(
             : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runCancelledSql}
                 AND NOT EXISTS (SELECT 1 FROM ${runs} passed WHERE passed.job_id = ${runs.jobId} AND passed.status = 'passed' AND passed.completed_at > ${runs.completedAt}))`}
         )::text AS failed,
-        EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.event_data->>'state' = 'recovered' AND coalesce((t.event_data->>'recoveredAt')::timestamptz, t.created_at) >= ${at}) AS noted`);
+        EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.event_data->>'state' = 'recovered' AND coalesce((t.event_data->>'recoveredAt')::timestamptz, t.created_at) >= ${at}) AS noted,
+        (SELECT max(t.created_at) FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.event_data->>'state' IN ('recovered', 'failure_returned'))::text AS last`);
     if (!seen?.failed || seen.noted) continue;
     const [since, failedAt] = [new Date(seen.since), new Date(seen.failed)];
     if (failedAt.getTime() - since.getTime() <= INCIDENT_REOPEN_WINDOW_MS) continue;
@@ -1042,8 +1043,8 @@ async function noteMissedRecovery(
       eventType: "state_change",
       eventData: { state: "recovered", comment: "The check recovered", recoveredAt: since.toISOString() },
       actorType: "system",
-      // Read late: before the failure that is noted next.
-      createdAt: since,
+      // Read late: before the failure that is noted next, and after what was noted already, which would hide it.
+      createdAt: new Date(Math.max(since.getTime(), seen.last ? new Date(seen.last).getTime() + 1 : 0)),
     });
     const newOutage = await noteFailureReturned(tx, incident.id, failedAt, source);
     if (newOutage) reopened.push({ id: incident.id, failedAt, ...newOutage });
