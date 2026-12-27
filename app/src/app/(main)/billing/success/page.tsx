@@ -103,9 +103,9 @@ function BillingSuccessContent() {
       }
       if (verified === "active") {
         // Paying restores what the plan end paused, not what the owner paused. A failure here hides only this note.
-        const billing = await fetch("/api/billing/current", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).catch(() => null);
+        const billing = await fetch("/api/billing/current", { cache: "no-store", signal: AbortSignal.timeout(5000) }).then((response) => response.ok ? response.json() : null).catch(() => null);
         if (generation !== pollingGeneration.current) return;
-        setPaused(billing?.pausedMonitors?.count > 0 ? billing.pausedMonitors : null);
+        setPaused(billing?.pausedMonitors?.count > 0 && (!organizationId || billing.organizationId === organizationId) ? billing.pausedMonitors : null);
         setSubscriptionVerified(true);
         setIsVerifying(false);
         setShowRetry(false);
@@ -125,7 +125,7 @@ function BillingSuccessContent() {
     };
 
     pollSubscription();
-  }, [verifySubscription, stopPolling]);
+  }, [organizationId, verifySubscription, stopPolling]);
 
   // A retry first asks the provider directly, so a lost webhook doesn't wait for the scheduled repair.
   const retryVerification = useCallback(async () => {
@@ -209,7 +209,7 @@ function BillingSuccessContent() {
         {subscriptionVerified && paused && (
           <AuthCallout variant="info">
             {paused.count === 1 ? "1 monitor is still paused" : `${paused.count} monitors are still paused`}: {paused.names.join(", ")}
-            {paused.count > paused.names.length ? ` and ${paused.count - paused.names.length} more` : ""}. Monitors you paused yourself stay off until you resume them.{" "}
+            {paused.count > paused.names.length ? ` and ${paused.count - paused.names.length} more` : ""}. They stay off until you resume them.{" "}
             <Link href="/monitors" className="font-medium underline underline-offset-4">Open monitors</Link>
           </AuthCallout>
         )}

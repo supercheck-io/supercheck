@@ -16,6 +16,7 @@ jest.mock("@/lib/billing/free-plan", () => ({ stillPausedMonitors: jest.fn().moc
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { GET } from "./route";
+import { stillPausedMonitors } from "@/lib/billing/free-plan";
 import { db } from "@/utils/db";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { subscriptionService } from "@/lib/services/subscription-service";
@@ -46,6 +47,16 @@ describe("current billing subscription display", () => {
     });
     expect((await GET()).status).toBe(200);
     expect(getUserOrgRole).toHaveBeenCalledWith("user-1", "org-1");
+  });
+
+  it("still answers when the paused monitors cannot be listed", async () => {
+    getUserOrgRole.mockResolvedValue("org_owner");
+    (subscriptionService.getSubscriptionAccessStatus as jest.Mock).mockResolvedValue({ isActive: true, plan: "plus", status: "active" });
+    (stillPausedMonitors as jest.Mock).mockRejectedValueOnce(new Error("timeout"));
+    jest.spyOn(console, "error").mockImplementationOnce(() => undefined);
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect((await response.json()).pausedMonitors).toBeNull();
   });
 
   it.each(["project_admin", "project_editor", "project_viewer", null])(

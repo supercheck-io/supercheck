@@ -36,7 +36,7 @@ describe("single organization checkout return", () => {
   });
   it("names the monitors that stay paused and waits for the owner instead of leaving", async () => {
     mockFetch.mockImplementation(async (url: string) => ({ ok: true, json: async () => url === "/api/billing/current"
-      ? { pausedMonitors: { count: 6, names: ["Shop", "Blog", "API", "Docs", "Login"] } }
+      ? { organizationId: "org-oldest", pausedMonitors: { count: 6, names: ["Shop", "Blog", "API", "Docs", "Login"] } }
       : { organizationId: "org-oldest", isActive: true, plan: "plus" } }));
     await verify();
     expect(screen.getByText(/6 monitors are still paused: Shop, Blog, API, Docs, Login and 1 more\./)).toBeInTheDocument();
@@ -46,6 +46,14 @@ describe("single organization checkout return", () => {
     fireEvent.click(screen.getByRole("button", { name: /Continue to Supercheck/ }));
     await act(async () => {});
     expect(mockPush).toHaveBeenCalledWith("/");
+  });
+  it("does not name another organization's monitors when the active one changed in between", async () => {
+    mockFetch.mockImplementation(async (url: string) => ({ ok: true, json: async () => url === "/api/billing/current"
+      ? { organizationId: "org-other", pausedMonitors: { count: 1, names: ["Secret"] } }
+      : { organizationId: "org-oldest", isActive: true, plan: "plus" } }));
+    await verify();
+    expect(screen.getByText("Your subscription is active")).toBeInTheDocument();
+    expect(screen.queryByText(/Secret/)).not.toBeInTheDocument();
   });
   it("still leaves by itself when the paused monitors cannot be read", async () => {
     mockFetch.mockImplementation(async (url: string) => url === "/api/billing/current" ? Promise.reject(new Error("offline"))

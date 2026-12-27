@@ -72,7 +72,7 @@ export const SHARED_PRICING_FAQS = [
   {
     question: "What happens if I cancel?",
     answer:
-      `Your plan stays active until the end of the period you paid for. Once that period ends, you move to the ${catalog.free.name} plan: your ${catalog.free.limits.maxMonitors} oldest uptime monitors keep running, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes from one location, and your oldest status page stays online on its Supercheck address. The rest is paused or archived, not deleted. Check details older than ${days(catalog.free.limits.dataRetentionDays)} are deleted, and other history follows normal data retention. When you subscribe again, everything the plan end changed is restored automatically. Monitors you paused yourself stay paused.`,
+      `Your plan stays active until the end of the period you paid for. Once that period ends, you move to the ${catalog.free.name} plan: your ${catalog.free.limits.maxMonitors} oldest uptime monitors keep running, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes from one location, and your oldest status page stays online on its Supercheck address. The rest is paused or archived, not deleted. Check details older than ${days(catalog.free.limits.dataRetentionDays)} are deleted, and other history follows normal data retention. When you subscribe again, everything the plan end changed is restored automatically, up to your new plan's limits. Monitors you paused yourself stay paused.`,
   },
   {
     question: "How long is check history kept?",

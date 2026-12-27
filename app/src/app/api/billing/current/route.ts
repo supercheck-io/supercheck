@@ -113,7 +113,10 @@ export async function GET() {
     const periodEnd = org.usagePeriodEnd ?? org.subscriptionEndsAt;
 
     const memberLimit = effectiveMemberLimit(plan, org.memberUnits);
-    const pausedMonitors = access.isActive ? await stillPausedMonitors(organizationId) : null;
+    const pausedMonitors = access.isActive ? await stillPausedMonitors(organizationId).catch((error) => {
+      console.error("Could not list the monitors that are still paused:", error);
+      return null;
+    }) : null;
     // Something the plan does not include is not "100% used".
     const toPercent = (used: number, included: number) =>
       included > 0 ? Math.floor((used / included) * 100) : used > 0 && plan.id !== "blocked" && plan.plan !== "free" ? 100 : 0;
