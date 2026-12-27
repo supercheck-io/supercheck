@@ -164,6 +164,54 @@ export async function claimQuestions(tx: Tx, seed: Delivery): Promise<Batch | un
   return { pages: pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) };
 }
 
+/** The first message of the group that message `d` is in. */
+const firstOf = (d: SQL) => sql`coalesce((SELECT t.joined_id FROM on_call_deliveries t WHERE t.id = ${d}.joined_id), ${d}.joined_id, ${d}.id)`;
+/** A message to the admins that sounded in the last two minutes and still needs an answer: another one may be quiet for it. */
+const adminSounded = sql`(d.status = 'sent' AND d.sent_at > now() - ${WINDOW} AND d.severity IS NOT NULL AND ${runStillNeeded(sql`d.run_id`)}
+  AND (d.joined_id IS NULL OR d.severity < (SELECT t.severity FROM on_call_deliveries t WHERE t.id = d.joined_id)))`;
+const adminMessagesOf = (page: Person) => sql`d.organization_id = ${page.organizationId}::uuid AND d.project_id = ${page.projectId}::uuid AND d.user_id = ${page.userId}::uuid AND d.method = ${page.method} AND d.kind = 'fallback'`;
+
+/** Claims everything nobody acknowledged that is due for this admin, as one message. Soon after an alarm, one that is no more severe joins its notification without a sound. An email never waits: nothing pages after it. */
+export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch | undefined> {
+  await lockPerson(tx, seed);
+  const rows = await tx.select({ id: deliveries.id, runId: onCallRuns.id, severity: sreIncidents.severity }).from(deliveries).innerJoin(onCallRuns, eq(onCallRuns.id, deliveries.runId)).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
+    .where(and(
+      eq(deliveries.organizationId, seed.organizationId), eq(deliveries.projectId, seed.projectId), eq(deliveries.userId, seed.userId!), eq(deliveries.method, seed.method),
+      eq(deliveries.kind, "fallback"), eq(deliveries.status, "pending"), sql`${deliveries.retryAt} <= now()`, runStillNeeded(sql`${deliveries.runId}`),
+    ))
+    .orderBy(sreIncidents.severity, sreIncidents.incidentNumber, deliveries.id).for("update", { of: deliveries, skipLocked: true });
+  const order = rows.map((row) => row.id);
+  if (!order.includes(seed.id)) return;
+  const these = sql`${deliveries.id} = ANY(${uuids(order)})`;
+  let last: { id: string; first: string; root: string; severity: Severity; alarm: string | null } | undefined;
+  if (seed.method === "push") {
+    // Another app is sending the first one now: that may be the alarm. A later attempt is not waited for.
+    const [flying] = await tx.execute(sql`SELECT 1 FROM on_call_deliveries d WHERE ${adminMessagesOf(seed)} AND d.status = 'pending' AND d.attempts = 1 AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS})`);
+    if (flying) return;
+    [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, f.id AS first, f.run_id AS root, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
+      FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN on_call_deliveries f ON f.id = ${firstOf(sql`d`)}
+      WHERE ${adminMessagesOf(seed)} AND ${adminSounded} AND d.run_id <> ALL(${uuids(rows.map((row) => row.runId))}) ORDER BY d.sent_at DESC, d.severity LIMIT 1`);
+  }
+  const joined = last !== undefined && rows[0]!.severity >= last.severity;
+  if (joined && last!.alarm) {
+    await tx.update(deliveries).set({ retryAt: sql`${last!.alarm}::timestamptz` }).where(these);
+    return;
+  }
+  const pages = await tx.update(deliveries).set({
+    attempts: sql`${deliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})`, joinedId: joined ? last!.id : null,
+    severity: sql`(SELECT i.severity FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = ${deliveries.runId})`,
+  }).where(these).returning();
+  return { pages: pages.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), root: last?.root, first: last?.first, joined };
+}
+
+/** What a message to an admin shows: the claimed ones and those its notification already shows, as long as nobody acknowledged them. Most severe first. */
+export const openAdminMessages = (page: Person, first: string | undefined, claimed: Delivery[]): Promise<OpenPage[]> => db.execute<OpenPage>(sql`
+  SELECT d.id, d.run_id AS "runId", i.id AS "incidentId", i.incident_number AS number, i.title, i.severity, p.name AS "projectName", false AS rings, false AS alarm, CASE WHEN ${adminSounded} THEN greatest(d.severity, i.severity) END AS "soundedAs"
+  FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id JOIN projects p ON p.id = d.project_id
+  WHERE ${adminMessagesOf(page)} AND ${runStillNeeded(sql`d.run_id`)} AND (d.id IN (SELECT ${deliveries.id} FROM ${deliveries} WHERE ${or(...claimed.map((row) => ownClaim(row))) ?? sql`false`})
+    OR (d.status = 'sent' AND ${firstOf(sql`d`)} = ${first ?? null}::uuid))
+  ORDER BY i.severity, i.incident_number`);
+
 /** Emails that joined another one go out now when its step, or their own, ended early: acknowledged, or escalated by hand. */
 export const releaseEmails = () => db.execute(sql`UPDATE on_call_deliveries SET retry_at = now() WHERE id IN ${free(sql`SELECT e.id FROM on_call_deliveries e
   WHERE e.kind = 'page' AND e.method = 'email' AND e.status = 'pending' AND e.attempts = 0 AND e.joined_id IS NOT NULL AND e.retry_at > now()
@@ -209,8 +257,8 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
   const done = await tx.update(deliveries).set({ ringAt: null }).where(sql`${deliveries.id} IN ${free(
     sql`WITH ${grouped(seed, seed.method, sql`d.ring_at IS NOT NULL`)} SELECT d.id FROM on_call_deliveries d WHERE d.organization_id = ${seed.organizationId}::uuid AND d.project_id = ${seed.projectId}::uuid AND d.user_id IS NOT DISTINCT FROM ${seed.userId}::uuid
       AND d.ring_at IS NOT NULL AND NOT ${messageNeeded(sql`d.kind`, sql`d.run_id`)}
-      -- One question can be about several incidents. It stays until all have an answer.
-      AND NOT (d.kind = 'test' AND EXISTS (SELECT 1 FROM on_call_deliveries q WHERE q.user_id = d.user_id AND q.kind = 'test' AND q.created_at > now() - interval '2 days' AND coalesce(q.joined_id, q.id) = coalesce(d.joined_id, d.id) AND ${questionOpen(sql`q.run_id`)}))
+      -- One question, or one message to an admin, can be about several incidents. It stays until all have an answer.
+      AND NOT (d.kind IN ('test', 'fallback') AND EXISTS (SELECT 1 FROM on_call_deliveries q WHERE q.user_id = d.user_id AND q.method = d.method AND q.kind = d.kind AND q.status = 'sent' AND q.created_at > now() - interval '2 days' AND ${firstOf(sql`q`)} = ${firstOf(sql`d`)} AND ${messageNeeded(sql`q.kind`, sql`q.run_id`)}))
       AND NOT EXISTS (SELECT 1 FROM mine m JOIN mine g ON g.root = m.root WHERE m.id = d.id AND g.ring_at < 'infinity' AND ${alarmEnds(sql`g.ring_at`)} > now() AND ${runStillNeeded(sql`g.run_id`)})`,
     sql`x.ring_at IS NOT NULL`)}`).returning();
   if (!done.length) return [];

@@ -19,7 +19,7 @@ import type { Delivery } from "./engine";
 import { isUpdate } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
-import { groupOf, mayJoin, openPages, ownClaim, type Batch, type OpenPage } from "./page-group";
+import { groupOf, mayJoin, openAdminMessages, openPages, ownClaim, type Batch, type OpenPage } from "./page-group";
 import { canSeeSchedules, pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -80,7 +80,20 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
       batch.quiet = joins && !open.some((row) => row.alarm);
       return (await pagePhones(delivery, phones, open, { tag: groupOf(batch), quiet: batch.quiet })) ? "sent" : "failed";
     }
-    if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(await waitingEmail(delivery, open, batch.joined)));
+    if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(await waitingEmail(delivery, open, { more: batch.joined })));
+    runId = first.runId;
+  }
+  if (person && delivery.kind === "fallback") {
+    const push = delivery.method === "push";
+    const open = await notHeld(await openAdminMessages(delivery, push ? batch.first : undefined, batch.pages), batch.pages);
+    batch.pages = batch.pages.filter((page) => open.some((row) => row.id === page.id));
+    for (const page of batch.pages) page.severity = open.find((row) => row.id === page.id)!.severity;
+    const [first] = batch.pages;
+    if (!first) return "cancelled";
+    // What it joined was answered since the claim: it sounds.
+    batch.joined = mayJoin(batch, open);
+    if (push) return (await pagePhones(delivery, await phonesOf(delivery, person.id), open, { tag: groupOf(batch), quiet: batch.joined, ask: "Nobody has acknowledged this" })) ? "sent" : "failed";
+    if (batch.pages.length > 1) return email(person.email, await renderOnCallNoticeEmail(await waitingEmail(delivery, open, { message: "Nobody acknowledged these incidents in time. Open each one to acknowledge it, so the team knows someone is on it." })));
     runId = first.runId;
   }
   if (!runId) {
@@ -112,7 +125,7 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   // Meanwhile it had to ring: this would cut the alarm off.
   if (update && incident.position > 0) return "cancelled";
   if (person && delivery.method === "push") {
-    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, runId, incidentId: incident.id }], { tag: update ? delivery.id : runId, quiet: update, ask: update ? "Failing again" : "Nobody has acknowledged this" })) ? "sent" : "failed";
+    return (await pagePhones(delivery, await phonesOf(delivery, person.id), [{ ...incident, id: delivery.id, runId, incidentId: incident.id }], { tag: delivery.id, quiet: true, ask: "Failing again" })) ? "sent" : "failed";
   }
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
@@ -220,14 +233,14 @@ async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, 
 }
 
 /** Several incidents in one email: those that came while the first was new, or that opened together. */
-async function waitingEmail(scope: Pick<Delivery, "organizationId" | "projectId">, open: OpenPage[], more?: boolean) {
+async function waitingEmail(scope: Pick<Delivery, "organizationId" | "projectId">, open: OpenPage[], { more, message = "Open each one to acknowledge it. Until then Supercheck keeps paging." }: { more?: boolean; message?: string }) {
   const rows = [...new Map(open.map((row) => [row.incidentId, row])).values()];
   const listed = rows.slice(0, MAX_LISTED);
   const unstable = await pageNotes(listed.map((row) => row.incidentId));
   const runbooks = await listRunbooks(scope, listed.map((row) => row.incidentId));
   const title = `${rows.length} ${more ? "more incidents need" : "incidents need"} someone now`;
   return {
-    title, message: "Open each one to acknowledge it. Until then Supercheck keeps paging.", url: `${emailAppUrl()}/incidents`,
+    title, message, url: `${emailAppUrl()}/incidents`,
     incidents: listed.map((row) => ({ url: buildIncidentUrl(row.incidentId), runbooks: runbooks.get(row.incidentId), text: `#${row.number} [${row.severity.toUpperCase()}] ${safeText(row.title, 300) ?? ""}${unstable.has(row.incidentId) ? `. ${unstable.get(row.incidentId)}` : ""}` })),
     more: Math.max(rows.length - MAX_LISTED, 0),
   };

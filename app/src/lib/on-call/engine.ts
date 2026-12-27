@@ -17,7 +17,7 @@ import { db } from "@/utils/db";
 import { makeCalls } from "./calls";
 import { isUpdate, lastRun, quietUntil, type LastRun } from "./flapping";
 import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
-import { afterSend, claimGroupRing, claimHandledPages, claimPages, claimQuestions, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
+import { afterSend, claimAdminMessages, claimGroupRing, claimHandledPages, claimPages, claimQuestions, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
@@ -336,9 +336,10 @@ async function claimDelivery(lane: Lane): Promise<Batch | undefined> {
     async (tx, seed) => {
       if (seed.kind === "page" && seed.userId && !isUpdate(seed)) return claimPages(tx, seed);
       if (isQuestion(seed)) return claimQuestions(tx, seed);
-      // Channels, admins, quiet updates, shift notices and tests always get their own message: this one, or the next that no other sender is taking.
+      if (seed.kind === "fallback" && seed.userId) return claimAdminMessages(tx, seed);
+      // Channels, quiet updates, shift notices and tests always get their own message: this one, or the next that no other sender is taking.
       const due = tx.$with("due").as(tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
-        .where(and(isDue, sql`(${onCallDeliveries.kind} <> 'page' OR ${onCallDeliveries.userId} IS NULL OR ${onCallDeliveries.position} IS NULL)`, sql`NOT (${onCallDeliveries.kind} = 'test' AND ${onCallDeliveries.runId} IS NOT NULL)`)).orderBy(turn, onCallDeliveries.retryAt).limit(1).for("update", { skipLocked: true }));
+        .where(and(isDue, sql`(${onCallDeliveries.kind} NOT IN ('page', 'fallback') OR ${onCallDeliveries.userId} IS NULL OR (${onCallDeliveries.kind} = 'page' AND ${onCallDeliveries.position} IS NULL))`, sql`NOT (${onCallDeliveries.kind} = 'test' AND ${onCallDeliveries.runId} IS NOT NULL)`)).orderBy(turn, onCallDeliveries.retryAt).limit(1).for("update", { skipLocked: true }));
       const pages = await tx.with(due).update(onCallDeliveries)
         .set({ attempts: sql`${onCallDeliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
         .where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`).returning();

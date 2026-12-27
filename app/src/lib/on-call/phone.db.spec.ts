@@ -962,6 +962,109 @@ describe("one outage pages a person once", () => {
   });
 });
 
+describe("telling the project admins", () => {
+  const mailed = () => mockMail.mock.calls.map(([message]) => message as { subject: string; html: string; to: string }).filter((message) => message.to === "priya@example.test");
+  const acknowledge = (id: string) => client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.you} WHERE id = ${id}`;
+  const pass = (seconds: number) => client`UPDATE on_call_deliveries SET sent_at = sent_at - make_interval(secs => ${seconds}), retry_at = retry_at - make_interval(secs => ${seconds})`;
+  const clear = () => { mockMail.mockClear(); mockPush.mockClear(); };
+  /** An incident nobody answered: its last wait ends on the next tick. */
+  async function unanswered(title: string, severity = "sev2") {
+    const id = await incident({ title, severity });
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE incident_id = ${id}`;
+    clear();
+    return id;
+  }
+
+  it("sends each one alarm and one email about ten incidents, also with two apps", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    for (let i = 0; i < 10; i += 1) await incident({ title: `Check ${i}` });
+    await onCallTick();
+    clear();
+    await waitOver();
+    await Promise.all([onCallTick(), onCallTick()]);
+    expect(rings().map((message) => [message.title, message.body.startsWith("Nobody has acknowledged")])).toEqual([["Check 0, and 9 more", true]]);
+    expect(mailed().map((message) => message.subject)).toEqual([expect.stringContaining("10 incidents need someone now")]);
+    for (let i = 0; i < 10; i += 1) expect(mailed()[0]!.html).toContain(`Check ${i}`);
+    expect(mailed()[0]!.html).not.toContain("keeps paging");
+    expect(await client`SELECT DISTINCT status, count(*)::int AS n FROM on_call_deliveries WHERE kind = 'fallback' GROUP BY status`).toEqual([{ status: "sent", n: 20 }]);
+    clear();
+    await pass(60);
+    await onCallTick();
+    expect([pushed(), mailed()]).toEqual([[], []]);
+  });
+
+  it("adds one that follows soon without another alarm, and sounds again for a more severe one", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    await unanswered("Search");
+    await onCallTick();
+    const [first] = rings();
+    expect(first!.title).toBe("Search");
+    await unanswered("Login");
+    await onCallTick();
+    // The alarm still sounds: a quiet message on the same notification would cut it off.
+    expect(pushed()).toEqual([]);
+    expect(mailed().map((message) => message.html.includes("Login"))).toEqual([true]);
+    clear();
+    await pass(31);
+    await onCallTick();
+    expect(rings()).toEqual([]);
+    expect(quiet().map((message) => [message.title, message.tag])).toEqual([["Search, and 1 more", first!.tag]]);
+    await unanswered("Checkout", "sev1");
+    await onCallTick();
+    expect(rings().map((message) => [message.title, message.tag])).toEqual([["Checkout, and 2 more", first!.tag]]);
+    await pass(121);
+    await unanswered("Reports");
+    await onCallTick();
+    expect(rings()).toHaveLength(1);
+  });
+
+  it("sounds when the one before was answered, and leaves out what was answered", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    const first = await unanswered("Search");
+    await onCallTick();
+    await acknowledge(first);
+    await unanswered("Login");
+    await onCallTick();
+    expect(rings().map((message) => message.title)).toEqual(["Login"]);
+  });
+
+  it("keeps the notification until every incident of it has an answer", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    const ids = [await incident({ title: "Search" }), await incident({ title: "Login" })];
+    await onCallTick();
+    await waitOver();
+    await onCallTick();
+    const [alarm] = rings();
+    expect(alarm!.title).toBe("Search, and 1 more");
+    clear();
+    await acknowledge(ids[0]!);
+    await onCallTick();
+    expect(pushed().filter((message) => message.tag === alarm!.tag)).toEqual([]);
+    await acknowledge(ids[1]!);
+    await onCallTick();
+    expect(quiet().filter((message) => message.tag === alarm!.tag)).toHaveLength(1);
+  });
+
+  it("tries all of them again when the mail server is away", async () => {
+    await policy([user(people.you)]);
+    for (const title of ["Search", "Login"]) await incident({ title });
+    await onCallTick();
+    await waitOver();
+    mockMail.mockReset().mockRejectedValue(new Error("away"));
+    await onCallTick();
+    mockMail.mockReset().mockResolvedValue({ success: true });
+    await pass(16);
+    await onCallTick();
+    expect(mailed()).toHaveLength(1);
+    for (const title of ["Search", "Login"]) expect(mailed()[0]!.html).toContain(title);
+  });
+});
+
 describe("phone paging", () => {
   it.each([
     ["has a phone", async () => { await addPhone(people.you); }, ["page:0:you:email:sent", "page:0:you:push:sent"]],
