@@ -37,8 +37,7 @@ export default function IncidentScreen() {
   const check = useCheckAndWait(monitor?.id ?? "", monitor?.lastCheckAt);
 
   const incident = data?.incident;
-  // An outage that paged nobody has no run to name: then when it opened names it.
-  const acknowledge = useAcknowledge(id, incident && !incident.runId ? incident.reopenedAt ?? incident.createdAt : undefined);
+  const acknowledge = useAcknowledge(id, incident?.openingAt);
   const open = incident !== undefined && incident.displayStatus !== "resolved";
   const status = incident && (INCIDENT_STATUS[incident.displayStatus] ?? { label: "Open", tone: "neutral" as const });
   const mine = incident?.assigneeUserId != null && incident.assigneeUserId === me.data?.user.id;

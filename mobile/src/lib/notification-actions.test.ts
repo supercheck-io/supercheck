@@ -2,6 +2,7 @@ import * as Notifications from "expo-notifications";
 
 import { api, ApiError, ConnectionError } from "@/lib/api";
 import { acknowledgeFromNotification, pushTarget } from "@/lib/notification-actions";
+import { queryClient } from "@/lib/query-client";
 import { endSession, startSession } from "@/lib/session";
 
 jest.mock("expo-notifications", () => ({
@@ -37,6 +38,18 @@ it("answers only for the outage the notification was about", async () => {
   await tap("run", { ...incident, runId });
   expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge?runId=${runId}`, { method: "POST", projectId: incident.projectId });
   await tap("bad run", { ...incident, runId: "../x" });
+  expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge`, { method: "POST", projectId: incident.projectId });
+});
+
+it("names the opening of an alert that has no page run, and says so when it opened again", async () => {
+  const opening = "2026-01-02T10:00:00.654Z";
+  const refresh = jest.spyOn(queryClient, "invalidateQueries");
+  apiMock.mockRejectedValueOnce(new ApiError("This incident opened again. Refresh to see it", 409));
+  await tap("opening", { ...incident, opening });
+  expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge?opening=${encodeURIComponent(opening)}`, { method: "POST", projectId: incident.projectId });
+  expect(notify.mock.calls[0][0].content.body).toBe("This incident opened again. Refresh to see it. Open the incident and try again.");
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await tap("bad opening", { ...incident, opening: "2026&x=1" });
   expect(apiMock).toHaveBeenLastCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge`, { method: "POST", projectId: incident.projectId });
 });
 

@@ -38,7 +38,7 @@ export type IncidentRow = {
   assigneeName: string | null;
   createdAt: string;
   resolvedAt: string | null;
-  /** When this opening began. Sent by Home only. */
+  /** When this opening began. Missing from the list and from an older server. */
   openingAt?: string;
 };
 export type StatusPage = { id: string; name: string; incident: { id: string; name: string; status: PageStatus } | null };
@@ -92,7 +92,6 @@ export type IncidentDetail = {
     suggestedFix: string | null;
     /** The outage shown. Missing from an older server, null before anyone is paged. */
     runId?: string | null;
-    reopenedAt?: string | null;
   };
   /** The newest AI investigation. Null before the first one; missing from an older server. */
   investigation?: { id: string; status: "running" | "completed" | "failed" | "aborted" | "timed_out"; partial: boolean; errorCode: string | null } | null;

@@ -235,6 +235,7 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date(), 
   if (!(push.event in EVENT_BODY)) return [];
   const readIncident = () => db
     .select({
+      createdAt: sreIncidents.createdAt,
       reopenedAt: sreIncidents.reopenedAt,
       stoppedAt: sreIncidents.renotifyStoppedAt,
       assignee: sreIncidents.assigneeUserId,
@@ -307,6 +308,7 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date(), 
     severity: incident.severity,
     // Not for something meant for this one person, such as an incident assigned to them.
     calm: onCall.active && !only,
+    opening: (incident.reopenedAt ?? incident.createdAt).toISOString(),
   };
   await deliverAlert(alert, dedupeKey, recipients.filter((row) => onCall.people.has(row.userId)), false, now);
   return deliverAlert(

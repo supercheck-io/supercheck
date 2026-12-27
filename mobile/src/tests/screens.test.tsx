@@ -453,11 +453,25 @@ describe("Home", () => {
 
 describe("Incident", () => {
   it("acknowledges first", async () => {
-    serve(ALL, { "/api/mobile/incidents/i1": incident() });
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ openingAt: now }) });
     await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: `/api/sre/incidents/i1/acknowledge?opening=${encodeURIComponent(now)}`, body: undefined }]));
     expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+  });
+
+  it("says so and shows the new outage when it opened again before the tap", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ openingAt: now }) });
+    await show(<IncidentScreen />);
+    const button = await screen.findByRole("button", { name: "Acknowledge" });
+    answers["/api/mobile/incidents/i1"] = incident({ title: "Checkout fails again", openingAt: new Date(Date.now() + 60_000).toISOString() });
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This incident opened again. Refresh to see it" }) }));
+    await fireEvent.press(button);
+    expect(await screen.findByText("This incident opened again. Refresh to see it")).toBeTruthy();
+    expect(await screen.findByText("Checkout fails again")).toBeTruthy();
+    expect(screen.queryByText("Acknowledged. Reminders stop.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toBeTruthy();
   });
 
   it("offers a check while it fails, and to resolve once it passes", async () => {
@@ -1040,8 +1054,8 @@ describe("On-call on the phone", () => {
     expect(sent).toHaveLength(51);
   });
 
-  it.each([["r1", "?runId=r1"], [undefined, `?opening=${encodeURIComponent(now)}`]])("acknowledges the outage the incident shows (%s), whatever paging says", async (runId, sentRun) => {
-    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
+  it.each([["r1", now, `?opening=${encodeURIComponent(now)}`], ["r1", undefined, "?runId=r1"], [undefined, undefined, ""]])("acknowledges the outage the incident shows (%s, %s), whatever paging says", async (runId, openingAt, sentRun) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId, openingAt }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
     await show(<IncidentScreen />);
     await screen.findByText(/Alerting you/);
     await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));

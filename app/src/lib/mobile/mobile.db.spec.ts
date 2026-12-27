@@ -18,6 +18,8 @@ jest.mock("@/utils/db", () => ({
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/session", () => ({}));
 jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: async () => undefined }));
+jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: async () => undefined }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 const mockSession = jest.fn();
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
@@ -33,6 +35,7 @@ import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
 import { onCallAt } from "@/lib/on-call/rotation";
+import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
 import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
@@ -287,6 +290,23 @@ async function addOnCallRun(incident: typeof schema.sreIncidents.$inferSelect, p
 
 describe("incident alerts", () => {
   const push = (incidentId: string, event: string, extra = {}) => ({ eventId: randomUUID(), incidentId, organizationId: org.id, projectId: org.projectId, event, ...extra });
+
+  it("lets the incident screen and the notification answer only the opening they show", async () => {
+    await addPhone(owner);
+    const incident = await addIncident();
+    const actor = { organizationId: org.id, projectId: org.projectId, userId: owner };
+    const shown = async () => (await getMobileIncident(contextFor(org), incident.id))!.incident.openingAt.toISOString();
+    await deliverIncidentPush(push(incident.id, "created"));
+    const first = sentTo()[0]!.data.opening;
+    expect(first).toBe(await shown());
+
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${incident.id}`;
+    expect(await acknowledgeIncident(actor, incident.id, undefined, first)).toMatchObject({ ok: false, code: "conflict" });
+    await deliverIncidentPush(push(incident.id, "reopened"));
+    const second = sentTo()[1]!.data.opening;
+    expect(second).toBe(await shown());
+    expect(await acknowledgeIncident(actor, incident.id, undefined, second)).toMatchObject({ ok: true, changed: true });
+  });
 
   it("reaches members of the project only, once, however often it is retried", async () => {
     const phone = await addPhone(owner);

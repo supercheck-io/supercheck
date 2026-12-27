@@ -7,16 +7,17 @@ import { getSession } from "@/lib/session";
 
 export const ACKNOWLEDGE = "acknowledge";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
-export type PushTarget = { kind: "incident" | "job" | "monitor"; targetId: string; projectId: string; /** The outage a page or a question was about. Missing from an older server. */ runId?: string };
+export type PushTarget = { kind: "incident" | "job" | "monitor"; targetId: string; projectId: string; /** The outage it was about: the page run, or when it opened. Both missing from an older server. */ runId?: string; opening?: string };
 
 /** Where a notification leads, or null for one that leads nowhere, such as the test alert. */
 export function pushTarget(data: Record<string, unknown> | null | undefined): PushTarget | null {
-  const { kind, targetId, projectId, runId } = data ?? {};
+  const { kind, targetId, projectId, runId, opening } = data ?? {};
   if (kind !== "incident" && kind !== "job" && kind !== "monitor") return null;
   // These go into a request path.
   if (typeof targetId !== "string" || typeof projectId !== "string" || !UUID.test(targetId) || !UUID.test(projectId)) return null;
-  return { kind, targetId, projectId, ...(typeof runId === "string" && UUID.test(runId) ? { runId } : {}) };
+  return { kind, targetId, projectId, ...(typeof runId === "string" && UUID.test(runId) ? { runId } : {}), ...(typeof opening === "string" && TIME.test(opening) ? { opening } : {}) };
 }
 
 /** One alert as shown once. A second one about the same incident replaces the first and has the same identifier on Android, so the time tells them apart. */
@@ -38,16 +39,19 @@ export async function acknowledgeFromNotification(response: ActionResponse): Pro
   handled.add(key);
   try {
     if (!getSession()) throw new ApiError("Sign in to Supercheck again.", 401);
-    await api(`/api/sre/incidents/${target.targetId}/acknowledge${target.runId ? `?runId=${target.runId}` : ""}`, { method: "POST", projectId: target.projectId });
+    const outage = target.runId ? `?runId=${target.runId}` : target.opening ? `?opening=${encodeURIComponent(target.opening)}` : "";
+    await api(`/api/sre/incidents/${target.targetId}/acknowledge${outage}`, { method: "POST", projectId: target.projectId });
     await Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
     await queryClient.invalidateQueries();
   } catch (error) {
     handled.delete(key);
+    // Refused: the incident is not what this phone still shows.
+    if (error instanceof ApiError) void queryClient.invalidateQueries();
     const asked = content.categoryIdentifier === "still_working";
     await Notifications.scheduleNotificationAsync({
       content: {
         title: asked ? "Your answer was not saved" : "Not acknowledged",
-        body: `${error instanceof ApiError ? error.message : "This phone has no connection."} Open the incident and try again.`,
+        body: `${error instanceof ApiError ? error.message.replace(/\.?$/, ".") : "This phone has no connection."} Open the incident and try again.`,
         data: content.data ?? {},
         sound: "default",
         categoryIdentifier: asked ? "still_working" : "incident",
