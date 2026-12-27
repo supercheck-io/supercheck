@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/invite/[token]/route";
@@ -278,6 +278,17 @@ describe("reminder", () => {
     expect(await remind()).toMatchObject({ skipped: 2 });
   });
 
+  it("stops at a mail server failure also when that cannot be recorded", async () => {
+    const at = await team();
+    await invite(at);
+    await invite(at);
+    mockSend.mockResolvedValue({ success: false, notDelivered: true, serverFailed: true });
+    const update = jest.spyOn(mockDatabase, "update").mockImplementationOnce(() => { throw new Error("database away"); });
+    await remind();
+    update.mockRestore();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it("never logs the invitation link or an address", async () => {
     const { id, email } = await invite(await team());
     mockSend.mockResolvedValue({ success: false, notDelivered: true, serverFailed: true, error: `/invite/${id}` });
@@ -308,6 +319,18 @@ describe("joined note", () => {
     return { id, invitationId };
   }
   const tell = (now = NOW) => sendJoinedNotes({ now });
+
+  it("ignores a join recorded for another organization", async () => {
+    const { invitationId } = await join(await team(), 1, "Ada");
+    const record = (organizationId: string) => mockDatabase.update(schema.auditLogs).set({ organizationId })
+      .where(sql`${schema.auditLogs.details}->>'invitationId' = ${invitationId}`);
+    const [own] = await mockDatabase.select({ id: schema.auditLogs.organizationId }).from(schema.auditLogs).where(sql`${schema.auditLogs.details}->>'invitationId' = ${invitationId}`);
+    await record((await team()).orgId);
+    await tell();
+    expect(mockSend).not.toHaveBeenCalled();
+    await record(own!.id!);
+    expect(await tell()).toMatchObject({ sent: 1 });
+  });
 
   it("tells the inviter once, in one email for people who joined close together", async () => {
     const at = await team();

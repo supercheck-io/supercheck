@@ -52,6 +52,8 @@ const notSentYet = (database: Reader, kind: SQL<string>) => notExists(
 async function sendEach<T>(label: string, due: T[], claim: (tx: Transaction, item: T) => Promise<Claimed | null>, now?: Date) {
   const counts: InvitationEmailCounts = { sent: 0, skipped: 0, failed: 0, unknown: 0 };
   for (const item of due) {
+    // Outside the try, so the run also stops when recording the failure fails.
+    let serverFailed = false;
     try {
       const claimed = await db.transaction((tx) => claim(tx, item));
       if (!claimed) continue;
@@ -60,14 +62,15 @@ async function sendEach<T>(label: string, due: T[], claim: (tx: Transaction, ite
       const result: SendResult = content
         ? await EmailService.getInstance().sendEmail({ to: claimed.to, ...content }).catch(() => ({ success: false }))
         : { success: false, notDelivered: true };
+      serverFailed = result.serverFailed === true;
       counts[await recordLifecycleOutcome(db, claimed.ids, result, now ?? new Date())] += 1;
-      if (result.serverFailed) {
-        console.error("[INVITATION_EMAILS] The mail server failed; stopped until the next run");
-        break;
-      }
       if (counts.sent + counts.skipped + counts.failed + counts.unknown >= BATCH_SIZE) break;
     } catch (error) {
       console.error(`[INVITATION_EMAILS] One ${label} failed:`, error instanceof Error ? error.name : "unknown error");
+    }
+    if (serverFailed) {
+      console.error("[INVITATION_EMAILS] The mail server failed; stopped until the next run");
+      break;
     }
   }
   if (due.length > 0) console.log(`[INVITATION_EMAILS] ${label} ${JSON.stringify(counts)}`);
