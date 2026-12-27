@@ -34,7 +34,7 @@ async function buildResponse(userId: string, ctx: ProjectPermissionContext, know
     knownState ?? getSetupState(ctx.organizationId, projectId, userId),
     isProjectEmpty(ctx.organizationId, projectId),
     monitorsRemaining(ctx.organizationId),
-    // Asks for the shortest interval: a trial or Free organization answers with its minimum, everyone else with null (1 minute).
+    // Asks for the shortest interval: a trial answers with its minimum, everyone else with null (1 minute).
     trialCheckIntervalViolation(ctx.organizationId, 1),
     db.select({ name: projects.name }).from(projects).where(eq(projects.id, projectId)).limit(1),
   ]);
@@ -51,7 +51,6 @@ async function buildResponse(userId: string, ctx: ProjectPermissionContext, know
     permissions,
     monitorsRemaining: remaining,
     minIntervalMinutes: trialViolation?.minimumMinutes ?? 1,
-    canCheckNow: trialViolation?.plan !== "free",
     projectEmpty,
   };
 }

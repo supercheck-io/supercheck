@@ -1096,7 +1096,6 @@ describe("Check now and the open incident", () => {
   it.each([
     ["a viewer", {}, false],
     ["a heartbeat", { type: "heartbeat" }, true],
-    ["a Free organization", { onFreePlan: true }, true],
   ])("leaves Check now out for %s", (_who, extra, canEdit) => {
     mockCanEdit = canEdit;
     show(extra);

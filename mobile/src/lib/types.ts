@@ -23,7 +23,7 @@ export type DeviceSettings = {
   projectLevels: Record<string, AlertLevel>;
   lastPushAt: string | null;
 };
-export type Permissions = { /** Missing from an older server. */ createIncidents?: boolean; updateIncidents: boolean; /** Missing from an older server. */ investigate?: boolean; updateMonitors: boolean; /** False on a plan without checks on request. Missing from an older server. */ checkMonitors?: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
+export type Permissions = { /** Missing from an older server. */ createIncidents?: boolean; updateIncidents: boolean; /** Missing from an older server. */ investigate?: boolean; updateMonitors: boolean; runJobs: boolean; cancelRuns: boolean; postStatus: boolean };
 export type Project = { id: string; name: string; organizationName: string; isDefault: boolean; can: Permissions };
 export type Me = { user: { id: string; name: string; email: string }; device: DeviceSettings; projects: Project[] };
 

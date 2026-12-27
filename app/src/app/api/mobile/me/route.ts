@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 
-import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { deviceForApp, requireMobileDevice } from "@/lib/mobile/device";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { getSelectableOrganizations, getSelectableProjects } from "@/lib/session";
@@ -10,7 +9,7 @@ import { isSreInvestigationAgentEnabled } from "@/sre/lib/feature-gates";
 type AppContext = Parameters<typeof checkPermissionWithContext>[2];
 
 /** The actions the app offers. The server checks each one again when it is used. */
-function allowedActions(context: AppContext, lapsed: boolean, onFreePlan: boolean) {
+function allowedActions(context: AppContext, lapsed: boolean) {
   return {
     createIncidents: !lapsed && checkPermissionWithContext("sre_incident", "create", context),
     updateIncidents: checkPermissionWithContext("sre_incident", "update", context),
@@ -19,8 +18,6 @@ function allowedActions(context: AppContext, lapsed: boolean, onFreePlan: boolea
       checkPermissionWithContext("sre_incident", "investigate", context) &&
       checkPermissionWithContext("sre_investigation", "investigate", context),
     updateMonitors: checkPermissionWithContext("monitor", "update", context),
-    // The Free plan runs no check on request.
-    checkMonitors: !onFreePlan && checkPermissionWithContext("monitor", "update", context),
     runJobs: checkPermissionWithContext("job", "trigger", context),
     cancelRuns: checkPermissionWithContext("run", "cancel", context),
     postStatus: checkPermissionWithContext("status_page", "update", context),
@@ -40,7 +37,6 @@ export async function GET() {
       // An unknown answer keeps the button: the report route checks again.
       if (await lapsedWriteBlock(id).catch(() => null)) lapsed.add(id);
     }));
-    const free = new Set((await Promise.all(organizations.map(async (org) => ((await isOnFreePlan(org.id)) ? org.id : null)))).filter(Boolean));
     return NextResponse.json(
       {
         user: current.user,
@@ -55,7 +51,7 @@ export async function GET() {
             organizationId: project.organizationId,
             orgPendingDeletion: pendingDeletion.has(project.organizationId),
             project: { id: project.id, userRole: project.role ?? "" },
-          }, lapsed.has(project.organizationId), free.has(project.organizationId)),
+          }, lapsed.has(project.organizationId)),
         })),
       },
       { headers: { "Cache-Control": "no-store" } },

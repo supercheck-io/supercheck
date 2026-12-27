@@ -1,6 +1,5 @@
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { getRawResultRetention } from "@/lib/monitor-result-retention";
-import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireProjectContext } from "@/lib/project-context";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
@@ -85,12 +84,11 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
     if (monitor.projectId !== project.id) return null;
     const permissionScope = { organizationId: monitor.organizationId, projectId: monitor.projectId };
     // Retention is read alongside the permission checks; it is only used after the view check passes.
-    const [canView, canUpdate, canViewIncidents, resultRetention, onFreePlan] = await Promise.all([
+    const [canView, canUpdate, canViewIncidents, resultRetention] = await Promise.all([
       hasPermissionForUser(userId, "monitor", "view", permissionScope),
       hasPermissionForUser(userId, "monitor", "update", permissionScope),
       hasPermissionForUser(userId, "sre_incident", "view", permissionScope),
       getRawResultRetention(monitor.organizationId),
-      isOnFreePlan(monitor.organizationId),
     ]);
     if (!canView) return null;
 
@@ -139,7 +137,6 @@ const getMonitorDetailsDirectly = cache(async (id: string): Promise<MonitorWithR
       projectName: monitor.projectName || undefined,
       heartbeat: heartbeatSummary({ ...monitor, frequencyMinutes }),
       resultRetention,
-      onFreePlan,
       openIncidents,
     };
 
