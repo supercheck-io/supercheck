@@ -1014,6 +1014,28 @@ describe("telling the project admins", () => {
     return id;
   }
 
+  it("looks once for each sender while one of many incidents still waits, not once for each answered one", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.you)]);
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i += 1) ids.push(await incident());
+    await onCallTick();
+    await waitOver();
+    await onCallTick();
+    await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ANY(${ids.slice(1)}::uuid[])`;
+    clear();
+    let looks = 0;
+    mockDatabase = drizzle(client, { logger: { logQuery: (query) => { if (query.includes("One question, or one message")) looks += 1; } } });
+    try { await onCallTick(); } finally { mockDatabase = drizzle(client); }
+    expect(looks).toBeGreaterThan(0);
+    // Ten senders, and one person whose phone shows it.
+    expect(looks).toBeLessThanOrEqual(10);
+    expect(quiet()).toEqual([]);
+    await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${ids[0]!}`;
+    await onCallTick();
+    expect(quiet()).toHaveLength(1);
+  });
+
   it("sends each one alarm and one email about ten incidents, also with two apps", async () => {
     await addPhone(people.priya);
     await policy([user(people.you)]);

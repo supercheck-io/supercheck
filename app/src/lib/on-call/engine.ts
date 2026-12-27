@@ -361,10 +361,18 @@ const claimRing = () => claimNext(
 );
 
 /** Claims a person whose phones still show a page nobody has to answer any more, over all steps they were paged in. */
-const claimHandled = () => claimNext(
-  async (tx, skip) => (await tx.select().from(onCallDeliveries).where(and(isNotNull(onCallDeliveries.ringAt), sql`NOT ${messageNeeded(onCallDeliveries.kind, sql`${onCallDeliveries.runId}`)}`, skip)).limit(1))[0],
-  async (tx, seed) => { const pages = await claimHandledPages(tx, seed); return pages.length ? pages : undefined; },
-);
+const claimHandled = () => {
+  // One look covers all a person's alerts. Looking again for each one that must stay would keep their pages waiting.
+  const looked: SQL[] = [];
+  return claimNext(
+    async (tx, skip) => (await tx.select().from(onCallDeliveries).where(and(isNotNull(onCallDeliveries.ringAt), sql`NOT ${messageNeeded(onCallDeliveries.kind, sql`${onCallDeliveries.runId}`)}`, skip, ...looked)).limit(1))[0],
+    async (tx, seed) => {
+      looked.push(sql`(${onCallDeliveries.projectId}, ${onCallDeliveries.userId}, ${onCallDeliveries.method}) IS DISTINCT FROM (${seed.projectId}::uuid, ${seed.userId}::uuid, ${seed.method})`);
+      const pages = await claimHandledPages(tx, seed);
+      return pages.length ? pages : undefined;
+    },
+  );
+};
 
 const logged = (work: Promise<void>, deliveryId?: string) => work.catch((error) => logger.error({ err: error, deliveryId }, "On-call phone alert failed"));
 
