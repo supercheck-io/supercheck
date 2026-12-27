@@ -31,6 +31,7 @@ describe("userText", () => {
     ["Studio 1234567", "Studio"],
     ["Call 555•123•4567", "Call"],
     ["Call 555\u200D123\u200D4567", "Call"],
+    ["Ada 555123\u0301\u200C\u03014567", "Ada"],
     ["Call 555\u200C123\uFE0F4567", "Call"],
     ["Call 555\uFE0F\u200D\uFE0F123\u{E0100}4567", "Call"],
     ["Call 555\u3164123\u034F4567", "Call"],

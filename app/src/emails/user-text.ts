@@ -21,7 +21,7 @@ export function userText(value: string | null | undefined, maxLength = 60): stri
     // Web and email addresses, with or without a scheme.
     .replace(/\S*:\/\/\S*|\b(?:https?|mailto|tel|sms):\S*|\bwww\.\S*|\S+@\S+\.\S+|\S+\.\S+\/\S*/giu, " ")
     // Phone numbers, but not "2024-2025".
-    .replace(/\+?\p{Nd}(?:[\s\p{P}\p{S}\p{M}\u200D]*\p{Nd}){6,}\p{M}*/gu, (digits) => (/^(?:19|20)\d\d ?[-–/] ?(?:19|20)\d\d$/.test(digits) ? digits : " "))
+    .replace(/\+?\p{Nd}(?:[\s\p{P}\p{S}\p{M}\u200C\u200D]*\p{Nd}){6,}\p{M}*/gu, (digits) => (/^(?:19|20)\d\d ?[-–/] ?(?:19|20)\d\d$/.test(digits) ? digits : " "))
     // Any other scheme ("skype:joe"); "Team: QA" stays.
     .replace(/:(?=\S)/g, " ")
     // "acme.io" becomes "acme io"; "Acme Inc." and "J. Smith" stay (same rule as nameSchema).
