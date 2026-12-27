@@ -1064,9 +1064,9 @@ describe("telling the project admins", () => {
     expect(first!.title).toBe("Search");
     await unanswered("Login");
     await onCallTick();
-    // The alarm still sounds: a quiet message on the same notification would cut it off.
+    // The alarm still sounds: a quiet message on the same notification would cut it off. The email waits for others.
     expect(pushed()).toEqual([]);
-    expect(mailed().map((message) => message.html.includes("Login"))).toEqual([true]);
+    expect(mailed()).toEqual([]);
     clear();
     await pass(31);
     await onCallTick();
@@ -1130,6 +1130,76 @@ describe("telling the project admins", () => {
     // The person's lock is held meanwhile, see the test about alerts nobody has to answer.
     const [plan] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${looked!.query}`, looked!.params as never[]);
     expect(plan!["QUERY PLAN"][0].Plan["Total Cost"]).toBeLessThan(limit / 10);
+  });
+
+  describe("ten incidents whose waits end one after the other", () => {
+    /** One every ten seconds. `severe`: the sixth is more severe. */
+    async function oneByOne(severe = false) {
+      await addPhone(people.priya);
+      await policy([user(people.you)]);
+      const ids: string[] = [];
+      for (let i = 0; i < 10; i += 1) ids.push(await incident({ title: `Check ${i}`, severity: severe && i === 5 ? "sev1" : "sev2" }));
+      await onCallTick();
+      clear();
+      const sent: string[][] = [];
+      for (const [i, id] of ids.entries()) {
+        if (i) await pass(10);
+        await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE incident_id = ${id}`;
+        await onCallTick();
+        sent.push(mailed().slice(sent.flat().length).map((message) => ids.map((_, n) => n).filter((n) => message.html.includes(`Check ${n}`)).join(",")));
+      }
+      return { ids, sent };
+    }
+
+    it("send each admin one alarm, one email at once and one with the rest", async () => {
+      const { sent } = await oneByOne();
+      expect(sent).toEqual([["0"], ...Array.from({ length: 9 }, () => [])]);
+      await pass(31);
+      await onCallTick();
+      expect(rings()).toHaveLength(1);
+      expect(mailed()).toHaveLength(2);
+      expect(mailed()[1]!.subject).toContain("9 incidents need someone now");
+      for (let i = 1; i < 10; i += 1) expect(mailed()[1]!.html).toContain(`Check ${i}`);
+      await pass(300);
+      await onCallTick();
+      expect([rings().length, mailed().length]).toEqual([1, 2]);
+    });
+
+    it("send a more severe one at once, with those that waited", async () => {
+      const { sent } = await oneByOne(true);
+      expect(sent).toEqual([["0"], [], [], [], [], ["1,2,3,4,5"], [], [], [], []]);
+      await pass(121);
+      await onCallTick();
+      expect(mailed()).toHaveLength(3);
+    });
+
+    it("send nothing about one that was acknowledged while its email waited", async () => {
+      const { ids } = await oneByOne();
+      for (const id of ids.slice(1)) await acknowledge(id);
+      await pass(121);
+      await onCallTick();
+      expect(mailed()).toHaveLength(1);
+    });
+  });
+
+  it("waits for an email another app is sending now, unless it is about something more severe", async () => {
+    await policy([user(people.you)]);
+    await unanswered("Search");
+    let go = () => {};
+    const sending = new Promise<void>((resolve) => { go = resolve; });
+    mockMail.mockImplementationOnce(async () => { await sending; return { success: true }; });
+    const first = onCallTick();
+    await until(() => mailed().length === 1);
+    for (const [title, severity] of [["Login", "sev2"], ["Checkout", "sev1"]] as const) {
+      const id = await incident({ title, severity });
+      await onCallTick();
+      await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE incident_id = ${id}`;
+      mockMail.mockClear();
+      await onCallTick();
+      expect(mailed().map((message) => message.html.includes(title))).toEqual(severity === "sev1" ? [true] : []);
+    }
+    go();
+    await first;
   });
 
   it("stays when an ordinary page to the same admin is handled", async () => {

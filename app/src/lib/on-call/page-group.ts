@@ -170,14 +170,16 @@ const firstOf = (d: SQL) => sql`coalesce((SELECT t.joined_id FROM on_call_delive
 const adminSounded = sql`(d.status = 'sent' AND d.sent_at > now() - ${WINDOW} AND d.severity IS NOT NULL AND ${runStillNeeded(sql`d.run_id`)}
   AND (d.joined_id IS NULL OR d.severity < (SELECT t.severity FROM on_call_deliveries t WHERE t.id = d.joined_id)))`;
 const adminMessagesOf = (page: Person) => sql`d.organization_id = ${page.organizationId}::uuid AND d.project_id = ${page.projectId}::uuid AND d.user_id = ${page.userId}::uuid AND d.method = ${page.method} AND d.kind = 'fallback'`;
+/** The first try of a message that an app is sending now. */
+const goingOut = sql`(d.status = 'pending' AND d.attempts = 1 AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS}))`;
 
-/** Claims everything nobody acknowledged that is due for this admin, as one message. Soon after an alarm, one that is no more severe joins its notification without a sound. An email never waits: nothing pages after it. */
+/** Claims everything nobody acknowledged that is due for this admin, as one message. Soon after an alarm, one that is no more severe joins its notification without a sound. Soon after an email, it waits for others, so many incidents do not send one each: until two minutes after that email, or until one more severe goes out at once and takes it along. */
 export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch | undefined> {
   await lockPerson(tx, seed);
   const rows = await tx.select({ id: deliveries.id, runId: onCallRuns.id, severity: sreIncidents.severity }).from(deliveries).innerJoin(onCallRuns, eq(onCallRuns.id, deliveries.runId)).innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .where(and(
       eq(deliveries.organizationId, seed.organizationId), eq(deliveries.projectId, seed.projectId), eq(deliveries.userId, seed.userId!), eq(deliveries.method, seed.method),
-      eq(deliveries.kind, "fallback"), eq(deliveries.status, "pending"), sql`${deliveries.retryAt} <= now()`, runStillNeeded(sql`${deliveries.runId}`),
+      eq(deliveries.kind, "fallback"), eq(deliveries.status, "pending"), seed.method === "email" ? sql`(${deliveries.retryAt} <= now() OR ${deliveries.attempts} = 0)` : sql`${deliveries.retryAt} <= now()`, runStillNeeded(sql`${deliveries.runId}`),
     ))
     .orderBy(sreIncidents.severity, sreIncidents.incidentNumber, deliveries.id).for("update", { of: deliveries, skipLocked: true });
   const order = rows.map((row) => row.id);
@@ -186,11 +188,19 @@ export async function claimAdminMessages(tx: Tx, seed: Delivery): Promise<Batch 
   let last: { id: string; first: string; severity: Severity; alarm: string | null } | undefined;
   if (seed.method === "push") {
     // Another app is sending the first one now: that may be the alarm. A later attempt is not waited for.
-    const [flying] = await tx.execute(sql`SELECT 1 FROM on_call_deliveries d WHERE ${adminMessagesOf(seed)} AND d.status = 'pending' AND d.attempts = 1 AND d.retry_at > now() + make_interval(secs => ${LEASE_SECONDS - WAIT_SECONDS})`);
-    if (flying) return;
+    if ((await tx.execute(sql`SELECT 1 FROM on_call_deliveries d WHERE ${adminMessagesOf(seed)} AND ${goingOut}`)).length) return;
     [last] = await tx.execute<NonNullable<typeof last>>(sql`SELECT d.id, ${firstOf(sql`d`)} AS first, greatest(d.severity, i.severity) AS severity, CASE WHEN d.sent_at + make_interval(secs => ${ALARM_SECONDS}) > now() THEN (d.sent_at + make_interval(secs => ${ALARM_SECONDS}))::text END AS alarm
       FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
       WHERE ${adminMessagesOf(seed)} AND d.ring_at IS NOT NULL AND ${adminSounded} AND d.run_id <> ALL(${uuids(rows.map((row) => row.runId))}) ORDER BY d.sent_at DESC, d.severity LIMIT 1`);
+  }
+  if (seed.method === "email") {
+    // `until` is null while another app is sending one now. Written in the last hour, for the index: one tried for longer sends at worst one email more.
+    const [told] = await tx.execute<{ until: string | null }>(sql`SELECT CASE WHEN bool_and(d.status = 'sent') THEN (max(d.sent_at) + ${WINDOW})::text END AS until
+      FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
+      WHERE ${adminMessagesOf(seed)} AND d.created_at > now() - interval '1 hour' AND ${runStillNeeded(sql`d.run_id`)} AND (${goingOut} OR (d.status = 'sent' AND d.sent_at > now() - ${WINDOW}))
+      HAVING min(greatest(d.severity, i.severity)) <= ${rows[0]!.severity}`);
+    if (told?.until) await tx.update(deliveries).set({ retryAt: sql`${told.until}::timestamptz` }).where(these);
+    if (told) return;
   }
   const joined = last !== undefined && rows[0]!.severity >= last.severity;
   if (joined && last!.alarm) {
