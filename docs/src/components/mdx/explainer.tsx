@@ -14,7 +14,7 @@ import {
 
 const TONE_CLASS: Record<Tone, string> = {
   alert: "z-10 border-explainer-ringing bg-explainer-ringing text-explainer-ringing-foreground",
-  quiet: "z-0 border-fd-border bg-fd-muted text-fd-muted-foreground",
+  quiet: "z-0 border-transparent text-fd-muted-foreground",
 };
 
 const BUTTON =
@@ -38,14 +38,14 @@ function Timeline({ view, activeMinute }: { view: ScenarioView; activeMinute: nu
         {view.rows.map((row) => (
           <div key={row.id} className="flex items-center gap-2">
             <div className="w-22 shrink-0 truncate text-xs font-medium sm:w-30">{row.label}</div>
-            <div className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-fd-border bg-fd-background">
+            <div className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-md border border-fd-border bg-fd-muted">
               {row.bars.map((bar) => {
                 const lit = activeMinute !== null && activeMinute >= bar.from && activeMinute < bar.to;
                 return (
                   <div
                     key={`${bar.row}-${bar.from}-${bar.to}-${bar.label}`}
-                    className={`absolute top-0.5 bottom-0.5 flex items-center justify-end overflow-hidden rounded border px-1 text-[10px] leading-none font-medium ${TONE_CLASS[bar.tone]} ${lit ? "outline outline-2 outline-offset-[-2px] outline-fd-foreground" : ""}`}
-                    style={{ left: `${bar.left}%`, width: `${bar.width}%`, minWidth: "1.5rem" }}
+                    className={`absolute top-0.5 bottom-0.5 flex items-center justify-start overflow-hidden rounded border px-1.5 text-[11px] leading-none font-medium ${TONE_CLASS[bar.tone]} ${lit ? "outline outline-2 outline-offset-[-2px] outline-fd-foreground" : ""}`}
+                    style={{ left: `${bar.left}%`, width: `${bar.width}%`, minWidth: bar.label ? "2.5rem" : undefined }}
                   >
                     <span className="truncate">{bar.label}</span>
                   </div>
