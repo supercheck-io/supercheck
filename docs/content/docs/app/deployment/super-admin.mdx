@@ -6,8 +6,6 @@ icon: ShieldCheck
 
 <Callout type="warn">Super Admin exists only on self-hosted installs. Supercheck Cloud users never see it.</Callout>
 
-Super Admin provides platform-level management for self-hosted deployments: users, organizations, locations and system health.
-
 ## Enable Super Admin
 
 Run the bootstrap script inside the app container with the admin's email. The user must have signed up first.
@@ -16,16 +14,14 @@ Run the bootstrap script inside the app container with the admin's email. The us
 sudo docker compose exec app node scripts/bootstrap-admin.js admin@yourdomain.com
 ```
 
-Without an argument the script reads `SUPER_ADMIN_EMAIL`. Pass the variable into the container; setting it only in your host shell or `.env` does not forward it through the shipped Compose files.
+Without an argument the script reads `SUPER_ADMIN_EMAIL`. Pass it into the container; the shipped Compose files do not forward it from your host shell or `.env`.
 
 ```bash
 sudo docker compose exec -e SUPER_ADMIN_EMAIL=admin@yourdomain.com \
   app node scripts/bootstrap-admin.js
 ```
 
-Promoting a user with this script signs them out and revokes their CLI tokens and connected apps; they sign in again and create new tokens as a super admin.
-
-To revoke the role:
+Promoting signs the user out and revokes their CLI tokens and connected apps; they sign in again as a super admin. Revoke the role with:
 
 ```bash
 sudo docker compose exec app node scripts/revoke-admin.js admin@yourdomain.com
@@ -35,51 +31,42 @@ Revoking resets the user's system role and invalidates their sessions; organizat
 
 ## Overview
 
-The overview counts users, organizations, projects, jobs, tests, monitors and runs across the installation.
+Counts users, organizations, projects, jobs, tests, monitors and runs across the installation.
 
 ![Super Admin Overview](/screenshots/super-admin-overview.webp)
 
 ## Organizations
 
-View every organization with its owner, member count and project count.
+Shows every organization with its owner, member count and project count.
 
 ![Organizations](/screenshots/super-admin-organizations.webp)
 
 ## Deletions
 
-The **Deletions** tab lists organizations pending deletion, then purges in progress.
+Lists organizations pending deletion, then purges in progress.
 
 - **Purge now** skips the grace window for one organization, such as for a legal erasure request. Enter a reason of at least 10 characters and type the organization ID. The purge is audited with your reason and cannot be undone. Organization owners cannot do this.
 - **Retry** gives a failed purge a fresh set of attempts.
 
 ## Users
 
-View users with their organization memberships and account status. The list shows up to 20,000 users, newest first.
+Shows users with their organization memberships and account status, up to 20,000 users, newest first.
 
 ![Users](/screenshots/super-admin-users.webp)
 
 ## Queues
 
-Monitor queues for test execution, monitoring and background jobs. Queue controls affect live work, so use them carefully.
+Shows queues for test execution, monitoring and background jobs. Queue controls affect live work.
 
 ![BullMQ Queues](/screenshots/super-admin-bullmq-queues.webp)
 
 ## Locations
 
-Locations are worker execution entries for self-hosted monitoring and performance testing. Connect a worker, then enable its entry for projects.
-
-<Steps>
-<Step>
-Open **Super Admin → Locations** and select **Add Location**.
-</Step>
-<Step>
-Fill in the fields below and select **Create Location**.
-</Step>
-</Steps>
+Locations are worker execution entries for self-hosted monitoring and performance testing. Connect a worker, then enable its entry for projects. Open **Super Admin → Locations**, select **Add Location**, fill in the fields and select **Create Location**.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| **Code** | Yes | Must match the worker's `WORKER_LOCATION` (such as `worker-pool`). Lowercase, 2–50 characters, letters, digits and hyphens only, no consecutive hyphens. Reserved codes (`global`, `all`, `default`, `none`, `any`, `local`, `job-scheduler`, `scheduler`) are blocked |
+| **Code** | Yes | Must match the worker's `WORKER_LOCATION` (such as `worker-pool`). Lowercase, 2-50 characters, letters, digits and hyphens only, no consecutive hyphens. Reserved codes (`global`, `all`, `default`, `none`, `any`, `local`, `job-scheduler`, `scheduler`) are blocked |
 | **Name** | Yes | Display name, such as "Worker Pool" |
 | **Region** | No | Descriptive label for administrators |
 | **Default location** | No | Runs monitors and k6 tests and jobs that have no location selected |
@@ -95,7 +82,7 @@ An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monit
 - **Synthetic monitors** need **Browser execution**. Locations without it stay visible but disabled in the monitor form.
 - **k6 tests** need **Performance tests**. `global` runs on any eligible k6 worker.
 - **Playwright tests and CI jobs** have no location of their own. They need at least one location with **Browser execution** that the project may use.
-- Turning a capability off stops new executions shortly afterwards; running executions finish. Turning **Performance tests** off also stops that location's k6 workers, so k6 runs already queued there wait until it is back on: let them finish first. For k6, the worker must already include `k6` in `WORKER_QUEUES`, otherwise add that queue role and restart the worker first.
+- Turning a capability off stops new executions shortly afterwards; running executions finish. Turning **Performance tests** off also stops that location's k6 workers, so queued k6 runs wait until it is back on: let them finish first. For k6, the worker must include `k6` in `WORKER_QUEUES`; add that queue role and restart the worker first.
 
 `WORKER_QUEUES` sets which queues a worker consumes; see [Multi-server deployment](/docs/app/deployment/multi-server#choosing-what-each-worker-runs).
 
@@ -108,9 +95,7 @@ An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monit
 | **Offline** | Enabled, but no workers connected |
 | **Disabled** | Unavailable for new checks and runs |
 
-A location becomes **Active** when it is enabled and a matching worker connects. Deploy a worker with the matching `WORKER_LOCATION` to bring it online. See [Self-hosted deployment](/docs/app/deployment/self-hosted) for setup.
-
-Only one location can be the default; choosing a new default clears the previous one. Organization admins can restrict which locations a project may use.
+A location becomes **Active** when it is enabled and a matching worker connects. Deploy a worker with the matching `WORKER_LOCATION` to bring it online; see [Self-hosted deployment](/docs/app/deployment/self-hosted). Only one location can be the default; choosing a new default clears the previous one. Organization admins can restrict which locations a project may use.
 
 ## User management
 
@@ -120,19 +105,7 @@ Only one location can be the default; choosing a new default clears the previous
 
 ### Impersonate a user
 
-You can impersonate any user except another super admin.
-
-<Steps>
-<Step>
-Open **Super Admin → Users** and the user's menu (**⋮**).
-</Step>
-<Step>
-Select **Impersonate**. If the user belongs to several organizations, choose one.
-</Step>
-<Step>
-Select **Impersonate User** to confirm.
-</Step>
-</Steps>
+You can impersonate any user except another super admin. Open **Super Admin → Users**, use the user's menu (**⋮**), select **Impersonate** (choose one organization if the user belongs to several), then select **Impersonate User**.
 
 ![Impersonate User Dialog](/screenshots/super-admin-impersonate-user.webp)
 
@@ -146,34 +119,15 @@ All impersonation sessions are logged for audit.
 
 ### Ban a user
 
-<Steps>
-<Step>
-Open **Super Admin → Users** and the user's menu (**⋮**).
-</Step>
-<Step>
-Select **Ban User**.
-</Step>
-<Step>
-Enter a reason (minimum 20 characters), then select **Ban User** to confirm.
-</Step>
-</Steps>
+Open **Super Admin → Users**, use the user's menu (**⋮**), select **Ban User**, enter a reason (minimum 20 characters), then select **Ban User** to confirm.
 
 ![Ban User Dialog](/screenshots/super-admin-ban-user.webp)
 
-Banning is reversible: the user cannot sign in until unbanned, and their data is preserved. To unban, select **Unban User** from the same menu.
+Banning is reversible: the user cannot sign in until unbanned, and their data is preserved. Select **Unban User** from the same menu to restore access.
 
 ### Reset two-factor authentication
 
-Use this when a user has lost both their authenticator app and their backup codes. Verify the request first, because a reset removes a protection from the account.
-
-<Steps>
-<Step>
-Open **Super Admin → Users** and the user's menu (**⋮**). The action appears only for users who have [two-factor authentication](/docs/app/admin/two-factor) on.
-</Step>
-<Step>
-Select **Reset two-factor**, then **Reset two-factor** again to confirm.
-</Step>
-</Steps>
+Use this when a user has lost both their authenticator app and backup codes. Verify the request first, because a reset removes a protection from the account. Open **Super Admin → Users**, use the user's menu (**⋮**) (the action appears only for users with [two-factor authentication](/docs/app/admin/two-factor) on), select **Reset two-factor**, then **Reset two-factor** again to confirm.
 
 The reset removes the user's authenticator, backup codes and trusted devices, signs them out everywhere, revokes their CLI tokens and connected apps, records the reset in the audit log and emails the user. Tell the user yourself too, because the email is best effort. You can't reset your own 2FA here; turn your own off from **Account → Security**.
 
@@ -181,5 +135,5 @@ The reset removes the user's authenticator, backup codes and trusted devices, si
 
 | Control | Details |
 |---|---|
-| **First admin** | The setup command accepts one email and stops if another super admin already exists |
+| **First admin** | The bootstrap command accepts one email and stops if another super admin already exists |
 | **Audit trail** | All super admin actions are logged with timestamps |

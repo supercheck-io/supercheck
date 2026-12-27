@@ -290,7 +290,7 @@ claude mcp add --transport http supercheck \\
     role: "For engineering leaders",
     metaTitle: "Supercheck for engineering leaders",
     metaDescription:
-      "Requirement coverage, a project dashboard, role-based access and an audit log for your teams' tests, monitors and incidents.",
+      "Requirement coverage, a Command Center for each project, role-based access and an audit log for your teams' tests, monitors and incidents.",
     title: "See what is tested, monitored and who owns it",
     intro:
       "Supercheck keeps tests, monitors, incidents and status pages in one organization, with a project for each team, role-based access and an audit log.",
@@ -371,7 +371,7 @@ supercheck login`,
     ],
     closing: {
       title: "Review coverage, not status reports",
-      body: "Start a free trial to see projects, requirements and the dashboard.",
+      body: "Start a free trial to see projects, requirements and the Command Center.",
     },
   },
 ];

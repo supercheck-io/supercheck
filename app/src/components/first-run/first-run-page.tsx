@@ -135,7 +135,7 @@ export function FirstRunPage() {
     return (
       <ErrorState
         title={projectError ? "Could not load your projects" : "No project to set up"}
-        message={projectError ? "Check your connection and try again." : "Pick or create a project on the dashboard first."}
+        message={projectError ? "Check your connection and try again." : "Pick or create a project first."}
         backHref="/"
         onRetry={() => {
           setGaveUp(false);

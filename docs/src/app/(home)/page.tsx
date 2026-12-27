@@ -186,7 +186,7 @@ export default async function HomePage() {
               <HeroVideo>
                 <Image
                   src={versioned("/supercheck-screenshot.webp")}
-                  alt="Supercheck dashboard with monitors, test runs and incidents"
+                  alt="Supercheck monitor page with uptime, response times and recent checks"
                   fill
                   sizes="(min-width: 1152px) 1152px, 100vw"
                   className="object-cover object-top"
