@@ -203,7 +203,8 @@ async function takeStep(skip: string[]): Promise<boolean> {
       if (before?.goOn && !over && (await goOn(tx, due, before, now))) return true;
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
-      if (over) await tellAdmins(tx, due, null);
+      // When nobody can be rung again, they are told below.
+      if (over && (await firstStep(tx, due, now))) await tellAdmins(tx, due, null);
     }
     const last = due.steps.length * (due.repeatCount + 1);
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {

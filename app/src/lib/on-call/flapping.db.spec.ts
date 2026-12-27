@@ -378,6 +378,21 @@ describe("a check that keeps failing and passing", () => {
     expect(stats.ok && stats.stats.people[0]!.pages).toBe(3);
   });
 
+  it("tells the admins once when nobody can be rung again", async () => {
+    await policy([user(people.sam, 5)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(4.8);
+    await web.recover();
+    await after(0.4);
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
+    await web.fail();
+    await onCallTick();
+    expect((await log(id)).slice(1)).toEqual(["fallback:1:priya:email:sent"]);
+    expect(await run(id)).toMatchObject({ status: "exhausted" });
+  });
+
   it("says so when the admins could not be told, and keeps the wait of the first step", async () => {
     await policy([user(people.sam, 5)]);
     const web = await check();
