@@ -13508,6 +13508,13 @@ paths:
                     they are still working on the open incident. Without an
                     answer within the first step's wait, paging starts again
                     from the first step. Null never asks.
+                callUnanswered:
+                  type: boolean
+                  default: false
+                  description: Phone the people of a step who have not acknowledged two minutes
+                    after they were paged, for SEV1 and SEV2. Only people with a
+                    verified number are called, and only on a plan with phone
+                    calls.
                 wholeProject:
                   type: boolean
                   default: false
@@ -13678,6 +13685,12 @@ paths:
                     they are still working on the open incident. Without an
                     answer within the first step's wait, paging starts again
                     from the first step. Null never asks.
+                callUnanswered:
+                  type: boolean
+                  description: Phone the people of a step who have not acknowledged two minutes
+                    after they were paged, for SEV1 and SEV2. Only people with a
+                    verified number are called, and only on a plan with phone
+                    calls.
                 wholeProject:
                   type: boolean
                   default: false
@@ -18468,6 +18481,8 @@ components:
             they are still working on the open incident. Without an answer
             within the first step's wait, paging starts again from the first
             step. Null never asks.
+        callUnanswered:
+          type: boolean
         wholeProject:
           type: boolean
         steps:
@@ -18515,6 +18530,7 @@ components:
         - name
         - repeatCount
         - askAgainMinutes
+        - callUnanswered
         - wholeProject
         - steps
         - services
@@ -18542,6 +18558,7 @@ components:
           enum:
             - email
             - push
+            - call
             - chat
             - null
         status:
@@ -18552,6 +18569,19 @@ components:
             - failed
             - cancelled
             - nobody
+        callResult:
+          type: string
+          enum:
+            - answered
+            - not_answered
+            - failed
+            - acknowledged
+            - limit
+            - plan
+          description: "What became of a phone call. `answered`: someone or a mailbox
+            picked up, but did not acknowledge. `limit`: this month's calls are
+            used up. `plan`: the plan has no phone calls. Missing for other
+            pages."
         at:
           type: string
           format: date-time

@@ -9,8 +9,11 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ListErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TableBadge } from "@/components/ui/table-badge";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { formatDistanceToNow } from "@/lib/date-utils";
 
 export interface Phone {
@@ -25,9 +28,15 @@ export interface Phone {
 
 const PHONES_KEY = ["mobile-devices"];
 
-/** The signed-in person's phones with the mobile app. Empty while loading or on failure: the tab is an extra. */
-export function usePhones(): Phone[] {
-  const { data } = useQuery({
+function When({ value }: { value: string }) {
+  const date = new Date(value);
+  return <time dateTime={value} title={date.toLocaleString()}>{formatDistanceToNow(date)}</time>;
+}
+
+/** The signed-in person's phones with the mobile app. */
+export function Phones() {
+  const { isSelfHosted } = useAppConfig();
+  const { data: phones, error, refetch } = useQuery({
     queryKey: PHONES_KEY,
     queryFn: async () => {
       const response = await fetch("/api/mobile/devices");
@@ -36,15 +45,6 @@ export function usePhones(): Phone[] {
     },
     staleTime: 60_000,
   });
-  return data ?? [];
-}
-
-function When({ value }: { value: string }) {
-  const date = new Date(value);
-  return <time dateTime={value} title={date.toLocaleString()}>{formatDistanceToNow(date)}</time>;
-}
-
-export function Phones({ phones }: { phones: Phone[] }) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<Phone | null>(null);
   const signOut = useMutation({
@@ -60,10 +60,12 @@ export function Phones({ phones }: { phones: Phone[] }) {
     onError: () => toast.error("Could not sign the phone out. Try again."),
   });
 
+  if (!phones) return error ? <ListErrorState title="Failed to load your phones" error={error} onRetry={() => refetch()} /> : <Skeleton className="h-24 w-full" />;
   return (
-    <>
-      <p className="mb-3 text-sm text-muted-foreground">
-        Only you see your phones. Choose which projects alert each one in the app, under Settings.
+    <section aria-labelledby="app-phones">
+      <h2 id="app-phones" className="mb-1 text-sm font-semibold">Supercheck app</h2>
+      <p className="mb-3 max-w-prose text-sm text-muted-foreground">
+        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : isSelfHosted ? "The Supercheck app works with Supercheck Cloud, not with a self-hosted server." : "No phone is signed in. Phones that are signed in to the Supercheck app appear here, and ring when you are paged."}
       </p>
       <ul className="@container grid gap-3">
         {phones.map((phone) => (
@@ -119,6 +121,6 @@ export function Phones({ phones }: { phones: Phone[] }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </section>
   );
 }

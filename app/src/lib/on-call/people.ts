@@ -1,9 +1,11 @@
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
-import { member, projectMembers, projects, user, type onCallDeliveries } from "@/db/schema";
+import { member, onCallPhoneNumbers, projectMembers, projects, user, type onCallDeliveries } from "@/db/schema";
 import { usersWithPhone } from "@/lib/mobile/push-page";
 import { ORG_WIDE_ROLES, PROJECT_WRITE_ROLES } from "@/lib/sre/incident-lifecycle";
 import { db } from "@/utils/db";
+
+import { callsConfigured } from "./phone-provider";
 
 type Executor = Pick<typeof db, "select">;
 /** `projectIds` is null for owners and admins, who work on every project. */
@@ -46,6 +48,13 @@ export async function pageablePeople(organizationId: string, project: ProjectSco
 export async function pageablePerson(organizationId: string, projectId: string, userId: string, executor: Executor = db) {
   const [person] = await pageablePeople(organizationId, projectId, [userId], executor);
   return person ?? null;
+}
+
+/** Those who can be phoned: they verified a number. */
+export async function usersWithCallNumber(userIds: string[]): Promise<Set<string>> {
+  if (!userIds.length || !callsConfigured()) return new Set();
+  const rows = await db.select({ id: onCallPhoneNumbers.userId }).from(onCallPhoneNumbers).where(and(inArray(onCallPhoneNumbers.userId, userIds), sql`${onCallPhoneNumbers.verifiedAt} IS NOT NULL`));
+  return new Set(rows.map((row) => row.id));
 }
 
 type Message = typeof onCallDeliveries.$inferInsert;

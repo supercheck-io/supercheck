@@ -19235,6 +19235,11 @@
                     "default": 60,
                     "description": "Minutes after an acknowledge until that person is asked whether they are still working on the open incident. Without an answer within the first step's wait, paging starts again from the first step. Null never asks."
                   },
+                  "callUnanswered": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Phone the people of a step who have not acknowledged two minutes after they were paged, for SEV1 and SEV2. Only people with a verified number are called, and only on a plan with phone calls."
+                  },
                   "wholeProject": {
                     "type": "boolean",
                     "default": false
@@ -19467,6 +19472,10 @@
                       null
                     ],
                     "description": "Minutes after an acknowledge until that person is asked whether they are still working on the open incident. Without an answer within the first step's wait, paging starts again from the first step. Null never asks."
+                  },
+                  "callUnanswered": {
+                    "type": "boolean",
+                    "description": "Phone the people of a step who have not acknowledged two minutes after they were paged, for SEV1 and SEV2. Only people with a verified number are called, and only on a plan with phone calls."
                   },
                   "wholeProject": {
                     "type": "boolean",
@@ -26048,6 +26057,9 @@
             ],
             "description": "Minutes after an acknowledge until that person is asked whether they are still working on the open incident. Without an answer within the first step's wait, paging starts again from the first step. Null never asks."
           },
+          "callUnanswered": {
+            "type": "boolean"
+          },
           "wholeProject": {
             "type": "boolean"
           },
@@ -26113,6 +26125,7 @@
           "name",
           "repeatCount",
           "askAgainMinutes",
+          "callUnanswered",
           "wholeProject",
           "steps",
           "services"
@@ -26146,6 +26159,7 @@
             "enum": [
               "email",
               "push",
+              "call",
               "chat",
               null
             ]
@@ -26159,6 +26173,18 @@
               "cancelled",
               "nobody"
             ]
+          },
+          "callResult": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "not_answered",
+              "failed",
+              "acknowledged",
+              "limit",
+              "plan"
+            ],
+            "description": "What became of a phone call. `answered`: someone or a mailbox picked up, but did not acknowledge. `limit`: this month's calls are used up. `plan`: the plan has no phone calls. Missing for other pages."
           },
           "at": {
             "type": "string",

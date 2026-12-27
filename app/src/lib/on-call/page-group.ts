@@ -10,7 +10,7 @@ import { onCallDeliveries as deliveries, onCallRuns, sreIncidents } from "@/db/s
 import { db } from "@/utils/db";
 
 import type { Delivery } from "./engine";
-import { messageNeeded, questionOpen, runStillNeeded, stepStillRuns } from "./still-needed";
+import { messageNeeded, passedOnNow, questionOpen, runStillNeeded, stepStillRuns } from "./still-needed";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Severity = NonNullable<Delivery["severity"]>;
@@ -243,11 +243,11 @@ export function openPages(page: Person, root: string | undefined, claimed: Deliv
 
 export type OtherIncident = { id: string; /** Acknowledge this one, not a later outage. */ runId: string; number: number; title: string };
 
-/** Other incidents this person was paged for together with this one and that still need an answer. */
+/** Other incidents this person was paged for together with this one and that still need an answer from them: not one they passed on. */
 export async function otherIncidents(person: Omit<Person, "method">, runId: string): Promise<OtherIncident[]> {
   const rows = await db.execute<OtherIncident>(sql`WITH ${grouped(person)}
     SELECT i.id, run.id AS "runId", i.incident_number AS number, i.title FROM on_call_runs run JOIN sre_incidents i ON i.id = run.incident_id
-    WHERE run.id <> ${runId}::uuid AND ${runStillNeeded(sql`run.id`)} AND run.id IN (SELECT o.run_id FROM mine o JOIN mine g ON g.root = o.root AND g.method = o.method
+    WHERE run.id <> ${runId}::uuid AND ${runStillNeeded(sql`run.id`)} AND NOT ${passedOnNow(sql`run.id`, sql`${person.userId}::uuid`)} AND run.id IN (SELECT o.run_id FROM mine o JOIN mine g ON g.root = o.root AND g.method = o.method
       WHERE g.run_id = ${runId}::uuid AND o.status IN ('pending', 'sent') AND (o.ring_at IS NULL OR o.ring_at < 'infinity'))
     ORDER BY i.severity, i.incident_number LIMIT 49`);
   return [...rows];

@@ -108,6 +108,7 @@ const planFixture = {
   maxStatusPageSubscribers: 500,
   maxOnCallSchedules: 1,
   maxEscalationPolicies: 1,
+  maxOnCallCalls: 0,
   customDomains: false,
   dataRetentionDays: 30,
   aggregatedDataRetentionDays: 30,

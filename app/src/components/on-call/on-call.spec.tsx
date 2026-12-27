@@ -8,7 +8,7 @@ import { inMinutes, shiftRange } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { OnCallTabs } from "./on-call-tabs";
-import { methodText, PageLogPanel } from "./page-log-panel";
+import { methodText, PageLogPanel, PageStatus } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
 import { PolicyForm } from "./policy-form";
 import { ScheduleCalendar } from "./schedule-calendar";
@@ -43,7 +43,7 @@ const schedule: Schedule = {
   next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
 };
 const policy: Policy = {
-  id: "pol-1", name: "Production", repeatCount: 1, askAgainMinutes: null, wholeProject: true, services: [],
+  id: "pol-1", name: "Production", repeatCount: 1, askAgainMinutes: null, callUnanswered: false, wholeProject: true, services: [],
   steps: [{ targetType: "schedule", targetId: "sch-1", waitMinutes: 5, targetName: "Primary" }, { targetType: "user", targetId: "sam", waitMinutes: 10, targetName: "Sam" }],
 };
 const page = (over: Partial<Page> = {}): Page => ({ id: "d-1", kind: "page", method: "email", status: "sent", at: "2026-01-01T09:00:00.000Z", sentAt: "2026-01-01T09:00:01.000Z", step: 1, person: sam, channel: null, incident: null, ...over });
@@ -249,6 +249,35 @@ describe("cover", () => {
 
 describe("policy form", () => {
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  const calls = (value: unknown) => { replies["/api/on-call/calls/setup"] = { calls: value }; };
+  const callSwitch = () => screen.findByRole("switch", { name: "Call people who don't answer" });
+
+  it("turns calls on and names who of the people it pages has no number", async () => {
+    calls({ included: true, noNumber: ["me", "sam", "priya"] });
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    fireEvent.click(await callSwitch());
+    expect(await screen.findByText(/^Not called, because they have no verified number: You, Sam\./)).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(sent("PATCH")[0]?.body.callUnanswered).toBe(true));
+  });
+
+  it("does not offer calls outside the plan, but lets them be turned off", async () => {
+    calls({ included: false, noNumber: ["me"] });
+    const { unmount } = show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    expect(await callSwitch()).toBeDisabled();
+    expect(screen.getByText(/not included in your plan/)).toBeInTheDocument();
+    unmount();
+    show(<PolicyForm policy={{ ...policy, callUnanswered: true }} policies={[policy]} onClose={jest.fn()} />);
+    expect(await callSwitch()).toBeEnabled();
+    expect(screen.queryByText(/^Not called/)).toBeNull();
+  });
+
+  it("has no switch where no calls are made", async () => {
+    calls(null);
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/calls/setup", undefined));
+    expect(screen.queryByText("Call people who don't answer")).toBeNull();
+  });
 
   it("saves the wait shown before step 2 as the wait after step 1", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
@@ -324,7 +353,7 @@ describe("policy form", () => {
     await pick("Who step 1 pages", "Sam");
     expect(screen.getByRole("button", { name: "Create policy" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
-    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, askAgainMinutes: 60, wholeProject: true, serviceIds: [] } }]));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, askAgainMinutes: 60, callUnanswered: false, wholeProject: true, serviceIds: [] } }]));
   });
 
   it("does not offer a channel the server would refuse as a step", async () => {
@@ -437,6 +466,17 @@ describe("page log", () => {
     expect(screen.getByText("Failing again, told without an alarm")).toBeInTheDocument();
     expect(screen.getByText("4 min")).toBeInTheDocument();
     expect(screen.getByText("Pages per person: Sam 5 (2 at night)")).toBeInTheDocument();
+  });
+});
+
+describe("calls in the page log", () => {
+  it.each([
+    [{ callResult: "acknowledged" }, "Acknowledged"], [{ callResult: "answered" }, "Answered, not acknowledged"], [{ callResult: "not_answered" }, "Not answered"],
+    [{ callResult: "failed", status: "failed" }, "Call failed"], [{ callResult: "limit", status: "skipped" }, "Not called, monthly calls used up"], [{ callResult: "plan", status: "skipped" }, "Not called, not in your plan"],
+    [{}, "Called"], [{ status: "pending" }, "Calling"], [{ status: "cancelled" }, "Not needed"],
+  ] as Array<[Partial<Page>, string]>)("%o reads %s", (over, text) => {
+    show(<PageStatus page={page({ method: "call", ...over })} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
   });
 });
 
@@ -719,7 +759,7 @@ describe("escalation policies panel", () => {
     await pick("Who step 1 pages", "Sam");
     expect(screen.getByRole("button", { name: "Create policy" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
-    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, askAgainMinutes: 60, wholeProject: true, serviceIds: [] } }]));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, askAgainMinutes: 60, callUnanswered: false, wholeProject: true, serviceIds: [] } }]));
   });
 
   it("runs a policy's menu actions: test page, edit, and delete", async () => {

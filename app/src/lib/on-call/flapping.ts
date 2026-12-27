@@ -66,7 +66,7 @@ export async function quietUntil(runId: string, userId: string, executor: Execut
     SELECT (last.sent_at + ${QUIET})::text AS until
     FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id
       CROSS JOIN LATERAL (SELECT d.sent_at, d.severity FROM on_call_deliveries d JOIN on_call_runs p ON p.id = d.run_id
-        WHERE d.organization_id = r.organization_id AND d.project_id = r.project_id AND d.user_id = ${userId}::uuid AND d.kind = 'page' AND d.position IS NOT NULL AND d.status = 'sent' AND d.sent_at > clock_timestamp() - ${QUIET}
+        WHERE d.organization_id = r.organization_id AND d.project_id = r.project_id AND d.user_id = ${userId}::uuid AND d.kind = 'page' AND d.method <> 'call' AND d.position IS NOT NULL AND d.status = 'sent' AND d.sent_at > clock_timestamp() - ${QUIET}
           AND p.incident_id IN ${sameCheck(sql`r.incident_id`)} ORDER BY d.sent_at DESC LIMIT 1) last
     WHERE r.id = ${runId}::uuid AND r.position = 0 AND i.severity >= last.severity
       AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = r.id AND d.kind = 'page' AND d.position IS NULL

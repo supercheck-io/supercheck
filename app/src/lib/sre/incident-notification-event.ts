@@ -89,6 +89,7 @@ export function describeNotificationEvent(
       case "told_quietly": return { title: `Told ${who || "the on-call person"} without an alarm`, body: "It is failing again soon after they acknowledged it. It rings if it stays open.", warning: false };
       case "nobody": return { title: `Step ${data.step} reached nobody`, body: who ? `${who} cannot be paged for this project.` : "Nobody was on call.", warning: true };
       case "failed": return { title: `Page to ${who || "the on-call person"} could not be sent`, body: data.retrying === true ? "Supercheck keeps trying." : null, warning: true };
+      case "call_failed": return { title: `${who || "The on-call person"} could not be called`, body: "The app alert and the email are not affected.", warning: true };
       case "escalated_now": return { title: "Moved to the next escalation step", body: null, warning: false };
       case "passed": return { title: `Page passed to ${who || "someone else"}`, body: null, warning: false };
       case "asked": return { title: `Asked ${who || "the person who acknowledged"} "Still working on this?"`, body: "Without an answer, paging starts again.", warning: false };

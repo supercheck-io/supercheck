@@ -24,11 +24,22 @@ const STATUS: Record<string, { label: string; tone: TableBadgeTone }> = {
   cancelled: { label: "Not needed", tone: "neutral" },
   nobody: { label: "Reached nobody", tone: "warning" },
 };
-const METHOD: Record<string, string> = { email: "Email", chat: "Channel", push: "Phone" };
+const METHOD: Record<string, string> = { email: "Email", chat: "Channel", push: "Phone", call: "Phone call" };
+/** What became of a call. A mailbox that picks up counts as answered, so that one says what matters. */
+const CALL: Record<string, { label: string; tone: TableBadgeTone }> = {
+  pending: { label: "Calling", tone: "info" },
+  sent: { label: "Called", tone: "info" },
+  acknowledged: { label: "Acknowledged", tone: "success" },
+  answered: { label: "Answered, not acknowledged", tone: "warning" },
+  not_answered: { label: "Not answered", tone: "warning" },
+  failed: { label: "Call failed", tone: "danger" },
+  limit: { label: "Not called, monthly calls used up", tone: "warning" },
+  plan: { label: "Not called, not in your plan", tone: "warning" },
+};
 
 export function PageStatus({ page }: { page: Page }) {
   if (page.reason) return <TableBadge tone="neutral" compact>Paging stopped</TableBadge>;
-  const status = STATUS[page.status] ?? { label: page.status, tone: "neutral" as const };
+  const status = CALL[page.callResult ?? (page.method === "call" ? page.status : "")] ?? STATUS[page.status] ?? { label: page.status, tone: "neutral" as const };
   return <TableBadge tone={status.tone} compact>{page.joinedIncidentNumber ? `Sent together with #${page.joinedIncidentNumber}` : status.label}</TableBadge>;
 }
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";

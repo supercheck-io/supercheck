@@ -87,6 +87,12 @@ export const TELEMETRY_RETENTION_RULES: readonly TelemetryRetentionRule[] = [
     protect: `{a}.status <> 'pending'`,
   },
   {
+    // Started phone calls, counted per calendar month: never less than 32 days.
+    table: "on_call_calls",
+    timeColumn: "started_at",
+    defaultDays: 40,
+  },
+  {
     // Copilot chats idle this long; their messages and action cards go with them (cascade). Any new message
     // moves updated_at, so a chat still in use is never removed. A small table: one row per chat.
     table: "sre_chat_conversations",

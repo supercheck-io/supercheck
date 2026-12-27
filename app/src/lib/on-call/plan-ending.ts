@@ -2,7 +2,8 @@ import { and, asc, eq, gt, inArray, isNull, lte, not, or, sql } from "drizzle-or
 
 import { member, onCallScheduleMembers, onCallSchedules, organization, user } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
-import { renderOnCallEndingEmail } from "@/lib/email-renderer";
+import { emailAppUrl } from "@/emails/base-layout";
+import { renderOnCallEndingEmail, renderOnCallNoticeEmail, type RenderedEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { trialSubscribeUrl } from "@/lib/execution/trial-reminder-delivery";
@@ -14,12 +15,12 @@ const NOTICE_MS = 7 * 86_400_000;
 const BATCH = 50;
 
 type Org = { id: string; name: string };
-type Told = Partial<Pick<typeof organization.$inferInsert, "onCallEndingNotifiedFor" | "onCallEndedNotifiedAt">>;
+type Told = Partial<Pick<typeof organization.$inferInsert, "onCallEndingNotifiedFor" | "onCallEndedNotifiedAt" | "onCallCallsUsedNotifiedAt">>;
 
 const usesOnCall = sql`EXISTS (SELECT 1 FROM escalation_policies ep JOIN projects p ON p.id = ep.project_id AND p.status <> 'deleted' WHERE ep.organization_id = ${organization.id})`;
 
 /** Emails who manages each organization, then records it: a failed send is tried again on the next run. Returns how many went out. */
-async function tell<T extends Org>(due: T[], now: Date, admins: "too" | "instead", content: (org: T) => Promise<Parameters<typeof renderOnCallEndingEmail>[0]>, told: (org: T) => Told): Promise<number> {
+async function tell<T extends Org>(due: T[], now: Date, admins: "too" | "instead", content: (org: T) => Promise<RenderedEmail>, told: (org: T) => Told): Promise<number> {
   let sent = 0;
   for (const org of due) {
     try {
@@ -30,7 +31,7 @@ async function tell<T extends Org>(due: T[], now: Date, admins: "too" | "instead
       const owners = people.filter((person) => person.role === "org_owner");
       const recipients = [...new Set((admins === "instead" && owners.length ? owners : people).map((person) => person.email))];
       if (recipients.length) {
-        const result = await EmailService.getInstance().sendEmailToMultiple({ recipients, ...(await renderOnCallEndingEmail(await content(org))) });
+        const result = await EmailService.getInstance().sendEmailToMultiple({ recipients, ...(await content(org)) });
         const done = result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true;
         // Every other email would fail too.
         if (!done && result.serverFailed) return sent;
@@ -40,7 +41,7 @@ async function tell<T extends Org>(due: T[], now: Date, admins: "too" | "instead
       await db.update(organization).set(told(org)).where(eq(organization.id, org.id));
     } catch (error) {
       // One organization's failure must not hold up everyone else's email.
-      console.error(`On-call ending email for org ${org.id} failed:`, error instanceof Error ? error.name : "unknown error");
+      console.error(`On-call plan email for org ${org.id} failed:`, error instanceof Error ? error.name : "unknown error");
     }
   }
   return sent;
@@ -61,7 +62,7 @@ export async function warnOnCallEnding(now = new Date()): Promise<number> {
     usesOnCall,
     notInPendingOrganization(organization.id),
   )).orderBy(organization.subscriptionEndsAt).limit(BATCH);
-  return tell(due, now, "instead", async (org) => ({ organizationName: org.name, endsAt: org.endsAt, plansUrl: trialSubscribeUrl() }), (org) => ({ onCallEndingNotifiedFor: org.endsAt }));
+  return tell(due, now, "instead", (org) => renderOnCallEndingEmail({ organizationName: org.name, endsAt: org.endsAt, plansUrl: trialSubscribeUrl() }), (org) => ({ onCallEndingNotifiedFor: org.endsAt }));
 }
 
 /** Tells owners and admins once that on-call stopped with the plan or trial, and who was on the schedules. Again only after a plan that ended again. */
@@ -77,6 +78,23 @@ export async function tellOnCallEnded(now = new Date()): Promise<number> {
       .innerJoin(onCallScheduleMembers, eq(onCallScheduleMembers.scheduleId, onCallSchedules.id)).innerJoin(user, eq(user.id, onCallScheduleMembers.userId))
       .where(eq(onCallSchedules.organizationId, org.id)).orderBy(asc(onCallSchedules.name), asc(onCallSchedules.id), asc(onCallScheduleMembers.position));
     const schedules = [...Map.groupBy(rows, (row) => row.id).values()].map((people) => ({ title: people[0]!.schedule, value: people.map((row) => row.person).join(", ") }));
-    return { organizationName: org.name, endsAt: null, schedules, plansUrl: trialSubscribeUrl() };
+    return renderOnCallEndingEmail({ organizationName: org.name, endsAt: null, schedules, plansUrl: trialSubscribeUrl() });
   }, () => ({ onCallEndedNotifiedAt: now }));
+}
+
+/** Tells owners and admins once a month that the phone calls of the plan are used up. Never throws: a call must not fail because of it. */
+export async function tellCallsUsed(organizationId: string, now = new Date()): Promise<void> {
+  try {
+    // Taken before sending: several calls can be refused in the same moment.
+    const claimed = await db.update(organization).set({ onCallCallsUsedNotifiedAt: now }).where(and(eq(organization.id, organizationId), notInPendingOrganization(organization.id),
+      sql`coalesce(${organization.onCallCallsUsedNotifiedAt}, '-infinity') < date_trunc('month', now(), 'UTC')`)).returning({ id: organization.id, name: organization.name });
+    if (!claimed.length) return;
+    const sent = await tell(claimed, now, "too", (org) => renderOnCallNoticeEmail({
+      title: "Phone calls for this month are used up", url: `${emailAppUrl()}/on-call`, reason: `You received this because you manage ${org.name} on Supercheck.`,
+      message: `${org.name} has used all phone calls its plan includes this month. App alerts and emails still page people as before. Phone calls start again on the first of next month (UTC).`,
+    }), () => ({ onCallCallsUsedNotifiedAt: now }));
+    if (!sent) await db.update(organization).set({ onCallCallsUsedNotifiedAt: null }).where(eq(organization.id, organizationId));
+  } catch (error) {
+    console.error(`On-call email about used phone calls for org ${organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
+  }
 }

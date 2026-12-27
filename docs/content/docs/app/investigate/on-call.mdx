@@ -81,7 +81,7 @@ When you add a severity, open incidents of that severity from the last 2 days th
 <Step>
 ### Send a test page
 
-Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. Channels are skipped. A project can send 5 test pages in 10 minutes.
+Open the policy and select **Send test page**. Everyone it would page right now gets an email marked as a test, and an alarm on their phone if they use the mobile app. If the policy calls people, they get a test call too. Channels are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
@@ -161,6 +161,17 @@ The mobile app works with Supercheck Cloud. It is not in the app stores yet. Whe
 - **On-call** in the app shows your shifts and a two-week calendar. Use **Hand over** to give your shift to someone, and **Take over** to take theirs.
 
 Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift.
+
+## Phone calls
+
+Supercheck can call people who do not answer a page. Phone calls need a plan that includes them.
+
+1. Everyone on call opens **Notifications → My phones**, adds their number and enters the code from the call. Nobody else can see the number.
+2. A project admin opens the escalation policy and turns on **Call people who don't answer**. The form names people who have no verified number yet.
+
+Two minutes after a SEV1 or SEV2 page, anyone it paged who has not acknowledged gets a call. The call says what is down. Press **1** to acknowledge. Voicemail, another key or hanging up does not acknowledge, and paging goes on. The app alert and the email are still sent.
+
+Each organization has a number of calls per month. When they are used up, organization owners and admins get an email, and pages go on without calls. **Page log** shows what became of each call.
 
 ## When nobody is paged
 

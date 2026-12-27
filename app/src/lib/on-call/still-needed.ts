@@ -45,6 +45,14 @@ export const questionOpen = (runId: SQL) => runWhere(runId, sql`r.asked_at IS NO
 /** Whether a message about a run is still to be sent, or to stay on a phone. */
 export const messageNeeded = (kind: SQL | AnyColumn, runId: SQL, page = runOpen) => sql`(CASE WHEN ${kind} = 'test' THEN ${questionOpen(runId)} ELSE ${page(runId)} END)`;
 
+/** Whether this person handed run `runId` to someone else and it did not come back to them. `since`: when they were paged, so an older one does not count. */
+export const passedOn = (runId: SQL, userId: SQL, since: SQL) => sql`coalesce((SELECT t.actor_user_id = ${userId} AND t.event_data->>'assigneeUserId' <> ${userId}::text
+  FROM sre_incident_timeline_events t JOIN on_call_runs pr ON pr.incident_id = t.incident_id
+  WHERE pr.id = ${runId} AND t.event_data->>'state' = 'passed' AND t.created_at > ${since} AND (t.actor_user_id = ${userId} OR t.event_data->>'assigneeUserId' = ${userId}::text)
+  ORDER BY t.created_at DESC LIMIT 1), false)`;
+/** Since the newest page this person got for the run. */
+export const passedOnNow = (runId: SQL, userId: SQL) => passedOn(runId, userId, sql`(SELECT max(pd.created_at) FROM on_call_deliveries pd WHERE pd.run_id = ${runId} AND pd.user_id = ${userId} AND pd.kind = 'page' AND pd.method <> 'call')`);
+
 /** A phone rings for the step that is running, not for one that is over. `d` is the page, `r` its run. A page passed on before the first step has position 0 too. */
 export const stepStillRuns = sql`(r.status = 'paging' AND d.position >= r.position - 1)`;
 

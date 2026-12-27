@@ -71,7 +71,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
     ],
   },
   {
-    reason: "Protocol endpoint used by its own client: MCP and OAuth discovery, Private Agent, recorder extension, mail one-click unsubscribe",
+    reason: "Protocol endpoint used by its own client: MCP and OAuth discovery, Private Agent, recorder extension, mail one-click unsubscribe, phone calls",
     routes: [
       "/.well-known/oauth-authorization-server/api/auth",
       "/.well-known/oauth-protected-resource/api/mcp",
@@ -82,6 +82,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/oauth/mcp/connections",
       "/api/oauth/mcp/connections/{id}",
       "/api/oauth/mcp/consent",
+      "/api/on-call/calls/{token}",
       "/api/private-agents/heartbeat",
       "/api/private-agents/jobs/lease",
       "/api/private-agents/jobs/result",
@@ -133,8 +134,11 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/ai/fix-test",
       "/api/ai/fix-test-stream",
       "/api/me/account",
+      "/api/me/call-number",
+      "/api/me/call-number/test",
       "/api/me/heard-about",
       "/api/me/preferences",
+      "/api/on-call/calls/setup",
       "/api/organizations/switch",
       "/api/projects/{id}/setup",
       "/api/projects/{id}/setup/copy",

@@ -618,6 +618,18 @@ describe("failing again soon after someone acknowledged and resolved it", () => 
     expect(await log(id)).toContain("page:1:sam:email:sent");
   });
 
+  it("stays quiet too when they were also called: a call has no severity to compare with", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const web = await check();
+    await handled(web);
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, position, user_id, method, status, created_at, sent_at, joined_id)
+      SELECT gen_random_uuid(), organization_id, project_id, 'page', run_id, position, user_id, 'call', 'sent', now(), now(), id FROM on_call_deliveries WHERE method = 'push' AND kind = 'page'`;
+    await failAgain(web);
+    expect(rings()).toHaveLength(1);
+    expect(quiet().filter((message) => message.body.startsWith("Failing again in"))).toHaveLength(1);
+  });
+
   it("stays quiet when it passes and fails once more without an answer", async () => {
     await addPhone(people.you);
     await policy([user(people.you)]);

@@ -85,6 +85,7 @@ describe("on-call events", () => {
     [{ state: "paged", step: 1, assigneeUserId: "gone" }, "Paged the on-call person", "Step 1", false],
     [{ state: "nobody", step: 1 }, "Step 1 reached nobody", "Nobody was on call.", true],
     [{ state: "nobody", step: 1, assigneeUserId: "u1" }, "Step 1 reached nobody", "Sam cannot be paged for this project.", true],
+    [{ state: "call_failed", assigneeUserId: "u1" }, "Sam could not be called", "The app alert and the email are not affected.", true],
     [{ state: "failed", retrying: false, assigneeUserId: "u1" }, "Page to Sam could not be sent", null, true],
     [{ state: "failed", retrying: true, assigneeUserId: "u1" }, "Page to Sam could not be sent", "Supercheck keeps trying.", true],
     [{ state: "escalated_now" }, "Moved to the next escalation step", null, false],

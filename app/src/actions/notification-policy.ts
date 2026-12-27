@@ -2,7 +2,7 @@
 
 import { and, eq } from "drizzle-orm";
 
-import { notificationProviders, projects } from "@/db/schema";
+import { escalationPolicies, notificationPolicies, notificationProviders, projects } from "@/db/schema";
 import { assertOrgWritable, isOrgPendingDeletionError } from "@/lib/deletion/org-state";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { requireProjectContext } from "@/lib/project-context";
@@ -42,11 +42,11 @@ async function authorize(projectId: string, action: "view" | "update") {
 
 export async function getProjectNotificationPolicy(
   projectId: string,
-): Promise<ActionResult<{ policy: NotificationPolicy; channels: PolicyChannel[]; members: PolicyMember[] }>> {
+): Promise<ActionResult<{ policy: NotificationPolicy; channels: PolicyChannel[]; members: PolicyMember[]; /** The escalation policy that pages for the whole project. */ onCallPolicy: { id: string; name: string } | null }>> {
   try {
     const auth = await authorize(projectId, "view");
     if (!auth.ok) return { success: false, error: auth.error };
-    const [policy, rows, members] = await Promise.all([
+    const [policy, rows, members, [onCallPolicy]] = await Promise.all([
       getNotificationPolicy(projectId),
       db
         .select({ id: notificationProviders.id, name: notificationProviders.name, type: notificationProviders.type, config: notificationProviders.config })
@@ -54,6 +54,8 @@ export async function getProjectNotificationPolicy(
         .where(and(eq(notificationProviders.projectId, projectId), eq(notificationProviders.organizationId, auth.organizationId), eq(notificationProviders.isEnabled, true)))
         .limit(100),
       listAssignableUsers(auth.organizationId, projectId),
+      db.select({ id: escalationPolicies.id, name: escalationPolicies.name }).from(notificationPolicies).innerJoin(escalationPolicies, eq(escalationPolicies.id, notificationPolicies.escalationPolicyId))
+        .where(and(eq(notificationPolicies.projectId, projectId), eq(notificationPolicies.organizationId, auth.organizationId))).limit(1),
     ]);
     const channels = rows.map(({ config, ...channel }) => {
       let paging = false;
@@ -64,7 +66,7 @@ export async function getProjectNotificationPolicy(
       }
       return { ...channel, paging };
     });
-    return { success: true, data: { policy, channels, members: members.map((m) => ({ id: m.id, name: m.name })) } };
+    return { success: true, data: { policy, channels, members: members.map((m) => ({ id: m.id, name: m.name })), onCallPolicy: onCallPolicy ?? null } };
   } catch {
     return { success: false, error: "Failed to load the notification policy" };
   }

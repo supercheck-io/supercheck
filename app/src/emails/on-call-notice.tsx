@@ -13,11 +13,13 @@ export interface OnCallNoticeEmailProps {
   action?: string;
   /** The schedule and the shift times; none on a test page. */
   fields?: DetailField[];
+  /** Why they got it, when it is not because they can be paged. */
+  reason?: string;
 }
 
 /** A shift that starts, a test page, or several incidents at once. A page about one incident uses the incident email. */
-export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more, action }: OnCallNoticeEmailProps) => (
-  <BaseLayout preview={message} title={title} reason="You received this because Supercheck can page you when you are on call.">
+export const OnCallNoticeEmail = ({ title, message, url, fields, incidents, more, action, reason }: OnCallNoticeEmailProps) => (
+  <BaseLayout preview={message} title={title} reason={reason ?? "You received this because Supercheck can page you when you are on call."}>
     <Section style={contentSection}>
       <Text style={paragraph}>{message}</Text>
       {incidents?.map(({ url, text }) => <Text key={url} style={paragraph}><Link href={url}>{text}</Link></Text>)}
