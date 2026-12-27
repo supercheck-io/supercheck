@@ -513,7 +513,7 @@ describe("the calls of the month", () => {
     mockPolar = true;
     await client`UPDATE organization SET polar_customer_id = 'c', subscription_plan = 'pro', subscription_status = 'active' WHERE id = ${org}`;
   };
-  const used = (n: number, when = "now()") => client.unsafe(`INSERT INTO on_call_calls (id, organization_id, kind, token_hash, started_at, ended_at) SELECT gen_random_uuid(), '${org}', 'page', gen_random_uuid()::text, ${when}, now() FROM generate_series(1, ${n})`);
+  const used = (n: number, when = "now()", kind = "page") => client.unsafe(`INSERT INTO on_call_calls (id, organization_id, kind, token_hash, started_at, ended_at) SELECT gen_random_uuid(), '${org}', '${kind}', gen_random_uuid()::text, ${when}, now() FROM generate_series(1, ${n})`);
 
   it("stops at the limit, says why in the log and tells the owners and admins once", async () => {
     await pro();
@@ -539,14 +539,35 @@ describe("the calls of the month", () => {
 
   it("lets only one of two calls at once have the last one", async () => {
     await pro();
-    await used(99);
-    await used(50, "date_trunc('month', now(), 'UTC') - interval '1 second'");
+    await used(99, "now()", "test");
+    await used(50, "date_trunc('month', now(), 'UTC') - interval '1 second'", "test");
     await phone("you");
     await phone("sam");
     await sendTestPage(actor(people.priya, "org_admin"), await policy([step(people.you), step(people.sam)]));
     await Promise.all([onCallTick(), onCallTick()]);
     expect(dialled).toHaveLength(1);
     expect((await calls()).map((call) => call.call_result).sort()).toEqual(["limit", null]);
+  });
+
+  it("still calls for a page when codes and tests have used up theirs", async () => {
+    await pro();
+    await used(100, "now()", "test");
+    await phone("you");
+    await policy([step(people.you)]);
+    await incident();
+    await onCallTick();
+    await tickAfter(125);
+    await tickAfter(20);
+    expect(dialled).toHaveLength(1);
+  });
+
+  it("does not let policy tests call someone more often than they could themselves", async () => {
+    await phone("you");
+    await client`INSERT INTO on_call_calls (id, organization_id, user_id, kind, number_hash, token_hash, ended_at) SELECT gen_random_uuid(), ${org}, ${people.you}, 'test', 'other', gen_random_uuid()::text, now() FROM generate_series(1, 3)`;
+    await sendTestPage(actor(people.priya, "org_admin"), await policy([step(people.you)]));
+    await onCallTick();
+    expect(dialled).toHaveLength(0);
+    expect(await calls()).toMatchObject([{ status: "cancelled", call_result: null }]);
   });
 
   it.each([["plus", "active", null], ["pro", "canceled", "-1 day"]])("makes no call on %s (%s)", async (plan, status, ends) => {
@@ -670,7 +691,7 @@ describe("the number of a person", () => {
     expect((await add(NUMBER.sam)).status).toBe(429);
   });
 
-  it.each(["", "12345", "0151 12345678", "+870 123456789", "+881 612345678", "+979 123456789", "+1 900 555 1234", "+1 876 555 1234", "+1 415 555 123", "+49 151 <script>"])("does not call %p", async (value) => {
+  it.each(["", "12345", "0151 12345678", "+870 123456789", "+881 612345678", "+979 123456789", "+1 900 555 1234", "+1 500 555 1234", "+44 9012 345678", "+44 7012 345678", "+49 900 1234567", "+33 899 123456", "+371 90 123456", "+1 876 555 1234", "+1 415 555 123", "+49 151 <script>"])("does not call %p", async (value) => {
     expect((await add(value)).status).toBe(400);
     expect(dialled).toHaveLength(0);
     expect(await client`SELECT 1 FROM on_call_phone_numbers`).toHaveLength(0);

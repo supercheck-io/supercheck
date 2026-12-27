@@ -19,20 +19,23 @@ const MAX_TRIES = 5;
 /**
  * Country codes with ordinary phone numbers. Anything else is refused: satellite, premium, shared-cost and other
  * international services (870, 881 to 883, 979 and so on), and countries nobody has asked for yet.
- * shortcut: premium numbers inside a listed country are only kept out for +1; the caps per person and number bound the rest, refuse more ranges if they are misused.
+ * shortcut: only the well-known premium ranges inside them are refused, and page calls are bounded by the calls of the month alone; also block high-risk numbers at the provider, and add ranges here if they are misused.
  */
 const COUNTRIES = new Set(("1 20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 54 55 56 57 60 61 62 63 64 65 66 81 82 84 86 90 91 92 94 "
   + "212 233 234 254 255 256 351 352 353 354 356 357 358 359 370 371 372 380 381 385 386 387 389 420 421 502 503 505 506 507 591 593 595 598 852 853 855 880 886 "
   + "961 962 965 966 968 971 972 973 974 977 994 995 998").split(" "));
 /** Area codes of +1 outside the US and Canada, and its premium numbers: calls there cost many times more. */
-const NOT_NORTH_AMERICA = /^1(?:242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876|900|976|[01]\d\d)/;
+const NOT_NORTH_AMERICA = /^1(?:242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876|500|700|900|976|[01]\d\d)/;
+/** Premium, shared-cost and personal numbers, which cost many times more or pay the person called. */
+const PREMIUM = /^(?:31(?:90|84|87)|3290|338|34(?:80[367]|90[57])|39(?:89|199)|4190|439(?:0|3)|44(?:70|84|87|9)|46(?:900|939|944)|4870|49(?:137|180|700|900)|61190|64900|358(?:600|700)|37190)/;
 
 /** The number in international format, or null. */
 export function parsePhoneNumber(raw: string): string | null {
-  const number = raw.trim().replace(/^00/, "+").replace(/[\s().\-/]/g, "");
+  // "+49 (0)30": the zero is only for calls inside the country.
+  const number = raw.trim().replace(/^00/, "+").replace("(0)", "").replace(/[\s().\-/]/g, "");
   const digits = /^\+([1-9]\d{7,14})$/.exec(number)?.[1];
   // No country code is the start of another, so at most one of the three matches.
-  if (!digits || ![1, 2, 3].some((length) => COUNTRIES.has(digits.slice(0, length)))) return null;
+  if (!digits || ![1, 2, 3].some((length) => COUNTRIES.has(digits.slice(0, length))) || PREMIUM.test(digits)) return null;
   return digits[0] === "1" && (digits.length !== 11 || NOT_NORTH_AMERICA.test(digits)) ? null : number;
 }
 
@@ -61,7 +64,7 @@ export async function getCallNumber(userId: string): Promise<CallNumberView | nu
 
 const NO_PLAN = "Phone calls are not part of your organization's plan, or you cannot be on call there.";
 const REFUSED: Record<CallRefusal, [403 | 409 | 429, string]> = {
-  plan: [403, NO_PLAN], limit: [409, "Your organization has used all its phone calls for this month."],
+  plan: [403, NO_PLAN], limit: [409, "Your organization has used all its code and test calls for this month."],
   often: [429, "Too many calls. Try again later."], busy: [409, "Another call to you is still going on."], not_needed: [409, "This call is not needed any more."],
 };
 

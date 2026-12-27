@@ -10,7 +10,7 @@ import { CallNotStarted, startCall } from "./phone-provider";
 import { monthlyCallLimit } from "./plan";
 import { tellCallsUsed } from "./plan-ending";
 
-/** For calls people ask for on their own number, each for codes and for tests: per person, per organization, and per number over all accounts. */
+/** For code and test calls, also the test of a policy, each kind on its own: per person, per organization, and per number over all accounts. */
 const OWN_LIMITS = { personHour: 3, personDay: 6, organizationDay: 20, numberDay: 3 };
 /** A phone rings at most half a minute and a call is short. After this one that never reported its end no longer blocks the next. */
 const BUSY = sql`interval '2 minutes'`;
@@ -42,17 +42,19 @@ export type CallRefusal = "limit" | "plan" | "often" | "busy" | "not_needed";
 export async function placeCall(request: CallRequest): Promise<{ callId: string } | { refused: CallRefusal }> {
   const { organizationId, userId, kind, deliveryId = null } = request;
   const token = randomBytes(32).toString("base64url");
-  const numberHash = deliveryId ? null : keyedHash("number", request.number);
+  const page = kind === "page";
+  const numberHash = page ? null : keyedHash("number", request.number);
   const counted = await db.transaction(async (tx): Promise<{ id: string; last: boolean } | { refused: CallRefusal }> => {
     // One lock for all calls: two at once can pass no limit, and it is held for a few short reads only.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('on-call:calls', 0))`);
     if (request.stillNeeded && !(await tx.execute(sql`SELECT 1 WHERE ${request.stillNeeded}`)).length) return { refused: "not_needed" };
+    // Pages are counted apart from codes and tests, so those never use up the calls that wake someone.
     const max = await monthlyCallLimit(organizationId, tx);
     if (max === 0) return { refused: "plan" };
     const [used] = await tx.execute<{ month: number; busy: boolean; often: boolean }>(sql`SELECT
-      (SELECT count(*)::int FROM on_call_calls c WHERE c.organization_id = ${organizationId}::uuid AND NOT c.refused AND c.started_at >= date_trunc('month', now(), 'UTC')) AS month,
+      (SELECT count(*)::int FROM on_call_calls c WHERE c.organization_id = ${organizationId}::uuid AND NOT c.refused AND (c.kind = 'page') = ${page} AND c.started_at >= date_trunc('month', now(), 'UTC')) AS month,
       EXISTS (SELECT 1 FROM on_call_calls c WHERE c.user_id = ${userId}::uuid AND NOT c.refused AND c.ended_at IS NULL AND c.started_at > now() - ${BUSY}) AS busy,
-      ${deliveryId ? sql`false` : sql`(SELECT count(*) FILTER (WHERE c.user_id = ${userId}::uuid AND c.started_at > now() - interval '1 hour') >= ${OWN_LIMITS.personHour}
+      ${page ? sql`false` : sql`(SELECT count(*) FILTER (WHERE c.user_id = ${userId}::uuid AND c.started_at > now() - interval '1 hour') >= ${OWN_LIMITS.personHour}
           OR count(*) FILTER (WHERE c.user_id = ${userId}::uuid) >= ${OWN_LIMITS.personDay} OR count(*) FILTER (WHERE c.organization_id = ${organizationId}::uuid) >= ${OWN_LIMITS.organizationDay}
           OR count(*) FILTER (WHERE c.number_hash = ${numberHash}) >= ${OWN_LIMITS.numberDay}
         FROM on_call_calls c WHERE c.kind = ${kind} AND c.number_hash IS NOT NULL AND c.started_at > now() - interval '1 day')`} AS often`);
@@ -63,7 +65,7 @@ export async function placeCall(request: CallRequest): Promise<{ callId: string 
     const [call] = await tx.insert(onCallCalls).values({ organizationId, userId, deliveryId, kind, numberHash, tokenHash: hashToken(token), incidents: request.incidents ?? [] }).returning({ id: onCallCalls.id });
     return { ...call!, last: max !== null && used!.month + 1 >= max };
   });
-  if ("refused" in counted ? counted.refused === "limit" : counted.last) void tellCallsUsed(organizationId);
+  if (page && ("refused" in counted ? counted.refused === "limit" : counted.last)) void tellCallsUsed(organizationId);
   if ("refused" in counted) return counted;
   await request.before?.();
   const url = callbackUrl(token);
