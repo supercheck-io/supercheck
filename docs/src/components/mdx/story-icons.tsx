@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import Image from "next/image";
 import {
   BellRing, Bot, BookOpen, Boxes, CalendarClock, Code, Container, Database, Globe, MousePointerClick, PhoneCall, RadioTower,
   Server, Siren, Smartphone, Sparkles, Tally4, Terminal, User, UserCog, UserPlus, Users, Workflow, Wrench, type LucideIcon,
@@ -62,7 +63,7 @@ const ICONS: Record<string, [LucideIcon, string]> = {
 
 /** Decoration next to the name, which is always there as text. */
 export function StoryIcon({ name, className = "size-4" }: { name: string; className?: string }): ReactElement {
-  if (name === "Supercheck") return <img src="/supercheck-logo.png" alt="" className={`${className} shrink-0 rounded-sm`} />;
+  if (name === "Supercheck") return <Image unoptimized src="/supercheck-logo.png" alt="" width={20} height={20} className={`${className} shrink-0 rounded-sm`} />;
   const [Icon, colour] = ICONS[name]!;
   return <Icon aria-hidden="true" className={`${className} shrink-0 ${colour}`} />;
 }

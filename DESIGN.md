@@ -15,7 +15,7 @@ Every colour has one job. New code uses the token, never a raw palette class or 
 | Main action | `bg-primary` (black; white in dark mode) | Primary buttons. Never give a primary button another colour. |
 | Secondary action | `variant="outline"` / `variant="ghost"` | Everything else that is clickable |
 | Link, focus | blue (`--color-fd-primary` on the site, the `ring` token in the app) | Text links, focus rings |
-| Docs overview "look here" | `--explainer-ringing` (`#ffd84a`), text `--explainer-ringing-foreground` (`#101418`), same in light and dark | Only the interactive docs overviews. In a timeline: ringing, or needs someone now. In the steps: their numbers, and the highlight of the current step. Never as text or as a thin line on its own, it is too faint on white. |
+| Docs overview "look here" | `--explainer-ringing` (`#ffd84a`), text `--explainer-ringing-foreground` (`#101418`), same in light and dark | Only the interactive docs overviews. In a timeline: ringing, or needs someone now. In the steps: their numbers, and the edge of the current row. Arrows stay grey. Never as text or as a thin line on its own, it is too faint on white. |
 | Area: Respond (incidents, on-call, Copilot) | `respond` (orange) | Sidebar, Cmd+K, Create menu, page header |
 | Connected apps rows | A `type-*` tone | Each app row gets a letter tile tinted by a hash of its name (teal, cobalt, aqua, lime, clay, olive), which marks identity rather than type, as the on-call calendar does for people. Granted permissions show as small bordered chips with the approval screen's icon and label (violet icon only for AI SRE). |
 | Area: Check (monitors, tests, jobs, runs) | `automate` (sky) | Same |

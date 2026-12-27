@@ -13,8 +13,8 @@ function Lane({ actors, from, to, number, state }: { actors: Actors; from: strin
   const start = centre(from);
   const end = to ? centre(to) : start;
   const forward = end > start;
-  const line = { current: "bg-explainer-ringing-foreground", later: "bg-fd-border", shown: "bg-fd-muted-foreground" }[state];
-  const head = `absolute top-1/2 size-2 -translate-y-1/2 border-t-2 ${{ current: "border-explainer-ringing-foreground", later: "border-fd-border", shown: "border-fd-muted-foreground" }[state]}`;
+  const line = state === "later" ? "bg-fd-border" : "bg-fd-muted-foreground";
+  const head = `absolute top-1/2 size-2 -translate-y-1/2 border-t-2 ${state === "later" ? "border-fd-border" : "border-fd-muted-foreground"}`;
   return (
     <span aria-hidden="true" className="relative block h-7 sm:h-full sm:min-h-7">
       {actors.map((actor) => (
@@ -22,8 +22,6 @@ function Lane({ actors, from, to, number, state }: { actors: Actors; from: strin
       ))}
       {to && (
         <>
-          {/* A highlighter behind the arrow: yellow alone is too faint on a white page. */}
-          {state === "current" && <span className="absolute top-1/2 h-3 -translate-y-1/2 bg-explainer-ringing" style={{ left: `${Math.min(start, end)}%`, width: `${Math.abs(end - start)}%` }} />}
           <span className={`absolute top-1/2 h-0.5 -translate-y-1/2 ${line}`} style={{ left: `${Math.min(start, end)}%`, width: `${Math.abs(end - start)}%` }} />
           <span className={`${head} ${forward ? "-translate-x-full rotate-45 border-r-2" : "-rotate-45 border-l-2"}`} style={{ left: `${end}%` }} />
         </>

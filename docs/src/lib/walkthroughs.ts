@@ -158,15 +158,6 @@ export const jobsWalkthrough: WalkthroughContent = single("Run a job from your p
   { from: "ci", to: "you", text: "The pipeline passes or fails with it." },
 ]);
 
-export const playgroundWalkthrough: WalkthroughContent = single("From a script to a saved test", [you, { id: "app", label: "Playground" }], [
-  { from: "you", to: "app", text: "Write a script or choose a template." },
-  { from: "you", to: "app", text: "Select Run." },
-  { from: "app", to: "you", text: "You see the status, the logs and the report." },
-  { from: "you", to: "app", text: "If it failed, edit it yourself or review an AI Fix." },
-  { from: "you", to: "app", text: "Run it again to check." },
-  { from: "you", to: "app", text: "Save the test." },
-]);
-
 export const privateAgentWalkthrough: WalkthroughContent = single("Set up a Private Agent", [you, app, { id: "host", label: "Your Docker host" }], [
   { from: "you", to: "app", text: "Register an agent." },
   { from: "app", to: "you", text: "You get its ID and token." },
@@ -267,55 +258,6 @@ export const automateWalkthrough: WalkthroughContent = single("From a test to sc
   { from: "you", to: "app", text: "Configure alerts for the job." },
   { from: "app", text: "The job runs on its schedule or from CI/CD." },
   { from: "app", to: "you", text: "You review the results, screenshots, traces and logs." },
-]);
-
-export const apiTestWalkthrough: WalkthroughContent = single("Check an API", [you, app, { id: "api", label: "Your API" }], [
-  { from: "you", to: "app", text: "Go to Create → Test → API Test and write it." },
-  { from: "you", to: "app", text: "Select Run." },
-  { from: "app", to: "api", text: "The test sends HTTP or GraphQL requests." },
-  { from: "api", to: "app", text: "Your checks compare the status, headers and body." },
-  { from: "you", to: "app", text: "When it passes, select Save." },
-]);
-
-export const browserTestWalkthrough: WalkthroughContent = single("Check a user flow", [you, app, { id: "site", label: "Your site" }], [
-  { from: "you", to: "app", text: "Write the flow, or record it with the Recorder." },
-  { from: "you", to: "app", text: "Select Run." },
-  { from: "app", to: "site", text: "A browser opens pages, fills forms and clicks." },
-  { from: "site", to: "app", text: "The test checks what appears on the page." },
-  { from: "you", to: "app", text: "When it passes, select Save." },
-]);
-
-export const databaseTestWalkthrough: WalkthroughContent = single("Check a database", [you, app, { id: "db", label: "Your database" }], [
-  { from: "you", to: "app", text: "Store the password as a secret." },
-  { from: "you", to: "app", text: "Write your query and add assertions." },
-  { from: "you", to: "app", text: "Select Run." },
-  { from: "app", to: "db", text: "The test connects to your publicly reachable database." },
-  { from: "db", to: "app", text: "The rows are checked against your assertions." },
-  { from: "you", to: "app", text: "When it passes, select Save." },
-]);
-
-export const customTestWalkthrough: WalkthroughContent = single("Check a multi-step workflow", [you, app, { id: "services", label: "Your services" }], [
-  { from: "you", to: "app", text: "Go to Create → Test → Custom Test." },
-  { from: "you", to: "app", text: "Write a TypeScript or JavaScript script, then select Run." },
-  { from: "app", to: "services", text: "It runs your steps, such as create, read and delete." },
-  { from: "services", to: "app", text: "Your assertions check each answer." },
-  { from: "you", to: "app", text: "Debug it until it passes, then save it." },
-]);
-
-export const performanceTestWalkthrough: WalkthroughContent = single("Load test your application", [you, app, { id: "target", label: "Your app" }], [
-  { from: "you", to: "app", text: "Write a k6 script with virtual users and duration." },
-  { from: "you", to: "app", text: "Select Run." },
-  { from: "app", to: "target", text: "Virtual users send load to your application." },
-  { from: "app", to: "you", text: "You watch the logs live." },
-  { from: "app", to: "you", text: "The report shows response time, errors and throughput." },
-]);
-
-export const agentTestWalkthrough: WalkthroughContent = single("Test your AI agent", [you, app, { id: "agent", label: "Your agent" }], [
-  { from: "you", to: "app", text: "Open Create → Test → Agent Test and pick a template." },
-  { from: "you", to: "app", text: "Select Run." },
-  { from: "app", to: "agent", text: "The same prompt is sent several times." },
-  { from: "agent", to: "app", text: "Your checks decide whether each reply passes." },
-  { from: "app", to: "you", text: "Agent results show the pass rate and failures." },
 ]);
 
 export const requirementsWalkthrough: WalkthroughContent = single("From a requirement to its coverage", [you, app], [
