@@ -150,7 +150,7 @@ test("home hero: the headline has its own row, on one line from 1024px, with one
 test("home on a sharp desktop screen: the hero image loads first and the three small screenshots use the small files", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   await page.goto("/");
-  await expect(page.getByRole("img", { name: "Supercheck dashboard with monitors" })).toHaveAttribute("fetchpriority", "high");
+  await expect(page.getByRole("img", { name: "Supercheck monitor page" })).toHaveAttribute("fetchpriority", "high");
   for (const name of ["Monitors list with", "Playground editor with", "Public status page with"]) {
     const image = page.getByRole("img", { name });
     await image.scrollIntoViewIfNeeded();
