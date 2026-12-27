@@ -127,7 +127,7 @@ export const investigateWalkthrough: WalkthroughContent = single("From an incide
   { from: "app", to: "you", text: "You get a conclusion, its confidence, ranked causes and cited evidence." },
   { from: "you", to: "app", text: "Mark it Right or Wrong, or run it again with a note." },
   { from: "you", to: "systems", text: "If a fix is needed, you apply it with your own tools." },
-  { from: "app", to: "you", text: "Run the tests again and review the new results." },
+  { from: "you", to: "app", text: "Run the tests again and review the new results." },
   { from: "you", to: "app", text: "Resolve the incident and record how you checked the recovery." },
 ]);
 

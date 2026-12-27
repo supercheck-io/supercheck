@@ -17,7 +17,7 @@ function Lane({ actors, from, to, number, state }: { actors: Actors; from: strin
   return (
     <span aria-hidden="true" className="relative block h-7 sm:h-full sm:min-h-7">
       {actors.map((actor) => (
-        <span key={actor.id} className="absolute -inset-y-2 w-px bg-fd-border" style={{ left: `${centre(actor.id)}%` }} />
+        <span key={actor.id} className="absolute -top-2 bottom-0 w-px bg-fd-border sm:-bottom-2" style={{ left: `${centre(actor.id)}%` }} />
       ))}
       {to && (
         <>
