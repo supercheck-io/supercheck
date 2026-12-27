@@ -159,6 +159,24 @@ describe("how often", () => {
     expect(mockQueue.add).not.toHaveBeenCalled();
   });
 
+  it("says how long an API key has left, also right after a check", async () => {
+    asApiKey();
+    mockQueue.getJob.mockResolvedValue({});
+    mockRedis.set.mockResolvedValue(null);
+    mockRedis.ttl.mockResolvedValue(55);
+    expect((await check()).headers.get("Retry-After")).toBe("55");
+  });
+
+  it("frees the API key's wait when a check just queued refuses it", async () => {
+    const held = keepKeys();
+    asApiKey();
+    mockQueue.getJob.mockResolvedValue({});
+    const response = await check();
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("30");
+    expect(held.size).toBe(0);
+  });
+
   it("does not make an API key that started nothing wait", async () => {
     const held = keepKeys();
     held.set(person, "someone");

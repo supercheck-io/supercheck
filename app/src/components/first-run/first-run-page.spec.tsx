@@ -524,6 +524,17 @@ describe("a first check that fails keeps the monitor", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
+  it("keeps the last answer when the same address is sent again on the Free plan", async () => {
+    setup.canCheckNow = false;
+    results = [result(false, { statusCode: 503 })];
+    await start();
+    await heading("Your site answered with an error");
+    fireEvent.click(screen.getByRole("button", { name: "Change address" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save and check" }));
+    await heading("Your site answered with an error");
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/check"))).toHaveLength(0);
+  });
+
   it("keeps the last answer and says why when a new check can't start", async () => {
     results = [result(false, { statusCode: 503 })];
     await start();

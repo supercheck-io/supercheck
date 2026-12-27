@@ -63,11 +63,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const now = Date.now();
     const slot = Math.floor(now / (COOLDOWN_SECONDS * 1000));
     const jobId = `check-now-${monitor.id}-${slot}`;
-    const previous = await monitorSchedulerQueue.getJob(`check-now-${monitor.id}-${slot - 1}`);
-    if ((previous && now - previous.timestamp < COOLDOWN_SECONDS * 1000) || (await monitorSchedulerQueue.getJob(jobId))) {
-      return tooSoon();
-    }
-    // Also cover concurrent requests straddling a slot boundary before either job exists.
     const redis = await getRedisConnection();
     const token = randomUUID();
     const held: string[] = [];
@@ -90,6 +85,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       const left = await withRedisDeadline(redis, () => redis.ttl(apiKey));
       return tooSoon(left > 0 ? left : keySeconds);
     }
+    const previous = await monitorSchedulerQueue.getJob(`check-now-${monitor.id}-${slot - 1}`);
+    if ((previous && now - previous.timestamp < COOLDOWN_SECONDS * 1000) || (await monitorSchedulerQueue.getJob(jobId))) {
+      await release();
+      return tooSoon();
+    }
+    // Also cover concurrent requests straddling a slot boundary before either job exists.
     if (!(await take(`monitor:check-now:${monitor.id}`, COOLDOWN_SECONDS))) {
       await release();
       return tooSoon();

@@ -11208,7 +11208,7 @@
             "description": "The monitor is paused, or it is a heartbeat monitor, which has no check to run"
           },
           "429": {
-            "description": "This monitor was checked in the last 30 seconds",
+            "description": "This monitor was checked a moment ago",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
