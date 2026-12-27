@@ -69,3 +69,9 @@ it("only accepts ids that are ids", () => {
   expect(pushTarget({ kind: "test" })).toBeNull();
   expect(pushTarget(undefined)).toBeNull();
 });
+
+it("asks again when the answer to \"Still working on this?\" was not saved", async () => {
+  apiMock.mockRejectedValueOnce(new ConnectionError());
+  await acknowledgeFromNotification({ actionIdentifier: "acknowledge", notification: { date: 1, request: { identifier: "asked", content: { data: incident, categoryIdentifier: "still_working" } } } } as never);
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.objectContaining({ title: "Your answer was not saved", categoryIdentifier: "still_working" }) }));
+});

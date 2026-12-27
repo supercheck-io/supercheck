@@ -43,13 +43,14 @@ export async function acknowledgeFromNotification(response: ActionResponse): Pro
     await queryClient.invalidateQueries();
   } catch (error) {
     handled.delete(key);
+    const asked = content.categoryIdentifier === "still_working";
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: "Not acknowledged",
+        title: asked ? "Your answer was not saved" : "Not acknowledged",
         body: `${error instanceof ApiError ? error.message : "This phone has no connection."} Open the incident and try again.`,
         data: content.data ?? {},
         sound: "default",
-        categoryIdentifier: "incident",
+        categoryIdentifier: asked ? "still_working" : "incident",
       },
       trigger: null,
     });

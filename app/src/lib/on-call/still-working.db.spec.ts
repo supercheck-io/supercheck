@@ -270,13 +270,21 @@ describe("an acknowledged incident that stays open", () => {
     const logged = await pageLog(reader);
     expect(logged.ok && logged.pages.map((page) => page.kind).sort()).toEqual(["page", "question"]);
 
+    // Answered: gone at once, before the timer runs.
+    await acknowledgeIncident(actor(people.you) as never, id);
+    const answered = await card();
+    expect([answered.next, "question" in answered, await waiting(people.you)]).toEqual([null, false, []]);
+
+    await onCallTick();
+    await after(60);
     await after(5.1);
     const again = await card();
     expect(again).toMatchObject({ status: "paging", pagedNow: { person: { id: people.you } }, next: { name: "Sam" } });
     expect(again).not.toHaveProperty("question");
-    expect(again.pages.at(-1)).toMatchObject({ step: 1, note: "Paging again: it was acknowledged, but nobody answered" });
+    expect(again.pages[0]).toMatchObject({ step: 1, note: "Paging again: it was acknowledged, but nobody answered" });
     expect(await waiting(people.you)).toEqual([[id, false]]);
     await acknowledge(id);
+    await onCallTick();
     expect([(await card()).next, await waiting(people.you)]).toEqual([null, []]);
   });
 
@@ -393,7 +401,7 @@ describe("an acknowledged incident that stays open", () => {
     expect(await taken(id)).toBe(true);
   });
 
-  it.each(["left", "was deleted"])("pages at once when the person who acknowledged %s", async (how) => {
+  it.each(["left", "may only view now", "was deleted"])("pages at once when the person who acknowledged %s", async (how) => {
     const gone = randomUUID();
     await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${gone}, 'Gone', ${`${gone}@example.test`}, true, now(), now())`;
     await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${gone}, 'org_admin', now())`;
@@ -402,7 +410,7 @@ describe("an acknowledged incident that stays open", () => {
     await onCallTick();
     await acknowledge(id, gone);
     await onCallTick();
-    await client.unsafe(how === "left" ? `DELETE FROM member WHERE user_id = '${gone}'` : `DELETE FROM "user" WHERE id = '${gone}'`);
+    await client.unsafe(how === "left" ? `DELETE FROM member WHERE user_id = '${gone}'` : how === "may only view now" ? `UPDATE member SET role = 'project_viewer' WHERE user_id = '${gone}'` : `DELETE FROM "user" WHERE id = '${gone}'`);
     clear();
     await after(59);
     expect(mails()).toEqual([]);
