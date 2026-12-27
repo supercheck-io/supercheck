@@ -459,6 +459,8 @@ export async function acknowledgeIncident(
   actor: IncidentActor,
   incidentId: string,
   runId?: string,
+  /** When the opening on screen began, to the millisecond. */
+  opening?: string,
 ): Promise<
   LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean; stillOnIt?: true }>
 > {
@@ -487,6 +489,7 @@ export async function acknowledgeIncident(
           isNull(sreIncidents.acknowledgedAt),
           ne(sreIncidents.status, "resolved"),
           runId ? sql`EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = ${runId}::uuid AND r.incident_id = ${sreIncidents.id} AND r.opened_at = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))` : undefined,
+          opening ? sql`date_trunc('milliseconds', coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})) = ${opening}::timestamptz` : undefined,
         ),
       )
       .returning({
@@ -513,7 +516,8 @@ export async function acknowledgeIncident(
         ? await tx.execute(sql`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, actor_user_id, created_at)
             SELECT uuidv7(), i.id, 'state_change', '{"state": "still_on_it"}'::jsonb, 'user', ${actor.userId}::uuid, clock_timestamp()
             FROM sre_incidents i JOIN on_call_runs r ON r.incident_id = i.id AND r.opened_at = coalesce(i.reopened_at, i.created_at)
-            WHERE i.id = ${incidentId}::uuid AND r.ask_again_minutes IS NOT NULL AND ${runId ? sql`r.id = ${runId}::uuid` : sql`true`} AND i.acknowledged_at < now() - ${SAME_ANSWER}
+            WHERE i.id = ${incidentId}::uuid AND r.ask_again_minutes IS NOT NULL AND ${runId ? sql`r.id = ${runId}::uuid` : sql`true`}
+              AND ${opening ? sql`date_trunc('milliseconds', r.opened_at) = ${opening}::timestamptz` : sql`true`} AND i.acknowledged_at < now() - ${SAME_ANSWER}
               AND NOT EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.event_data->>'state' = 'still_on_it' AND t.created_at > now() - ${SAME_ANSWER})
             RETURNING id`)
         : [];

@@ -14,11 +14,16 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/session", () => ({}));
+jest.mock("@/lib/mobile/home", () => {
+  const actual = jest.requireActual<typeof import("@/lib/mobile/home")>("@/lib/mobile/home");
+  return { ...actual, failedJobs: jest.fn(actual.failedJobs) };
+});
 const mockLapsed = jest.fn();
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: () => mockLapsed() }));
 
 import type { AuthContext } from "@/lib/auth-context";
-import { getMobileHome } from "@/lib/mobile/home";
+import { failedJobs } from "@/lib/mobile/home";
+import { getMobileHome } from "@/lib/mobile/home-screen";
 import { getMobileOnCall } from "@/lib/mobile/on-call";
 import { getCommandCenter, getProjectUptime } from "./load";
 import { sentence } from "./format";
@@ -532,4 +537,53 @@ it.each(["triggered", "verifying"] as const)("reads no large table from end to e
   expect(plans.filter((plan) => large.test(plan))).toEqual([]);
   // One screen, every 30 seconds: a query per monitor or per service would show here.
   expect(queries.length).toBeLessThanOrEqual(35);
+});
+
+it("gives the phone the web's sentence and its lists from the same read", async () => {
+  const down = await addMonitor("Checkout", { status: "down" });
+  await addMonitor("Search");
+  await addSchedule("Payments", [me, sam]);
+  const incident = await addIncident("Checkout fails");
+  await affects(incident, down);
+  await page(incident, me);
+  for (const role of ["org_owner", "project_viewer"]) {
+    const phone = await getMobileHome(context(org, role), NOW);
+    expect(phone.line).toEqual((await load(org, role)).line);
+    expect(phone.line.actions.some((action) => action.type === "acknowledge")).toBe(role === "org_owner");
+    expect(phone.line.pager?.length).toBeGreaterThan(0);
+    expect(phone.monitors).toMatchObject({ counts: { up: 1, down: 1 }, down: [{ id: down, name: "Checkout" }] });
+    expect(phone.incidents?.open.map((row) => row.id)).toEqual([incident]);
+  }
+});
+
+it("still gives the phone the incident when failed jobs cannot be read", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(failedJobs).mockRejectedValueOnce(new Error("down"));
+  await addIncident("Checkout fails");
+  const phone = await getMobileHome(context(), NOW);
+  expect(phone.line.kind).toBe("incident");
+  expect(phone.failedJobs).toBeNull();
+});
+
+it("gives the phone the open incidents from the banner's one read, in the banner's order", async () => {
+  for (let index = 0; index < 5; index += 1) await addIncident(`Fixed ${index}`, { severity: "sev1", status: "verifying" });
+  const active = await addIncident("Still failing", { severity: "sev2", reopenedAt: ago(2) });
+  const reads: string[] = [];
+  const quiet = mockDatabase;
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (query) => { if (/from "sre_incidents" left join "user"/.test(query) && query.includes(`"sre_incidents"."status" <> $`)) reads.push(query); } } });
+  const phone = await getMobileHome(context(), NOW);
+  mockDatabase = quiet;
+  expect(reads).toHaveLength(1);
+  expect(phone.line.actions).toContainEqual({ type: "open_incident", incidentId: active });
+  expect(phone.incidents?.open).toHaveLength(5);
+  expect(phone.incidents?.open[0]).toMatchObject({ id: active, number: 6, title: "Still failing", displayStatus: "triggered", assigneeUserId: null, assigneeName: null, resolvedAt: null, openingAt: ago(2) });
+});
+
+it("tells the phone that it works only when the web would say so", async () => {
+  const id = await addMonitor("Checkout");
+  await addStatusPage("Acme status", "investigating");
+  expect((await getMobileHome(context(), NOW)).works).toBe(true);
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(60) }).where(eq(schema.monitors.id, id));
+  await addMonitor("Search");
+  expect((await getMobileHome(context(), NOW)).works).toBe(false);
 });

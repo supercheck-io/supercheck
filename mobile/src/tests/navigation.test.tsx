@@ -10,6 +10,7 @@ import RunsScreen from "@/app/runs";
 import SettingsScreen from "@/app/settings";
 import { queryClient } from "@/lib/query-client";
 import { getPreferences, setPreferences, startSession } from "@/lib/session";
+import { LINES } from "@/tests/top-lines";
 
 let mockLast: unknown;
 let mockTap: (response: unknown) => void;
@@ -33,7 +34,7 @@ const PROJECT = "22222222-2222-4222-8222-222222222222";
 const can = { updateIncidents: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
 const answers: Record<string, unknown> = {
   "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: false, quietStart: 0, quietEnd: 0, projectLevels: {} }, projects: [{ id: PROJECT, name: "Storefront", organizationName: "Shop", isDefault: true, can }] },
-  "/api/mobile/home": { at: new Date().toISOString(), monitors: { counts: { down: 0, up: 1, planned: 0, paused: 0, pending: 0 }, down: [] }, incidents: { open: [], resolved: [] }, failedJobs: [{ runId: ID, jobName: "Nightly", status: "failed", at: new Date().toISOString() }], statusPages: [] },
+  "/api/mobile/home": { at: new Date().toISOString(), line: LINES.job_failed, monitors: { counts: { down: 0, up: 1, planned: 0, paused: 0, pending: 0 }, down: [] }, incidents: { open: [], resolved: [] }, failedJobs: [{ runId: ID, jobName: "Nightly", status: "failed", at: new Date().toISOString() }], statusPages: [] },
   "/api/mobile/on-call": { waiting: [], schedules: [] },
   "/api/on-call/schedules": { schedules: [] },
   "/api/monitors": [],
@@ -83,7 +84,7 @@ beforeEach(() => {
 
 it("has the four tabs, and each one opens", async () => {
   const view = await start();
-  expect(await screen.findByText("All clear")).toBeTruthy();
+  expect(await screen.findByText("1 thing to look at")).toBeTruthy();
   expect(tabBar().map((tab) => tab.props["aria-label"] ?? tab.props.accessibilityLabel)).toEqual([expect.stringMatching(/^Home/), expect.stringMatching(/^Incidents/), expect.stringMatching(/^On-call/), expect.stringMatching(/^Monitors/)]);
   for (const [name, path] of [["Incidents", "/incidents"], ["On-call", "/on-call"], ["Monitors", "/monitors"], ["Home", "/"]] as const) {
     await openTab(name);

@@ -92,12 +92,15 @@ describe("incident lifecycle routes", () => {
     lifecycle.resolveIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true });
     lifecycle.assignIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true });
     await acknowledge(post(), upper);
-    expect(lifecycle.acknowledgeIncident).toHaveBeenCalledWith(scope, id, undefined);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenCalledWith(scope, id, undefined, undefined);
     const run = "018f0000-0000-7000-8000-0000000000f1";
     await acknowledge(new NextRequest(`https://example.com/x?runId=${run}`, { method: "POST" }), params);
-    expect(lifecycle.acknowledgeIncident).toHaveBeenLastCalledWith(scope, id, run);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenLastCalledWith(scope, id, run, undefined);
+    await acknowledge(new NextRequest("https://example.com/x?opening=2026-01-02T10%3A00%3A00.654Z", { method: "POST" }), params);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenLastCalledWith(scope, id, undefined, "2026-01-02T10:00:00.654Z");
     lifecycle.acknowledgeIncident.mockClear();
     expect((await acknowledge(new NextRequest("https://example.com/x?runId=nope", { method: "POST" }), params)).status).toBe(400);
+    expect((await acknowledge(new NextRequest("https://example.com/x?opening=nope", { method: "POST" }), params)).status).toBe(400);
     expect(lifecycle.acknowledgeIncident).not.toHaveBeenCalled();
     await resolve(post({ comment: "ok" }), upper);
     expect(lifecycle.resolveIncident).toHaveBeenCalledWith(scope, id, "ok");

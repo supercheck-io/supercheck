@@ -773,6 +773,28 @@ describe("one outage pages a person once", () => {
     expect(await acknowledgeIncident(actor, two, other!.runId)).toMatchObject({ ok: true, changed: false });
   });
 
+  it("acknowledges only the opening that was on screen, also for someone who was not paged", async () => {
+    const id = await incident({ title: "One" });
+    const actor = { organizationId: org, projectId: project, userId: people.you };
+    // Stored with microseconds, shown with milliseconds.
+    await client`UPDATE sre_incidents SET created_at = '2026-01-01 10:00:00.123456+00' WHERE id = ${id}`;
+    await client`UPDATE sre_incidents SET reopened_at = '2026-01-02 10:00:00.654321+00' WHERE id = ${id}`;
+    expect(await acknowledgeIncident(actor, id, undefined, "2026-01-01T10:00:00.123Z")).toMatchObject({ ok: false, code: "conflict" });
+    expect(await acknowledgeIncident(actor, id, undefined, "2026-01-02T10:00:00.654Z")).toMatchObject({ ok: true, changed: true });
+  });
+
+  it("does not answer \"Still working on this?\" for a newer opening than the one on screen", async () => {
+    await policy([user(people.you, 30)]);
+    const id = await incident({ title: "One" });
+    await onCallTick();
+    const actor = { organizationId: org, projectId: project, userId: people.you };
+    await client`UPDATE on_call_runs SET ask_again_minutes = 60 WHERE incident_id = ${id}`;
+    await client`UPDATE sre_incidents SET acknowledged_at = now() - interval '1 hour', acknowledged_by_user_id = ${people.you} WHERE id = ${id}`;
+    const [{ opened }] = await client`SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS opened FROM sre_incidents WHERE id = ${id}` as unknown as [{ opened: string }];
+    expect(await acknowledgeIncident(actor, id, undefined, "2026-01-01T10:00:00.123Z")).not.toHaveProperty("stillOnIt");
+    expect(await acknowledgeIncident(actor, id, undefined, opened)).toMatchObject({ ok: true, stillOnIt: true });
+  });
+
   it("does not cut off an alarm that began after the claim", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 30)]);
