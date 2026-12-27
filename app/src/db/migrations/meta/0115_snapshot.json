@@ -1,6 +1,6 @@
 {
-  "id": "144fc013-6ecd-4567-98eb-fa34ced27474",
-  "prevId": "2f592d8e-019c-4192-a430-b8083fa8e455",
+  "id": "6fa8ee44-0c57-4678-a3a4-267b4d43462b",
+  "prevId": "99f297ea-dd61-4c5a-b739-436194ef3986",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4604,27 +4604,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "on_call_page_severities": {
-          "name": "on_call_page_severities",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{sev1,sev2}'"
-        },
-        "on_call_ending_notified_for": {
-          "name": "on_call_ending_notified_for",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "on_call_ended_notified_at": {
-          "name": "on_call_ended_notified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "on_call_calls_used_notified_at": {
-          "name": "on_call_calls_used_notified_at",
+        "on_call_enabled_at": {
+          "name": "on_call_enabled_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -4718,10 +4699,6 @@
       },
       "policies": {},
       "checkConstraints": {
-        "organization_on_call_page_severities_check": {
-          "name": "organization_on_call_page_severities_check",
-          "value": "\"organization\".\"on_call_page_severities\" <@ '{sev1,sev2,sev3,sev4}'::text[] AND cardinality(\"organization\".\"on_call_page_severities\") > 0"
-        },
         "organization_playwright_minutes_used_required_check": {
           "name": "organization_playwright_minutes_used_required_check",
           "value": "playwright_minutes_used IS NOT NULL"
@@ -13647,27 +13624,6 @@
           "notNull": true,
           "default": 500
         },
-        "max_on_call_schedules": {
-          "name": "max_on_call_schedules",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
-        "max_escalation_policies": {
-          "name": "max_escalation_policies",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
-        "max_on_call_calls": {
-          "name": "max_on_call_calls",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 0
-        },
         "custom_domains": {
           "name": "custom_domains",
           "type": "boolean",
@@ -15017,7 +14973,8 @@
           "name": "page_severities",
           "type": "text[]",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{sev1,sev2}'"
         },
         "created_at": {
           "name": "created_at",
@@ -25482,13 +25439,6 @@
           "notNull": true,
           "default": 1
         },
-        "call_unanswered": {
-          "name": "call_unanswered",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -25502,12 +25452,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "ask_again_minutes": {
-          "name": "ask_again_minutes",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -25587,10 +25531,6 @@
         "escalation_policies_repeat_count_check": {
           "name": "escalation_policies_repeat_count_check",
           "value": "\"escalation_policies\".\"repeat_count\" BETWEEN 0 AND 5"
-        },
-        "escalation_policies_ask_again_minutes_check": {
-          "name": "escalation_policies_ask_again_minutes_check",
-          "value": "\"escalation_policies\".\"ask_again_minutes\" IN (30, 60, 120, 240)"
         }
       },
       "isRLSEnabled": false
@@ -25680,12 +25620,6 @@
           "notNull": true,
           "default": "now()"
         },
-        "shift_starts_at": {
-          "name": "shift_starts_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "shift_ends_at": {
           "name": "shift_ends_at",
           "type": "timestamp with time zone",
@@ -25695,36 +25629,6 @@
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ring_at": {
-          "name": "ring_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "joined_id": {
-          "name": "joined_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "severity": {
-          "name": "severity",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "call_id": {
-          "name": "call_id",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "call_result": {
-          "name": "call_result",
-          "type": "varchar(15)",
           "primaryKey": false,
           "notNull": false
         },
@@ -25753,22 +25657,6 @@
           "method": "btree",
           "with": {}
         },
-        "on_call_deliveries_ring_idx": {
-          "name": "on_call_deliveries_ring_idx",
-          "columns": [
-            {
-              "expression": "ring_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "ring_at IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "on_call_deliveries_run_id_idx": {
           "name": "on_call_deliveries_run_id_idx",
           "columns": [
@@ -25793,21 +25681,6 @@
               "asc": true,
               "nulls": "last"
             },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_deliveries_created_at_idx": {
-          "name": "on_call_deliveries_created_at_idx",
-          "columns": [
             {
               "expression": "created_at",
               "isExpression": false,
@@ -25967,19 +25840,15 @@
       "checkConstraints": {
         "on_call_deliveries_kind_check": {
           "name": "on_call_deliveries_kind_check",
-          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test')"
+          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'test')"
         },
         "on_call_deliveries_method_check": {
           "name": "on_call_deliveries_method_check",
-          "value": "\"on_call_deliveries\".\"method\" IN ('email', 'push', 'chat', 'call')"
+          "value": "\"on_call_deliveries\".\"method\" IN ('email', 'push', 'chat')"
         },
         "on_call_deliveries_status_check": {
           "name": "on_call_deliveries_status_check",
           "value": "\"on_call_deliveries\".\"status\" IN ('pending', 'sent', 'failed', 'cancelled', 'nobody')"
-        },
-        "on_call_deliveries_call_result_check": {
-          "name": "on_call_deliveries_call_result_check",
-          "value": "\"on_call_deliveries\".\"call_result\" IN ('answered', 'not_answered', 'failed', 'acknowledged', 'limit', 'plan')"
         }
       },
       "isRLSEnabled": false
@@ -26189,13 +26058,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "call_unanswered": {
-          "name": "call_unanswered",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "status": {
           "name": "status",
           "type": "varchar(15)",
@@ -26235,37 +26097,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "ask_again_minutes": {
-          "name": "ask_again_minutes",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ask_at": {
-          "name": "ask_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "asked_at": {
-          "name": "asked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "restarted_at": {
-          "name": "restarted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "first_position": {
-          "name": "first_position",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {
@@ -26302,22 +26133,6 @@
           ],
           "isUnique": false,
           "where": "status = 'paging'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_runs_ask_idx": {
-          "name": "on_call_runs_ask_idx",
-          "columns": [
-            {
-              "expression": "ask_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "ask_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26584,6 +26399,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "name": {
           "name": "name",
           "type": "varchar(100)",
@@ -26643,11 +26464,11 @@
         }
       },
       "indexes": {
-        "on_call_schedules_organization_name_unique_idx": {
-          "name": "on_call_schedules_organization_name_unique_idx",
+        "on_call_schedules_project_name_unique_idx": {
+          "name": "on_call_schedules_project_name_unique_idx",
           "columns": [
             {
-              "expression": "organization_id",
+              "expression": "project_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -26660,6 +26481,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_schedules_organization_id_idx": {
+          "name": "on_call_schedules_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26709,6 +26545,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "on_call_schedules_project_id_projects_id_fk": {
+          "name": "on_call_schedules_project_id_projects_id_fk",
+          "tableFrom": "on_call_schedules",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "on_call_schedules_announced_user_id_user_id_fk": {
           "name": "on_call_schedules_announced_user_id_user_id_fk",
           "tableFrom": "on_call_schedules",
@@ -26732,884 +26581,6 @@
           "value": "\"on_call_schedules\".\"rotation\" IN ('daily', 'weekly')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.mobile_alerts": {
-      "name": "mobile_alerts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "varchar(12)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event": {
-          "name": "event",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "varchar(200)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "severity": {
-          "name": "severity",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dedupe_key": {
-          "name": "dedupe_key",
-          "type": "varchar(200)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pushed_at": {
-          "name": "pushed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mobile_alerts_user_dedupe_uidx": {
-          "name": "mobile_alerts_user_dedupe_uidx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dedupe_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_alerts_user_created_idx": {
-          "name": "mobile_alerts_user_created_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_alerts_project_id_idx": {
-          "name": "mobile_alerts_project_id_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_alerts_created_at_idx": {
-          "name": "mobile_alerts_created_at_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mobile_alerts_user_id_user_id_fk": {
-          "name": "mobile_alerts_user_id_user_id_fk",
-          "tableFrom": "mobile_alerts",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mobile_alerts_project_id_projects_id_fk": {
-          "name": "mobile_alerts_project_id_projects_id_fk",
-          "tableFrom": "mobile_alerts",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mobile_alerts_kind_check": {
-          "name": "mobile_alerts_kind_check",
-          "value": "kind IN ('incident', 'job', 'monitor')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.mobile_deliveries": {
-      "name": "mobile_deliveries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "alert_id": {
-          "name": "alert_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claim": {
-          "name": "claim",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_until": {
-          "name": "lease_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "mobile_deliveries_alert_device_uidx": {
-          "name": "mobile_deliveries_alert_device_uidx",
-          "columns": [
-            {
-              "expression": "alert_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_deliveries_device_idx": {
-          "name": "mobile_deliveries_device_idx",
-          "columns": [
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_deliveries_receipts_idx": {
-          "name": "mobile_deliveries_receipts_idx",
-          "columns": [
-            {
-              "expression": "sent_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "ticket_id IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mobile_deliveries_alert_id_mobile_alerts_id_fk": {
-          "name": "mobile_deliveries_alert_id_mobile_alerts_id_fk",
-          "tableFrom": "mobile_deliveries",
-          "tableTo": "mobile_alerts",
-          "columnsFrom": [
-            "alert_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mobile_deliveries_device_id_mobile_devices_id_fk": {
-          "name": "mobile_deliveries_device_id_mobile_devices_id_fk",
-          "tableFrom": "mobile_deliveries",
-          "tableTo": "mobile_devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.mobile_devices": {
-      "name": "mobile_devices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "varchar(80)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "app_version": {
-          "name": "app_version",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "push_token": {
-          "name": "push_token",
-          "type": "varchar(200)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "break_through": {
-          "name": "break_through",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "critical_allowed": {
-          "name": "critical_allowed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "job_failures": {
-          "name": "job_failures",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "hide_details": {
-          "name": "hide_details",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "quiet_hours": {
-          "name": "quiet_hours",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "quiet_start": {
-          "name": "quiet_start",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1320
-        },
-        "quiet_end": {
-          "name": "quiet_end",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 420
-        },
-        "timezone": {
-          "name": "timezone",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'UTC'"
-        },
-        "project_levels": {
-          "name": "project_levels",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_push_at": {
-          "name": "last_push_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sign_out_warned_at": {
-          "name": "sign_out_warned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mobile_devices_user_id_idx": {
-          "name": "mobile_devices_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_devices_session_id_uidx": {
-          "name": "mobile_devices_session_id_uidx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_devices_push_token_uidx": {
-          "name": "mobile_devices_push_token_uidx",
-          "columns": [
-            {
-              "expression": "push_token",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mobile_devices_user_id_user_id_fk": {
-          "name": "mobile_devices_user_id_user_id_fk",
-          "tableFrom": "mobile_devices",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mobile_devices_session_id_session_id_fk": {
-          "name": "mobile_devices_session_id_session_id_fk",
-          "tableFrom": "mobile_devices",
-          "tableTo": "session",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mobile_devices_platform_check": {
-          "name": "mobile_devices_platform_check",
-          "value": "platform IN ('ios', 'android')"
-        },
-        "mobile_devices_quiet_check": {
-          "name": "mobile_devices_quiet_check",
-          "value": "quiet_start BETWEEN 0 AND 1439 AND quiet_end BETWEEN 0 AND 1439"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.on_call_calls": {
-      "name": "on_call_calls",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivery_id": {
-          "name": "delivery_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "number_hash": {
-          "name": "number_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "incidents": {
-          "name": "incidents",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "refused": {
-          "name": "refused",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "on_call_calls_token_hash_unique_idx": {
-          "name": "on_call_calls_token_hash_unique_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_calls_organization_started_at_idx": {
-          "name": "on_call_calls_organization_started_at_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_calls_user_started_at_idx": {
-          "name": "on_call_calls_user_started_at_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_calls_number_started_at_idx": {
-          "name": "on_call_calls_number_started_at_idx",
-          "columns": [
-            {
-              "expression": "number_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_calls_started_at_idx": {
-          "name": "on_call_calls_started_at_idx",
-          "columns": [
-            {
-              "expression": "started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_calls_delivery_id_idx": {
-          "name": "on_call_calls_delivery_id_idx",
-          "columns": [
-            {
-              "expression": "delivery_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "on_call_calls_organization_id_organization_id_fk": {
-          "name": "on_call_calls_organization_id_organization_id_fk",
-          "tableFrom": "on_call_calls",
-          "tableTo": "organization",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "on_call_calls_user_id_user_id_fk": {
-          "name": "on_call_calls_user_id_user_id_fk",
-          "tableFrom": "on_call_calls",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "on_call_calls_delivery_id_on_call_deliveries_id_fk": {
-          "name": "on_call_calls_delivery_id_on_call_deliveries_id_fk",
-          "tableFrom": "on_call_calls",
-          "tableTo": "on_call_deliveries",
-          "columnsFrom": [
-            "delivery_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "on_call_calls_kind_check": {
-          "name": "on_call_calls_kind_check",
-          "value": "\"on_call_calls\".\"kind\" IN ('page', 'test', 'verify')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.on_call_phone_numbers": {
-      "name": "on_call_phone_numbers",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "number": {
-          "name": "number",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_digits": {
-          "name": "last_digits",
-          "type": "varchar(2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_hash": {
-          "name": "code_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_expires_at": {
-          "name": "code_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_attempts": {
-          "name": "code_attempts",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "on_call_phone_numbers_user_id_user_id_fk": {
-          "name": "on_call_phone_numbers_user_id_user_id_fk",
-          "tableFrom": "on_call_phone_numbers",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },
