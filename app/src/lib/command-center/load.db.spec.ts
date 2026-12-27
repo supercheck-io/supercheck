@@ -198,6 +198,35 @@ it("says a watched service works again only when its monitors are up", async () 
   expect(data(home.services).list).toEqual([{ id: service, name: "Checkout", monitors: 1, state: "watching" }]);
 });
 
+it("turns red when a watched incident's monitor is down again, also behind one whose fix holds", async () => {
+  await addStatusPage();
+  await affects(await addIncident("Search is slow", { severity: "sev1", status: "verifying" }), await addMonitor("Search"));
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { severity: "sev3", status: "verifying" });
+  await affects(incident, monitor);
+  await page(incident, me);
+  expect((await load()).line.kind).toBe("watching");
+  expect(data((await load()).statusPages)).toEqual([]);
+
+  await mockDatabase.update(schema.monitors).set({ status: "down" }).where(eq(schema.monitors.id, monitor));
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", tone: "failure" });
+  expect(title(home)).toBe("Checkout API is down again");
+  expect(sentence(home.line.text, NOW.getTime())).toBe("You were paged. Nobody has acknowledged it yet.");
+  expect(home.line.actions[1]).toEqual({ type: "open_incident", incidentId: incident });
+  expect(home.alsoOpen.incidents.map((other) => other.title)).toEqual(["Search is slow"]);
+  expect(data(home.statusPages)).toMatchObject([{ problem: "no_update" }]);
+});
+
+it("shows a down monitor without an incident before an incident that is only watched", async () => {
+  await affects(await addIncident("Search is slow", { status: "verifying" }), await addMonitor("Search"));
+  await addMonitor("Nightly backup", { status: "down" });
+  const home = await load();
+  expect(title(home)).toBe("Nightly backup is down");
+  expect(home.alsoOpen.incidents.map((incident) => incident.title)).toEqual(["Search is slow"]);
+  expect(home.alsoOpen.monitors).toEqual([]);
+});
+
 it("promises that an incident closes only when it really does", async () => {
   const monitor = await addMonitor("Checkout API");
   const incident = await addIncident("Checkout is failing", { status: "verifying" });
@@ -506,7 +535,7 @@ it("gives one uptime figure over all days, and no bar for a day without checks",
 });
 
 it.each(["triggered", "verifying"] as const)("reads no large table from end to end in a database with many projects, with a %s incident", async (status) => {
-  const mine = await Promise.all(Array.from({ length: 20 }, (_, index) => addMonitor(`site ${index}`, index ? {} : { status: "down" })));
+  const mine = await Promise.all(Array.from({ length: 20 }, (_, index) => addMonitor(`site ${index}`, index || status === "verifying" ? {} : { status: "down" })));
   const incident = await addIncident("Checkout is failing", { status });
   await affects(incident, mine[0]!);
   await addAlert({ sourceId: mine[0] }, incident);

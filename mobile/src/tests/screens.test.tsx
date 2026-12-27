@@ -332,6 +332,15 @@ describe("Home", () => {
     expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
+  it("is red and says that customers do not know when a watched incident's monitor is down again", async () => {
+    const line = topLine(input(worst({ displayStatus: "monitoring", acknowledgedAt: now }, { monitors: { up: 1, total: 2, down: ["Orders API"], closesItself: false } })));
+    expect(line.tone).toBe("failure");
+    await show_({ line, monitors: { counts: { down: 1, up: 3, planned: 0, paused: 0, pending: 0 }, down: [] }, incidents: { open: [{ ...row, displayStatus: "monitoring", acknowledgedAt: now }], resolved: [] } });
+    expect(await screen.findByRole("header", { name: "Orders API is down again" })).toBeTruthy();
+    expect(screen.getByText("Customers do not know about this yet, Shop status")).toBeTruthy();
+    expect(screen.queryByText("Watching the fix")).toBeNull();
+  });
+
   it("stays clear while someone is only asked if they are still working on an incident elsewhere", async () => {
     await show_({}, { "/api/mobile/on-call": { waiting: [{ id: "i9", runId: "run9", asked: true, number: 9, title: "Search fails", severity: "sev2", project: { id: "p2", name: "Search" } }], schedules: [] } });
     expect(await screen.findByText("Still working on this? Search fails")).toBeTruthy();

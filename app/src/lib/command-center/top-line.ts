@@ -77,7 +77,7 @@ export type TopLineInput = {
     planned: { names: string[]; until: string | null };
   }>;
   /** The worst open incident, with its paging and the state of its monitors. */
-  incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; closesItself: boolean } } | null>;
+  incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; /** Names of those that are down now. */ down: string[]; closesItself: boolean } } | null>;
   failedJobs: Part<Array<{ jobId: string; jobName: string; runId: string; at: string }>>;
   /** Services that do not work well by their own page's count. */
   services: Part<Array<{ id: string; name: string; state: "failing" | "degraded" }>>;
@@ -124,7 +124,8 @@ function pagerOf(incident: OpenIncident, paging: Part<Paging>): Pager[] {
 function incidentLine(input: TopLineInput, found: NonNullable<Exclude<TopLineInput["incident"], "failed" | null>["data"]>): TopLine {
   const { worst, paging, cause, monitors } = found;
   const open: TopLineAction = { type: "open_incident", incidentId: worst.id };
-  if (worst.displayStatus === "monitoring") {
+  const failing = worst.displayStatus === "monitoring" ? monitors.down : [];
+  if (worst.displayStatus === "monitoring" && !failing.length) {
     const back = monitors.total > 0 && monitors.up === monitors.total;
     const ups = monitors.total === 1 ? "Its monitor is up." : monitors.total === 2 ? "Both monitors are up." : `All ${monitors.total} monitors are up.`;
     return {
@@ -136,9 +137,9 @@ function incidentLine(input: TopLineInput, found: NonNullable<Exclude<TopLineInp
   }
   const acknowledge = !worst.acknowledgedAt && input.can.acknowledge;
   return {
-    key: `incident:${worst.id}:${worst.acknowledgedAt ? "acknowledged" : "open"}`, kind: "incident", tone: "failure",
+    key: `incident:${worst.id}:${worst.acknowledgedAt ? "acknowledged" : "open"}${failing.length ? ":again" : ""}`, kind: "incident", tone: "failure",
     state: [`${worst.severity.toUpperCase()}, open for `, { at: worst.openedAt, as: "for" }],
-    title: [worst.title], text: handledBy(input, worst, paging),
+    title: [failing.length === 1 ? `${failing[0]} is down again` : failing.length ? `${failing.length} monitors are down again` : worst.title], text: handledBy(input, worst, paging),
     ...(cause ? { cause } : {}), pager: pagerOf(worst, paging),
     actions: acknowledge ? [{ type: "acknowledge", incidentId: worst.id, number: worst.number, runId: paging && paging !== "failed" ? paging.data.runId : null }, open] : [open],
   };
@@ -176,7 +177,7 @@ function serviceLine(input: TopLineInput, bad: Array<{ id: string; name: string;
   };
 }
 
-/** In this order: checks stopped, the worst incident, down without an incident, a service that fails, nothing watched, planned work, nobody on call, a failed job, one check overdue, an update left open, all clear. */
+/** In this order: checks stopped, the worst incident, down without an incident, an incident whose fix is being watched, a service that fails, nothing watched, planned work, nobody on call, a failed job, one check overdue, an update left open, all clear. */
 export function topLine(input: TopLineInput): TopLine {
   const monitors = input.monitors && input.monitors !== "failed" ? input.monitors.data : null;
   const incident = input.incident && input.incident !== "failed" ? input.incident.data : null;
@@ -189,8 +190,10 @@ export function topLine(input: TopLineInput): TopLine {
       actions: input.isCloud ? [{ type: "system_status" }] : [{ type: "open_monitors" }],
     };
   }
-  if (incident) return incidentLine(input, incident);
+  const watching = incident?.worst.displayStatus === "monitoring" && !incident.monitors.down.length;
+  if (incident && !watching) return incidentLine(input, incident);
   if (monitors?.down.length) return downLine(input, monitors.down);
+  if (incident) return incidentLine(input, incident);
 
   // Never green about something that could not be read.
   const missing = [...(input.monitors === "failed" ? ["Monitors"] : []), ...(input.incident === "failed" ? ["Incidents"] : [])];

@@ -85,7 +85,7 @@ type Monitors = Awaited<ReturnType<typeof loadMonitors>>;
 const incidentScope = (context: AuthContext) => and(eq(sreIncidents.projectId, context.project.id), eq(sreIncidents.organizationId, context.organizationId));
 
 async function loadIncidents(context: AuthContext) {
-  const rows = await db
+  return db
     .select({
       id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
       reopenedAt: sreIncidents.reopenedAt, resolvedAt: sreIncidents.resolvedAt, acknowledgedAt: sreIncidents.acknowledgedAt, assigneeId: user.id, assigneeName: user.name, serviceName: sreServices.name, rootCause: sreIncidents.rootCauseSummary,
@@ -99,6 +99,10 @@ async function loadIncidents(context: AuthContext) {
     // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.
     .orderBy(sql`${sreIncidents.status} = 'verifying'`, sreIncidents.severity, sreIncidents.createdAt)
     .limit(MAX_INCIDENTS + 2);
+}
+
+/** The first row is the one the top line is about. */
+function asIncidents(rows: Awaited<ReturnType<typeof loadIncidents>>) {
   const open: OpenIncident[] = rows.map((row) => ({
     id: row.id, number: row.number, title: row.title, severity: row.severity, displayStatus: getDisplayStatus(row.status, row.acknowledgedAt).value, serviceName: row.serviceName,
     openedAt: row.createdAt.toISOString(), acknowledgedAt: iso(row.acknowledgedAt), assignee: row.assigneeId ? { id: row.assigneeId, name: row.assigneeName! } : null,
@@ -173,7 +177,20 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
   const can = (resource: Parameters<typeof checkPermissionWithContext>[0], action = "view") => checkPermissionWithContext(resource, action, context);
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
   const monitorsRead = part("monitors", can("monitor"), () => loadMonitors(context, now));
-  const incidentsRead = part("incidents", can("sre_incident"), () => loadIncidents(context));
+  const incidentRowsRead = part("incidents", can("sre_incident"), () => loadIncidents(context));
+  const linksRead = Promise.all([incidentRowsRead, monitorsRead]).then(([found, watched]) =>
+    part("incident monitors", Boolean(read(found)?.length && read(watched)), () => findOpenIncidentsByMonitor(scope, read(watched)!.rows.map((row) => row.id)), SECOND_DEADLINE_MS));
+  const incidentsRead = incidentRowsRead.then(async (found) => {
+    if (!found || found === "failed") return found;
+    const rows = found.data;
+    // Several and all only watched: one that is down again comes first.
+    if (rows.length > 1 && rows[0]!.status === "verifying") {
+      const [links, watched] = await Promise.all([linksRead, monitorsRead]);
+      const failing = new Set(read(watched)?.rows.flatMap((row) => (row.state === "down" ? read(links)?.get(row.id)?.map((incident) => incident.id) ?? [] : [])));
+      rows.sort((a, b) => Number(failing.has(b.id)) - Number(failing.has(a.id)));
+    }
+    return { data: asIncidents(rows) };
+  });
   // Parts of their own: when one hangs, the incident itself still shows.
   const pagingRead = incidentsRead.then((found) => {
     const incidents = read(found);
@@ -184,8 +201,6 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     const worst = read(found)?.open[0];
     return part("automatic resolve", worst?.displayStatus === "monitoring" && !worst.acknowledgedAt, () => resolvesWithItsMonitors(worst!.id), SECOND_DEADLINE_MS);
   });
-  const linksRead = Promise.all([incidentsRead, monitorsRead]).then(([found, watched]) =>
-    part("incident monitors", Boolean(read(found)?.open.length && read(watched)), () => findOpenIncidentsByMonitor(scope, read(watched)!.rows.map((row) => row.id)), SECOND_DEADLINE_MS));
   const [monitorPart, incidentPart, pagingPart, closesPart, linksPart, jobPart, pagePart, onCallPart, waitingPart, servicePart, fixedPart] = await Promise.all([
     monitorsRead,
     incidentsRead,
@@ -236,7 +251,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     } } : monitorPart === "failed" ? "failed" : null,
     incident: incidents ? { data: worst ? {
       worst, paging: pagingPart, cause: incidents.cause,
-      monitors: { up: behind.filter((row) => row.state === "up").length, total: behind.length, closesItself: read(closesPart) ?? false },
+      monitors: { up: behind.filter((row) => row.state === "up").length, total: behind.length, down: behind.filter((row) => row.state === "down").map((row) => row.name), closesItself: read(closesPart) ?? false },
     } : null } : incidentPart === "failed" ? "failed" : null,
     failedJobs: jobPart === "failed" ? "failed" : jobPart && { data: jobs },
     services: servicePart === "failed" ? "failed" : servicePart && { data: unwell },
@@ -251,7 +266,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
 
   // What the top line already says is not said again.
   const others = (incidents?.open ?? []).filter((incident) => !(["incident", "watching"].includes(line.kind) && incident.id === worst?.id));
-  const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || down.length > 0;
+  const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || Boolean(watched?.counts.down);
   const stopped = line.kind === "checks_stopped";
   // Every monitor has a fresh result and is up, so a status page that still shows a problem is behind.
   const works = Boolean(watched?.counts.up && incidents) && servicePart !== "failed" && !hurts && !worst && !unwell.length && !stopped && !unchecked.length && !watched!.counts.planned && !watched!.counts.pending;
