@@ -63,10 +63,10 @@ type Org = Partial<typeof schema.organization.$inferInsert>;
 const paid = { polarCustomerId: "cus", subscriptionPlan: "plus", subscriptionStatus: "active" } as const;
 
 it.each<[string, Org, { trialEndsIn?: number; customerGone?: boolean }, boolean]>([
-  ["Free", {}, {}, true],
+  ["no plan and no trial", {}, {}, false],
   ["a running trial", {}, { trialEndsIn: DAY }, true],
-  ["a trial that ended", {}, { trialEndsIn: -DAY }, true],
-  ["a cancelled plan that ran out", { ...paid, subscriptionStatus: "canceled", subscriptionEndsAt: new Date(Date.now() - DAY) }, {}, true],
+  ["a trial that ended", {}, { trialEndsIn: -DAY }, false],
+  ["a cancelled plan that ran out", { ...paid, subscriptionStatus: "canceled", subscriptionEndsAt: new Date(Date.now() - DAY) }, {}, false],
   ["an active plan", paid, {}, true],
   ["a plan that billing does not know", paid, { customerGone: true }, false],
 ])("offers to report an incident exactly when the report route takes it: %s", async (_name, org, { trialEndsIn, customerGone }, allowed) => {
