@@ -205,3 +205,23 @@ it("refuses cards that can only fail: extend or end a window that is not running
   expect(await proposeCopilotAction(ctx(), conversation, "extend_maintenance_window", { id: running, byMinutes: 30 })).toEqual(expect.objectContaining({ actionId: expect.any(String) }));
   expect(await proposeCopilotAction(ctx(), conversation, "cancel_maintenance_window", { id: scheduled })).toEqual(expect.objectContaining({ actionId: expect.any(String) }));
 });
+
+it.each([["acknowledge_incident", {}], ["resolve_incident", { resolutionSummary: "Fixed" }]] as const)("%s: a card that does not say which outage it is about asks for a new one", async (tool, extra) => {
+  await client`DELETE FROM sre_copilot_actions`;
+  await client`UPDATE sre_incidents SET status = 'triggered', acknowledged_at = NULL, resolved_at = NULL WHERE id = ${incident}`;
+  const { actionId } = await proposeCopilotAction(ctx(), conversation, tool, { id: incident, ...extra });
+  await client`UPDATE sre_copilot_actions SET args = args - 'opening' WHERE id = ${actionId}`;
+  expect(await decideCopilotAction(ctx(), actionId, "confirm")).toMatchObject({ status: "failed", outcome: "This changed. Nothing was done. Ask Copilot again." });
+  expect((await client`SELECT status, acknowledged_at FROM sre_incidents WHERE id = ${incident}`)[0]).toEqual({ status: "triggered", acknowledged_at: null });
+});
+
+it("resolves only the outage its card was about", async () => {
+  await client`DELETE FROM sre_copilot_actions`;
+  await client`UPDATE sre_incidents SET status = 'triggered', acknowledged_at = NULL, resolved_at = NULL WHERE id = ${incident}`;
+  const card = async () => (await proposeCopilotAction(ctx(), conversation, "resolve_incident", { id: incident, resolutionSummary: "Fixed" })).actionId;
+  const old = await card();
+  await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${incident}`;
+  expect(await decideCopilotAction(ctx(), old, "confirm")).toMatchObject({ status: "failed", outcome: "This changed. Nothing was done. Ask Copilot again." });
+  expect(await decideCopilotAction(ctx(), await card(), "confirm")).toMatchObject({ status: "succeeded" });
+  expect((await client`SELECT status FROM sre_incidents WHERE id = ${incident}`)[0]).toEqual({ status: "resolved" });
+});

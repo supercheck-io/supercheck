@@ -152,7 +152,7 @@ async function namesOf(table: typeof monitors | typeof sreServices, ids: string[
   return rows.map((row) => clip(row.name, 80));
 }
 
-/** Builds the card from the database, and refuses ids outside the caller's project. An acknowledgement gets the `opening` it is for added to `args`. */
+/** Builds the card from the database, and refuses ids outside the caller's project. Acknowledging and resolving get the `opening` they are for added to `args`. */
 async function buildPreview(context: CopilotActionContext, tool: CopilotActionTool, args: Record<string, unknown>): Promise<CopilotActionPreview> {
   switch (tool) {
     case "acknowledge_incident":
@@ -165,9 +165,9 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
       if (incident.status === "resolved") {
         throw new CopilotActionError("invalid", tool === "assign_incident" ? "This incident is resolved. Reopen it before changing its assignee or commander." : "This incident is already resolved.");
       }
+      // It may open again before the user confirms, and nobody has seen that outage.
+      if (tool !== "assign_incident") args.opening = (incident.reopenedAt ?? incident.createdAt).toISOString();
       if (tool === "acknowledge_incident") {
-        // It may open again before the user confirms, and nobody has seen that outage.
-        args.opening = (incident.reopenedAt ?? incident.createdAt).toISOString();
         return { title: `Acknowledge ${label}`, effects: [`${incident.severity} · ${incident.status.replace(/_/g, " ")}`, "Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href };
       }
       if (tool === "resolve_incident") {
@@ -358,6 +358,14 @@ export async function getCopilotAction(context: CopilotActionContext, actionId: 
   return row ? toView(row) : null;
 }
 
+/** A card that does not say which outage it is about, or a resolve about an earlier one. Acknowledging checks that itself. */
+async function isOutdated(context: CopilotActionContext, tool: CopilotActionTool, args: Record<string, unknown>) {
+  if (tool !== "acknowledge_incident" && tool !== "resolve_incident") return false;
+  if (!args.opening || tool === "acknowledge_incident") return !args.opening;
+  const incident = await incidentFor(context, args.id as string);
+  return (incident.reopenedAt ?? incident.createdAt).toISOString() !== args.opening;
+}
+
 /** Runs a confirmed action through the MCP server's own handler, with the write scope this one action needs. */
 async function runThroughMcp(context: CopilotActionContext, tool: CopilotActionTool, args: Record<string, unknown>) {
   type Handler = (args: unknown) => Promise<{ structuredContent?: Record<string, unknown>; isError?: boolean }>;
@@ -383,7 +391,9 @@ async function runThroughMcp(context: CopilotActionContext, tool: CopilotActionT
   const mcpArgs =
     tool === "create_maintenance_window"
       ? { ...args, recurrence: "once", description: null }
-      : args;
+      : tool === "resolve_incident"
+        ? { id: args.id, resolutionSummary: args.resolutionSummary }
+        : args;
   // McpServer validates arguments before calling a handler; do the same, so MCP limits and defaults apply.
   const parsed = schema.safeParse(mcpArgs);
   if (!parsed.success) return { isError: true, structuredContent: { message: parsed.error.issues[0]?.message ?? "Invalid action" } };
@@ -433,7 +443,9 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
       let unchanged = false;
       try {
         if (!isCopilotActionTool(tool)) throw new Error("unknown tool");
-        const result = await runThroughMcp(context, tool, claimed.args);
+        const result = (await isOutdated(context, tool, claimed.args))
+          ? { isError: true, structuredContent: { message: "This changed. Nothing was done. Ask Copilot again." } }
+          : await runThroughMcp(context, tool, claimed.args);
         const content = result.structuredContent ?? {};
         if (result.isError) {
           // The MCP error messages are written for users (forbidden, rate limited, not found, invalid schedule).
