@@ -6,6 +6,14 @@ import {
   trialNotificationSubject,
   type TrialNotificationKind,
 } from "./trial-notification";
+import { renderTrialNotificationEmail } from "@/lib/email-renderer";
+
+// Real @react-email/render needs a dynamic import Jest cannot run; its text conversion does not.
+jest.mock("@react-email/render", () => {
+  const { toPlainText } = jest.requireActual("@react-email/render");
+  const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+  return { plainTextSelectors: [], render: async (el: React.ReactElement, options?: { plainText?: boolean }) => (options?.plainText ? toPlainText(renderToStaticMarkup(el)) : renderToStaticMarkup(el)) };
+});
 
 const freeRuns = `you move to the Free plan, which runs up to ${catalog.free.limits.maxMonitors} uptime monitors, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes, and ${catalog.free.limits.maxStatusPages} status page`;
 
@@ -77,6 +85,18 @@ describe("TrialNotificationEmail", () => {
     const markup = account("ending", monitors, pages);
     expect(markup).toContain(`${freeRuns}, and ${sentence}`);
     expect(markup).toContain("Nothing is deleted, and subscribing restores what the end of the trial paused or archived.");
+  });
+
+  it.each([
+    ["monitors", { monitorCount: 2, statusPageCount: 0, isEmpty: false }],
+    ["nothing to pause", { monitorCount: 0, statusPageCount: 0, isEmpty: false }],
+    ["nothing set up", { monitorCount: 0, statusPageCount: 0, isEmpty: true }],
+  ])("says that paging stops too, in HTML and text, only when on-call is in use (%s)", async (_, account) => {
+    const sentence = "on-call paging stops too unless you choose Plus or Pro: new incidents will page nobody.";
+    for (const pagingStops of [true, false]) {
+      const email = await renderTrialNotificationEmail({ ...base, ...account, kind: "ending", daysRemaining: 3, pagingStops });
+      for (const body of [email.html, email.text.replace(/\s+/g, " ")]) expect(body.includes(sentence)).toBe(pagingStops);
+    }
   });
 
   it("does not tell an account with nothing set up that anything will be paused", () => {
