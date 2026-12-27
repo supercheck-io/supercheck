@@ -76,7 +76,7 @@ beforeEach(async () => {
   allow();
   jest.mocked(hasOnCall).mockResolvedValue(true);
   jest.mocked(checkTeamMemberLimit).mockResolvedValue({ allowed: true, limit: 5, currentCount: 1, remaining: 4 } as never);
-  for (const table of ["monitor_results", "monitors", "alert_history", "audit_logs", "status_pages", "notification_providers", "notification_policies", "escalation_policies", "project_setup_state"]) await client`DELETE FROM ${client(table)}`;
+  for (const table of ["monitor_results", "monitors", "alert_history", "audit_logs", "status_pages", "notification_providers", "notification_policies", "escalation_policies", "project_setup_state", "invitation"]) await client`DELETE FROM ${client(table)}`;
   await client`DELETE FROM member WHERE user_id = ${u2}`;
 });
 
@@ -214,10 +214,21 @@ describe("ticks", () => {
     expect(await ticks()).toEqual([true, true, true, true]);
   });
 
-  it("do not count an invitation that nobody accepted yet", async () => {
+  it.each([
+    ["nobody is invited", null, false, 1],
+    ["an invitation is waiting", { status: "pending", expires: "1 day" }, true, 2],
+    ["the invitation expired", { status: "pending", expires: "-1 day" }, false, 1],
+    ["the invitation was cancelled", { status: "canceled", expires: "1 day" }, false, 1],
+  ])("ticks the team step when someone was asked: %s", async (_case, invite, done, used) => {
     await setState("in_progress");
-    await client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id) VALUES (${uuidv7()}, ${orgA}, 'new@example.com', 'project_viewer', 'pending', now() + interval '1 day', ${u1})`;
-    expect((await getFirstSteps(context())).team).toEqual({ done: false, used: 2, limit: 5 });
+    if (invite) await client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id) VALUES (${uuidv7()}, ${orgA}, 'new@example.com', 'project_viewer', ${invite.status}, now() + ${invite.expires}::interval, ${u1})`;
+    expect((await getFirstSteps(context())).team).toEqual({ done, used, limit: 5 });
+  });
+
+  it("ticks the team step when someone joined", async () => {
+    await setState("in_progress");
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${uuidv7()}, ${orgA}, ${u2}, 'project_viewer', now())`;
+    expect((await getFirstSteps(context())).team).toEqual({ done: true, used: 2, limit: 5 });
   });
 
   it("tests the channel the first monitor alerts, and shows its address", async () => {
