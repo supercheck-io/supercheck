@@ -691,6 +691,8 @@ describe("output schemas", () => {
     await tools.get("acknowledge_incident")!.run({ id });
     acknowledgeIncident.mockResolvedValueOnce({ ...done, acknowledgedBy: "Sam" });
     expect(await tools.get("acknowledge_incident")!.run({ id })).toMatchObject({ incidentNumber: 7, changed: false, acknowledgedBy: "Sam" });
+    acknowledgeIncident.mockResolvedValueOnce({ ...done, stillOnIt: true });
+    expect(await tools.get("acknowledge_incident")!.run({ id })).toEqual({ incidentNumber: 7, changed: false, stillOnIt: true });
     const window = { id, state: "active", occurrenceStartsAt: new Date("2026-12-01T02:00:00Z"), occurrenceEndsAt: null };
     mockWindows.extendMaintenanceWindow.mockResolvedValue({ ok: true, window, overlapsWith: [{ id, title: "Other" }] });
     mockWindows.cancelMaintenanceWindow.mockResolvedValue({ ok: true, window });

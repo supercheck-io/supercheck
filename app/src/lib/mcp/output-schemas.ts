@@ -71,7 +71,7 @@ export const MCP_OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   prepare_local_authoring: out({ note: z.string(), commands: z.array(z.string()) }),
 
   assign_incident: lifecycle,
-  acknowledge_incident: lifecycle.extend({ acknowledgedBy: z.string().optional() }),
+  acknowledge_incident: lifecycle.extend({ acknowledgedBy: z.string().optional(), stillOnIt: z.boolean().optional() }),
   resolve_incident: lifecycle,
   add_incident_note: lifecycle,
   update_incident: lifecycle,

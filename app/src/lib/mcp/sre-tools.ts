@@ -129,9 +129,9 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   async function lifecycle<T extends { ok: boolean }>(incidentId: string, run: () => Promise<T>) {
     const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, incidentId);
     if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
-    const result = (await run()) as unknown as { ok: true; incident: { id: string; incidentNumber: number }; changed: boolean; acknowledgedBy?: string } | { ok: false; code: string; error: string };
+    const result = (await run()) as unknown as { ok: true; incident: { id: string; incidentNumber: number }; changed: boolean; acknowledgedBy?: string; stillOnIt?: true } | { ok: false; code: string; error: string };
     if (!result.ok) throw new McpToolFailure(result.code === "not_found" ? "not_found" : result.code, result.error);
-    return { incidentNumber: result.incident.incidentNumber, changed: result.changed, ...(result.acknowledgedBy ? { acknowledgedBy: result.acknowledgedBy } : {}) };
+    return { incidentNumber: result.incident.incidentNumber, changed: result.changed, ...(result.stillOnIt ? { stillOnIt: true } : {}), ...(result.acknowledgedBy ? { acknowledgedBy: result.acknowledgedBy } : {}) };
   }
 
   tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifying,
@@ -306,7 +306,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned. When the user has it already, or it is asking \"Still working on this?\", it means \"still on it\", which puts off paging again: only when the user says so. When someone else has it, nothing changes and acknowledgedBy names them. Pass the openingAt you read from get_incident to be refused with a conflict when it opened again since." + UNTRUSTED, notifying, { id: idArg, opening: z.string().datetime().optional() },
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned. When the user has it already, or it is asking \"Still working on this?\", it means \"still on it\", which puts off paging again: only when the user says so. When someone else has it, nothing changes and acknowledgedBy names them. `stillOnIt` says that the answer counted, although `changed` is false. Pass the openingAt you read from get_incident to be refused with a conflict when it opened again since." + UNTRUSTED, notifying, { id: idArg, opening: z.string().datetime().optional() },
     ({ id, opening }) => lifecycle(id, () => acknowledgeIncident(actor, id, undefined, opening)));
   tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },

@@ -205,6 +205,14 @@ it("shows a run that never finished as failed after a while", async () => {
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "unknown", outcome: expect.stringMatching(/may or may not have run/) }));
 });
 
+it("says that you are still on it, which is an answer", async () => {
+  await client`DELETE FROM sre_copilot_actions`;
+  const { actionId } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
+  mockHandler.mockResolvedValueOnce({ content: [], structuredContent: { incidentNumber: 7, changed: false, stillOnIt: true } });
+  expect(await decideCopilotAction(ctx(), actionId, "confirm")).toEqual(expect.objectContaining({ status: "succeeded", outcome: "You are still on it. Nobody is paged again for now." }));
+  expect(await recentCopilotActionOutcomes(conversation, alice)).toEqual([`acknowledge_incident ${incident}: succeeded`]);
+});
+
 it.each([
   ["acknowledge_incident", {}, {}, "Already acknowledged. Nothing was changed."],
   ["acknowledge_incident", {}, { acknowledgedBy: "Sam" }, "Already acknowledged by Sam. Nothing was changed."],
