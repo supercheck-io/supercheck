@@ -1126,6 +1126,29 @@ describe("reminders, escalation and paging fallback", () => {
     expect(inserted).toContainEqual(expect.objectContaining({ eventData: { kind: "fallback", channels: [{ providerId: "s1", type: "slack", ok: true }] } }));
   });
 
+  it.each([
+    ["reaches the policy channels", [], 1],
+    ["stays silent when the worker's own alert was delivered", [{ status: "sent" }], 0],
+  ])("an automatic reopen by a job failure without an alert row %s", async (_label, delivered, posts) => {
+    mockPolicy.mockResolvedValue({ ...opsPolicy, channelIds: ["s1"] });
+    mockPolicyProviders.mockResolvedValue([slack]);
+    selectQueue.push([incident], people, [{ sourceType: "job", sourceId: "job-1", dedupKey: "project-1:job:job-1:job_failed" }], delivered, []);
+    await notifyIncidentEvent({ ...base, event: "reopened", automatic: true, actorUserId: null, triggerAlertType: "job_failed" });
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(posts);
+  });
+
+  it("judges a reopen's delivery by the reopening alert's type, not the type that opened the incident", async () => {
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    chains.length = 0;
+    selectQueue.push([incident], people, [{ sourceType: "job", sourceId: "job-1", dedupKey: "project-1:job:job-1:job_failed" }], [{ outageKey: null, runId: "run-2" }], [{ status: "sent" }]);
+    await notifyIncidentEvent({ ...base, event: "reopened", automatic: true, actorUserId: null, triggerAlertHistoryId: "018f0000-0000-7000-8000-0000000000a2", triggerAlertType: "job_timeout" });
+    const { params } = chains
+      .flatMap((node) => node.where.mock.calls.map(([where]) => new PgDialect().sqlToQuery(where)))
+      .find((query: { sql: string }) => query.sql.includes('"alert_history"."type" in'));
+    expect(params).toContain("job_timeout");
+    expect(params).not.toContain("job_failed");
+  });
+
   it("an automatic reopen whose page was delivered sends no channel message", async () => {
     mockPolicyProviders.mockResolvedValue([slack]);
     selectQueue.push([incident], people, [{ sourceType: "monitor", sourceId: "mon-1", dedupKey: "monitor:mon-1:monitor_failure" }], [{ outageKey: "o-2", runId: null }], [{ status: "sent" }]);

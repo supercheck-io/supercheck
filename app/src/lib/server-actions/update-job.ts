@@ -1,3 +1,4 @@
+import { channelsOptional } from "@/lib/incident-settings";
 import { liveJob } from "@/lib/deletion/visibility";
 import { duplicateNameError } from "@/lib/name-conflict";
 import { isNameConflictViolation, nameConflictMessage } from "@/lib/name-conflict-error";
@@ -188,15 +189,13 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
     // Validate alert configuration if enabled
     let validatedNotificationProviderIds: string[] = [];
     if (alertConfig?.enabled) {
-      // Check if at least one notification provider is selected
       if (
-        !alertConfig.notificationProviders ||
-        alertConfig.notificationProviders.length === 0
+        !alertConfig.notificationProviders?.length && !channelsOptional(alertConfig, "job")
       ) {
         return {
           success: false,
           error:
-            "At least one notification channel must be selected when alerts are enabled",
+            "Select a notification channel or enable incidents for failures or timeouts",
         };
       }
 
@@ -381,6 +380,8 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
                 : validatedData.expectedUpdatedAt === null
                   ? isNull(jobs.updatedAt)
                   : eq(jobs.updatedAt, new Date(validatedData.expectedUpdatedAt)),
+              // Omitted alert fields were filled from the row read above, so it must still hold them.
+              alertConfig && (job.alertConfig ? eq(jobs.alertConfig, job.alertConfig) : isNull(jobs.alertConfig)),
             ),
           )
           .returning({ id: jobs.id });

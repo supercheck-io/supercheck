@@ -46,7 +46,7 @@ import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { redactedJson, safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
 import { listDeployments, DEPLOYMENT_LIST_LIMIT } from "@/lib/sre/deployments";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { incidentsEnabled, jobIncidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
 import { heartbeatSummary, monitorStatusForRead } from "@/lib/heartbeat/state";
@@ -563,9 +563,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     } };
   });
 
-  // Incident settings of an alert config; both switches default to on.
   const incidentSettings = (alert: { incidentEnabled?: boolean; incidentSeverity?: string; autoResolveIncident?: boolean } | null | undefined) => ({
-    incidentEnabled: alert?.incidentEnabled !== false,
     incidentSeverity: alert?.incidentSeverity && ["sev1", "sev2", "sev3", "sev4"].includes(alert.incidentSeverity) ? alert.incidentSeverity : "auto",
     autoResolveIncident: alert?.autoResolveIncident !== false,
   });
@@ -603,6 +601,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
           alertOnSuccess: alert?.alertOnSuccess === true,
           alertOnTimeout: alert?.alertOnTimeout === true,
           ...incidentSettings(alert),
+          incidentEnabled: jobIncidentsEnabled(alert),
         },
       },
     };

@@ -44,6 +44,8 @@ describe('JobNotificationService', () => {
         .mockResolvedValueOnce({ id: 'history-1', status: 'sent' })
         .mockResolvedValueOnce({ id: 'history-2', status: 'failed' }),
       // Like the real claim: reserve a row per provider when the gate still allows the alert.
+      releaseJobIncident: jest.fn().mockResolvedValue(undefined),
+      claimJobIncident: jest.fn().mockResolvedValue(true),
       claimJobAlertSlots: jest.fn(
         async (input: {
           providerIds: string[];
@@ -89,6 +91,7 @@ describe('JobNotificationService', () => {
     };
     const sreAlertTriageQueueService = {
       enqueueAlertHistoryRows: jest.fn().mockResolvedValue(undefined),
+      enqueueSourceFailure: jest.fn().mockResolvedValue(true),
       enqueueSourceRecovery: jest.fn().mockResolvedValue(true),
     };
 
@@ -105,6 +108,183 @@ describe('JobNotificationService', () => {
       sreAlertTriageQueueService,
     };
   }
+
+  it.each([
+    ['no channel', [], 'failed', 'job_failed'],
+    ['a deleted channel', ['deleted'], 'error', 'job_failed'],
+    ['a disabled channel', ['disabled'], 'timeout', 'job_timeout'],
+  ] as const)(
+    'signals an incident at the threshold with %s',
+    async (_, ids, finalStatus, type) => {
+      const {
+        service,
+        dbService,
+        notificationService,
+        sreAlertTriageQueueService,
+      } = createService();
+      const completedAt = new Date();
+      dbService.getJobById.mockResolvedValue({
+        name: 'Checkout',
+        alertConfig: {
+          enabled: true,
+          notificationProviders: ids,
+          failureThreshold: 2,
+          recoveryThreshold: 1,
+          alertOnFailure: finalStatus !== 'timeout',
+          alertOnTimeout: true,
+        },
+      });
+      dbService.getNotificationProviders.mockResolvedValue([]);
+      const run = {
+        jobId: 'job-1',
+        runId: 'run-1',
+        finalStatus,
+        durationSeconds: 42,
+        results: [],
+      };
+      await service.handleJobNotifications(run);
+      expect(
+        sreAlertTriageQueueService.enqueueSourceFailure,
+      ).not.toHaveBeenCalled();
+      dbService.getRecentRunsForJob.mockResolvedValue([
+        { id: 'run-1', status: 'failed', completedAt },
+        { id: 'previous', status: 'failed' },
+      ]);
+      await service.handleJobNotifications(run);
+      expect(
+        sreAlertTriageQueueService.enqueueSourceFailure,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: 'job',
+          sourceId: 'job-1',
+          type,
+          firedAt: completedAt.toISOString(),
+        }),
+      );
+      expect(
+        notificationService.sendNotificationToMultipleProviders,
+      ).not.toHaveBeenCalled();
+      expect(dbService.claimJobAlertSlots).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    null,
+    undefined,
+    { enabled: false, incidentEnabled: true },
+    { enabled: true, incidentEnabled: false },
+  ])(
+    'does not signal a failure with inactive settings %j',
+    async (alertConfig) => {
+      const { service, dbService, sreAlertTriageQueueService } =
+        createService();
+      dbService.getJobById.mockResolvedValue({ alertConfig });
+      dbService.getNotificationProviders.mockResolvedValue([]);
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        runId: 'r',
+        finalStatus: 'failed',
+        durationSeconds: 1,
+      });
+      expect(dbService.claimJobIncident).not.toHaveBeenCalled();
+      expect(
+        sreAlertTriageQueueService.enqueueSourceFailure,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it('signals recovery at the pass threshold without a channel', async () => {
+    const {
+      service,
+      dbService,
+      notificationService,
+      sreAlertTriageQueueService,
+    } = createService();
+    (await dbService.getJobById()).alertConfig.recoveryThreshold = 2;
+    dbService.getNotificationProviders.mockResolvedValue([]);
+    const pass = {
+      jobId: 'job-1',
+      runId: 'pass',
+      finalStatus: 'passed' as const,
+      durationSeconds: 1,
+    };
+    dbService.getRecentRunsForJob.mockResolvedValueOnce([{ status: 'failed' }]);
+    await service.handleJobNotifications(pass);
+    expect(
+      sreAlertTriageQueueService.enqueueSourceRecovery,
+    ).not.toHaveBeenCalled();
+    dbService.getRecentRunsForJob.mockResolvedValueOnce([
+      { status: 'passed' },
+      { status: 'failed' },
+    ]);
+    await service.handleJobNotifications(pass);
+    expect(
+      sreAlertTriageQueueService.enqueueSourceRecovery,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      notificationService.sendNotificationToMultipleProviders,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed enqueue owed and skips a lost claim or a capped streak', async () => {
+    const { service, dbService, sreAlertTriageQueueService } = createService();
+    dbService.getNotificationProviders.mockResolvedValue([]);
+    const run = {
+      jobId: 'job-1',
+      runId: 'r',
+      finalStatus: 'failed' as const,
+      durationSeconds: 1,
+    };
+    sreAlertTriageQueueService.enqueueSourceFailure.mockResolvedValueOnce(
+      false,
+    );
+    await service.handleJobNotifications(run);
+    expect(dbService.clearPendingJobAlert).not.toHaveBeenCalled();
+    expect(dbService.releaseJobIncident).toHaveBeenCalledWith(
+      run.jobId,
+      run.runId,
+    );
+    dbService.claimJobIncident.mockResolvedValueOnce(false);
+    await service.handleJobNotifications(run);
+    dbService.getJobAlertStreakState.mockResolvedValue({
+      sent: 3,
+      lastSentAt: new Date(),
+    });
+    await service.handleJobNotifications(run);
+    expect(dbService.claimJobIncident).toHaveBeenCalledTimes(2);
+    expect(
+      sreAlertTriageQueueService.enqueueSourceFailure,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a release failure without masking the enqueue error', async () => {
+    const { service, dbService, sreAlertTriageQueueService } = createService();
+    dbService.getNotificationProviders.mockResolvedValue([]);
+    sreAlertTriageQueueService.enqueueSourceFailure.mockRejectedValueOnce(
+      new Error('queue down'),
+    );
+    dbService.releaseJobIncident.mockRejectedValueOnce(
+      new Error('release failed'),
+    );
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    try {
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        runId: 'r',
+        finalStatus: 'failed',
+        durationSeconds: 1,
+      });
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('release failed'),
+      );
+      expect(log).toHaveBeenLastCalledWith(
+        expect.stringContaining('queue down'),
+      );
+      expect(dbService.clearPendingJobAlert).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
 
   it('leaves the alert to recovery when that closed the run as stalled', async () => {
     const closed = jest

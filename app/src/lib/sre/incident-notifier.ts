@@ -101,6 +101,8 @@ type IncidentNotifyInput = {
   reminder?: { n: number; of: number };
   /** `created`, or an automatic `reopened`: the alert_history row behind it, so delivery is judged for this outage or run only. */
   triggerAlertHistoryId?: string;
+  /** An automatic `reopened` raised by a new failure: that failure's alert type. It may have no alert_history row. */
+  triggerAlertType?: string;
   /** Filled in: `fallback` for `created`/reopen (where the message went when the trigger alert was not delivered);
    * `skipped` when nothing was sent on purpose (already announced, acknowledged, resolved or stopped). */
   report?: { fallback?: IncidentFallback; skipped?: boolean };
@@ -531,9 +533,11 @@ async function triggerAlertDelivered(
   dedupKey: string | null,
   triggerAlertHistoryId: string | undefined,
   triggerFiredAt: Date | null,
+  triggerAlertType?: string,
 ) {
+  // A reopening failure can differ from the type that opened the incident.
   // Alert event dedup keys end with the alert type (see background-alert-triage).
-  const keyType = dedupKey?.split(":").pop();
+  const keyType = triggerAlertType ?? dedupKey?.split(":").pop();
   const types = TRIGGER_ALERT_TYPES.filter((type) => type === keyType);
   const [trigger] = triggerAlertHistoryId && isUuid(triggerAlertHistoryId)
     ? await db
@@ -827,7 +831,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // `created` is skipped only when the worker's alert was actually delivered; if every
     // delivery failed, the channels have not heard about it yet.
     // An automatic reopen from a new failure whose page reached nobody falls through to the fallback below.
-    const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId);
+    const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId || input.triggerAlertType);
     // An automatic resolve of a monitor or job: the worker posts the recovery itself only when recovery alerts are on,
     // so with them off the resolve goes to the source's channels. Channels that got the opening page as a fallback
     // (recorded on the timeline when it was sent) hear the resolve either way. Maintenance mutes it, like the worker's.
@@ -849,7 +853,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // `created` for a monitor or job whose own alert reached nobody: add the policy channels as a fallback.
     let addPolicyFallback = false;
     if (fromMonitorOrJob && (input.event === "created" || reopenedByAlert)) {
-      if (await triggerAlertDelivered(source.sourceType as "monitor" | "job", source.sourceId as string, source.dedupKey, input.triggerAlertHistoryId, reopenedByAlert ? incident.lastAlertAt : source.firedAt)) {
+      if (await triggerAlertDelivered(source.sourceType as "monitor" | "job", source.sourceId as string, source.dedupKey, input.triggerAlertHistoryId, reopenedByAlert ? incident.lastAlertAt : source.firedAt, input.triggerAlertType)) {
         return attempted === 0 || sent > 0;
       }
       addPolicyFallback = true;

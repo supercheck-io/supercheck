@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/pg-proxy';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { DbService, isTransientDbError } from './db.service';
@@ -84,6 +85,53 @@ describe('blocked run duration', () => {
 });
 
 describe('getJobAlertStreakState', () => {
+  it('adds channel-free claims to the busiest provider and keeps the latest time', async () => {
+    const last = new Date('2026-01-01T00:02:00Z');
+    const query = jest.fn().mockResolvedValue({
+      rows: [
+        [false, 2, last],
+        [false, 1, new Date(0)],
+        [true, 1, last],
+      ],
+    });
+    const service = new DbService(drizzle(query) as never, {} as never);
+    expect(await service.getJobAlertStreakState('job-id')).toEqual({
+      sent: 3,
+      lastSentAt: last,
+    });
+    query.mockResolvedValueOnce({ rows: [[true, 0, null]] });
+    expect(await service.getJobAlertStreakState('job-id')).toEqual({
+      sent: 0,
+      lastSentAt: null,
+    });
+  });
+
+  it('releases just the incident marker on the claimed job run', async () => {
+    const query = jest.fn().mockResolvedValue({ rows: [] });
+    const service = new DbService(drizzle(query) as never, {} as never);
+    await service.releaseJobIncident('job-id', 'run-id');
+    const [statement, params] = query.mock.calls[0];
+    expect(statement).toContain(`"metadata" - 'jobIncidentClaimed'`);
+    expect(statement).toContain('"runs"."job_id" = $1 and "runs"."id" = $2');
+    expect(params).toEqual(['job-id', 'run-id']);
+  });
+
+  it('excludes incident claims with failure or timeout rows for the same job and run', async () => {
+    const query = jest.fn().mockResolvedValue({ rows: [] });
+    const service = new DbService(drizzle(query) as never, {} as never);
+    await service.getJobAlertStreakState('job-id');
+    const [statement, params] = query.mock.calls[0];
+    const exclusion = statement.split(/not exists/i)[1];
+    expect(exclusion).toContain('"alert_history"."run_id" = "runs"."id"');
+    expect(exclusion).toContain('"alert_history"."job_id" = "runs"."job_id"');
+    const placeholders = exclusion.match(
+      /"alert_history"\."type" in \(\$(\d+), \$(\d+)\)/i,
+    );
+    expect(
+      placeholders?.slice(1).map((index: string) => params[Number(index) - 1]),
+    ).toEqual(['job_failed', 'job_timeout']);
+  });
+
   it('flags unknown history when the alert history cannot be read', async () => {
     const database = {
       select: () => {
