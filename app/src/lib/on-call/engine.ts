@@ -493,14 +493,14 @@ async function saveOutcome(delivery: Delivery, outcome: Awaited<ReturnType<typeo
       })
       .where(mine).returning({ id: onCallDeliveries.id });
     if (saved.length && run && isUpdate(delivery)) await tx.update(onCallRuns).set({ nextStepAt: sql`now()` }).where(and(eq(onCallRuns.id, run.id), eq(onCallRuns.status, "paging"), eq(onCallRuns.position, 0)));
-    if (!saved.length || !run || delivery.position === null) return;
+    if (!saved.length || !run || (delivery.position === null && delivery.kind !== "fallback")) return;
     // The timeline said this person was paged. Once per message, also for one that is still tried. A phone comes on top of the email, which has its own note.
     if (delivery.method !== "push" && (retry ? delivery.attempts === MAX_ATTEMPTS : delivery.attempts <= MAX_ATTEMPTS || delivery.kind === "page")) {
       await note(tx, run.incidentId, {
         state: "failed", retrying: retry, ...(delivery.userId ? { assigneeUserId: delivery.userId } : {}), ...(delivery.channelId ? { channels: [{ providerId: delivery.channelId }] } : {}),
       });
     }
-    if (retry) return;
+    if (retry || delivery.position === null) return;
     // Nobody got this step, so waiting for an answer is pointless. Not when another message of the step is out or on its way.
     await tx.execute(sql`
       UPDATE on_call_runs SET next_step_at = least(next_step_at, now())

@@ -378,6 +378,22 @@ describe("a check that keeps failing and passing", () => {
     expect(stats.ok && stats.stats.people[0]!.pages).toBe(3);
   });
 
+  it("says so when the admins could not be told, and keeps the wait of the first step", async () => {
+    await policy([user(people.sam, 5)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(4.8);
+    await web.recover();
+    await after(0.4);
+    await web.fail();
+    mockMail.mockImplementation(async (mail: { to: string }) => ({ success: true, skipped: mail.to === "priya@example.test" }));
+    await onCallTick();
+    expect((await log(id)).slice(1).sort()).toEqual(["fallback:null:priya:email:failed", "page:0:sam:email:sent"]);
+    expect(await client`SELECT 1 FROM sre_incident_timeline_events WHERE incident_id = ${id} AND event_data->>'state' = 'failed' AND event_data->>'assigneeUserId' = ${people.priya}`).toHaveLength(1);
+    expect(new Date((await run(id))!.next_step_at).getTime()).toBeGreaterThan(Date.now() + 4 * MINUTE);
+  });
+
   it("takes the last step again, not the first, when its page never went out in time", async () => {
     await policy([user(people.you, 1), user(people.sam, 1)]);
     const web = await check();
