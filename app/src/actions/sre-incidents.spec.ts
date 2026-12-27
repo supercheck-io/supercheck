@@ -592,7 +592,7 @@ describe("createSreIncidentFromAlert join/reopen rules", () => {
     noteFailureReturned.mockClear();
     const result = await createSreIncidentFromAlert({ alertHistoryId: "00000000-0000-4000-8000-000000000009" });
     expect(result).toMatchObject({ success: true, existing: true, incident: { id: "inc-linked" } });
-    expect(noteFailureReturned).toHaveBeenCalledWith(expect.anything(), "inc-linked", expect.any(Date));
+    expect(noteFailureReturned).toHaveBeenCalledWith(expect.anything(), "inc-linked", expect.any(Date), { sourceType: "monitor", sourceId: expect.any(String) });
   });
 
   it("runs the project's automatic investigation before instance-wide triage and skips triage when it started", async () => {

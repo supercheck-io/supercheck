@@ -208,6 +208,24 @@ it("notes a failure that returns on an acknowledged incident, then notes the nex
   expect((await states(open.id)).slice(1)).toEqual(["recovered", "assigned", "failure_returned", "recovered"]);
 });
 
+it("starts a new outage on an acknowledged incident whose check had passed for over half an hour, and tells people", async () => {
+  await alert("monitor_failure", minutes(-60));
+  const [open] = await incidents();
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: minutes(-59), acknowledgedByUserId: userId, assigneeUserId: userId, severity: "sev4", renotifyStoppedAt: minutes(-58) }).where(eq(schema.sreIncidents.id, open.id));
+  await alert("monitor_recovery", minutes(-50));
+  jest.mocked(notifyIncidentEvent).mockClear();
+  await alert("monitor_failure", minutes(0));
+  // The same failure, reported for a second channel.
+  await alert("monitor_failure", minutes(0), { provider: "email" });
+  const [row, ...others] = await incidents();
+  expect(others).toEqual([]);
+  expect(row).toMatchObject({ id: open.id, status: "triggered", acknowledgedAt: null, alertCount: 1 });
+  expect(row.severity).not.toBe("sev4");
+  expect(await states(row.id)).toEqual(expect.arrayContaining(["recovered", "failure_returned", "incident_updated"]));
+  expect((await states(row.id)).filter((state) => state === "failure_returned")).toHaveLength(1);
+  expect(jest.mocked(notifyIncidentEvent).mock.calls.filter(([input]) => input.event === "reopened")).toEqual([[expect.objectContaining({ incidentId: open.id, assigneeUserId: null, automatic: true })]]);
+});
+
 it("does not reopen on a failure that fired before the automatic recovery", async () => {
   await alert("monitor_failure", minutes(0));
   await alert("monitor_recovery", minutes(10));

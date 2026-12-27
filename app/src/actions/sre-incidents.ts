@@ -1512,6 +1512,10 @@ export async function createSreIncidentFromAlert(
               .returning({ id: sreAlertEvents.id })
           )[0];
 
+      // An old alert opened by hand is no new outage, and neither is one that no passing check ends.
+      const allowReopen = Date.now() - firedAt.getTime() <= INCIDENT_REOPEN_WINDOW_MS;
+      const failing = sourceId && allowReopen && (RECOVERABLE_ALERT_TYPES as string[]).includes(alert.type) ? { sourceType, sourceId } : undefined;
+
       const [existingIncident] = await tx
         .select({
           id: sreIncidents.id,
@@ -1540,8 +1544,8 @@ export async function createSreIncidentFromAlert(
       if (existingIncident) {
         // A repeat of the failure that is already linked still counts as the failure returning after a recovery note.
         await recordRepeatAlert(tx, existingIncident.id, firedAt);
-        await noteFailureReturned(tx, existingIncident.id, firedAt);
-        return { incident: existingIncident, existing: true };
+        const newOutage = await noteFailureReturned(tx, existingIncident.id, firedAt, failing);
+        return { incident: existingIncident, existing: true, reopened: Boolean(newOutage), reopenedAssigneeUserId: newOutage?.assigneeUserId };
       }
 
       // Same rules as background triage: a recoverable failure re-opens a recently auto-resolved
@@ -1553,7 +1557,7 @@ export async function createSreIncidentFromAlert(
         const reopened = await reopenRecentlyAutoResolved(tx, {
           ...source,
           firedAt,
-          allowReopen: Date.now() - firedAt.getTime() <= INCIDENT_REOPEN_WINDOW_MS,
+          allowReopen,
         });
         const joined = reopened
           ? { id: reopened.incidentId, incidentNumber: reopened.incidentNumber, title: reopened.title }
@@ -1575,12 +1579,12 @@ export async function createSreIncidentFromAlert(
               .onConflictDoNothing();
           }
           await recordRepeatAlert(tx, joined.id, firedAt);
-          if (!reopened) await noteFailureReturned(tx, joined.id, firedAt);
+          const newOutage = reopened ? null : await noteFailureReturned(tx, joined.id, firedAt, failing);
           return {
             incident: { id: joined.id, incidentNumber: joined.incidentNumber, title: joined.title },
             existing: true,
-            reopenedAssigneeUserId: reopened && !reopened.stale ? reopened.assigneeUserId : undefined,
-            reopened: Boolean(reopened && !reopened.stale),
+            reopenedAssigneeUserId: reopened && !reopened.stale ? reopened.assigneeUserId : newOutage?.assigneeUserId,
+            reopened: Boolean(newOutage || (reopened && !reopened.stale)),
           };
         }
       }

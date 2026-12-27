@@ -165,7 +165,7 @@ async function missedIncidents(now: Date) {
       organizationHasPhone(sreIncidents.organizationId),
       sql`((${sreIncidents.reopenedAt} is null and ${timeline.eventData}->>'state' in
         ('manual_incident_created', 'created_from_background_alert_triage', 'created_from_alert_history'))
-        or (${timeline.eventData}->>'state' = 'reopened' and ${timeline.createdAt} = ${sreIncidents.reopenedAt}))`,
+        or (${timeline.eventData}->>'state' in ('reopened', 'failure_returned') and ${timeline.createdAt} = ${sreIncidents.reopenedAt}))`,
       sql`not exists (select 1 from ${mobileAlerts} m where m.project_id = ${sreIncidents.projectId}
         and m.target_id = ${sreIncidents.id} and m.kind = 'incident'
         and m.event = case when ${sreIncidents.reopenedAt} is null then 'created' else 'reopened' end

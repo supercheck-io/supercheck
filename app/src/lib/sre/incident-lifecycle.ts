@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
@@ -833,8 +833,8 @@ const sourceFailedAgain = () => {
   );
 };
 
-/** In a query on incidents: true while a check grouped into the incident still fails and still counts. */
-export const incidentHasFailingCheck = () =>
+/** In a query on incidents: true while a check grouped into the incident still fails and still counts. `except`: not looking at this one. */
+export const incidentHasFailingCheck = (except?: Pick<SourceRef, "sourceType" | "sourceId">) =>
   exists(
     db
       .select({ id: sreIncidentAlerts.id })
@@ -842,7 +842,8 @@ export const incidentHasFailingCheck = () =>
       .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
       .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
       .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
-      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(eq(sreAlertEvents.status, "firing"), sourceFailedAgain()), recoverableTrigger(), sourceStillCounts())),
+      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(eq(sreAlertEvents.status, "firing"), sourceFailedAgain()), recoverableTrigger(), sourceStillCounts(),
+        except && not(and(eq(sreAlertEvents.sourceType, except.sourceType), eq(sreAlertEvents.sourceId, except.sourceId))!))),
   );
 
 /**
@@ -1303,7 +1304,7 @@ export function firedInCurrentOpenPeriod(firedAt: Date) {
   return sql`not exists (
     select 1 from ${sreIncidentTimelineEvents} e
     where e.incident_id = ${sreIncidents.id}
-      and e.event_data->>'state' = 'reopened'
+      and e.event_data->>'state' in ('reopened', 'failure_returned')
       and (e.event_data->>'previousResolvedAt')::timestamptz > ${fired}
   )`;
 }
@@ -1339,14 +1340,17 @@ export async function recordRepeatAlert(tx: Executor, incidentId: string, firedA
 
 /**
  * Record a failure that came back on an open incident after its recovery note, so the
- * timeline shows it and the next recovery is noted again.
+ * timeline shows it and the next recovery is noted again. With `source`, the check that failed: when everything had passed
+ * for longer than the reopen window, an acknowledged incident starts a new open period, so it needs someone again. Returns
+ * its assignee then, for the "reopened" message; null in every other case.
  */
-export async function noteFailureReturned(tx: Executor, incidentId: string, firedAt: Date) {
+export async function noteFailureReturned(tx: Executor, incidentId: string, firedAt: Date, source?: Pick<SourceRef, "sourceType" | "sourceId">): Promise<{ assigneeUserId: string | null } | null> {
   // Only the source's own health states: an acknowledgement after the recovery must not hide the failure.
   const [lastState] = await tx
     .select({
       state: sql<string>`${sreIncidentTimelineEvents.eventData}->>'state'`,
       recoveredAt: sql<string | null>`${sreIncidentTimelineEvents.eventData}->>'recoveredAt'`,
+      createdAt: sreIncidentTimelineEvents.createdAt,
     })
     .from(sreIncidentTimelineEvents)
     .where(
@@ -1358,17 +1362,51 @@ export async function noteFailureReturned(tx: Executor, incidentId: string, fire
     )
     .orderBy(desc(sreIncidentTimelineEvents.createdAt))
     .limit(1);
-  if (lastState?.state !== "recovered") return false;
+  if (lastState?.state !== "recovered") return null;
   // A failure that fired before the recovery is late, not returning.
-  if (lastState.recoveredAt && firedAt.getTime() <= new Date(lastState.recoveredAt).getTime()) return false;
+  if (lastState.recoveredAt && firedAt.getTime() <= new Date(lastState.recoveredAt).getTime()) return null;
+  const now = new Date();
+  const recoveredAt = new Date(lastState.recoveredAt ?? lastState.createdAt);
+  const passed = firedAt.getTime() - recoveredAt.getTime();
+  const [reopened] = source && passed > INCIDENT_REOPEN_WINDOW_MS
+    ? await tx
+        .update(sreIncidents)
+        .set({
+          status: "triggered",
+          mitigatedAt: null,
+          acknowledgedAt: null,
+          acknowledgedByUserId: null,
+          // Whoever acknowledged became the assignee: left there, the incident would still look taken.
+          assigneeUserId: sql`nullif(${sreIncidents.assigneeUserId}, ${sreIncidents.acknowledgedByUserId})`,
+          renotifiedAt: null,
+          renotifyCount: 0,
+          renotifyStoppedAt: null,
+          escalatedAt: null,
+          renotifyFailures: 0,
+          renotifyRetryAt: null,
+          escalateFailures: 0,
+          escalateRetryAt: null,
+          alertCount: 1,
+          lastAlertAt: firedAt,
+          reopenedAt: now,
+          updatedAt: now,
+        })
+        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), lt(sreIncidents.acknowledgedAt, firedAt), not(incidentHasFailingCheck(source))))
+        .returning({ assigneeUserId: sreIncidents.assigneeUserId })
+    : [];
   await tx.insert(sreIncidentTimelineEvents).values({
     incidentId,
     eventType: "state_change",
-    eventData: { state: "failure_returned", comment: "The check failed again after recovering" },
+    eventData: {
+      state: "failure_returned",
+      comment: reopened ? `The check failed again after it had passed for ${describeDuration(passed)}. This is a new outage, so someone has to acknowledge it again` : "The check failed again after recovering",
+      ...(reopened ? { previousResolvedAt: recoveredAt.toISOString() } : {}),
+    },
     actorType: "system",
-    createdAt: new Date(),
+    // The same moment as `reopenedAt`: that is how the start of an open period is found.
+    createdAt: now,
   });
-  return true;
+  return reopened ?? null;
 }
 
 /**

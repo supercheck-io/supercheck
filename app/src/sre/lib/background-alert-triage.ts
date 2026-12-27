@@ -518,10 +518,9 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
       if (existingIncident.status === "resolved") return { skipped: true as const, reason: "resolved_incident" as const };
       // A job deferred for the AI run limit was counted before it first waited; newer alerts may have joined since.
       if (!deferredReplay) await recordRepeatAlert(tx, existingIncident.id, firedAt);
+      // First, as a new outage lets the severity rise again.
+      const newOutage = RECOVERABLE_FAILURE_TYPES.has(alert.type) ? await noteFailureReturned(tx, existingIncident.id, firedAt, { sourceType, sourceId }) : null;
       await escalateSeverity(tx, existingIncident.id, severity, firedAt);
-      if (RECOVERABLE_FAILURE_TYPES.has(alert.type)) {
-        await noteFailureReturned(tx, existingIncident.id, firedAt);
-      }
       return {
         skipped: false as const,
         organizationId,
@@ -529,6 +528,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         alertEventId: alertEvent.id,
         incidentId: existingIncident.id,
         alreadyTriaged: Boolean(existingIncident.triageInvestigationRunId),
+        ...(newOutage ? { reopenedAssigneeUserId: newOutage.assigneeUserId } : {}),
       };
     }
 
@@ -577,7 +577,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     }
 
     // A recoverable failure joins the source's open incident even under a different identity.
-    type Joined = { skipped: false; organizationId: string; projectId: string; alertEventId: string; incidentId: string; alreadyTriaged: boolean; correlation?: undefined };
+    type Joined = { skipped: false; organizationId: string; projectId: string; alertEventId: string; incidentId: string; alreadyTriaged: boolean; correlation?: undefined; reopenedAssigneeUserId?: string | null };
     const joinSourceOpen = async (openForSource: NonNullable<typeof sourceOpen>): Promise<Joined> => {
       await tx
         .insert(sreIncidentAlerts)
@@ -594,8 +594,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         .onConflictDoNothing();
       // Counted before it first waited, as above. The job that reopened an incident is replayed through here: a reopen does not link its alert.
       if (!deferredReplay) await recordRepeatAlert(tx, openForSource.id, firedAt);
+      const newOutage = await noteFailureReturned(tx, openForSource.id, firedAt, { sourceType, sourceId });
       await escalateSeverity(tx, openForSource.id, severity, firedAt);
-      await noteFailureReturned(tx, openForSource.id, firedAt);
       return {
         skipped: false as const,
         organizationId,
@@ -603,6 +603,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         alertEventId: alertEvent.id,
         incidentId: openForSource.id,
         alreadyTriaged: Boolean(openForSource.triageInvestigationRunId),
+        ...(newOutage ? { reopenedAssigneeUserId: newOutage.assigneeUserId } : {}),
       };
     };
 

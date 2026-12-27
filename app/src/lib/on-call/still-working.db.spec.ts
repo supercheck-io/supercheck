@@ -136,7 +136,7 @@ async function check(name = "Checkout") {
         }
         const open = await findOpenIncidentForSource(tx as never, source);
         if (open) {
-          await noteFailureReturned(tx as never, open.id, new Date());
+          await noteFailureReturned(tx as never, open.id, new Date(), source);
           return open.id;
         }
         const incident = randomUUID();
@@ -161,6 +161,7 @@ async function shift(minutes: number) {
     sre_incidents: ["created_at", "reopened_at", "resolved_at", "acknowledged_at", "last_alert_at", "mitigated_at"], sre_incident_timeline_events: ["created_at"], sre_alert_events: ["fired_at", "resolved_at"],
     on_call_runs: ["opened_at", "created_at", "ended_at", "next_step_at", "ask_at", "asked_at", "restarted_at"], sre_investigation_runs: ["created_at"], on_call_deliveries: ["created_at", "sent_at", "retry_at", "ring_at"],
   })) await client.unsafe(`UPDATE ${table} SET ${columns.map((column) => `${column} = ${column} - interval '${minutes * 60} seconds'`).join(", ")}`);
+  await client.unsafe(`UPDATE sre_incident_timeline_events SET event_data = jsonb_set(event_data, '{recoveredAt}', to_jsonb((event_data->>'recoveredAt')::timestamptz - interval '${minutes * 60} seconds')) WHERE event_data ? 'recoveredAt'`);
 }
 const after = async (minutes: number) => { await shift(minutes); await onCallTick(); };
 
@@ -349,10 +350,10 @@ describe("an acknowledged incident that stays open", () => {
     await acknowledge(id);
     await web.recover();
     clear();
-    for (let i = 0; i < 5; i += 1) await after(60);
+    for (let i = 0; i < 5; i += 1) await after(5);
     expect(mails()).toEqual([]);
     await web.fail();
-    await after(1);
+    await after(35);
     expect(mails()).toHaveLength(1);
     clear();
     // Passes while it waits for an answer.
@@ -753,5 +754,104 @@ describe("an acknowledged incident that stays open", () => {
     expect(mails().map((mail) => mail.to)).toEqual(["sam@example.test"]);
     await after(4.1);
     expect(mails().map((mail) => mail.to)).toEqual(["sam@example.test", "priya@example.test"]);
+  });
+});
+
+describe("a new outage on an incident someone acknowledged long ago", () => {
+  /** Failed, acknowledged and passing again. */
+  async function recovered(askAgain: number | null) {
+    await policy([user(people.you), user(people.sam)], askAgain);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await acknowledge(id);
+    await onCallTick();
+    await web.recover();
+    return { web, id };
+  }
+
+  it.each([["off", null], ["one hour", 60]] as const)("pages whoever is on call now, with asking again %s", async (_name, askAgain) => {
+    const { web, id } = await recovered(askAgain);
+    for (let hour = 0; hour < 10; hour += 1) await after(60);
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([user(people.sam)])}::text::jsonb`;
+    clear();
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect(mails().map((mail) => mail.to)).toEqual(["sam@example.test"]);
+    expect(await taken(id)).toBe(false);
+    expect((await client`SELECT assignee_user_id FROM sre_incidents WHERE id = ${id}`)[0]!.assignee_user_id).toBeNull();
+    expect((await client`SELECT event_data->>'comment' AS text FROM sre_incident_timeline_events WHERE incident_id = ${id} AND event_data->>'state' = 'failure_returned'`)[0]!.text).toContain("new outage");
+    // The same failure reported again changes nothing.
+    await acknowledge(id, people.sam);
+    await web.fail();
+    await onCallTick();
+    expect([mails().length, await taken(id)]).toEqual([1, true]);
+  });
+
+  it("stays quiet when the check fails again within minutes, and up to half an hour", async () => {
+    const { web, id } = await recovered(null);
+    for (const minutes of [3, 29]) {
+      await after(minutes);
+      clear();
+      await web.fail();
+      await onCallTick();
+      expect([mails(), await taken(id)]).toEqual([[], true]);
+      await web.recover();
+    }
+  });
+
+  it("rings although this person was paged minutes ago", async () => {
+    await addPhone(people.you);
+    const { web, id } = await recovered(null);
+    await after(31);
+    await client`UPDATE on_call_deliveries SET sent_at = now() - interval '4 minutes'`;
+    clear();
+    await web.fail();
+    await onCallTick();
+    expect([mails().length, rings().length, await taken(id)]).toEqual([1, 1, false]);
+  });
+
+  it("keeps an assignee who is not the one that acknowledged", async () => {
+    const { web, id } = await recovered(null);
+    await client`UPDATE sre_incidents SET assignee_user_id = ${people.priya} WHERE id = ${id}`;
+    await after(31);
+    await web.fail();
+    expect((await client`SELECT assignee_user_id, acknowledged_at FROM sre_incidents WHERE id = ${id}`)[0]).toEqual({ assignee_user_id: people.priya, acknowledged_at: null });
+  });
+
+  it("ends a question that was still open", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 1440)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await acknowledge(id);
+    await after(60);
+    await web.recover();
+    // No timer ran since the check passed, so the question is still on the phone.
+    await shift(31);
+    const question = pushed().find((message) => message.body.includes("Still working"))!;
+    clear();
+    await web.fail();
+    await onCallTick();
+    expect(rings()).toHaveLength(1);
+    expect(quiet().map((message) => message.tag)).toEqual([question.tag]);
+    const shown = await incidentPaging(reader, id);
+    expect(shown.ok && shown.paging).toMatchObject({ status: "paging", pagedNow: { person: { id: people.you } } });
+    expect(shown.ok && shown.paging).not.toHaveProperty("question");
+  });
+
+  it("is no new outage while another check of the incident never recovered", async () => {
+    const { web, id } = await recovered(null);
+    const [other, event] = [randomUUID(), randomUUID()];
+    await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${other}, ${org}, ${project}, 'Search', 'http_request', 'https://example.test', 1, 'down')`;
+    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at)
+      VALUES (${event}, ${org}, ${project}, 'monitor', ${other}, 'sev1', 'Search: Monitor down', 'firing', ${`${project}:monitor:${other}:monitor_failure`}, ${event}, now())`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, 'related')`;
+    await after(600);
+    clear();
+    await web.fail();
+    await onCallTick();
+    expect([mails(), await taken(id)]).toEqual([[], true]);
   });
 });
