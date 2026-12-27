@@ -33,28 +33,28 @@ import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useProjectContextSafe } from "@/hooks/use-project-context";
 
-// Sidebar navigation data. Check and More mix areas, so each item carries its own NAV tone.
+// Sidebar navigation data. The current page's icon takes its group's colour (nav-main.tsx).
 const data = {
   Check: [
-    { title: NAV.monitors.title, url: "/monitors", icon: NAV.monitors.icon, tone: NAV.monitors.tone },
-    { title: NAV.tests.title, url: "/tests", icon: NAV.tests.icon, tone: NAV.tests.tone },
-    { title: NAV.jobs.title, url: "/jobs", icon: NAV.jobs.icon, tone: NAV.jobs.tone },
-    { title: NAV.runs.title, url: "/runs", icon: NAV.runs.icon, tone: NAV.runs.tone },
+    { title: NAV.monitors.title, url: "/monitors", icon: NAV.monitors.icon },
+    { title: NAV.tests.title, url: "/tests", icon: NAV.tests.icon },
+    { title: NAV.jobs.title, url: "/jobs", icon: NAV.jobs.icon },
+    { title: NAV.runs.title, url: "/runs", icon: NAV.runs.icon },
   ],
   Respond: [
     { title: NAV.incidents.title, url: "/incidents", icon: NAV.incidents.icon },
     { title: NAV.onCall.title, url: "/on-call", icon: NAV.onCall.icon },
-    { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
+    { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon },
   ],
   Communicate: [
-    { title: NAV.statusPages.title, url: "/status-pages", icon: NAV.statusPages.icon, tone: NAV.statusPages.tone },
+    { title: NAV.statusPages.title, url: "/status-pages", icon: NAV.statusPages.icon },
     { title: NAV.notifications.title, url: "/notifications", icon: NAV.notifications.icon },
   ],
   // Set once and rarely visited: folded away until you are on one of these pages.
   More: [
-    { title: NAV.services.title, url: "/services", icon: NAV.services.icon, tone: NAV.services.tone },
-    { title: NAV.requirements.title, url: "/requirements", icon: NAV.requirements.icon, tone: NAV.requirements.tone },
-    { title: NAV.variables.title, url: "/variables", icon: NAV.variables.icon, tone: NAV.variables.tone },
+    { title: NAV.services.title, url: "/services", icon: NAV.services.icon },
+    { title: NAV.requirements.title, url: "/requirements", icon: NAV.requirements.icon },
+    { title: NAV.variables.title, url: "/variables", icon: NAV.variables.icon },
   ],
 
   SuperAdmin: [
@@ -183,7 +183,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   const { monitorsDown, openIncidents, activeRuns } = prefs.badges;
   // Command Center is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
-    { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon, tone: NAV.dashboard.tone },
+    { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon },
   ];
   const counted = (items: MenuItem[], url: string, count: MenuItem["count"]) =>
     items.map((item) => (item.url === url ? { ...item, count } : item));

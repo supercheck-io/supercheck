@@ -45,7 +45,6 @@
   --failure-strong: oklch(0.505 0.213 27.518);
   /* Product areas (DESIGN.md): icon chips, eyebrows and active nav icons only, never status. 700 shades for AA text. */
   --automate: oklch(0.5 0.134 242.749);
-  --monitor: oklch(0.52 0.2 262);
   --respond: oklch(0.553 0.195 38.402);
   --communicate: oklch(0.511 0.262 276.966);
   --ai: oklch(0.541 0.281 293.009);
@@ -68,8 +67,9 @@
   --type-orchid: oklch(0.57 0.25 320);
   --type-fuchsia: oklch(0.59 0.24 338);
   --type-rose: oklch(0.6 0.21 357);
+  /* Pricing card only (components/billing/pricing-tier-card.tsx), which matches the public pricing page. */
+  --monitor: oklch(0.52 0.2 262);
   --organization: oklch(0.52 0.1 80);
-  --superadmin: oklch(0.59 0.235 350);
   --statuspage: var(--success-strong);
   /* Action icons (DESIGN.md, ACTION_ICON in lib/action-icons.ts): the icon only, 3:1 or better on cards and menus.
      Hues stay clear of status: run is lime (125, 25deg or more from both success greens), pause is gold (88, yellower than warning). */
@@ -121,7 +121,6 @@
   --warning-strong: var(--warning);
   --failure-strong: oklch(0.704 0.191 22.216);
   --automate: oklch(0.746 0.16 232.661);
-  --monitor: oklch(0.72 0.17 258);
   --respond: oklch(0.75 0.183 55.934);
   --communicate: oklch(0.673 0.182 276.935);
   --ai: oklch(0.702 0.183 293.541);
@@ -144,8 +143,8 @@
   --type-orchid: oklch(0.73 0.2 320);
   --type-fuchsia: oklch(0.74 0.18 340);
   --type-rose: oklch(0.74 0.16 358);
+  --monitor: oklch(0.72 0.17 258);
   --organization: oklch(0.78 0.11 85);
-  --superadmin: oklch(0.72 0.2 350);
   --statuspage: var(--success-strong);
   --action-edit: oklch(0.72 0.15 258);
   --action-open: oklch(0.77 0.12 212);
@@ -192,7 +191,6 @@
   --color-failure: var(--failure-strong);
   --color-warning: var(--warning-strong);
   --color-automate: var(--automate);
-  --color-monitor: var(--monitor);
   --color-respond: var(--respond);
   --color-communicate: var(--communicate);
   --color-ai: var(--ai);
@@ -214,8 +212,8 @@
   --color-type-orchid: var(--type-orchid);
   --color-type-fuchsia: var(--type-fuchsia);
   --color-type-rose: var(--type-rose);
+  --color-monitor: var(--monitor);
   --color-organization: var(--organization);
-  --color-superadmin: var(--superadmin);
   --color-statuspage: var(--statuspage);
   --color-action-edit: var(--action-edit);
   --color-action-open: var(--action-open);
