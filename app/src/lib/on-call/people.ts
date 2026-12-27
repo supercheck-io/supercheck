@@ -57,6 +57,16 @@ export async function usersWithCallNumber(userIds: string[]): Promise<Set<string
   return new Set(rows.map((row) => row.id));
 }
 
+/** Whether they can still open the organization's schedules: any role in it that reaches a project. */
+export async function canSeeSchedules(organizationId: string, userId: string) {
+  const [row] = await db.select({ id: member.id }).from(member)
+    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId), or(
+      inArray(member.role, [...ORG_WIDE_ROLES, "project_viewer"]),
+      sql`EXISTS (SELECT 1 FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE pm.user_id = ${userId}::uuid AND p.organization_id = ${organizationId}::uuid AND p.status <> 'deleted')`,
+    ))).limit(1);
+  return Boolean(row);
+}
+
 type Message = typeof onCallDeliveries.$inferInsert;
 
 /** By email, and by phone for those who have the app: losing one of them never loses the page. */

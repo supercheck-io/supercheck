@@ -4,6 +4,8 @@ import { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MemberAccessDialog } from "@/components/members/MemberAccessDialog";
+import { nobodyLeftTexts, OffCallWarning } from "@/components/members/off-call-warning";
+import { useOffCallPreview, type OffCall } from "@/hooks/use-on-call";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -189,6 +191,12 @@ const StatusBadge = ({ status }: { status: "active" | "pending" | "expired" }) =
   );
 };
 
+/** Someone else's change can take the last other person away after the warning was shown, so the result of the save counts. */
+const nobodyLeftWarning = (offCall: OffCall[] = []) => {
+  const empty = offCall.filter((schedule) => schedule.nobodyLeft.length > 0).map((schedule) => `${schedule.name}: ${nobodyLeftTexts(schedule).join(". ")}.`);
+  return empty.length ? `${empty.join(" ")} Add someone to the schedule.` : undefined;
+};
+
 const handleRemoveMember = async (
   memberId: string,
   memberName: string,
@@ -203,6 +211,8 @@ const handleRemoveMember = async (
 
     if (data.success) {
       toast.success("Member removed successfully");
+      const warning = nobodyLeftWarning(data.data?.offCall);
+      if (warning) toast.warning(warning);
       onUpdate();
     } else {
       toast.error(data.error || "Failed to remove member");
@@ -218,16 +228,19 @@ const RemoveMemberConfirmDialog = ({
   isOpen,
   onClose,
   onConfirm,
+  memberId,
   memberName,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  memberId: string;
   memberName: string;
 }) => {
+  const offCall = useOffCallPreview(memberId, null, isOpen);
   return (
     <AlertDialog open={isOpen} onOpenChange={onClose}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>Remove member?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -236,10 +249,12 @@ const RemoveMemberConfirmDialog = ({
             access to all projects and data.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <OffCallWarning name={memberName} schedules={offCall.data} failed={offCall.isError} />
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
+            disabled={offCall.isFetching}
             className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
           >
             Remove Member
@@ -421,6 +436,7 @@ const MemberActionsCell = ({
         isOpen={showRemoveDialog}
         onClose={() => setShowRemoveDialog(false)}
         onConfirm={handleConfirmRemove}
+        memberId={member.id}
         memberName={member.name}
       />
 
@@ -469,6 +485,7 @@ const MemberActionsCell = ({
                 return {
                   successMessage:
                     data.message || `Updated access for ${member.name}`,
+                  warning: nobodyLeftWarning(data.data?.offCall),
                 };
               } else {
                 throw new Error(data.error || "Failed to update member access");

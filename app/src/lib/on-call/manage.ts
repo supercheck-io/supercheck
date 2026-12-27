@@ -31,7 +31,7 @@ import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson,
 import { callsConfigured } from "./phone-provider";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
-import { watchShifts } from "./shift-changes";
+import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
 
 export type { OnCallActor };
@@ -296,6 +296,7 @@ export async function createSchedule(actor: OnCallActor, input: unknown): Promis
   const limit = await onCallLimit(actor.organizationId, "schedule");
   return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
     const result = await db.transaction(async (tx) => {
+      await lockOrganization(tx, actor.organizationId, memberIds);
       await lockOnCall(tx, actor);
       const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId));
       if (limit && total!.n >= limit.max) return { ok: false, code: "subscription_required", error: limit.error } as const;
@@ -319,6 +320,7 @@ export async function updateSchedule(actor: OnCallActor, id: string, input: unkn
   if (refused) return refused;
   return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
     const result = await db.transaction(async (tx) => {
+      await lockOrganization(tx, actor.organizationId, parsed.data.memberIds);
       const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, id)).for("update");
       if (!row) return fail("not_found", "Schedule not found");
       const now = new Date();
@@ -388,6 +390,7 @@ export async function addCover(actor: OnCallActor, scheduleId: string, input: un
   const refused = (await gate(actor, "update")) ?? (await coverRefused(actor, scheduleId));
   if (refused) return refused;
   const result = await db.transaction(async (tx) => {
+    await lockOrganization(tx, actor.organizationId, [parsed.data.userId]);
     const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
     if (!row) return fail("not_found", "Schedule not found");
     const unknown = await unknownPerson(actor, canManageSchedules(actor) ? null : actor.project.id, [parsed.data.userId], tx);
@@ -409,6 +412,7 @@ export async function removeCover(actor: OnCallActor, scheduleId: string, coverI
   const refused = (await gate(actor, "update", { paid: false })) ?? (await coverRefused(actor, scheduleId));
   if (refused) return refused;
   const result = await db.transaction(async (tx) => {
+    await lockOrganization(tx, actor.organizationId);
     const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
     if (!row) return fail("not_found", "Cover not found");
     const tellShifts = await watchShifts(tx, row, actor.userId, new Date());

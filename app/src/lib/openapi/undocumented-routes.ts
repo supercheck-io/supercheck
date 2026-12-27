@@ -139,6 +139,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/me/heard-about",
       "/api/me/preferences",
       "/api/on-call/calls/setup",
+      "/api/organizations/members/{memberId}/on-call",
       "/api/organizations/switch",
       "/api/projects/{id}/setup",
       "/api/projects/{id}/setup/copy",

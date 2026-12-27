@@ -19,7 +19,7 @@ import { isUpdate } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
 import { groupOf, mayJoin, openPages, ownClaim, type Batch, type OpenPage } from "./page-group";
-import { pageablePerson } from "./people";
+import { canSeeSchedules, pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { isQuestion, questionOpen, runStillNeeded } from "./still-needed";
@@ -57,7 +57,7 @@ async function inTime<T>(work: Promise<T>): Promise<T> {
 async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
   const { organizationId, projectId, userId, channelId } = delivery;
   let { runId } = delivery;
-  const person = userId ? await pageablePerson(organizationId, projectId, userId) : null;
+  const person = userId ? await (lostAccess(delivery) ? notBanned(userId) : pageablePerson(organizationId, projectId, userId)) : null;
   if (userId && !person) return "failed";
   if (person && isQuestion(delivery)) return ask(delivery, person, batch);
   if (person && delivery.kind === "page" && !isUpdate(delivery)) {
@@ -153,6 +153,14 @@ async function send(delivery: Delivery, batch: Batch): Promise<SendOutcome> {
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
   });
   return sent ? "sent" : "failed";
+}
+
+/** Lost with their access, so without an end: the one notice for someone who cannot be paged any more. */
+const lostAccess = (delivery: Delivery) => delivery.kind === "removed" && !delivery.shiftEndsAt;
+
+async function notBanned(userId: string) {
+  const [person] = await db.select({ id: user.id, email: user.email }).from(user).where(and(eq(user.id, userId), sql`(${user.banned} IS NOT TRUE OR ${user.banExpires} <= now())`)).limit(1);
+  return person ?? null;
 }
 
 /** "Still working on this?", for every incident of the batch that still has no answer. Its links only open the incident: mail scanners follow links. */
@@ -300,6 +308,12 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
       ...(end ? [{ title: "Ends", value: at(end) }] : []),
     ];
   };
+  if (lostAccess(delivery)) {
+    // They have access again, so the timer tells them what is theirs.
+    if (!rotation.unavailable?.has(userId)) return null;
+    const known = await canSeeSchedules(delivery.organizationId, userId);
+    return { title: "You are no longer on call", message: `Your access changed, so you are no longer on call for ${(known && name) || "one of your schedules"}. Supercheck does not page you for it any more.`, url, fields: known && name ? [{ title: "Schedule", value: name }] : [], sound: "normal" };
+  }
   if (delivery.kind === "removed") {
     const { shiftStartsAt: from, shiftEndsAt } = delivery;
     if (!from || !shiftEndsAt || shiftEndsAt <= now) return null;
@@ -322,6 +336,25 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
       : shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
     if (!shift || (!planned && current?.userId === userId)) return null;
     return { title: planned ? "You have a new on-call shift" : "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, fields: fields(shift), sound: "normal" };
+  }
+  // A shift for some of the projects only, after someone else lost access to them.
+  if (delivery.kind === "shift" && delivery.shiftStartsAt) {
+    // Their time can end at another moment in each project.
+    const ends = new Map<string, string[]>();
+    for (const project of usedBy) {
+      const paged = await loadRotation({ organizationId: delivery.organizationId, projectId: project.id }, delivery.scheduleId!, now);
+      const shift = paged && onCallAt(paged, now);
+      if (!paged || shift?.userId !== userId) continue;
+      const end = offAt(paged, shift);
+      const until = end ? ` until ${at(end)}` : "";
+      ends.set(until, [...(ends.get(until) ?? []), safeText(project.name, 100) ?? ""]);
+    }
+    if (!ends.size) return null;
+    const places = [...ends].map(([until, names]) => names.join(", ") + until).join("; ");
+    return {
+      title: "You are on call now", message: `You are on call${forSchedule} in ${places}, because someone else can no longer be paged there. Supercheck pages you when an incident needs someone.`, url,
+      fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "Projects", value: places }], sound: "normal",
+    };
   }
   if (current?.userId !== userId) return null;
   const [handedOver] = current.coverId

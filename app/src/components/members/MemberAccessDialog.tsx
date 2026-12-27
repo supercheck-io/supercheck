@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { FormInput } from "@/components/ui/form-input";
+import { useOffCallPreview } from "@/hooks/use-on-call";
+import { OffCallWarning } from "./off-call-warning";
 import { UserAvatar } from "@/components/ui/user-cell";
 import {
   inviteMemberSchema,
@@ -57,7 +59,7 @@ interface MemberAccessDialogProps {
   projects: Project[];
   onSubmit: (
     memberData: MemberData
-  ) => Promise<{ successMessage?: string } | void>;
+  ) => Promise<{ successMessage?: string; warning?: string } | void>;
   isLoading?: boolean;
   isCloudMode?: boolean;
   // Server only lets org owners assign org_admin.
@@ -299,6 +301,8 @@ export function MemberAccessDialog({
 
       onOpenChange(false);
       toast.success(result?.successMessage ?? defaultSuccessMessage);
+      // Last, so that it lies on top.
+      if (result?.warning) toast.warning(result.warning);
     } catch (error) {
       console.error(
         `Error ${mode === "invite" ? "inviting" : "updating"} member:`,
@@ -318,6 +322,12 @@ export function MemberAccessDialog({
     formData.role
   );
   const selectedRole = accessLevels.find((l) => l.role === formData.role);
+  // Not before the form holds this member, nor while the choice can't be saved.
+  const offCall = useOffCallPreview(
+    memberId,
+    formData,
+    open && mode === "edit" && formData.id === memberId && (!requiresProjectSelection || formData.selectedProjects.length > 0)
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -533,13 +543,17 @@ export function MemberAccessDialog({
                 </p>
               </div>
             )}
+
+          {mode === "edit" && offCall.isEnabled && (
+            <OffCallWarning name={member?.name || "This member"} schedules={offCall.data} failed={offCall.isError} />
+          )}
         </div>
 
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={isLoading}>
+          <Button onClick={handleSubmit} disabled={isLoading || offCall.isFetching}>
             {isLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

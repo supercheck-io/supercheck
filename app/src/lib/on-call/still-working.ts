@@ -34,14 +34,18 @@ const MAX_TOGETHER = 100;
 /** Looks at the next run whose time may be up: asks, waits, or starts paging again. False when none is due. */
 export async function askNext(skip: string[]): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const notSkipped = () => skip.length ? sql`${onCallRuns.id} <> ALL(${`{${skip.join(",")}}`}::uuid[])` : undefined;
-    const [run] = await tx.select().from(onCallRuns).where(and(sql`${onCallRuns.askAt} <= now()`, notSkipped())).orderBy(onCallRuns.askAt).limit(1).for("update", { skipLocked: true });
-    if (!run) return false;
+    // The organization before the incident, as account deletion locks them. One that is locked is left for the next look.
+    const [next] = await tx.execute<{ id: string }>(sql`
+      SELECT r.id FROM on_call_runs r JOIN organization o ON o.id = r.organization_id
+      WHERE r.ask_at <= now() AND r.id <> ALL(${`{${skip.join(",")}}`}::uuid[])
+      ORDER BY r.ask_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED FOR KEY SHARE OF o SKIP LOCKED`);
+    if (!next) return false;
+    const run = (await tx.select().from(onCallRuns).where(eq(onCallRuns.id, next.id)))[0]!;
     skip.push(run.id);
     const asked = await look(tx, run);
     if (!asked) return true;
     const others = await tx.select().from(onCallRuns).where(and(
-      eq(onCallRuns.organizationId, run.organizationId), eq(onCallRuns.projectId, run.projectId), isNull(onCallRuns.askedAt), sql`${onCallRuns.askAt} <= now() + ${TOGETHER}`, notSkipped(),
+      eq(onCallRuns.organizationId, run.organizationId), eq(onCallRuns.projectId, run.projectId), isNull(onCallRuns.askedAt), sql`${onCallRuns.askAt} <= now() + ${TOGETHER}`, sql`${onCallRuns.id} <> ALL(${`{${skip.join(",")}}`}::uuid[])`,
       sql`EXISTS (SELECT 1 FROM sre_incidents i WHERE i.id = ${onCallRuns.incidentId} AND i.acknowledged_by_user_id = ${asked}::uuid)`,
     )).orderBy(asc(onCallRuns.askAt)).limit(MAX_TOGETHER).for("update", { skipLocked: true });
     for (const other of others) {
