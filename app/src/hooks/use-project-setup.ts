@@ -85,6 +85,8 @@ export async function savePreferences(body: { persona: UserPreferencesDto["perso
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      // The welcome page waits for this before it opens the dashboard.
+      signal: AbortSignal.timeout(10_000),
     }),
   );
 }

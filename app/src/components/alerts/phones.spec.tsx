@@ -31,6 +31,15 @@ it("shows a phone that cannot ring and signs it out after a confirmation", async
   expect(toast.success).toHaveBeenCalledWith("Signed out Pixel 11");
 });
 
+it("asks for the phones again on a reload, and does not keep them in the browser", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false } } });
+  client.setQueryData(["mobile-devices"], [phone], { updatedAt: Date.now() - 120_000 });
+  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ devices: [] }) });
+  render(<QueryClientProvider client={client}><Phones /></QueryClientProvider>);
+  await waitFor(() => expect(screen.queryByText("Pixel 11")).toBeNull());
+  expect(client.getQueryCache().find({ queryKey: ["mobile-devices"] })?.meta).toEqual({ persist: false });
+});
+
 it("keeps the phone listed when the sign-out fails", async () => {
   show();
   await screen.findByText("Pixel 11");

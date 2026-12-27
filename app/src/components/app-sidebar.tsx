@@ -30,8 +30,6 @@ import { NAV } from "@/lib/nav-areas";
 import type { CreateCapabilities } from "@/lib/create-actions";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges";
-import { useAppConfig } from "@/hooks/use-app-config";
-import { useProjectContextSafe } from "@/hooks/use-project-context";
 
 // Sidebar navigation data. The current page's icon takes its group's colour (nav-main.tsx).
 const data = {

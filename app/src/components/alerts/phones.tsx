@@ -44,6 +44,9 @@ export function Phones() {
       return ((await response.json()) as { devices: Phone[] }).devices;
     },
     staleTime: 60_000,
+    // A phone can be signed out on the phone itself, so a reload must not show a saved list.
+    refetchOnMount: true,
+    meta: { persist: false },
   });
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<Phone | null>(null);
