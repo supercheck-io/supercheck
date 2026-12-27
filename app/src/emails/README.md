@@ -71,7 +71,8 @@ job (`InvitationEmailsStrategy` in `lib/data-lifecycle-service.ts`, every 15 min
 | Reminder (`reminder`) | 24 to 48 hours before it expires, once per expiry date | the invited address |
 | Joined (`members-joined`) | 30 minutes after the first person joined, for everyone who joined by then | the inviter |
 
-A reminder is sent only for an invitation that could be accepted at that moment. Both are claimed in `lifecycle_emails` on
+A reminder is sent only for an invitation that could be accepted at that moment. Plan and seats are checked by
+`canAddMember` (`lib/billing/join-seat.ts`), which accepting uses too. Both are claimed in `lifecycle_emails` on
 the inviter's account; the `kind` holds the invitation id, which is also its link, so never log it. Failed sends follow
 the rules under **Send record** below. What each role can do is worded in `ROLE_ACCESS` (`organization-invitation.tsx`).
 

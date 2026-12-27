@@ -11,15 +11,17 @@ export function userText(value: string | null | undefined, maxLength = 60): stri
   // NFKC turns look-alikes such as a full-width colon or a one-dot leader into the plain character.
   const cleaned = (value ?? "").slice(0, 500).normalize("NFKC").slice(0, 500)
     .replace(/[\p{Cc}\p{Zl}\p{Zp}<>]+/gu, " ")
-    // Invisible and direction-changing characters; the joiners of Persian and Indic names stay.
-    .replace(/(?![\u200C\u200D])\p{Cf}/gu, "")
+    // Invisible and direction-changing characters. Joiners stay inside words (Persian, Indic) and emoji, U+FE0F after an emoji.
+    .replace(/(?![\u200C\u200D\uFE0F])[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .replace(/(?<!\p{Extended_Pictographic})\uFE0F/gu, "")
+    .replace(/((?<=[\p{L}\p{M}])[\u200C\u200D](?=[\p{L}\p{M}])|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic}))|[\u200C\u200D]/gu, "$1")
     // "=?utf-8?b?...?=" in a subject is decoded by the mail app, so it could hide anything.
     .replace(/=\?|\?=/g, " ")
     .replace(/\u3002/g, ".")
     // Web and email addresses, with or without a scheme.
     .replace(/\S*:\/\/\S*|\b(?:https?|mailto|tel|sms):\S*|\bwww\.\S*|\S+@\S+\.\S+|\S+\.\S+\/\S*/giu, " ")
     // Phone numbers, but not "2024-2025".
-    .replace(/\+?\p{Nd}(?:[\s\p{P}\p{S}]*\p{Nd}){6,}/gu, (digits) => (/^(?:19|20)\d\d ?[-–/] ?(?:19|20)\d\d$/.test(digits) ? digits : " "))
+    .replace(/\+?\p{Nd}(?:[\s\p{P}\p{S}\p{M}\u200D]*\p{Nd}){6,}\p{M}*/gu, (digits) => (/^(?:19|20)\d\d ?[-–/] ?(?:19|20)\d\d$/.test(digits) ? digits : " "))
     // Any other scheme ("skype:joe"); "Team: QA" stays.
     .replace(/:(?=\S)/g, " ")
     // "acme.io" becomes "acme io"; "Acme Inc." and "J. Smith" stay (same rule as nameSchema).

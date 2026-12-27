@@ -6,7 +6,7 @@ import { attributionFromQuery, attributionQuery } from "../attribution";
  * redirect. Only the device-approval page, an invitation, the organization admin page (re-sign-in before deleting an
  * organization), organization switching, project setup and the pre-filled monitor form may be resumed.
  */
-const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin|switch-organization\?org=[0-9a-fA-F-]{36}|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?)$/;
+const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?)$/;
 
 /**
  * "Monitor this" from the free tools on supercheck.io: a pre-filled monitor form. Values stay

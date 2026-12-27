@@ -19,7 +19,7 @@ describe("userText", () => {
     ["evil.com", "evil com"],
     ["evil。com", "evil com"],
     ["evil.\u200Bcom", "evil com"],
-    ["evil.\u200Dcom", "evil \u200Dcom"],
+    ["evil.\u200Dcom", "evil com"],
     ["mail me@evil.com", "mail"],
     ["mailto:me@evil.com", ""],
     ["tel:+15550100 Acme", "Acme"],
@@ -30,6 +30,11 @@ describe("userText", () => {
     // Accepted: a long number in a name is dropped too.
     ["Studio 1234567", "Studio"],
     ["Call 555•123•4567", "Call"],
+    ["Call 555\u200D123\u200D4567", "Call"],
+    ["Call 555\u200C123\uFE0F4567", "Call"],
+    ["Call 555\uFE0F\u200D\uFE0F123\u{E0100}4567", "Call"],
+    ["Call 555\u3164123\u034F4567", "Call"],
+    ["Call 5\uFE0F\u20E35\uFE0F\u20E35\uFE0F\u20E31\uFE0F\u20E32\uFE0F\u20E33\uFE0F\u20E34\uFE0F\u20E3", "Call"],
     ["Claim at evil․com/login", "Claim at"],
     ["evil﹒com", "evil com"],
     ["https：//evil․com/login Acme", "Acme"],
@@ -50,6 +55,16 @@ describe("userText", () => {
   it("limits the length without splitting a character", () => {
     expect(Array.from(userText("a".repeat(500)))).toHaveLength(60);
     expect(userText("😀a".repeat(50), 5)).toBe("😀a😀a…");
+  });
+
+  it.each([
+    ["\u2068علی\u200Cرضا\u2069", "علی\u200Cرضا"],
+    ["ක්\u200Dෂ", "ක්\u200Dෂ"],
+    ["Team ❤\uFE0F 👩\u200D💻 👩🏽\u200D💻 ❤\uFE0F\u200D🔥", "Team ❤\uFE0F 👩\u200D💻 👩🏽\u200D💻 ❤\uFE0F\u200D🔥"],
+  ])("keeps joiners inside words and emoji: %s", (expected, value) => expect(userText(value)).toBe(expected));
+
+  it("drops invisible characters that join nothing", () => {
+    expect(userText("Acme\u200D \uFE0FCo\uFE0F\u200C")).toBe("Acme Co");
   });
 
   it("isolates right-to-left names and drops characters that change the direction", () => {

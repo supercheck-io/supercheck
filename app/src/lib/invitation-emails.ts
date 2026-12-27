@@ -1,7 +1,8 @@
-import { and, asc, eq, exists, gt, inArray, isNull, lte, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, isNotNull, isNull, lte, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { auditLogs, invitation, lifecycleEmails, member, organization, projects, user } from "@/db/schema";
 import { emailAppUrl } from "@/emails/base-layout";
+import { canAddMember, joinSeatColumns } from "@/lib/billing/join-seat";
 import { readOrgPendingOn } from "@/lib/deletion/org-state";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { renderMembersJoinedEmail, renderOrganizationInvitationEmail, type RenderedEmail } from "@/lib/email-renderer";
@@ -64,6 +65,7 @@ async function sendEach<T>(label: string, due: T[], claim: (tx: Transaction, ite
         console.error("[INVITATION_EMAILS] The mail server failed; stopped until the next run");
         break;
       }
+      if (counts.sent + counts.skipped + counts.failed + counts.unknown >= BATCH_SIZE) break;
     } catch (error) {
       console.error(`[INVITATION_EMAILS] One ${label} failed:`, error instanceof Error ? error.name : "unknown error");
     }
@@ -106,13 +108,13 @@ function dueReminders(database: Reader, now: Date, only?: string) {
           sql`position(${projects.id}::text in lower(${invitation.selectedProjects}::text)) > 0`,
         ))),
       ),
-      notExists(database.select(one).from(inviteeMember)
-        .innerJoin(invitee, eq(invitee.id, inviteeMember.userId))
-        .where(and(eq(inviteeMember.organizationId, invitation.organizationId), sql`lower(${invitee.email}) = lower(${invitation.email})`))),
+      // Already a member, or a platform administrator, who can never be one.
+      notExists(database.select(one).from(invitee)
+        .leftJoin(inviteeMember, and(eq(inviteeMember.userId, invitee.id), eq(inviteeMember.organizationId, invitation.organizationId)))
+        .where(and(sql`lower(${invitee.email}) = lower(${invitation.email})`, or(eq(invitee.role, "super_admin"), isNotNull(inviteeMember.id))))),
       notSentYet(database, reminderKind),
     ))
-    .orderBy(asc(invitation.expiresAt))
-    .limit(BATCH_SIZE);
+    .orderBy(asc(invitation.expiresAt));
 }
 
 async function claimReminder(tx: Transaction, due: { id: string; organizationId: string; inviterId: string }, now: Date): Promise<Claimed | null> {
@@ -123,6 +125,8 @@ async function claimReminder(tx: Transaction, due: { id: string; organizationId:
   // Read after the locks, so an answer, a cancellation or another run that finished first is seen.
   const [current] = await dueReminders(tx, now, due.id);
   if (!current) return null;
+  const [org] = await tx.select(joinSeatColumns).from(organization).where(eq(organization.id, current.organizationId));
+  if (!(await canAddMember(tx, org))) return null;
   const projectIds = invitedProjectIds(current.selectedProjects).filter(isUuid);
   const names = projectIds.length
     ? await tx.select({ name: projects.name }).from(projects)
@@ -157,6 +161,9 @@ const joinedKind = sql<string>`'memberJoined:' || ${invitation.id}::text`;
 const joiner = alias(user, "joiner");
 const joinerMember = alias(member, "joiner_member");
 
+// Cast this side, so the primary key is used; the CASE keeps a malformed value from raising an error.
+const joinedInvitationId = sql`CASE WHEN ${auditLogs.details}->>'invitationId' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN (${auditLogs.details}->>'invitationId')::uuid END`;
+
 type Group = { inviterId: string; organizationId: string };
 
 /** People who accepted an invitation lately, are still members, and whose inviter has not been told. */
@@ -166,7 +173,7 @@ const unannouncedJoins = (database: Reader, now: Date, only?: Group) => database
     organizationName: organization.name, joinerId: joiner.id, name: joiner.name, email: joiner.email, role: joinerMember.role, joinedAt: auditLogs.createdAt,
   })
   .from(auditLogs)
-  .innerJoin(invitation, and(sql`${invitation.id}::text = ${auditLogs.details}->>'invitationId'`, eq(invitation.organizationId, auditLogs.organizationId)))
+  .innerJoin(invitation, and(eq(invitation.id, joinedInvitationId), eq(invitation.organizationId, auditLogs.organizationId)))
   .innerJoin(organization, eq(organization.id, invitation.organizationId))
   .innerJoin(user, eq(user.id, invitation.inviterId))
   .innerJoin(member, and(eq(member.organizationId, invitation.organizationId), eq(member.userId, invitation.inviterId)))
@@ -199,7 +206,7 @@ async function claimJoined(tx: Transaction, due: Group, now: Date): Promise<Clai
       organizationName: people[0].organizationName,
       // Someone who joined, left and joined again is one person.
       members: [...new Map(people.map((person) => [person.joinerId, person])).values()],
-      membersUrl: `${emailAppUrl()}/org-admin?tab=members`,
+      membersUrl: `${emailAppUrl()}/switch-organization?org=${due.organizationId}&tab=members`,
     }),
   };
 }
@@ -213,5 +220,5 @@ export async function sendJoinedNotes(options: { now?: Date } = {}): Promise<Inv
   for (const { inviterId, organizationId, joinedAt } of await unannouncedJoins(db, now)) {
     if (joinedAt && joinedAt.getTime() <= now.getTime() - JOINED_WAIT_MS) groups.set(`${inviterId}:${organizationId}`, { inviterId, organizationId });
   }
-  return sendEach("joined note", [...groups.values()].slice(0, BATCH_SIZE), (tx, item) => claimJoined(tx, item, options.now ?? new Date()), options.now);
+  return sendEach("joined note", [...groups.values()], (tx, item) => claimJoined(tx, item, options.now ?? new Date()), options.now);
 }

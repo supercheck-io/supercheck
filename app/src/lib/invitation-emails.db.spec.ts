@@ -8,6 +8,8 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
+import { NextRequest } from "next/server";
+import { POST } from "@/app/api/invite/[token]/route";
 import { sendInvitationReminders, sendJoinedNotes } from "./invitation-emails";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -22,6 +24,15 @@ jest.mock("@react-email/render", () => {
   return { plainTextSelectors: [], render: async (el: React.ReactElement) => renderToStaticMarkup(el) };
 });
 const mockSend = jest.fn();
+// The real accept route and the real audit logger, for one signed-in person.
+let mockViewer = { id: "", email: "", token: "" };
+let mockPolar = false;
+jest.mock("@/utils/auth", () => ({ auth: { api: { getSession: jest.fn() } } }));
+jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
+jest.mock("@/lib/auth-context", () => ({ ...jest.requireActual("@/lib/auth-context"), requireUserAuthContext: jest.fn(async () => ({ userId: mockViewer.id })) }));
+jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn(async () => mockViewer) }));
+jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(async () => ({ session: { token: mockViewer.token }, user: mockViewer })) }));
+jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 let mockConfigured = true;
 jest.mock("@/lib/email-service", () => ({
   isEmailConfigured: () => mockConfigured,
@@ -35,6 +46,7 @@ const HOUR = 3_600_000;
 const NOW = new Date();
 const inHours = (hours: number) => new Date(NOW.getTime() + hours * HOUR);
 const logs: string[] = [];
+const queries: Array<{ query: string; params: unknown[] }> = [];
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
@@ -49,7 +61,7 @@ beforeAll(async () => {
     timeout: 90000,
   });
   client = postgres(target.toString(), { max: 6, onnotice: () => {} });
-  mockDatabase = drizzle(client, { schema });
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (query, params) => void queries.push({ query, params }) } });
 }, 100000);
 
 afterAll(async () => {
@@ -64,6 +76,7 @@ beforeEach(async () => {
   await mockDatabase.delete(schema.lifecycleEmails);
   mockSend.mockReset().mockResolvedValue({ success: true });
   mockConfigured = true;
+  mockPolar = false;
   logs.length = 0;
   for (const method of ["log", "error"] as const) jest.spyOn(console, method).mockImplementation((...args) => void logs.push(args.join(" ")));
 });
@@ -87,6 +100,13 @@ const setInvite = (id: string, values: Partial<typeof schema.invitation.$inferIn
 const recipients = () => mockSend.mock.calls.map(([options]) => options.to as string).sort();
 const claims = () => mockDatabase.select().from(schema.lifecycleEmails);
 const remind = (now = NOW) => sendInvitationReminders({ now });
+
+async function accept(person: typeof schema.user.$inferSelect, invitationId: string) {
+  const token = randomUUID();
+  await client`INSERT INTO session (id, token, user_id, expires_at, created_at, updated_at) VALUES (uuidv7(), ${token}, ${person.id}, now() + interval '1 day', now(), now())`;
+  mockViewer = { id: person.id, email: person.email, token };
+  return (await POST(new NextRequest(`http://localhost/api/invite/${invitationId}`, { method: "POST" }), { params: Promise.resolve({ token: invitationId }) })).status;
+}
 
 describe("reminder", () => {
   it("goes only to open invitations with one to two days left", async () => {
@@ -113,6 +133,51 @@ describe("reminder", () => {
     await mockDatabase.delete(schema.member).where(eq(schema.member.organizationId, gone.orgId));
     await remind();
     expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("skips a platform administrator, who cannot accept", async () => {
+    const person = await newUser({ role: "super_admin" });
+    const { id } = await invite(await team(), { email: person.email });
+    await remind();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await accept(person, id)).toBe(400);
+  });
+
+  describe("with billing", () => {
+    const paid = { subscriptionPlan: "pro" as const, subscriptionStatus: "active" as const, polarCustomerId: "c" };
+    const trial = (at: Team, maxTeamMembers: number, hours = 24 * 5) =>
+      mockDatabase.insert(schema.executionEntitlements).values({ organizationId: at.orgId, expiresAt: inHours(hours), maxTeamMembers });
+
+    // The inviter holds one seat. The open invitation holds none of its own.
+    it.each([
+      ["a trial with one free seat", {}, 2, true],
+      ["a trial without a free seat", {}, 1, false],
+      ["an ended trial", {}, "ended", false],
+      ["no plan or trial", {}, null, false],
+      ["a paid plan", paid, null, true],
+      ["an ended paid plan", { ...paid, subscriptionStatus: "canceled" as const, subscriptionEndsAt: inHours(-1) }, null, false],
+    ] as const)("%s: reminds exactly when accepting works", async (_name, org, seats, allowed) => {
+      mockPolar = true;
+      const at = await team({}, { ...org, ...("polarCustomerId" in org ? { polarCustomerId: randomUUID() } : {}) });
+      if (seats === "ended") await trial(at, 5, -1);
+      else if (seats) await trial(at, seats);
+      const person = await newUser();
+      const { id } = await invite(at, { email: person.email });
+      expect(await remind()).toMatchObject({ sent: allowed ? 1 : 0 });
+      expect(await claims()).toHaveLength(allowed ? 1 : 0);
+      expect(await accept(person, id)).toBe(allowed ? 200 : 402);
+    });
+
+    it("is not held up by many invitations that cannot be accepted", async () => {
+      mockPolar = true;
+      const blocked = await team();
+      for (let i = 0; i < 51; i += 1) await invite(blocked, { expiresAt: inHours(30) });
+      const open = await team();
+      await trial(open, 2);
+      const { email } = await invite(open);
+      await remind();
+      expect(recipients()).toEqual([email]);
+    });
   });
 
   it("skips someone who is already a member", async () => {
@@ -260,6 +325,33 @@ describe("joined note", () => {
     await tell(inHours(0.5));
     expect(mockSend).toHaveBeenCalledTimes(2);
     expect(mockSend.mock.calls[1][0]).toMatchObject({ to: other.inviterEmail, subject: "[Supercheck] Later joined Acme" });
+  });
+
+  it("finds a join recorded by the accept route itself", async () => {
+    const at = await team();
+    const person = await newUser({ name: "Ada" });
+    const { id } = await invite(at, { email: person.email });
+    expect(await accept(person, id)).toBe(200);
+    const [record] = await mockDatabase.select().from(schema.auditLogs).where(eq(schema.auditLogs.action, "member_joined"));
+    expect(record).toMatchObject({ organizationId: at.orgId, userId: person.id, details: { invitationId: id } });
+    expect(await tell(new Date(Date.now() + HOUR))).toMatchObject({ sent: 1 });
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ to: at.inviterEmail, subject: "[Supercheck] Ada joined Acme" });
+    expect(mockSend.mock.calls[0][0].html).toContain(`/switch-organization?org=${at.orgId}&amp;tab=members`);
+  });
+
+  it("looks invitations up by their key, and ignores a record with a malformed id", async () => {
+    const at = await team();
+    await join(at, 1, "Ada");
+    await mockDatabase.insert(schema.auditLogs).values(["nope", "", `${randomUUID()}x`, null].map((invitationId) => (
+      { userId: at.inviterId, organizationId: at.orgId, action: "member_joined", details: { invitationId } as never, createdAt: inHours(-1) })));
+    await client`INSERT INTO invitation (id, organization_id, email, role, status, expires_at, inviter_id)
+      SELECT uuidv7(), ${at.orgId}, 'x' || n || '@new.io', 'project_viewer', 'cancelled', now(), ${at.inviterId} FROM generate_series(1, 2000) n`;
+    await client`ANALYZE invitation`;
+    queries.length = 0;
+    expect(await tell()).toMatchObject({ sent: 1 });
+    const lookup = queries.find(({ query }) => query.includes('from "audit_logs"'))!;
+    const plan = await client.unsafe(`EXPLAIN ${lookup.query}`, lookup.params as never[]);
+    expect(plan.map((row) => row["QUERY PLAN"]).join("\n")).toContain("invitation_pkey");
   });
 
   it("is sent once when two replicas run together", async () => {
