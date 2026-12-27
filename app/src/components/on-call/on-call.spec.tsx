@@ -461,8 +461,8 @@ describe("incident paging", () => {
   });
 
   it("lists the incidents paged together with this one while it needs someone", async () => {
-    answer(paging({ runId: "r-1", others: [{ id: "i-2", runId: "r-2", number: 13, title: "Payments failing" }] }));
-    const { unmount } = card();
+    answer(paging({ others: [{ id: "i-2", runId: "r-2", number: 13, title: "Payments failing" }] }));
+    const { unmount } = card({ runId: "r-1" });
     expect(await screen.findByRole("link", { name: "#13 Payments failing" })).toHaveAttribute("href", "/incidents/i-2");
     // Beside the list, never without it: it answers for these incidents only.
     fireEvent.click(screen.getByRole("button", { name: "Acknowledge all (2)" }));

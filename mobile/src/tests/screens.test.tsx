@@ -558,13 +558,12 @@ describe("On-call on the phone", () => {
     expect(sent).toHaveLength(51);
   });
 
-  it("acknowledges only the outage on the incident's page", async () => {
-    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging: { runId: "r1", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: null } } });
+  it.each([["r1", "?runId=r1"], [undefined, ""]])("acknowledges the outage the incident shows (%s), whatever paging says", async (runId, sentRun) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
     await show(<IncidentScreen />);
-    await screen.findByText("Checkout fails");
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/paging"))).toBe(true));
-    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
-    await waitFor(() => expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge?runId=r1"]));
+    await screen.findByText(/Alerting you/);
+    await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(sent.map(({ path }) => path)).toEqual([`/api/sre/incidents/i1/acknowledge${sentRun}`]));
   });
 
   it("offers no Acknowledge all for a single incident", async () => {

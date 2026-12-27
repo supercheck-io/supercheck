@@ -83,6 +83,8 @@ export type IncidentDetail = {
     rootCause: string | null;
     confidence: number | null;
     suggestedFix: string | null;
+    /** The outage shown. Missing from an older server, null before anyone is paged. */
+    runId?: string | null;
   };
   trigger: {
     monitor: { id: string; name: string; type: MonitorType; status: MonitorStatus; since: string | null; lastCheckAt: string | null } | null;
@@ -154,8 +156,6 @@ export type ScheduleDetail = { id: string; name: string; timezone: string; membe
 export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {
-  /** Missing from an older server. */
-  runId?: string;
   status: string;
   position: number;
   pagedNow: { person: Person | null; channel: { name: string } | null } | null;

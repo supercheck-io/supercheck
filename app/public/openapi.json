@@ -26218,11 +26218,6 @@
       "OnCallPaging": {
         "type": "object",
         "properties": {
-          "runId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Send this back to acknowledge this outage only. Left out when the incident opened again since."
-          },
           "status": {
             "type": "string",
             "enum": [

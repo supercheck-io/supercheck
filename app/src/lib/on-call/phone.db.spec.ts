@@ -869,17 +869,6 @@ describe("one outage pages a person once", () => {
     expect(rings()[1]!.tag === rings()[0]!.tag).toBe(!reopened);
   });
 
-  it("names the page run on screen, but not one of an earlier outage", async () => {
-    await policy([user(people.you, 30)]);
-    const id = await incident({ title: "One" });
-    await onCallTick();
-    const [{ id: runId }] = await client`SELECT id FROM on_call_runs WHERE incident_id = ${id}` as unknown as [{ id: string }];
-    expect(await incidentPaging(you, id)).toMatchObject({ paging: { runId } });
-    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${id}`;
-    const result = await incidentPaging(you, id);
-    expect(result.ok && result.paging!.runId).toBeUndefined();
-  });
-
   it("sends the first email at once and the later ones as one list, without the acknowledged ones", async () => {
     await policy([user(people.you, 30)]);
     await incident({ title: "First", severity: "sev2" });
