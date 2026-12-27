@@ -11,14 +11,14 @@ One command installs Docker, the isolated test sandbox and every Supercheck serv
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Self-Hosted deployment layout diagram" tabIndex={0}>
-<div className="min-w-[65rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
 flowchart LR
     Users[Users / CI/CD] --> T[Traefik<br/>HTTPS profile]
     T --> App[Next.js App<br/>UI + API]
     App --> DB[(PostgreSQL<br/>Primary DB)] & Redis[(Redis + BullMQ<br/>Queue/cache)] & S3[(RustFS<br/>Artifacts)]
-    App --> SRE[AI SRE<br/>Read-only investigation]
+    App --> SRE[AI SRE<br/>Read-only]
     SRE -.-> Private[Private Agents<br/>Outbound only]
 
     Redis --> W1
@@ -26,9 +26,9 @@ flowchart LR
     Redis --> WN
 
     subgraph SERVER["Single Server"]
-        W1[Worker 1<br/>NestJS<br/>WORKER_LOCATION=local] --> K3S_1[K3s + gVisor<br/>Sandboxed execution]
-        W2[Worker 2<br/>NestJS<br/>WORKER_LOCATION=local] --> K3S_2[K3s + gVisor<br/>Sandboxed execution]
-        WN[Worker N<br/>NestJS<br/>WORKER_LOCATION=local] --> K3S_N[K3s + gVisor<br/>Sandboxed execution]
+        W1[Worker 1<br/>NestJS<br/>WORKER_LOCATION<br/>=local] --> K3S_1[K3s + gVisor<br/>Sandboxed execution]
+        W2[Worker 2<br/>NestJS<br/>WORKER_LOCATION<br/>=local] --> K3S_2[K3s + gVisor<br/>Sandboxed execution]
+        WN[Worker N<br/>NestJS<br/>WORKER_LOCATION<br/>=local] --> K3S_N[K3s + gVisor<br/>Sandboxed execution]
     end
 ```
 

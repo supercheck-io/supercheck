@@ -11,14 +11,14 @@ Add execution workers on separate Linux servers to an existing [self-hosted](/do
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Multi-Server deployment layout diagram" tabIndex={0}>
-<div className="min-w-[70rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
 flowchart LR
     Users[Users / CI/CD] --> T[Traefik<br/>SSL load balancer]
     T --> App[Next.js App<br/>UI + API]
     App --> DB[(PostgreSQL<br/>Primary DB)] & Redis[(Redis + BullMQ<br/>Queue/cache)] & S3[(RustFS<br/>Artifacts)]
-    App --> SRE[AI SRE<br/>Read-only investigation]
+    App --> SRE[AI SRE<br/>Read-only]
     SRE -.-> Private[Private Agents<br/>Outbound HTTPS]
 
     Redis --> W_MAIN
@@ -26,15 +26,15 @@ flowchart LR
     Redis -.->|Private network| W_3
 
     subgraph PRIMARY["Primary Server"]
-        W_MAIN[Worker 1<br/>NestJS<br/>WORKER_LOCATION=worker-main] --> K3S_MAIN[K3s + gVisor<br/>Sandboxed execution]
+        W_MAIN[Worker 1<br/>NestJS<br/>WORKER_LOCATION<br/>=worker-main] --> K3S_MAIN[K3s + gVisor<br/>Sandboxed execution]
     end
 
     subgraph SERVER_2["Worker Server 2"]
-        W_2[Worker 2<br/>NestJS<br/>WORKER_LOCATION=worker-extra] --> K3S_2[K3s + gVisor<br/>Sandboxed execution]
+        W_2[Worker 2<br/>NestJS<br/>WORKER_LOCATION<br/>=worker-extra] --> K3S_2[K3s + gVisor<br/>Sandboxed execution]
     end
 
     subgraph SERVER_3["Worker Server 3"]
-        W_3[Worker 3<br/>NestJS<br/>WORKER_LOCATION=worker-third] --> K3S_3[K3s + gVisor<br/>Sandboxed execution]
+        W_3[Worker 3<br/>NestJS<br/>WORKER_LOCATION<br/>=worker-third] --> K3S_3[K3s + gVisor<br/>Sandboxed execution]
     end
 ```
 

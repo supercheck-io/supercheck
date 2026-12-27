@@ -17,15 +17,15 @@ Monitors check your services on a schedule and alert you when they fail. The for
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Monitor setup workflow" tabIndex={0}>
-<div className="min-w-[71rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
 flowchart LR
-    Create[Create a monitor] --> Target[Set endpoint or test]
-    Target --> Schedule[Choose check interval]
-    Schedule --> Alerts[Select channel and thresholds]
-    Alerts --> Save[Save and review result]
-    Save --> Review[Compare, investigate failures]
+    Create[Create a<br/>monitor] --> Target[Set endpoint<br/>or test]
+    Target --> Schedule[Choose check<br/>interval]
+    Schedule --> Alerts[Select channel<br/>and thresholds]
+    Alerts --> Save[Save, review<br/>first result]
+    Save --> Review[Compare and<br/>investigate]
 ```
 
 </div>

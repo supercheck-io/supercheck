@@ -110,7 +110,7 @@ export function Mermaid({ chart }: { chart: string }): ReactElement {
           htmlLabels: true,
           padding: 8,
           nodeSpacing: 20,
-          rankSpacing: 28,
+          rankSpacing: 22,
           diagramPadding: 6,
           wrappingWidth: 160,
         },
@@ -134,7 +134,7 @@ export function Mermaid({ chart }: { chart: string }): ReactElement {
           useMaxWidth: true,
           padding: 8,
           nodeSpacing: 20,
-          rankSpacing: 28,
+          rankSpacing: 22,
         },
         themeCSS: `
           .node rect, .node polygon, .node path, .node circle, .node ellipse { stroke-width: 1px !important; }

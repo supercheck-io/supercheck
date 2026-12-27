@@ -104,15 +104,15 @@ Requirement coverage, roles, audit log
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Reliability workflow" tabIndex={0}>
-<div className="min-w-[72rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
 flowchart LR
-    Detect[Run tests and monitors] --> Triage[Review alert, open incident]
-    Triage --> Investigate[Run read-only investigation]
-    Investigate --> Review[Review cited findings]
-    Review --> Fix[Apply your own fix]
-    Fix --> Confirm[Re-run, confirm recovery]
+    Detect[Run tests<br/>and monitors] --> Triage[Review alert,<br/>open incident]
+    Triage --> Investigate[Run read-only<br/>investigation]
+    Investigate --> Review[Review cited<br/>findings]
+    Review --> Fix[Apply your<br/>own fix]
+    Fix --> Confirm[Re-run, confirm<br/>recovery]
 
     class Confirm ok
 ```
