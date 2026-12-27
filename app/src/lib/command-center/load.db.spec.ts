@@ -548,3 +548,26 @@ it("still gives the phone the incident when failed jobs cannot be read", async (
   expect(phone.line.kind).toBe("incident");
   expect(phone.failedJobs).toBeNull();
 });
+
+it("gives the phone the open incidents from the banner's one read, in the banner's order", async () => {
+  for (let index = 0; index < 5; index += 1) await addIncident(`Fixed ${index}`, { severity: "sev1", status: "verifying" });
+  const active = await addIncident("Still failing", { severity: "sev2", reopenedAt: ago(2) });
+  const reads: string[] = [];
+  const quiet = mockDatabase;
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (query) => { if (/from "sre_incidents" left join "user"/.test(query) && query.includes(`"sre_incidents"."status" <> $`)) reads.push(query); } } });
+  const phone = await getMobileHome(context(), NOW);
+  mockDatabase = quiet;
+  expect(reads).toHaveLength(1);
+  expect(phone.line.actions).toContainEqual({ type: "open_incident", incidentId: active });
+  expect(phone.incidents?.open).toHaveLength(5);
+  expect(phone.incidents?.open[0]).toMatchObject({ id: active, number: 6, title: "Still failing", displayStatus: "triggered", assigneeUserId: null, assigneeName: null, resolvedAt: null, openingAt: ago(2) });
+});
+
+it("tells the phone that it works only when the web would say so", async () => {
+  const id = await addMonitor("Checkout");
+  await addStatusPage("Acme status", "investigating");
+  expect((await getMobileHome(context(), NOW)).works).toBe(true);
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(60) }).where(eq(schema.monitors.id, id));
+  await addMonitor("Search");
+  expect((await getMobileHome(context(), NOW)).works).toBe(false);
+});

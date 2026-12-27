@@ -87,8 +87,8 @@ const incidentScope = (context: AuthContext) => and(eq(sreIncidents.projectId, c
 async function loadIncidents(context: AuthContext) {
   const rows = await db
     .select({
-      id: sreIncidents.id, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
-      acknowledgedAt: sreIncidents.acknowledgedAt, assigneeId: user.id, assigneeName: user.name, serviceName: sreServices.name, rootCause: sreIncidents.rootCauseSummary,
+      id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt, resolvedAt: sreIncidents.resolvedAt, acknowledgedAt: sreIncidents.acknowledgedAt, assigneeId: user.id, assigneeName: user.name, serviceName: sreServices.name, rootCause: sreIncidents.rootCauseSummary,
     })
     .from(sreIncidents)
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
@@ -102,7 +102,7 @@ async function loadIncidents(context: AuthContext) {
     openedAt: row.createdAt.toISOString(), acknowledgedAt: iso(row.acknowledgedAt), assignee: row.assigneeId ? { id: row.assigneeId, name: row.assigneeName! } : null,
   }));
   const cause = rows[0]?.rootCause ?? null;
-  return { open, cause: cause && !isNoEvidenceBrief(cause) ? storedRootCause(cause, 300) : null };
+  return { open, rows, cause: cause && !isNoEvidenceBrief(cause) ? storedRootCause(cause, 300) : null };
 }
 
 async function loadFixed(context: AuthContext, now: Date) {
@@ -272,7 +272,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     }).slice(0, MAX_PAGES) },
     fixed: fixedPart,
   };
-  return { center, monitors: monitorPart, jobs: jobPart, statusPages: pagePart };
+  return { center, works, monitors: monitorPart, incidents: incidentPart, jobs: jobPart, statusPages: pagePart };
 }
 
 /** One figure and one bar per day for the whole project, counted like the monitor pages. Null when this person may not see monitors. */

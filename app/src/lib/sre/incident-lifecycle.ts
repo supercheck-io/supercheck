@@ -453,6 +453,8 @@ export async function acknowledgeIncident(
   actor: IncidentActor,
   incidentId: string,
   runId?: string,
+  /** When the opening on screen began, to the millisecond. */
+  opening?: string,
 ): Promise<
   LifecycleResult<{ incident: IncidentRef; changed: boolean; autoAssigned: boolean }>
 > {
@@ -479,6 +481,7 @@ export async function acknowledgeIncident(
           isNull(sreIncidents.acknowledgedAt),
           ne(sreIncidents.status, "resolved"),
           runId ? sql`EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = ${runId}::uuid AND r.incident_id = ${sreIncidents.id} AND r.opened_at = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))` : undefined,
+          opening ? sql`date_trunc('milliseconds', coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})) = ${opening}::timestamptz` : undefined,
         ),
       )
       .returning({

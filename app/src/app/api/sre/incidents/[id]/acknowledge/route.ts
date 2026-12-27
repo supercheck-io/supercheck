@@ -18,6 +18,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // The app sends the page run it showed.
     const runId = z.string().guid().optional().safeParse(request.nextUrl.searchParams.get("runId") ?? undefined);
     if (!runId.success) return NextResponse.json({ error: "Invalid run ID" }, { status: 400 });
+    const opening = z.string().datetime().optional().safeParse(request.nextUrl.searchParams.get("opening") ?? undefined);
+    if (!opening.success) return NextResponse.json({ error: "Invalid opening time" }, { status: 400 });
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;
 
@@ -25,6 +27,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { organizationId: auth.context.organizationId, projectId: auth.context.project.id, userId: auth.context.userId },
       parsedId.data,
       runId.data,
+      opening.data,
     );
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.code === "not_found" ? 404 : result.code === "conflict" ? 409 : 400 });

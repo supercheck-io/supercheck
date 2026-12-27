@@ -38,12 +38,15 @@ export type IncidentRow = {
   assigneeName: string | null;
   createdAt: string;
   resolvedAt: string | null;
+  /** When this opening began. Sent by Home only. */
+  openingAt?: string;
 };
 export type StatusPage = { id: string; name: string; incident: { id: string; name: string; status: PageStatus } | null };
 export type Home = {
   at: string;
   /** Missing from an older server. */
   line?: TopLine;
+  works?: boolean;
   monitors: {
     counts: { down: number; up: number; planned: number; paused: number; pending: number };
     down: { id: string; name: string; type: MonitorType; since: string | null }[];

@@ -773,6 +773,16 @@ describe("one outage pages a person once", () => {
     expect(await acknowledgeIncident(actor, two, other!.runId)).toMatchObject({ ok: true, changed: false });
   });
 
+  it("acknowledges only the opening that was on screen, also for someone who was not paged", async () => {
+    const id = await incident({ title: "One" });
+    const actor = { organizationId: org, projectId: project, userId: people.you };
+    // Stored with microseconds, shown with milliseconds.
+    await client`UPDATE sre_incidents SET created_at = '2026-01-01 10:00:00.123456+00' WHERE id = ${id}`;
+    await client`UPDATE sre_incidents SET reopened_at = '2026-01-02 10:00:00.654321+00' WHERE id = ${id}`;
+    expect(await acknowledgeIncident(actor, id, undefined, "2026-01-01T10:00:00.123Z")).toMatchObject({ ok: false, code: "conflict" });
+    expect(await acknowledgeIncident(actor, id, undefined, "2026-01-02T10:00:00.654Z")).toMatchObject({ ok: true, changed: true });
+  });
+
   it("does not cut off an alarm that began after the claim", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 30)]);

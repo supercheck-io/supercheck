@@ -144,10 +144,11 @@ describe("Home", () => {
     expect(screen.getByText(words(line.text))).toBeTruthy();
   });
 
-  it("shows who was paged and who is next, and acknowledges the page it showed", async () => {
-    await show_({ line: LINES.incident, incidents: { open: [row], resolved: [] } }, {
+  it("shows who was paged and who is next, and acknowledges the opening it showed", async () => {
+    const open = [{ ...row, openingAt: "2026-01-01T10:00:00.000Z" }];
+    await show_({ line: LINES.incident, incidents: { open, resolved: [] } }, {
       "/api/mobile/on-call": { waiting: [{ id: row.id, runId: "run9", number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }], schedules: [] },
-      "/api/sre/incidents/i1/acknowledge?runId=run9": {},
+      "/api/sre/incidents/i1/acknowledge?opening=2026-01-01T10%3A00%3A00.000Z": {},
     });
     expect(await screen.findByLabelText("You, Paged just now")).toBeTruthy();
     expect(screen.getByLabelText("Sam, Next, in 1 minute")).toBeTruthy();
@@ -155,10 +156,10 @@ describe("Home", () => {
     expect(screen.queryByText("Also open")).toBeNull();
     expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
     // The answer after it no longer offers the button, and the confirmation still comes.
-    answers["/api/mobile/home"] = home({ line: topLine(input(worst({ acknowledgedAt: now, assignee: { id: "me", name: "Maya" } }))), incidents: { open: [row], resolved: [] } });
+    answers["/api/mobile/home"] = home({ line: topLine(input(worst({ acknowledgedAt: now, assignee: { id: "me", name: "Maya" } }))), incidents: { open, resolved: [] } });
     await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));
     expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
-    expect(sent).toContainEqual(expect.objectContaining({ method: "POST", path: "/api/sre/incidents/i1/acknowledge?runId=run9" }));
+    expect(sent).toContainEqual(expect.objectContaining({ method: "POST", path: "/api/sre/incidents/i1/acknowledge?opening=2026-01-01T10%3A00%3A00.000Z" }));
     expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
@@ -580,6 +581,25 @@ describe("On-call on the phone", () => {
     expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
     expect(screen.getByText("Updating")).toBeTruthy();
     expect(screen.queryByText("All clear")).toBeNull();
+  });
+
+  it("does not say this project works while a page of it waits, whatever Home said of another one", async () => {
+    const waiting = (id: string, projectId: string) => ({ id, number: 9, title: `Failing ${id}`, severity: "sev1", project: { id: projectId, name: "Billing" } });
+    serve(ALL, {
+      "/api/mobile/home": home({ line: topLine(input({ waiting: { data: { here: [], elsewhere: true } } })) }),
+      "/api/mobile/on-call": { waiting: [waiting("i9", "p2"), waiting("i8", "p1")], schedules: [] },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Failing i8")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByText("Storefront is working")).toBeNull();
+  });
+
+  it.each([[true, 1], [false, 0]])("suggests telling customers it is fixed only when the server says it works (%s)", async (works, count) => {
+    serve(ALL, { "/api/mobile/home": home({ works, line: works ? LINES.open_update : LINES.unchecked, statusPages: [{ id: "page", name: "Shop status", incident: { id: "p", name: "Checkout outage", status: "investigating" } }] }) });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Checkout outage")).toBeTruthy();
+    expect(screen.queryAllByText(/Tell customers it is fixed/)).toHaveLength(count);
   });
 
   it("says you were paged for the newest open incident, and does not list it a second time", async () => {

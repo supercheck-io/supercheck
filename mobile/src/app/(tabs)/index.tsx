@@ -48,7 +48,8 @@ export default function HomeScreen() {
   const age = Math.max(0, time - home.dataUpdatedAt);
   const late = data && (!online || home.isError) ? notLiveLine(data.at) : data && age > NOT_LIVE_AFTER_MS ? updatingLine(data.at) : null;
   // On-call is read on its own: a page it knows of first must not sit above a green sentence.
-  const behind = data && onCall?.waiting.length && data.line?.tone === "success" && data.line.key !== "clear:elsewhere" ? updatingLine(data.at) : null;
+  const waitsHere = Boolean(onCall?.waiting.some((incident) => incident.project.id === project?.id));
+  const behind = data && onCall?.waiting.length && data.line?.tone === "success" && (data.line.key !== "clear:elsewhere" || waitsHere) ? updatingLine(data.at) : null;
   // An older server sends no sentence, and the phone has no rule of its own to make one.
   const line = late ?? behind ?? (unknown && data?.line?.tone === "success" ? noOnCallLine : data?.line);
   // The server's clock moved on by the age of its answer, so a wrong clock on this phone does no harm.
@@ -56,7 +57,8 @@ export default function HomeScreen() {
   const top = line?.actions.find((action) => action.type === "acknowledge" || action.type === "open_incident");
   const topId = top && "incidentId" in top ? top.incidentId : undefined;
   const waiting = onCall?.waiting.filter((incident) => incident.id !== topId) ?? [];
-  const acknowledge = useAcknowledge(topId ?? "", onCall?.waiting.find((incident) => incident.id === topId)?.runId);
+  // From the answer the button is drawn from: On-call may already know of a newer opening.
+  const acknowledge = useAcknowledge(topId ?? "", data?.incidents?.open.find((incident) => incident.id === topId)?.openingAt);
   const take = () =>
     acknowledge.mutate(undefined, {
       onSuccess: () => {
@@ -82,7 +84,7 @@ export default function HomeScreen() {
   const others = open.filter((incident) => incident.id !== topId);
   const down = data?.monitors?.counts.down ?? 0;
   const hurts = down > 0 || open.some((incident) => incident.displayStatus !== "monitoring");
-  const works = !open.length && !down && Boolean(data?.monitors?.counts.up) && line?.kind !== "checks_stopped" && line?.kind !== "service";
+  const works = Boolean(data?.works) && !waitsHere;
   const header = (
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Project ${project?.name ?? ""}. Switch project`} onPress={() => setPicking(true)} style={styles.project}>
