@@ -118,8 +118,9 @@ test("home: canonical and accessible names for the search and video buttons", as
 test("home: the tool logos and AI SRE come before the rest of the platform, and the incident is labelled as an example", async ({ page }) => {
   await page.goto("/");
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 4)).toEqual([
+  expect(headings.slice(0, 5)).toEqual([
     "Works with the tools you already use",
+    "Page the right person, then the next if they don’t answer",
     "From alert to likely cause, with the evidence",
     "One place for the work between deploy and incident",
     "Check your site for free",
