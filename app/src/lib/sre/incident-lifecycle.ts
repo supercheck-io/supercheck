@@ -6,6 +6,7 @@ import {
   jobs,
   member,
   monitors,
+  onCallRuns,
   projectMembers,
   runs,
   sreAlertEvents,
@@ -1349,7 +1350,8 @@ export async function recordRepeatAlert(tx: Executor, incidentId: string, firedA
 /**
  * Record a failure that came back on an open incident after its recovery note, so the
  * timeline shows it and the next recovery is noted again. With `source`, the check that failed: when everything had passed
- * for longer than the reopen window, an acknowledged incident starts a new open period, so it needs someone again. Returns
+ * for longer than the reopen window, an incident that pages nobody any more starts a new open period, so it needs someone again:
+ * one that was acknowledged, or whose paging ended without an answer. Returns
  * its assignee then, for the "reopened" message; null in every other case.
  */
 export async function noteFailureReturned(tx: Executor, incidentId: string, firedAt: Date, source?: Pick<SourceRef, "sourceType" | "sourceId">): Promise<{ assigneeUserId: string | null } | null> {
@@ -1376,6 +1378,8 @@ export async function noteFailureReturned(tx: Executor, incidentId: string, fire
   const now = new Date();
   const recoveredAt = new Date(lastState.recoveredAt ?? lastState.createdAt);
   const passed = firedAt.getTime() - recoveredAt.getTime();
+  const pagingEnded = and(isNull(sreIncidents.acknowledgedAt), sql`exists (select 1 from ${onCallRuns} where ${onCallRuns.incidentId} = ${sreIncidents.id}
+    and ${onCallRuns.openedAt} = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) and ${onCallRuns.status} <> 'paging')`);
   const [reopened] = source && passed > INCIDENT_REOPEN_WINDOW_MS
     ? await tx
         .update(sreIncidents)
@@ -1399,7 +1403,7 @@ export async function noteFailureReturned(tx: Executor, incidentId: string, fire
           reopenedAt: now,
           updatedAt: now,
         })
-        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), lt(sreIncidents.acknowledgedAt, firedAt), not(incidentHasFailingCheck({ ...source, by: new Date(recoveredAt.getTime() + INCIDENT_REOPEN_WINDOW_MS) }))))
+        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), or(lt(sreIncidents.acknowledgedAt, firedAt), pagingEnded), not(incidentHasFailingCheck({ ...source, by: new Date(recoveredAt.getTime() + INCIDENT_REOPEN_WINDOW_MS) }))))
         .returning({ assigneeUserId: sreIncidents.assigneeUserId })
     : [];
   await tx.insert(sreIncidentTimelineEvents).values({
@@ -1407,7 +1411,7 @@ export async function noteFailureReturned(tx: Executor, incidentId: string, fire
     eventType: "state_change",
     eventData: {
       state: "failure_returned",
-      comment: reopened ? `The check failed again after it had passed for ${describeDuration(passed)}. This is a new outage, so someone has to acknowledge it again` : "The check failed again after recovering",
+      comment: reopened ? `The check failed again after it had passed for ${describeDuration(passed)}. This is a new outage, so someone has to acknowledge it` : "The check failed again after recovering",
       ...(reopened ? { previousResolvedAt: recoveredAt.toISOString() } : {}),
     },
     actorType: "system",

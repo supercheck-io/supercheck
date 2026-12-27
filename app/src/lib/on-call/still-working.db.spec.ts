@@ -149,8 +149,8 @@ async function check(name = "Checkout") {
         return incident;
       });
     },
-    async recover(at = new Date()) {
-      return mockDatabase.transaction((tx) => applySourceRecovery(tx as never, { ...source, targetName: name, autoResolve: true, recoveredAt: at }));
+    async recover(at = new Date(), autoResolve = true) {
+      return mockDatabase.transaction((tx) => applySourceRecovery(tx as never, { ...source, targetName: name, autoResolve, recoveredAt: at }));
     },
   };
 }
@@ -823,6 +823,67 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
     await web.fail();
     await onCallTick();
     expect([mails().length, await taken(id)]).toEqual([1, true]);
+  });
+
+  it.each([["off", null], ["one hour", 60]] as const)("stays quiet after 25 minutes and pages after 31, with asking again %s", async (_name, askAgain) => {
+    const { web, id } = await recovered(askAgain);
+    await after(25);
+    clear();
+    await web.fail();
+    await onCallTick();
+    expect([mails(), await taken(id)]).toEqual([[], true]);
+    await web.recover();
+    await after(31);
+    clear();
+    await web.fail();
+    await onCallTick();
+    expect([mails().map((mail) => mail.to), await taken(id)]).toEqual([["you@example.test"], false]);
+  });
+
+  describe.each([["off", null], ["one hour", 60]] as const)("that nobody acknowledged, with asking again %s", (_name, askAgain) => {
+    /** Everyone was paged and nobody answered. The check then passed for this long, and automatic resolving is off. */
+    async function unanswered(minutes: number) {
+      await policy([user(people.you)], askAgain);
+      const web = await check();
+      const id = await web.fail();
+      await onCallTick();
+      await after(6);
+      expect((await run(id))!.status).toBe("exhausted");
+      await web.recover(new Date(), false);
+      await client`UPDATE escalation_policies SET steps = ${JSON.stringify([user(people.sam)])}::text::jsonb`;
+      await after(minutes);
+      clear();
+      await web.fail();
+      await onCallTick();
+      return { web, id };
+    }
+
+    it("pages whoever is on call now when paging had ended, once", async () => {
+      const { web, id } = await unanswered(31);
+      expect([mails().map((mail) => mail.to), (await run(id))!.status]).toEqual([["sam@example.test"], "paging"]);
+      await web.recover(new Date(), false);
+      await web.fail();
+      await onCallTick();
+      expect(mails()).toHaveLength(1);
+    });
+
+    it("stays quiet when the check fails again within half an hour", async () => {
+      const { id } = await unanswered(25);
+      expect([mails(), (await run(id))!.status]).toEqual([[], "exhausted"]);
+    });
+
+    it("does not start again while paging still runs", async () => {
+      await policy([user(people.you, 120), user(people.sam)], askAgain);
+      const web = await check();
+      const id = await web.fail();
+      await onCallTick();
+      await web.recover(new Date(), false);
+      await after(40);
+      clear();
+      await web.fail();
+      await onCallTick();
+      expect([mails(), await client`SELECT status FROM on_call_runs WHERE incident_id = ${id}`]).toEqual([[], [{ status: "paging" }]]);
+    });
   });
 
   it("stays quiet when the check fails again within minutes, and up to half an hour", async () => {
