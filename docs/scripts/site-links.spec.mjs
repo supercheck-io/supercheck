@@ -77,7 +77,7 @@ test('every product page is linked from the site nav', () => {
   const paths = [
     ...[...sources['products.ts'].matchAll(/slug: "([^"]+)"/g)].map(([, s]) => `/product/${s}`),
   ];
-  assert.equal(paths.length, 4);
+  assert.equal(paths.length, 5);
   for (const path of paths) {
     assert.match(sources['site-nav.ts'], new RegExp(`href: "${path}"`));
   }

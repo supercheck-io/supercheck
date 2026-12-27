@@ -16,11 +16,11 @@ export const metadata: Metadata = {
     default: 'Supercheck: open-source testing, monitoring and AI SRE',
     template: '%s | Supercheck',
   },
-  description: 'Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.',
+  description: 'Playwright and k6 testing, uptime monitoring, on-call, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.',
   applicationName: 'Supercheck',
   openGraph: {
     title: 'Supercheck',
-    description: 'Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.',
+    description: 'Playwright and k6 testing, uptime monitoring, on-call, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.',
     siteName: 'Supercheck',
     type: 'website',
     images: [
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Supercheck',
-    description: 'Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.',
+    description: 'Playwright and k6 testing, uptime monitoring, on-call, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.',
     images: [OG_IMAGE],
   },
 };

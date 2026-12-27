@@ -13,6 +13,7 @@ import {
   Globe,
   History,
   Newspaper,
+  PhoneCall,
   Layers,
   Scale,
   MousePointerClick,
@@ -78,6 +79,7 @@ export const productMenu: NavMenu = {
       title: "Respond",
       items: [
         { title: "Incidents", description: "Opened by failing monitors and jobs", href: "/docs/app/investigate/incidents", icon: Siren },
+        { title: "On-call", description: "Schedules and escalation", href: "/product/on-call", icon: PhoneCall },
         { title: "AI SRE", description: "Investigations that cite evidence", href: "/product/ai-sre", icon: Sparkles },
         { title: "Connectors", description: "Prometheus, Grafana, Kubernetes", href: "/docs/app/investigate/connectors", icon: Cable },
       ],

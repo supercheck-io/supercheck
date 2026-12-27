@@ -105,3 +105,24 @@ export const onCallExplainer: ExplainerContent = {
   ],
   link: { label: "Set up on-call", href: "#set-up-on-call" },
 };
+
+// shortcut: the landing page says "paged", not "phone rings", while the mobile app is not in the app stores.
+// Show onCallExplainer there once people can install it.
+const PAGED: [string, string][] = [
+  ["Priya's phone rings", "Priya is paged"],
+  ["Sam's phone rings", "Sam is paged"],
+  ["Priya's phone", "Priya"],
+  ["Sam's phone", "Sam"],
+  ["The ringing stops and Sam sleeps on.", "Paging stops and Sam sleeps on."],
+  ["All ringing stops.", "Paging stops."],
+  ["Rings", "Page"],
+];
+
+/** The same three stories for the landing page, without the wait control, word list and link. */
+export const onCallLandingExplainer: ExplainerContent = {
+  startMinute: onCallExplainer.startMinute,
+  defaultWait: onCallExplainer.defaultWait,
+  defaultScenarioId: onCallExplainer.defaultScenarioId,
+  keyLabels: { alert: "Being paged" },
+  scenarios: JSON.parse(PAGED.reduce((text, [from, to]) => text.replaceAll(from, to), JSON.stringify(onCallExplainer.scenarios))),
+};

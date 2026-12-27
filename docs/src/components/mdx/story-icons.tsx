@@ -13,6 +13,8 @@ const ICONS: Record<string, [LucideIcon, string]> = {
   // People
   You: [User, PEOPLE],
   User: [User, PEOPLE],
+  Priya: [User, PEOPLE],
+  Sam: [User, PEOPLE],
   "Your team": [Users, PEOPLE],
   "Your users": [Users, PEOPLE],
   Subscriber: [Users, PEOPLE],
