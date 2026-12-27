@@ -45,6 +45,7 @@ it("says how to add a phone when there is none", async () => {
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ devices: [] }) });
   show();
   expect(await screen.findByText(/Phones that are signed in to the Supercheck app appear here/)).toBeInTheDocument();
+  expect(screen.getByText(/The Supercheck phone app is coming\./)).toBeInTheDocument();
   expect(screen.queryByRole("listitem")).toBeNull();
 });
 
@@ -60,5 +61,6 @@ it("does not point people on a self-hosted server to an app that cannot sign in 
   fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ devices: [] }) });
   show();
   expect(await screen.findByText(/works with Supercheck Cloud, not with a self-hosted server/)).toBeInTheDocument();
+  expect(screen.queryByText(/app is coming/)).toBeNull();
   mockSelfHosted = false;
 });
