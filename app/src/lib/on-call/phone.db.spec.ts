@@ -1212,6 +1212,29 @@ describe("phone paging", () => {
   });
 });
 
+it("does not keep a person's other pages waiting while it looks for alerts nobody has to answer", async () => {
+  await addPhone(people.you);
+  await policy([user(people.you)]);
+  const ids: string[] = [];
+  for (let i = 0; i < 40; i += 1) ids.push(await incident());
+  await onCallTick();
+  await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, user_id, method, status, sent_at, ring_at)
+    SELECT uuidv7(), r.organization_id, r.project_id, 'fallback', r.id, ${people.you}, m, 'sent', now(), CASE WHEN m = 'push' THEN 'infinity'::timestamptz END FROM on_call_runs r, unnest(ARRAY['push', 'email']) m, generate_series(1, 15)`;
+  await client`ANALYZE`;
+  await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${ids[0]!}`;
+  const statements: { query: string; params: unknown[] }[] = [];
+  mockDatabase = drizzle(client, { logger: { logQuery: (query, params) => statements.push({ query, params }) } });
+  try { await onCallTick(); } finally { mockDatabase = drizzle(client); }
+  const looked = statements.filter(({ query }) => query.startsWith('update "on_call_deliveries" set "ring_at"') && query.includes("One question, or one message"));
+  expect(looked.length).toBeGreaterThan(0);
+  const [{ limit }] = await client`SELECT current_setting('jit_above_cost')::float AS limit` as unknown as [{ limit: number }];
+  for (const { query, params } of looked) {
+    // Above this Postgres first compiles the statement, for seconds, while it holds the lock every page to this person needs.
+    const [plan] = await client.unsafe(`EXPLAIN (FORMAT JSON) ${query}`, params as never[]);
+    expect(plan!["QUERY PLAN"][0].Plan["Total Cost"]).toBeLessThan(limit);
+  }
+}, 60_000);
+
 describe("telling the phones who has it", () => {
   it("sends one quiet message to each paged person after an acknowledgement, also with two workers", async () => {
     const youToken = await addPhone(people.you);

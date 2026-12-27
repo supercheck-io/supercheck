@@ -257,10 +257,14 @@ export async function claimGroupRing(tx: Tx, seed: Delivery): Promise<{ pages: D
 export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page: Delivery; root: string }[]> {
   await lockPerson(tx, seed);
   const done = await tx.update(deliveries).set({ ringAt: null }).where(sql`${deliveries.id} IN ${free(
-    sql`WITH ${grouped(seed, seed.method, sql`d.ring_at IS NOT NULL`)} SELECT d.id FROM on_call_deliveries d WHERE d.organization_id = ${seed.organizationId}::uuid AND d.project_id = ${seed.projectId}::uuid AND d.user_id IS NOT DISTINCT FROM ${seed.userId}::uuid
+    sql`WITH ${grouped(seed, seed.method, sql`d.ring_at IS NOT NULL`)},
+      -- Read once. For each row it takes so long to plan that every other sender waits for this person.
+      unanswered AS MATERIALIZED (SELECT ${firstOf(sql`q`)} AS first FROM on_call_deliveries q WHERE q.organization_id = ${seed.organizationId}::uuid AND q.project_id = ${seed.projectId}::uuid AND q.user_id = ${seed.userId}::uuid
+        AND q.kind IN ('test', 'fallback') AND q.status = 'sent' AND q.created_at > now() - interval '2 days' AND ${messageNeeded(sql`q.kind`, sql`q.run_id`)})
+    SELECT d.id FROM on_call_deliveries d WHERE d.organization_id = ${seed.organizationId}::uuid AND d.project_id = ${seed.projectId}::uuid AND d.user_id IS NOT DISTINCT FROM ${seed.userId}::uuid
       AND d.ring_at IS NOT NULL AND NOT ${messageNeeded(sql`d.kind`, sql`d.run_id`)}
       -- One question, or one message to an admin, can be about several incidents. It stays until all have an answer.
-      AND NOT (d.kind IN ('test', 'fallback') AND EXISTS (SELECT 1 FROM on_call_deliveries q WHERE q.user_id = d.user_id AND q.method = d.method AND q.kind = d.kind AND q.status = 'sent' AND q.created_at > now() - interval '2 days' AND ${firstOf(sql`q`)} = ${firstOf(sql`d`)} AND ${messageNeeded(sql`q.kind`, sql`q.run_id`)}))
+      AND NOT (d.kind IN ('test', 'fallback') AND ${firstOf(sql`d`)} IN (SELECT first FROM unanswered))
       AND NOT EXISTS (SELECT 1 FROM mine m JOIN mine g ON g.root = m.root WHERE m.id = d.id AND g.ring_at < 'infinity' AND ${alarmEnds(sql`g.ring_at`)} > now() AND ${runStillNeeded(sql`g.run_id`)})`,
     sql`x.ring_at IS NOT NULL`)}`).returning();
   if (!done.length) return [];
