@@ -24,7 +24,7 @@ import { withResumeWithinPlan } from "@/lib/middleware/plan-enforcement";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { restoreProjectRows } from "@/lib/deletion/project";
 import { usageTracker } from "@/lib/services/usage-tracker";
-import { FREE_UPGRADE_MESSAGE, isOnFreePlan } from "./free-plan";
+import { FREE_UPGRADE_MESSAGE, isOnFreePlan, stillPausedMonitors } from "./free-plan";
 
 const name = `free_${randomUUID().replaceAll("-", "")}`;
 const savedEnv = { ...process.env };
@@ -155,7 +155,10 @@ it("lets the owner swap which monitors run, slows a resumed one, and refuses a f
 
   // An upgrade restores what the plan end changed, and leaves the owner's own pause alone.
   await upgrade(id);
+  // Said on the page after paying, the same before and after the restore has run.
+  expect(await stillPausedMonitors(id)).toEqual({ count: 1, names: ["M1"] });
   await restoreTrialSuspensions(id);
+  expect(await stillPausedMonitors(id)).toEqual({ count: 1, names: ["M1"] });
   expect((await monitorsOf(id)).map((monitor) => [monitor.status, monitor.frequencyMinutes])).toEqual([["paused", 5], ["up", 5], ["up", 5], ["pending", 1], ["pending", 5]]);
 });
 

@@ -12,6 +12,7 @@ const getUserOrgRole = jest.fn();
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: (...args: unknown[]) => getUserOrgRole(...args) }));
 const getTrialSummary = jest.fn();
 jest.mock("@/lib/execution/trial-limits", () => ({ getTrialSummary: (...args: unknown[]) => getTrialSummary(...args) }));
+jest.mock("@/lib/billing/free-plan", () => ({ stillPausedMonitors: jest.fn().mockResolvedValue({ count: 1, names: ["Shop"] }) }));
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { GET } from "./route";

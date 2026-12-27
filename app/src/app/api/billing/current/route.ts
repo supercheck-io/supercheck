@@ -17,6 +17,7 @@ import {
 import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { publishedPage } from "@/lib/billing/plan-caps";
+import { stillPausedMonitors } from "@/lib/billing/free-plan";
 import { getPlanPricing, isCloudHosted } from "@/lib/feature-flags";
 import { EXTRA_MEMBER_PRICE_CENTS, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
@@ -112,6 +113,7 @@ export async function GET() {
     const periodEnd = org.usagePeriodEnd ?? org.subscriptionEndsAt;
 
     const memberLimit = effectiveMemberLimit(plan, org.memberUnits);
+    const pausedMonitors = access.isActive ? await stillPausedMonitors(organizationId) : null;
     // Something the plan does not include is not "100% used".
     const toPercent = (used: number, included: number) =>
       included > 0 ? Math.floor((used / included) * 100) : used > 0 && plan.id !== "blocked" && plan.plan !== "free" ? 100 : 0;
@@ -119,6 +121,7 @@ export async function GET() {
     return NextResponse.json({
       organizationId,
       trial: trial ?? null,
+      pausedMonitors,
       subscription: {
         plan: effectivePlan,
         status: access.status ?? "none",

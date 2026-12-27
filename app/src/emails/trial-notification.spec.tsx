@@ -76,7 +76,7 @@ describe("TrialNotificationEmail", () => {
   ])("names only what the end will change (%i monitors, %i status pages)", (monitors, pages, sentence) => {
     const markup = account("ending", monitors, pages);
     expect(markup).toContain(`${freeRuns}, and ${sentence}`);
-    expect(markup).toContain("Nothing is deleted, and subscribing restores your setup.");
+    expect(markup).toContain("Nothing is deleted, and subscribing restores what the end of the trial paused or archived.");
   });
 
   it("does not tell an account with nothing set up that anything will be paused", () => {

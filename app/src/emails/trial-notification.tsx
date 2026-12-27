@@ -94,7 +94,7 @@ const COPY: Record<
     }
     return {
       ...base,
-      body: `Subscribe to keep your whole setup running. If the trial ends first, you move to the Free plan, which runs ${FREE_INCLUDES}, and ${change[0].toLowerCase()}${change.slice(1)} Nothing is deleted, and subscribing restores your setup.`,
+      body: `Subscribe to keep your whole setup running. If the trial ends first, you move to the Free plan, which runs ${FREE_INCLUDES}, and ${change[0].toLowerCase()}${change.slice(1)} Nothing is deleted, and subscribing restores what the end of the trial paused or archived.`,
       cta: "Keep everything running",
     };
   },
@@ -115,7 +115,7 @@ const COPY: Record<
     );
     const kept = `Nothing was deleted: your tests, monitors and status pages are kept, and check details from the last ${catalog.trial.retention.dataRetentionDays} days.`;
     return change
-      ? { ...base, body: `You are now on the Free plan, which runs ${FREE_INCLUDES}. ${change} ${kept} You can choose which monitors run. Choose a plan and everything is restored automatically.`, cta: "Restore my setup" }
+      ? { ...base, body: `You are now on the Free plan, which runs ${FREE_INCLUDES}. ${change} ${kept} You can choose which monitors run. Choose a plan and what the end of the trial paused or archived is restored automatically. Monitors you paused yourself stay paused.`, cta: "Restore my setup" }
       : { ...base, body: `You are now on the Free plan, which runs ${FREE_INCLUDES}. Test and job runs have stopped. ${kept} Choose a plan to run them again.`, cta: "See plans" };
   },
   browserHalf: (_days, minutes) => ({

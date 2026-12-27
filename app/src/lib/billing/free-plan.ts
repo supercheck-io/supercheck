@@ -189,3 +189,17 @@ export const noSubscriptionInForce = (now: Date) => or(
   // A canceled subscription with no end date has no access (hasPaidAccess), so it lapses too.
   and(eq(organization.subscriptionStatus, "canceled"), or(isNull(organization.subscriptionEndsAt), sql`${organization.subscriptionEndsAt} <= ${now.toISOString()}::timestamptz`)),
 );
+
+const PAUSED_NAMES = 5;
+/**
+ * Monitors a paid organization still has paused, oldest first. The ones a plan end paused are left out: they are
+ * restored right after payment, possibly a moment after the page asking for this has loaded.
+ */
+export async function stillPausedMonitors(organizationId: string, database: Reader = db): Promise<{ count: number; names: string[] }> {
+  const rows = await database.select({ name: monitors.name, count: sql<number>`count(*) OVER ()` }).from(monitors).where(and(
+    eq(monitors.organizationId, organizationId), eq(monitors.status, "paused"), liveMonitor(), notInDeletedProject(monitors.projectId),
+    sql`NOT EXISTS (SELECT 1 FROM ${trialSuspensions} WHERE ${trialSuspensions.organizationId} = ${monitors.organizationId}
+      AND ${trialSuspensions.resourceType} = 'monitor' AND ${trialSuspensions.resourceId} = ${monitors.id})`,
+  )).orderBy(asc(monitors.createdAt)).limit(PAUSED_NAMES);
+  return { count: Number(rows[0]?.count ?? 0), names: rows.map((row) => row.name) };
+}

@@ -32,7 +32,27 @@ describe("single organization checkout return", () => {
     await act(async () => {});
     expect(mockPush).toHaveBeenCalledWith("/");
     expect(mockRefresh).toHaveBeenCalled();
-    expect(mockFetch.mock.calls.every(([url]) => url === "/api/subscription/status")).toBe(true);
+    expect(new Set(mockFetch.mock.calls.map(([url]) => url))).toEqual(new Set(["/api/subscription/status", "/api/billing/current"]));
+  });
+  it("names the monitors that stay paused and waits for the owner instead of leaving", async () => {
+    mockFetch.mockImplementation(async (url: string) => ({ ok: true, json: async () => url === "/api/billing/current"
+      ? { pausedMonitors: { count: 6, names: ["Shop", "Blog", "API", "Docs", "Login"] } }
+      : { organizationId: "org-oldest", isActive: true, plan: "plus" } }));
+    await verify();
+    expect(screen.getByText(/6 monitors are still paused: Shop, Blog, API, Docs, Login and 1 more\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open monitors" })).toHaveAttribute("href", "/monitors");
+    await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Supercheck/ }));
+    await act(async () => {});
+    expect(mockPush).toHaveBeenCalledWith("/");
+  });
+  it("still leaves by itself when the paused monitors cannot be read", async () => {
+    mockFetch.mockImplementation(async (url: string) => url === "/api/billing/current" ? Promise.reject(new Error("offline"))
+      : { ok: true, json: async () => ({ organizationId: "org-oldest", isActive: true, plan: "plus" }) });
+    await verify();
+    for (let second = 0; second < 5; second++) await act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
+    expect(mockPush).toHaveBeenCalledWith("/");
   });
   it("rejects an old checkout for a different organization", async () => {
     mockOrganizationId = "org-newer";
