@@ -115,7 +115,7 @@ test("the step buttons come before the timeline, and every step can be picked", 
     const html = renderToStaticMarkup(createElement(Explainer, content));
     const steps = html.indexOf('aria-label="Steps"');
     assert.ok(steps > 0 && steps < html.indexOf('aria-label="Colour key"'), `${name} controls on top`);
-    for (const label of ["Back", "Next", "Reset"]) assert.match(html.slice(steps), new RegExp(`</svg>${label}</button>`), `${name} ${label}`);
+    for (const label of ["Back", "Next", "Reset"]) assert.match(html.slice(steps), new RegExp(`</svg><span[^>]*>${label}</span></button>`), `${name} ${label}`);
     const picks = html.split("<ol").slice(1).join("").match(/<button/g)?.length;
     assert.equal(picks, content.scenarios.reduce((sum, scenario) => sum + scenario.moments.length, 0), `${name} pickable steps`);
   }

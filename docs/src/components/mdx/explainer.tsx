@@ -24,14 +24,14 @@ const CHOICE = (pressed: boolean) =>
   `${BUTTON} ${pressed ? "border-fd-foreground bg-fd-muted font-semibold text-fd-foreground" : "border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50"}`;
 
 /** `aria-disabled`, not `disabled`: at the first and last step the button keeps the keyboard focus. */
-function StepButton({ icon: Icon, label, iconAfter, main, off, onStep }: { icon: LucideIcon; label: string; iconAfter?: boolean; main?: boolean; off: boolean; onStep: () => void }): ReactElement {
+function StepButton({ icon: Icon, label, iconAfter, main, compact, off, onStep }: { icon: LucideIcon; label: string; iconAfter?: boolean; main?: boolean; compact?: boolean; off: boolean; onStep: () => void }): ReactElement {
   const tone = main
     ? "border-fd-primary bg-fd-primary text-fd-primary-foreground hover:bg-fd-primary/90"
     : "border-fd-border bg-fd-background text-fd-foreground hover:bg-fd-muted/50";
   return (
     <button type="button" aria-disabled={off} onClick={off ? undefined : onStep} className={`${BUTTON} gap-1.5 px-2.5 sm:px-3 ${tone} ${iconAfter ? "flex-row-reverse" : ""}`}>
       <Icon aria-hidden="true" className="size-4 shrink-0" />
-      {label}
+      <span className={compact ? "max-[359px]:sr-only" : undefined}>{label}</span>
     </button>
   );
 }
@@ -179,11 +179,11 @@ export function Explainer(content: ExplainerContent): ReactElement {
 
       <div role="group" aria-label="Steps" className={`${views.length > 1 || waits ? "mt-4" : ""} flex items-center justify-center gap-1.5 sm:gap-2`}>
         <StepButton icon={ArrowLeft} label="Back" off={cursor === null} onStep={() => setCursor(cursor ? cursor - 1 : null)} />
-        <span aria-hidden="true" className="w-14 text-center text-sm tabular-nums text-fd-muted-foreground sm:w-16">
+        <span aria-hidden="true" className="w-14 whitespace-nowrap text-center text-sm tabular-nums text-fd-muted-foreground sm:w-16">
           {cursor === null ? `${active.moments.length} steps` : `${cursor + 1} of ${active.moments.length}`}
         </span>
         <StepButton icon={ArrowRight} label="Next" iconAfter main off={cursor === active.moments.length - 1} onStep={() => setCursor(cursor === null ? 0 : cursor + 1)} />
-        <StepButton icon={RotateCcw} label="Reset" off={cursor === null} onStep={() => setCursor(null)} />
+        <StepButton icon={RotateCcw} label="Reset" compact off={cursor === null} onStep={() => setCursor(null)} />
       </div>
 
       <div className="mt-5 grid">
