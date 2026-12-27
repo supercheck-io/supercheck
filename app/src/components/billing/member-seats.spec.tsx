@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import catalog from "@/lib/billing/plan-catalog.json";
 import { MemberSeats, PENDING_REFRESH_MS, plusUpgradeHint, seatChangePreview } from "./member-seats";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -15,6 +16,14 @@ describe("seatChangePreview", () => {
     expect(seatChangePreview(seats, next)).toContain(text);
   });
 
+  it.each([
+    [10, 12, "Add 2 members: +$16/month."],
+    [12, 10, "Remove 2 seats: -$16/month."],
+    [10, 25, "Add 15 members: +$120/month."],
+  ])("charges only for seats above the ones Pro includes today (%s to %s)", (limit, next, text) => {
+    expect(seatChangePreview({ limit, included: catalog.pro.limits.maxTeamMembers, extraMemberPriceCents: catalog.pro.extraMemberPriceCents }, next)).toContain(text);
+  });
+
   it("previews a decrease as a credit", () => {
     expect(seatChangePreview({ ...seats, limit: 30 }, 27)).toBe(
       "Remove 3 seats: -$24/month. The unused time is credited on your next invoice.",
@@ -29,7 +38,7 @@ describe("MemberSeats", () => {
   it("tells Plus organizations what Pro offers", () => {
     render(<MemberSeats plan="plus" seats={{ current: 5, limit: 5 }} canManage onSaved={jest.fn()} />);
     // The upgrade hint lives in the Resource limits info popover (subscription tab).
-    expect(plusUpgradeHint(5)).toBe("Need more than 5 members? Pro includes 25, and extra members are $8 per member per month, up to 100 members.");
+    expect(plusUpgradeHint(5)).toBe("Need more than 5 members? Pro includes 10, and extra members are $8 per member per month, up to 100 members.");
     expect(screen.queryByText(/Need more than/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });

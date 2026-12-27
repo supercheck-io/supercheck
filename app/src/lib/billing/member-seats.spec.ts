@@ -16,7 +16,7 @@ describe("effectiveMemberLimit", () => {
 
   it("reads the catalog price and included members", () => {
     expect(EXTRA_MEMBER_PRICE_CENTS).toBe(800);
-    expect(PRO_INCLUDED_MEMBERS).toBe(25);
+    expect(PRO_INCLUDED_MEMBERS).toBe(10);
     expect(MAX_MEMBER_SEATS).toBe(100);
   });
 });
