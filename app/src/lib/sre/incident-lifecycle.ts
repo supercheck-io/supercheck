@@ -818,36 +818,41 @@ const recoveryThreshold = sql<number | null>`(coalesce(${monitors.alertConfig}, 
 /**
  * In the same query: true when the check failed again after its alert ended and has not recovered since, by its own
  * recovery threshold. Its new alert may still be queued (or never come, below the failure threshold), so the check's own
- * state decides, not only the alert row.
+ * state decides, not only the alert row. `by`: only when it had already failed then.
  */
-const sourceFailedAgain = () => {
+const sourceFailedAgain = (by?: SQL) => {
   const needed = sql`greatest(1, floor(coalesce(${recoveryThreshold}, 1)))`;
   return or(
     and(
       gt(monitors.lastStatusChangeAt, sreAlertEvents.resolvedAt),
+      by && lte(monitors.lastStatusChangeAt, by),
       // One pass is what set the status to up, so only a higher threshold needs the count.
       or(eq(monitors.status, "down"), and(eq(monitors.status, "up"), sql`${needed} > 1`, sql`${monitorPassCount} < ${needed}`)),
     ),
     // Cancelled runs say nothing about the job, as in the worker.
     sql`exists (select 1 from ${runs}
-      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${sreAlertEvents.resolvedAt} and not ${runCancelledSql}
+      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runCancelledSql}
         and (select count(*) from ${runs} passed
           where passed.job_id = ${jobs.id} and passed.status = 'passed' and passed.completed_at > ${runs.completedAt}) < ${needed})`,
   );
 };
 
-/** In a query on incidents: true while a check grouped into the incident still fails and still counts. `except`: not looking at this one. */
-export const incidentHasFailingCheck = (except?: Pick<SourceRef, "sourceType" | "sourceId">) =>
-  exists(
+/** In a query on incidents: true while a check grouped into the incident still fails and still counts. `other`: one besides this source, that had already failed at `by`. */
+export const incidentHasFailingCheck = (other?: Pick<SourceRef, "sourceType" | "sourceId"> & { by: Date }) => {
+  const by = other && sql`${other.by.toISOString()}::timestamptz`;
+  // Each repeat moves the time of an alert, so a monitor that is down says since when.
+  const firing = and(eq(sreAlertEvents.status, "firing"), by && sql`least(${sreAlertEvents.firedAt}, case when ${monitors.status} = 'down' then ${monitors.lastStatusChangeAt} end) <= ${by}`);
+  return exists(
     db
       .select({ id: sreIncidentAlerts.id })
       .from(sreIncidentAlerts)
       .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
       .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
       .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
-      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(eq(sreAlertEvents.status, "firing"), sourceFailedAgain()), recoverableTrigger(), sourceStillCounts(),
-        except && not(and(eq(sreAlertEvents.sourceType, except.sourceType), eq(sreAlertEvents.sourceId, except.sourceId))!))),
+      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(firing, sourceFailedAgain(by)), recoverableTrigger(), sourceStillCounts(),
+        other && not(and(eq(sreAlertEvents.sourceType, other.sourceType), eq(sreAlertEvents.sourceId, other.sourceId))!))),
   );
+};
 
 /**
  * True when an alert opened this incident and every check behind it is paused, disabled or deleted. An alert from anything
@@ -1394,7 +1399,7 @@ export async function noteFailureReturned(tx: Executor, incidentId: string, fire
           reopenedAt: now,
           updatedAt: now,
         })
-        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), lt(sreIncidents.acknowledgedAt, firedAt), not(incidentHasFailingCheck(source))))
+        .where(and(eq(sreIncidents.id, incidentId), ne(sreIncidents.status, "resolved"), lt(sreIncidents.acknowledgedAt, firedAt), not(incidentHasFailingCheck({ ...source, by: new Date(recoveredAt.getTime() + INCIDENT_REOPEN_WINDOW_MS) }))))
         .returning({ assigneeUserId: sreIncidents.assigneeUserId })
     : [];
   await tx.insert(sreIncidentTimelineEvents).values({

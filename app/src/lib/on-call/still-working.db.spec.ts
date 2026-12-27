@@ -127,6 +127,7 @@ async function check(name = "Checkout") {
   await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at)
     VALUES (${event}, ${org}, ${project}, 'monitor', ${id}, 'sev1', ${`${name}: Monitor down`}, 'firing', ${`${project}:monitor:${id}:monitor_failure`}, ${event}, now())`;
   return {
+    id, event,
     async fail(severity = "sev1"): Promise<string> {
       await client`UPDATE sre_alert_events SET status = 'firing', fired_at = now(), resolved_at = NULL WHERE id = ${event}`;
       return mockDatabase.transaction(async (tx) => {
@@ -875,6 +876,42 @@ describe("a new outage on an incident someone acknowledged long ago", () => {
     const shown = await incidentPaging(reader, id);
     expect(shown.ok && shown.paging).toMatchObject({ status: "paging", pagedNow: { person: { id: people.you } } });
     expect(shown.ok && shown.paging).not.toHaveProperty("question");
+  });
+
+  /** Two checks in one acknowledged incident; both pass again. */
+  async function two() {
+    await policy([user(people.you)], null);
+    const [web, search] = [await check(), await check("Search")];
+    const id = await web.fail();
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${search.event}, 'trigger')`;
+    await onCallTick();
+    await acknowledge(id);
+    return { web, search, id };
+  }
+  const failsBeforeItsAlertIsRead = (monitor: string, minutesAgo = 0) => client`UPDATE monitors SET status = 'down', last_status_change_at = now() - make_interval(mins => ${minutesAgo}) WHERE id = ${monitor}`;
+
+  it.each([["the first", 0], ["the second", 1]])("pages once when both checks of an incident fail together, whichever alert is read first: %s", async (_name, order) => {
+    const { web, search, id } = await two();
+    await web.recover();
+    await search.recover();
+    await after(31);
+    clear();
+    for (const one of [web, search]) await failsBeforeItsAlertIsRead(one.id);
+    for (const one of order ? [search, web] : [web, search]) expect(await one.fail()).toBe(id);
+    await onCallTick();
+    expect([mails().map((mail) => mail.to), await taken(id)]).toEqual([["you@example.test"], false]);
+  });
+
+  it("is no new outage when another check has been failing since minutes after the recovery", async () => {
+    const { web, search, id } = await two();
+    await web.recover();
+    await search.recover();
+    await after(40);
+    clear();
+    await failsBeforeItsAlertIsRead(search.id, 30);
+    await web.fail();
+    await onCallTick();
+    expect([mails(), await taken(id)]).toEqual([[], true]);
   });
 
   it("is no new outage while another check of the incident never recovered", async () => {
