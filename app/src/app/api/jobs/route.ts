@@ -620,7 +620,7 @@ export async function POST(request: NextRequest) {
                 enabled: Boolean(jobData.alertConfig.enabled),
                 notificationProviders: validatedProviderIds,
                 alertOnFailure:
-                  jobData.alertConfig.alertOnFailure !== undefined
+                  jobData.alertConfig.alertOnFailure != null
                     ? Boolean(jobData.alertConfig.alertOnFailure)
                     : true,
                 alertOnSuccess: Boolean(jobData.alertConfig.alertOnSuccess),

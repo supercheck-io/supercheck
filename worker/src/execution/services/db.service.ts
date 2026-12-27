@@ -770,6 +770,7 @@ export class DbService implements OnModuleInit {
                 and(
                   eq(alertHistory.jobId, runs.jobId),
                   eq(alertHistory.runId, runs.id),
+                  inArray(alertHistory.status, ['sent', 'pending']),
                   inArray(alertHistory.type, ['job_failed', 'job_timeout']),
                 ),
               ),

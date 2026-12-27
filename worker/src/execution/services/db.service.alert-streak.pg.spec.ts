@@ -156,9 +156,13 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
     expect(await service.claimJobIncident(next)).toBe(true);
   });
 
-  it.each(['job_failed', 'job_timeout'] as const)(
-    'counts a claim redelivered as %s only once',
-    async (type) => {
+  it.each([
+    ['job_failed', 'sent'],
+    ['job_timeout', 'sent'],
+    ['job_failed', 'failed'],
+  ] as const)(
+    'counts a claim redelivered as %s once when the delivery is %s',
+    async (type, status) => {
       const observedAt = new Date('2026-01-01T00:02:00Z');
       const [row] = await run('failed', observedAt.toISOString()).returning();
       const input = {
@@ -176,7 +180,7 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
         jobName: 'J',
         message: 'failed',
       });
-      await service.finishJobAlert(slots.get('p1')!, 'sent');
+      await service.finishJobAlert(slots.get('p1')!, status);
       expect((await service.getJobAlertStreakState(jobId)).sent).toBe(1);
     },
   );

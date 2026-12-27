@@ -284,6 +284,18 @@ it.each([true, false])("counts channel-free job failures once and respects autoR
   expect(await incidents()).toMatchObject([{ status: autoResolveIncident ? "resolved" : "triggered" }]);
 });
 
+it("announces a channel-free job's reopen as raised by an alert", async () => {
+  await mockDatabase.update(schema.jobs).set({ alertConfig: { enabled: true, notificationProviders: [], alertOnFailure: true } } as never).where(eq(schema.jobs.id, jobId));
+  const fail = (at: number) => processSreBackgroundAlertTriageJob({
+    sourceFailure: { sourceType: "job", sourceId: jobId, type: "job_failed", message: "failed", firedAt: minutes(at).toISOString() },
+  });
+  await fail(0);
+  await sourceRecovery(minutes(5), true);
+  await fail(8);
+  expect(await incidents()).toMatchObject([{ status: "triggered" }]);
+  expect(notifyIncidentEvent).toHaveBeenLastCalledWith(expect.objectContaining({ event: "reopened", automatic: true, triggerAlertType: "job_failed" }));
+});
+
 it("auto-resolves on a worker recovery signal with no recovery alert recorded", async () => {
   await alert("monitor_failure", minutes(0));
   expect(await sourceRecovery(minutes(5))).toEqual({ success: true, skipped: true, reason: "recovery_handled" });

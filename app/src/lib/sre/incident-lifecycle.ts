@@ -1453,7 +1453,7 @@ export async function announceSystemTransition(
   projectId: string,
   incidentId: string,
   event: "resolved" | "recovered" | "reopened",
-  extra: { assigneeUserId?: string | null; discriminator: string; triggerAlertHistoryId?: string; report?: { fallback?: IncidentFallback } },
+  extra: { assigneeUserId?: string | null; discriminator: string; triggerAlertHistoryId?: string; triggerAlertType?: string; report?: { fallback?: IncidentFallback } },
 ) {
   await logAuditEvent({
     organizationId,
@@ -1472,6 +1472,7 @@ export async function announceSystemTransition(
     assigneeUserId: extra.assigneeUserId,
     dedupeDiscriminator: extra.discriminator,
     triggerAlertHistoryId: extra.triggerAlertHistoryId,
+    triggerAlertType: extra.triggerAlertType,
     report: extra.report,
   }).catch(() => undefined);
 }

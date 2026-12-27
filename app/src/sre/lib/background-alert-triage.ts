@@ -930,11 +930,12 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     });
   }
   if (!result.skipped && "reopenedAssigneeUserId" in result) {
-    // Carries the alert row, so a reopen whose page reached nobody still falls back to the policy channels.
+    // Carries the alert's row and type, so a reopen whose page reached nobody still falls back to the policy channels.
     await announceSystemTransition(organizationId, projectId, result.incidentId, "reopened", {
       assigneeUserId: result.reopenedAssigneeUserId,
       discriminator: alertKey,
       triggerAlertHistoryId: alert.id ?? undefined,
+      triggerAlertType: alert.type,
       report,
     });
   }

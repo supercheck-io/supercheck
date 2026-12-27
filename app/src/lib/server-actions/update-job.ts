@@ -376,6 +376,8 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
                 : validatedData.expectedUpdatedAt === null
                   ? isNull(jobs.updatedAt)
                   : eq(jobs.updatedAt, new Date(validatedData.expectedUpdatedAt)),
+              // Omitted alert fields were filled from the row read above, so it must still hold them.
+              alertConfig && (job.alertConfig ? eq(jobs.alertConfig, job.alertConfig) : isNull(jobs.alertConfig)),
             ),
           )
           .returning({ id: jobs.id });

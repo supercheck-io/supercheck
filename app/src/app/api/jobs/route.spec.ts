@@ -526,6 +526,22 @@ describe("Jobs route regressions", () => {
     }));
   });
 
+  it("POST /api/jobs stores a null alertOnFailure as the default it was validated with", async () => {
+    const chain: Record<string, unknown> = {};
+    for (const method of ["from", "where", "orderBy", "limit"]) chain[method] = () => chain;
+    chain.then = (resolve: (v: unknown[]) => unknown) => Promise.resolve([{ id: TEST_ID, type: "browser" }]).then(resolve);
+    mockDb.select.mockReturnValue(chain);
+    const values = jest.fn(() => Object.assign(Promise.resolve(), { returning: async () => [{ id: "job" }] }));
+    mockDb.transaction.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => fn({ insert: () => ({ values }) }));
+    const response = await POST(new NextRequest("http://localhost/api/jobs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Nightly", tests: [{ id: TEST_ID }], alertConfig: { enabled: true, alertOnFailure: null } }),
+    }));
+    expect(response.status).toBe(200);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ alertConfig: expect.objectContaining({ alertOnFailure: true }) }));
+  });
+
   describe("POST /api/jobs input rules", () => {
     const post = (extra: object) => POST(new NextRequest("http://localhost/api/jobs", {
       method: "POST",
