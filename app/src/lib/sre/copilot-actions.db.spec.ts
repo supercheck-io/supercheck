@@ -18,7 +18,7 @@ let mockScopes: string[] = [];
 jest.mock("@/lib/mcp/tools", () => ({
   registerMcpTools: (server: { registerTool: (name: string, config: unknown, handler: unknown) => void }, ctx: { scopes: string[] }) => {
     mockScopes = ctx.scopes;
-    server.registerTool("acknowledge_incident", { inputSchema: z.strictObject({ id: z.string().uuid() }) }, mockHandler);
+    server.registerTool("acknowledge_incident", { inputSchema: z.strictObject({ id: z.string().uuid(), opening: z.string().datetime() }) }, mockHandler);
     server.registerTool("resolve_incident", { inputSchema: z.strictObject({ id: z.string().uuid(), resolutionSummary: z.string().max(10) }) }, mockHandler);
   },
 }));
@@ -134,7 +134,7 @@ it("confirms once: a second confirm or a parallel click does not run it again", 
   expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
   expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "conflict" } });
   expect(mockHandler).toHaveBeenCalledTimes(1);
-  expect(mockHandler).toHaveBeenCalledWith({ id: incident });
+  expect(mockHandler).toHaveBeenCalledWith({ id: incident, opening: expect.any(String) });
   expect(mockScopes).toEqual(["mcp:read", "mcp:incidents:write"]);
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "succeeded", outcome: "Acknowledged." }));
   // Only tool, target id and status reach the prompt, never titles that alerts can write.

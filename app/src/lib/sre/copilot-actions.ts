@@ -117,7 +117,7 @@ const clip = (text: string | null | undefined, max = 120) => (text ?? "").replac
 
 async function incidentFor(context: CopilotActionContext, incidentId: string) {
   const [row] = await db
-    .select({ number: sreIncidents.incidentNumber, title: sreIncidents.title, status: sreIncidents.status, severity: sreIncidents.severity })
+    .select({ number: sreIncidents.incidentNumber, title: sreIncidents.title, status: sreIncidents.status, severity: sreIncidents.severity, createdAt: sreIncidents.createdAt, reopenedAt: sreIncidents.reopenedAt })
     .from(sreIncidents)
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, context.organizationId), eq(sreIncidents.projectId, context.project.id)))
     .limit(1);
@@ -152,7 +152,7 @@ async function namesOf(table: typeof monitors | typeof sreServices, ids: string[
   return rows.map((row) => clip(row.name, 80));
 }
 
-/** Builds the card from the database, and refuses ids outside the caller's project. */
+/** Builds the card from the database, and refuses ids outside the caller's project. An acknowledgement gets the `opening` it is for added to `args`. */
 async function buildPreview(context: CopilotActionContext, tool: CopilotActionTool, args: Record<string, unknown>): Promise<CopilotActionPreview> {
   switch (tool) {
     case "acknowledge_incident":
@@ -166,6 +166,8 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
         throw new CopilotActionError("invalid", tool === "assign_incident" ? "This incident is resolved. Reopen it before changing its assignee or commander." : "This incident is already resolved.");
       }
       if (tool === "acknowledge_incident") {
+        // It may open again before the user confirms, and nobody has seen that outage.
+        args.opening = (incident.reopenedAt ?? incident.createdAt).toISOString();
         return { title: `Acknowledge ${label}`, effects: [`${incident.severity} · ${incident.status.replace(/_/g, " ")}`, "Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href };
       }
       if (tool === "resolve_incident") {

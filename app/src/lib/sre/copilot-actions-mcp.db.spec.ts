@@ -18,6 +18,8 @@ jest.mock("@/lib/maintenance/windows", () => ({
   ...jest.requireActual("@/lib/maintenance/windows"),
   createMaintenanceWindow: jest.fn(async () => ({ ok: true, window: { id: "w1", state: "scheduled", occurrenceStartsAt: null, occurrenceEndsAt: null }, overlapsWith: [{ id: "w0", title: "Other" }] })),
 }));
+jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: jest.fn(async () => undefined) }));
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({ ...jest.requireActual("@/lib/sre/sre-rate-limiter"), checkSreIncidentUpdateRateLimit: async () => ({ allowed: true }) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn(async () => undefined) }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(), queueLogger: { error: jest.fn() } }));
 
@@ -91,6 +93,17 @@ it("runs a confirmed maintenance window through the real MCP tool: one-off, no s
     "mcp",
   );
   expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "mcp_tool_call", resource: "create_maintenance_window", metadata: expect.objectContaining({ clientId: "copilot" }) }));
+});
+
+it("acknowledges only the outage its card was about", async () => {
+  const taken = async () => (await client`SELECT acknowledged_at IS NOT NULL AS taken FROM sre_incidents WHERE id = ${incident}`)[0]!.taken;
+  const card = async () => (await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident })).actionId;
+  const old = await card();
+  await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${incident}`;
+  expect(await decideCopilotAction(ctx(), old, "confirm")).toMatchObject({ status: "failed", outcome: expect.stringContaining("opened again") });
+  expect(await taken()).toBe(false);
+  expect(await decideCopilotAction(ctx(), await card(), "confirm")).toMatchObject({ status: "succeeded", outcome: "Acknowledged." });
+  expect(await taken()).toBe(true);
 });
 
 it("refuses an impossible time before it reaches the card", async () => {

@@ -618,9 +618,9 @@ describe("MCP tools", () => {
   });
 
   it("get_incident adds the display status and linked alert count", async () => {
-    queue.push([{ id: id(1), number: 3, title: "t", severity: "sev2", status: "investigating", rootCauseSummary: null, resolutionSummary: null, createdAt: null, resolvedAt: null, assigneeUserId: null, commanderUserId: null, acknowledgedAt: null, acknowledgedByUserId: null, mitigatedAt: null, alertCount: 2, lastAlertAt: null }]);
+    queue.push([{ id: id(1), number: 3, title: "t", severity: "sev2", status: "investigating", rootCauseSummary: null, resolutionSummary: null, createdAt: new Date("2026-01-01T00:00:00Z"), reopenedAt: new Date("2026-01-02T00:00:00Z"), resolvedAt: null, assigneeUserId: null, commanderUserId: null, acknowledgedAt: null, acknowledgedByUserId: null, mitigatedAt: null, alertCount: 2, lastAlertAt: null }]);
     const res = await handlers.get("get_incident")!({ id: id(1) });
-    expect(res.structuredContent.incident).toMatchObject({ status: "investigating", statusLabel: expect.any(String), alertCount: 2 });
+    expect(res.structuredContent.incident).toMatchObject({ status: "investigating", statusLabel: expect.any(String), alertCount: 2, openingAt: "2026-01-02T00:00:00.000Z" });
   });
 
   it("list_incidents and get_incident include the primary service, redacted, null when none", async () => {
