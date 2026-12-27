@@ -10,17 +10,11 @@ import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
 
 const DAILY_LIMIT = "Your organization has used today's AI allowance, which resets at 00:00 UTC.";
-/** Said here, not by the server: its texts suggest to subscribe, which an app in the stores may not do. */
-const REFUSED: Record<string, string> = {
-  daily_ai_limit: DAILY_LIMIT,
-  trial_limit: "Your trial's AI investigations are used up.",
-  spending_limit: "Your organization has reached its spending cap.",
-  subscription_required: "AI investigations are not in your organization's plan.",
-};
 
+/** A limit, not a fault: shown as a warning. */
 function refusal(error: unknown) {
   if (!(error instanceof ApiError)) return null;
-  return REFUSED[error.code ?? ""] ?? (error.status === 402 ? "AI investigations are not available to your organization right now." : null);
+  return error.code === "daily_ai_limit" ? DAILY_LIMIT : error.status === 402 ? error.message : null;
 }
 
 /** What Copilot found, whether it is looking now, and a way to start it. */

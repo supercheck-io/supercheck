@@ -35,6 +35,16 @@ it("tells a refusal from a lost connection", async () => {
   expect(getSession()).toEqual(session);
 });
 
+it("says one neutral line when the plan does not allow it, never the server's own words", async () => {
+  const message = "Your plan doesn't include this. An owner can change it on the web.";
+  fetchMock.mockResolvedValueOnce(answer(402, { error: "Active subscription required. Visit /billing to subscribe to Plus or Pro.", code: "subscription_required" }));
+  await expect(api("/api/x")).rejects.toMatchObject({ message, status: 402, code: "subscription_required" });
+  fetchMock.mockResolvedValueOnce(answer(403, { error: "Monitor limit reached. Please upgrade to add more.", code: "plan_limit" }));
+  await expect(api("/api/x")).rejects.toMatchObject({ message, status: 403 });
+  fetchMock.mockResolvedValueOnce(answer(403, { error: "You may not do this." }));
+  await expect(api("/api/x")).rejects.toMatchObject({ message: "You may not do this." });
+});
+
 it("signs out when the server no longer accepts the session, but not a session started since", async () => {
   fetchMock.mockResolvedValueOnce(answer(401, { error: "Authentication required" }));
   await expect(api("/api/x")).rejects.toMatchObject({ status: 401 });

@@ -2,6 +2,8 @@ import { SERVER_URL } from "@/lib/config";
 import { endSession, getPreferences, getSession } from "@/lib/session";
 
 const TIMEOUT_MS = 20_000;
+/** The server's own words ask people to buy, which an app in the stores may not do. */
+const NOT_IN_PLAN = "Your plan doesn't include this. An owner can change it on the web.";
 
 /** The server answered with an error. `message` is written for the person. */
 export class ApiError extends Error {
@@ -76,7 +78,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
   const { ok, status, body } = await send(path, options, async (response) => parse(await response.text()));
   const data = body as (T & { error?: unknown; code?: string }) | null;
   if (!ok || data === null) {
-    const message = typeof data?.error === "string" ? data.error : status === 429 ? "Too many requests. Wait a moment." : "Something went wrong. Try again.";
+    const message = status === 402 || data?.code === "plan_limit" ? NOT_IN_PLAN : typeof data?.error === "string" ? data.error : status === 429 ? "Too many requests. Wait a moment." : "Something went wrong. Try again.";
     throw new ApiError(message, status, data?.code);
   }
   return data;

@@ -640,10 +640,8 @@ describe("Investigation", () => {
 
   it.each([
     [429, "daily_ai_limit", "Your organization has used today's AI allowance, which resets at 00:00 UTC."],
-    [402, "trial_limit", "Your trial's AI investigations are used up."],
-    [402, "spending_limit", "Your organization has reached its spending cap."],
-    [402, "subscription_required", "AI investigations are not in your organization's plan."],
-    [402, "something_new", "AI investigations are not available to your organization right now."],
+    [402, "trial_limit", "Your plan doesn't include this. An owner can change it on the web."],
+    [402, "something_new", "Your plan doesn't include this. An owner can change it on the web."],
   ])("explains a refusal without selling anything: %s %s", async (status, code, text) => {
     serve(ALL, { [PATH]: incident() });
     answerStart({ status, body: { error: "Subscribe to continue.", code } });
@@ -667,7 +665,7 @@ describe("Investigation", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
 
     expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
-    expect(screen.queryByText(/already running|used up|No connection/)).toBeNull();
+    expect(screen.queryByText(/already running|plan doesn't include|No connection/)).toBeNull();
   });
 
   it("shows no error when the answer was lost and the investigation is done already", async () => {

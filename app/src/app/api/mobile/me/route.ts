@@ -3,14 +3,15 @@ import { NextResponse } from "next/server";
 import { deviceForApp, requireMobileDevice } from "@/lib/mobile/device";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { getSelectableOrganizations, getSelectableProjects } from "@/lib/session";
+import { lapsedWriteBlock } from "@/lib/sre/lapsed-org-gate";
 import { isSreInvestigationAgentEnabled } from "@/sre/lib/feature-gates";
 
 type AppContext = Parameters<typeof checkPermissionWithContext>[2];
 
 /** The actions the app offers. The server checks each one again when it is used. */
-function allowedActions(context: AppContext) {
+function allowedActions(context: AppContext, lapsed: boolean) {
   return {
-    createIncidents: checkPermissionWithContext("sre_incident", "create", context),
+    createIncidents: !lapsed && checkPermissionWithContext("sre_incident", "create", context),
     updateIncidents: checkPermissionWithContext("sre_incident", "update", context),
     investigate:
       isSreInvestigationAgentEnabled() &&
@@ -31,6 +32,11 @@ export async function GET() {
     const userId = current.user.id;
     const [projects, organizations] = await Promise.all([getSelectableProjects(userId), getSelectableOrganizations(userId)]);
     const pendingDeletion = new Set(organizations.filter((org) => org.deletionRequestedAt).map((org) => org.id));
+    const lapsed = new Set<string>();
+    await Promise.all([...new Set(projects.map((project) => project.organizationId))].map(async (id) => {
+      // An unknown answer keeps the button: the report route checks again.
+      if (await lapsedWriteBlock(id).catch(() => null)) lapsed.add(id);
+    }));
     return NextResponse.json(
       {
         user: current.user,
@@ -45,7 +51,7 @@ export async function GET() {
             organizationId: project.organizationId,
             orgPendingDeletion: pendingDeletion.has(project.organizationId),
             project: { id: project.id, userRole: project.role ?? "" },
-          }),
+          }, lapsed.has(project.organizationId)),
         })),
       },
       { headers: { "Cache-Control": "no-store" } },
