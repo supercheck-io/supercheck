@@ -45,8 +45,8 @@ jest.mock("@/lib/notification-actions", () => ({ ACKNOWLEDGE: "acknowledge" }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({})), openAuthSessionAsync: jest.fn() }));
 jest.mock("expo-haptics", () => ({ notificationAsync: async () => undefined, NotificationFeedbackType: { Success: "success" } }));
 
-const ALL: Permissions = { updateIncidents: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
-const NONE: Permissions = { updateIncidents: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
+const ALL: Permissions = { updateIncidents: true, investigate: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
+const NONE: Permissions = { updateIncidents: false, investigate: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
 const now = new Date().toISOString();
 const row = { id: "i1", number: 142, title: "Checkout fails", severity: "sev1", displayStatus: "triggered", acknowledgedAt: null, assigneeUserId: null, assigneeName: null, createdAt: now, resolvedAt: null } as const;
 const home = (change: Partial<Home> = {}): Home => ({
@@ -59,6 +59,7 @@ const home = (change: Partial<Home> = {}): Home => ({
 });
 const incident = (change: Partial<IncidentDetail["incident"]> = {}, status: "up" | "down" = "down"): IncidentDetail => ({
   incident: { ...row, serviceName: null, resolutionSummary: null, rootCause: null, confidence: null, suggestedFix: null, ...change },
+  investigation: null,
   trigger: { monitor: { id: "m1", name: "Orders API", type: "http_request", status, since: now, lastCheckAt: now }, failure: { at: now, location: "local", message: "HTTP 503", testTitle: null, screenshotUrl: null }, run: null },
   resources: [], timeline: [], statusPageIncidents: [], people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }],
 });
@@ -277,6 +278,148 @@ describe("Incident", () => {
     await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents", body: { name: "Checkout fails", status: "investigating", impact: "critical", componentIds: ["c1"], notifySubscribers: false, sreIncidentId: "i1" } });
+  });
+});
+
+describe("Investigation", () => {
+  const PATH = "/api/mobile/incidents/i1";
+  const run = (status: NonNullable<IncidentDetail["investigation"]>["status"], change = {}) => ({ id: "v1", status, partial: false, errorCode: null, ...change });
+  const button = (name: string | RegExp = /^Investigate/) => screen.queryByRole("button", { name });
+  /** What the server answers to the start, and what the incident looks like from then on. */
+  const answerStart = (answer: { status: number; body?: unknown } | "lost", after?: IncidentDetail | "lost") => {
+    const before = fetchMock.getMockImplementation()!;
+    let started = false;
+    fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
+      if (options.method === "POST") {
+        started = true;
+        await before(url, options);
+        if (after && after !== "lost") answers[PATH] = after;
+        if (answer === "lost") throw new TypeError("Network request failed");
+        return { ok: answer.status < 400, status: answer.status, text: async () => JSON.stringify(answer.body ?? {}) };
+      }
+      if (started && after === "lost") throw new TypeError("Network request failed");
+      return before(url, options);
+    });
+  };
+
+  it("starts one, shows that it runs and then what it found", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status: 202, body: { success: true } }, { ...incident(), investigation: run("running") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
+    expect(sent).toEqual([{ method: "POST", path: "/api/sre/investigate", body: { incidentId: "i1" } }]);
+    expect(button()).toBeNull();
+  });
+
+  it("reads the incident every few seconds while it runs, also when the app is opened again", async () => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("running") } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
+    expect(button()).toBeNull();
+
+    answers[PATH] = { ...incident({ rootCause: "The database is full." }), investigation: run("completed") };
+
+    expect(await screen.findByText("The database is full.", {}, { timeout: 8_000 })).toBeTruthy();
+    expect(screen.queryByText(/^Investigating\./)).toBeNull();
+    expect(button("Investigate again")).toBeTruthy();
+  }, 12_000);
+
+  it("is not offered to a viewer, on a resolved incident or by an older server", async () => {
+    const { investigation: _, ...older } = incident();
+    for (const [can, detail] of [[NONE, incident()], [ALL, incident({ displayStatus: "resolved", resolvedAt: now })], [ALL, older]] as const) {
+      serve(can, { [PATH]: detail });
+      const view = await show(<IncidentScreen />);
+      expect(await screen.findByText("Checkout fails")).toBeTruthy();
+      expect(button()).toBeNull();
+      await view.unmount();
+    }
+  });
+
+  it("says that it failed and allows another try", async () => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("failed", { errorCode: "provider_error" }) } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("The last investigation failed. You can try again.")).toBeTruthy();
+
+    await fireEvent.press(button("Investigate again")!);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it.each([[true, /stopped early\. What it found is in the timeline/], [false, /found no clear cause/]])("says so when it ended without a root cause (partial: %s)", async (partial, text) => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("completed", { partial }) } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it.each([
+    [429, "daily_ai_limit", "Your organization has used today's AI allowance, which resets at 00:00 UTC."],
+    [402, "trial_limit", "Your trial's AI investigations are used up."],
+    [402, "spending_limit", "Your organization has reached its spending cap."],
+    [402, "subscription_required", "AI investigations are not in your organization's plan."],
+    [402, "something_new", "AI investigations are not available to your organization right now."],
+  ])("explains a refusal without selling anything: %s %s", async (status, code, text) => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status, body: { error: "Subscribe to continue.", code } });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByText(/Subscribe/)).toBeNull();
+  });
+
+  it.each([
+    ["a colleague was faster", { status: 409, body: { error: "An investigation is already running for this incident" } }],
+    ["a colleague used the last one of the allowance", { status: 402, body: { error: "Subscribe", code: "trial_limit" } }],
+    ["the answer was lost", "lost"],
+  ] as const)("shows the running one without an error when %s", async (_name, answer) => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart(answer, { ...incident(), investigation: run("running") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
+    expect(screen.queryByText(/already running|used up|No connection/)).toBeNull();
+  });
+
+  it("shows no error when the answer was lost and the investigation is done already", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart("lost", { ...incident({ rootCause: "The database is full." }), investigation: run("completed") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText("The database is full.")).toBeTruthy();
+    expect(screen.queryByText(/No connection|not connect|went wrong/i)).toBeNull();
+  });
+
+  it("does not offer a second start when the first one arrived and the incident cannot be read again", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status: 202, body: { success: true } }, "lost");
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/as soon as you are back online/)).toBeTruthy();
+    await fireEvent.press(button("Investigate")!);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not offer a second start while it cannot know whether the first one arrived", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart("lost", "lost");
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText("No connection. The investigation may have started.")).toBeTruthy();
+    expect(screen.getByText(/as soon as you are back online/)).toBeTruthy();
+    await fireEvent.press(button("Investigate")!);
+    expect(sent).toHaveLength(1);
   });
 });
 

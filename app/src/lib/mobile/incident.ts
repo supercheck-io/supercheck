@@ -11,6 +11,7 @@ import {
   sreIncidents,
   sreIncidentTimelineEvents,
   sreInvestigationRecommendations,
+  sreInvestigationRuns,
   sreServices,
   user,
 } from "@/db/schema";
@@ -24,11 +25,13 @@ import { runCancelledSql } from "@/lib/run-status-filter";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
 import { listIncidentResources } from "@/lib/sre/incident-resources";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { describeTimelineEvent } from "@/lib/sre/incident-timeline-format";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { listOpenLinkedStatusPageIncidents } from "@/lib/status-page-incident-core";
+import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
 import { db } from "@/utils/db";
 import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
 
@@ -105,9 +108,29 @@ async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date, 
   return failed ? getMobileRun(context, failed.id) : null;
 }
 
+/** The newest AI investigation, so the app can wait for it or say that it failed. */
+async function latestInvestigation(scope: { organizationId: string; projectId: string }, incidentId: string) {
+  // A run whose process died would look busy for ever; the web page releases it on read too.
+  await failStaleSreInvestigationRunsForIncident({ ...scope, incidentId }).catch(() => undefined);
+  const [run] = await db
+    .select({ id: sreInvestigationRuns.id, status: sreInvestigationRuns.status, completedAt: sreInvestigationRuns.completedAt, state: sreInvestigationRuns.agentStateSnapshot })
+    .from(sreInvestigationRuns)
+    .where(and(
+      eq(sreInvestigationRuns.incidentId, incidentId),
+      eq(sreInvestigationRuns.organizationId, scope.organizationId),
+      eq(sreInvestigationRuns.projectId, scope.projectId),
+      eq(sreInvestigationRuns.agentType, "investigation"),
+    ))
+    .orderBy(desc(sreInvestigationRuns.createdAt))
+    .limit(1);
+  return run;
+}
+
 /** Everything the app's incident screen shows, or null when the project has no such incident. */
 export async function getMobileIncident(context: AuthContext, incidentId: string) {
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
+  // Before the incident: a run that ends in between then still looks busy, never finished without its findings.
+  const investigation = checkPermissionWithContext("sre_investigation", "view", context) ? await latestInvestigation(scope, incidentId) : undefined;
   const assignee = alias(user, "assignee");
   const [incident] = await db
     .select({
@@ -126,6 +149,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       confidence: sreIncidents.confidenceScore,
       createdAt: sreIncidents.createdAt,
       runId: currentRunId,
+      reopenedAt: sreIncidents.reopenedAt,
     })
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
@@ -173,6 +197,15 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       confidence: rootCause && incident.confidence != null ? Number(incident.confidence) : null,
       suggestedFix: suggestion[0]?.text ?? null,
     },
+    investigation: investigation && !beforeReopen(incident, investigation)
+      ? {
+          id: investigation.id,
+          status: investigation.status,
+          /** It ran out of steps, so its answer did not become the incident's root cause. */
+          partial: investigation.state?.stepLimitReached === true,
+          errorCode: typeof investigation.state?.errorCode === "string" ? investigation.state.errorCode : null,
+        }
+      : null,
     trigger: { monitor: monitor?.monitor ?? null, failure: monitor?.failure ?? null, run },
     resources,
     timeline: recent.map((event) => ({
