@@ -4,7 +4,11 @@ description: "Add read-only connectors that give AI SRE investigations evidence 
 icon: Cable
 ---
 
+import { connectorsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Add a connector when investigations should use evidence from a tool you operate. Configure connectors under **Settings → Organization → Integrations** with a role that can configure them. [Saved queries](/docs/app/admin/ai-sre-setup#saved-queries-optional) are optional. You can search a connector without one.
+
+<Walkthrough {...connectorsWalkthrough} />
 
 ![Add a connector](/screenshots/sre-add-connector-dialog.webp)
 

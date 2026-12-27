@@ -4,6 +4,8 @@ description: Create Supercheck jobs that group tests and run on a schedule, on d
 icon: CalendarClock
 ---
 
+import { jobsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 A job groups tests and runs them on a schedule, on demand or from CI/CD, for example nightly regression or post-deploy smoke tests. A Playwright job runs its tests one after another. A k6 job runs one test.
 
 ![Jobs List](/screenshots/jobs-list.webp)
@@ -102,31 +104,7 @@ To stop a run, select **Cancel run** and confirm with **Cancel Execution**. The 
 
 Create a trigger key, store it as a CI secret and call the trigger URL after each deploy. To wait for the result and fail the pipeline, use `supercheck job trigger --wait` ([CLI CI/CD](/docs/cli/ci-cd)).
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Jobs workflow diagram" tabIndex={0}>
-<div className="min-w-[44rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: CI pipeline trigger
-    accDescr: Authorize a pipeline, trigger a job, and wait for its result.
-    autonumber
-    participant You as You
-    participant App as Supercheck
-    participant Environment as Your pipeline
-
-    You->>App: Create job trigger key
-    App-->>You: Trigger key and job ID
-    You->>Environment: Store keys and CLI token as secrets
-    You->>Environment: Configure CLI trigger --wait
-    Environment->>App: Trigger job and wait
-    App-->>Environment: Completed run result
-    Environment-->>You: Pipeline success or failure
-```
-
-</div>
-</div>
+<Walkthrough {...jobsWalkthrough} />
 
 A plain HTTP trigger starts the job without waiting. A trigger key acts as its creator: if they lose access to the job the key returns `403` until restored, and removing them from the organization disables their keys.
 

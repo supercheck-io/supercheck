@@ -4,39 +4,17 @@ description: Write, run and debug test scripts in the Supercheck Playground, wit
 icon: FlaskConical
 ---
 
+import { playgroundWalkthrough } from "../../../../src/lib/walkthroughs";
+
 The Playground is where you write, run and debug test scripts before adding them to a job or monitor. AI suggestions are shown for your review before they apply.
+
+<Walkthrough {...playgroundWalkthrough} />
 
 ![Playground Editor](/screenshots/playground-editor.webp)
 
 ## Editor and runs
 
 The editor has TypeScript and JavaScript highlighting, Playwright IntelliSense and live syntax checks. **Run** executes, **Cancel run** stops. You can save a failing draft.
-
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Playground workflow diagram" tabIndex={0}>
-<div className="min-w-[32rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Playground workflow
-    accDescr: Run a script, review its report, verify changes, and save the test.
-    autonumber
-    participant You as You
-    participant App as Playground
-
-    You->>App: Write script or choose template
-    You->>App: Select Run
-    App-->>You: Status, logs, and report
-    opt Run failed
-        You->>App: Review edits or AI Fix
-        You->>App: Run again to verify
-    end
-    You->>App: Save the test
-```
-
-</div>
-</div>
 
 ## AI Create
 

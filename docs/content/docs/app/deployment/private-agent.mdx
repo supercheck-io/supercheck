@@ -4,6 +4,8 @@ description: Connect private evidence sources to AI SRE through an outbound-only
 icon: RadioTower
 ---
 
+import { privateAgentWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Connect private services to AI SRE investigations through an outbound-only, read-only agent. For execution workers on separate servers, see [Multi-Server](/docs/app/deployment/multi-server).
 
 ## Prerequisites
@@ -16,33 +18,7 @@ Connect private services to AI SRE investigations through an outbound-only, read
 
 ## Set up
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Private Agent setup diagram" tabIndex={0}>
-<div className="min-w-[44rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Private Agent setup
-    accDescr: Register, start, validate, and use an agent for private evidence.
-    autonumber
-    participant You as You
-    participant App as Supercheck
-    participant Environment as Your Docker host
-
-    You->>App: Register agent
-    App-->>You: Agent ID and token
-    You->>Environment: Configure .env and start Compose
-    You->>App: Confirm connected status
-    You->>App: Add connector and select agent
-    You->>App: Validate and test a query
-    App-->>You: Validation result
-    You->>App: Enable live sources and investigate
-    App-->>You: Cited findings and evidence gaps
-```
-
-</div>
-</div>
+<Walkthrough {...privateAgentWalkthrough} />
 
 <Steps>
 <Step>

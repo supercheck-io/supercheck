@@ -4,7 +4,8 @@ import { useTheme } from 'next-themes';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 
 // Every diagram uses this one neutral style. Pages may only add the `ok`, `bad`
-// or `start` class to a node; they never write colours.
+// or `start` class to a node; they never write colours. The one exception is the
+// self-hosted architecture, which looks the same as in the README.
 const palette = (dark: boolean) => dark ? {
   background: '#141416',
   node: '#1c1c1f',
@@ -52,8 +53,15 @@ export function Mermaid({ chart }: { chart: string }): ReactElement {
       const isState = /^\s*stateDiagram(?:-v2)?\b/m.test(chart);
       const dark = resolvedTheme === 'dark';
       const p = palette(dark);
+      // Only the self-hosted architecture diagrams, drawn as in the README.
+      const ownColours = /^\s*style\s/m.test(chart);
 
-      mermaid.initialize({
+      mermaid.initialize(ownColours ? {
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: dark ? 'dark' : 'default',
+        fontFamily: 'inherit',
+      } : {
         startOnLoad: false,
         securityLevel: 'strict',
         theme: 'base',
@@ -157,7 +165,7 @@ export function Mermaid({ chart }: { chart: string }): ReactElement {
       ];
       const lines = chart.split('\n');
       const first = lines.findIndex((line) => line.trim().length > 0);
-      if (!isSequence && first !== -1) lines.splice(first + 1, 0, ...classDefs);
+      if (!isSequence && !ownColours && first !== -1) lines.splice(first + 1, 0, ...classDefs);
       const styledChart = lines.join('\n');
       const result = await mermaid.render(renderId, styledChart);
       if (!cancelled) {
