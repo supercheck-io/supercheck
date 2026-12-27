@@ -16,7 +16,7 @@ export async function onCallIsBehind(): Promise<boolean> {
       AND NOT EXISTS (SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id WHERE r.id = d.run_id AND ${expiredHold})
     UNION ALL SELECT 1 FROM on_call_schedules s JOIN organization o ON o.id = s.organization_id
       WHERE s.next_check_at < ${late} AND ${notInPendingOrganization(sql`o.id`)}
-    UNION ALL SELECT 1 ${incidentsToPage} AND ${openedAt} < ${late} AND NOT ${raisedWithin("5 minutes")}
+    UNION ALL SELECT 1 ${incidentsToPage()} AND ${openedAt} < ${late} AND NOT ${raisedWithin("5 minutes")}
     LIMIT 1`);
   return rows.length > 0;
 }

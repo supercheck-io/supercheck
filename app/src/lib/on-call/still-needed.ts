@@ -3,16 +3,20 @@ import { sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { sreIncidents, type onCallDeliveries } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 
+import { onCallIncluded } from "./plan";
+
 /** The incident of run `r` is open, in the open period the run belongs to. */
 const samePeriod = sql`(i.status <> 'resolved' AND coalesce(i.reopened_at, i.created_at) = r.opened_at)`;
 /** The organization and the project of run `r` are there: nothing is sent for one that is being deleted. */
-export const pagingOn = sql`(${notInPendingOrganization(sql`o.id`)} AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
+const stillThere = sql`(${notInPendingOrganization(sql`o.id`)} AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
+/** Whether run `r` may ask "Still working on this?" and page again. Paging that is in progress does not look at the plan: it goes on when the plan ends. */
+export const pagingOn = () => sql`(${stillThere} AND ${onCallIncluded()})`;
 
 /**
  * True while the incident of run `r` still needs someone, in the open period the run belongs to. An exhausted run
  * counts: its message to the admins may still be on its way.
  */
-export const stillNeeded = sql`(${samePeriod} AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL AND r.status IN ('paging', 'exhausted') AND ${pagingOn})`;
+export const stillNeeded = sql`(${samePeriod} AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL AND r.status IN ('paging', 'exhausted') AND ${stillThere})`;
 
 /** `runId` must not name a column of `r`: inside, that is the run itself. */
 const runWhere = (runId: SQL, condition: SQL) => sql`EXISTS (
@@ -37,7 +41,7 @@ export const answerBy = sql`(coalesce((SELECT max(q.sent_at) FROM on_call_delive
 
 /** "Still working on this?" is a test message that has a run: a kind of its own would mean replacing a constraint. */
 export const isQuestion = (message: Pick<typeof onCallDeliveries.$inferSelect, "kind" | "runId">) => message.kind === "test" && message.runId !== null;
-export const questionOpen = (runId: SQL) => runWhere(runId, sql`r.asked_at IS NOT NULL AND ${samePeriod} AND i.acknowledged_at IS NOT NULL AND i.renotify_stopped_at IS NULL AND ${pagingOn} AND NOT ${answered}`);
+export const questionOpen = (runId: SQL) => runWhere(runId, sql`r.asked_at IS NOT NULL AND ${samePeriod} AND i.acknowledged_at IS NOT NULL AND i.renotify_stopped_at IS NULL AND ${pagingOn()} AND NOT ${answered}`);
 /** Whether a message about a run is still to be sent, or to stay on a phone. */
 export const messageNeeded = (kind: SQL | AnyColumn, runId: SQL, page = runOpen) => sql`(CASE WHEN ${kind} = 'test' THEN ${questionOpen(runId)} ELSE ${page(runId)} END)`;
 
@@ -70,8 +74,8 @@ export const stepHeld = sql`EXISTS (SELECT 1 FROM sre_incident_timeline_events t
 
 export const expiredHold = sql`(r.status = 'paging' AND NOT ${runFresh} AND ${stepHeld})`;
 
-/** FROM and WHERE for every incident that should page and has no run in this open period. Also one that was acknowledged before the timer saw it, when its policy asks again. */
-export const incidentsToPage = sql`
+/** FROM and WHERE for every incident that should page and has no run in this open period. Also one that was acknowledged before the timer saw it, when its policy asks again. A plan that ends stops new pages; one in progress goes on. */
+export const incidentsToPage = () => sql`
     FROM sre_incidents i
     JOIN organization o ON o.id = i.organization_id
     JOIN projects p ON p.id = i.project_id AND p.status <> 'deleted'
@@ -79,7 +83,7 @@ export const incidentsToPage = sql`
     LEFT JOIN sre_services s ON s.id = i.primary_service_id AND s.project_id = i.project_id
     JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = i.project_id
     WHERE i.status <> 'resolved' AND (i.acknowledged_at IS NULL OR ep.ask_again_minutes IS NOT NULL) AND i.renotify_stopped_at IS NULL
-      AND ${notInPendingOrganization(sql`o.id`)}
+      AND ${notInPendingOrganization(sql`o.id`)} AND ${onCallIncluded()}
       AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
       AND i.severity = ANY(coalesce(np.page_severities, o.on_call_page_severities))
       AND ${fresh(openedAt)}

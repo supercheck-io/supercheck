@@ -34,6 +34,7 @@ dependency on the app being up.
 | `setup-nudge` (setup reminder) | owners of a trial with nothing set up | app |
 | `status-page-verification`, `status-page-welcome` (sent once a subscriber verifies), `incident-notification` | public status-page subscribers | app |
 | `incident-update` | team (incident created/assigned/acknowledged/AI finding/resolved/recovered/reopened) | app (`renderIncidentUpdateEmail`) |
+| `on-call-ending` (a cancelled plan ends within 7 days and on-call is set up) | organization owners | app (`renderOnCallEndingEmail`) |
 | `on-call-notice` (shift starts or is coming up, test page) | person on call | app (`renderOnCallNoticeEmail`) |
 | `monitor-alert` (also used for job failure/success/timeout) | alert recipients | worker |
 

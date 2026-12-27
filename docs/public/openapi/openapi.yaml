@@ -13542,8 +13542,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "402":
-          description: 'Needs an active subscription or trial (Supercheck Cloud only).
-            Body: `{ error, code: "subscription_required" }`.'
+          description: 'Needs an active subscription or trial, with fewer escalation
+            policies than the plan includes (Supercheck Cloud only). Body: `{
+            error, code: "subscription_required" }`.'
           content:
             application/json:
               schema:
@@ -13945,8 +13946,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "402":
-          description: 'Needs an active subscription or trial (Supercheck Cloud only).
-            Body: `{ error, code: "subscription_required" }`.'
+          description: 'Needs an active subscription or trial, with fewer schedules than
+            the plan includes (Supercheck Cloud only). Body: `{ error, code:
+            "subscription_required" }`.'
           content:
             application/json:
               schema:

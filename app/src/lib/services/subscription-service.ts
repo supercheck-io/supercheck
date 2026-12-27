@@ -72,6 +72,8 @@ const FALLBACK_UNLIMITED_LIMITS = {
   maxProjects: 999,
   maxStatusPages: 999,
   maxStatusPageSubscribers: 999999,
+  maxOnCallSchedules: null,
+  maxEscalationPolicies: null,
   customDomains: true,
   // Same as the seeded unlimited plan row (scripts/db-seed.js), which retention cleanup uses.
   dataRetentionDays: 7, // Raw monitor data
@@ -97,6 +99,8 @@ const BLOCKED_PLAN_LIMITS = {
   maxProjects: 0,
   maxStatusPages: 0,
   maxStatusPageSubscribers: 0,
+  maxOnCallSchedules: 0,
+  maxEscalationPolicies: 0,
   customDomains: false,
   dataRetentionDays: 0,
   aggregatedDataRetentionDays: 0,

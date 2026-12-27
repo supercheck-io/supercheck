@@ -64,7 +64,7 @@ async function look(tx: Tx, run: Run, together = false): Promise<string | undefi
     SELECT (i.status = 'resolved' OR ${openedAt} <> r.opened_at OR r.ask_again_minutes IS NULL
         -- Someone lowered the severity: that ends paging until it opens again.
         OR i.renotify_stopped_at IS NOT NULL) AS over,
-      NOT ${pagingOn} AS off,
+      NOT ${pagingOn()} AS off,
       i.acknowledged_at IS NOT NULL AS acknowledged, coalesce(${answered}, false) AS answered,
       coalesce(${lastActive} + ${every} <= now() + ${together ? TOGETHER : sql`interval '0'`}, false) AS due, (coalesce(${lastActive}, now()) + ${every})::text AS "nextAsk",
       coalesce((SELECT t.event_data->>'state' FROM sre_incident_timeline_events t WHERE t.incident_id = i.id AND t.created_at >= r.opened_at

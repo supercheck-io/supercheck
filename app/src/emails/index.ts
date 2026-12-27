@@ -25,6 +25,7 @@ export {
   type IncidentUpdateEvent,
   type IncidentUpdateSeverity,
 } from "./incident-update";
+export { OnCallEndingEmail, onCallEndingSubject, type OnCallEndingEmailProps } from "./on-call-ending";
 export { OnCallNoticeEmail, type OnCallNoticeEmailProps } from "./on-call-notice";
 export { TestEmail } from "./test-email";
 export { UsageNotificationEmail, usageNotificationTitle } from "./usage-notification";

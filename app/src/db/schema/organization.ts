@@ -71,6 +71,8 @@ export const organization = pgTable("organization", {
 
   /** Severities that page people on call, for every project that has not chosen its own. */
   onCallPageSeverities: text("on_call_page_severities").array().$type<Array<"sev1" | "sev2" | "sev3" | "sev4">>().notNull().default(sql`'{sev1,sev2}'`),
+  /** The plan end date the owners were last warned about: on-call stops with the plan. */
+  onCallEndingNotifiedFor: timestamp("on_call_ending_notified_for", { withTimezone: true }),
 
   // Pending deletion: set when an owner (or an admin) requests it; purged after deletionPurgeAfter unless cancelled.
   // Read-only for members while set. No foreign key on the requester: the user may be deleted before the purge.

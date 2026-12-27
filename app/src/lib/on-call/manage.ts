@@ -10,6 +10,7 @@ import {
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
+import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { usersWithPhone } from "@/lib/mobile/push-page";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -25,6 +26,7 @@ import { escalateRun, passRun } from "./engine";
 import { isUpdate, quietUntil } from "./flapping";
 import { loadRotation } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
+import { onCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson } from "./people";
 import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 import { projectsUsing } from "./schedule-use";
@@ -288,10 +290,12 @@ export async function createSchedule(actor: OnCallActor, input: unknown): Promis
   const refused = weekdayError(parsed.data) ?? dailyError(parsed.data.rotation, parsed.data.handoffWeekday) ?? (await gate(actor, "configure", { organization: true }));
   if (refused) return refused;
   const { memberIds, handoffWeekday, ...fields } = parsed.data;
+  const limit = await onCallLimit(actor.organizationId, "schedule");
   return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
     const result = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
       const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId));
+      if (limit && total!.n >= limit.max) return { ok: false, code: "subscription_required", error: limit.error } as const;
       if (total!.n >= MAX_SCHEDULES) return fail("conflict", `An organization can have at most ${MAX_SCHEDULES} schedules`);
       const unknown = await unknownPerson(actor, null, memberIds, tx);
       if (unknown) return unknown;
@@ -527,9 +531,15 @@ export async function createPolicy(actor: OnCallActor, input: unknown): Promise<
   const refused = await gate(actor, "configure");
   if (refused) return refused;
   const { wholeProject, serviceIds, ...fields } = parsed.data;
+  const limit = await onCallLimit(actor.organizationId, "policy");
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
+      if (limit) {
+        // shortcut: restoring a deleted project can bring back one policy over the limit; count deleted projects too if that is misused.
+        const [all] = await tx.select({ n: count() }).from(escalationPolicies).where(and(eq(escalationPolicies.organizationId, actor.organizationId), notInDeletedProject(escalationPolicies.projectId)));
+        if (all!.n >= limit.max) orRefuse({ ok: false, code: "subscription_required", error: limit.error });
+      }
       const [total] = await tx.select({ n: count() }).from(escalationPolicies).where(eq(escalationPolicies.projectId, actor.project.id));
       if (total!.n >= MAX_POLICIES) orRefuse(fail("conflict", `A project can have at most ${MAX_POLICIES} escalation policies`));
       orRefuse(await stepsError(actor, tx, fields.steps));

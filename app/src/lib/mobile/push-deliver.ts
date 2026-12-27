@@ -222,7 +222,7 @@ const LISTED_ONLY = new Set(["acknowledged", "resolved", "recovered", "ai_findin
 async function onCallPaging(incidentId: string): Promise<{ active: boolean; people: Set<string> }> {
   const [row] = await db.execute<{ active: boolean; people: string[] | null }>(sql`
     SELECT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i0.id AND r.opened_at = coalesce(i0.reopened_at, i0.created_at) AND r.status = 'paging' AND r.next_step_at > now() - interval '5 minutes')
-        OR EXISTS (SELECT 1 ${incidentsToPage} AND i.id = i0.id) AS active,
+        OR EXISTS (SELECT 1 ${incidentsToPage()} AND i.id = i0.id) AS active,
       (SELECT array_agg(DISTINCT d.user_id::text) FROM on_call_runs r JOIN on_call_deliveries d ON d.run_id = r.id
         WHERE r.incident_id = i0.id AND r.opened_at = coalesce(i0.reopened_at, i0.created_at) AND d.method = 'push'
           AND ((d.status = 'pending' AND d.kind = 'fallback') OR (d.kind = 'page' AND d.position IS NULL AND d.status IN ('pending', 'sent')) OR (${stepStillRuns} AND (d.status = 'pending' OR d.ring_at < 'infinity')))) AS people
