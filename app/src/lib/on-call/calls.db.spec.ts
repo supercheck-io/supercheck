@@ -751,6 +751,10 @@ describe("the calls of the month", () => {
     await sendTestPage(actor(people.priya, "org_admin"), await policy([step(people.you), step(people.sam)]));
     await Promise.all([onCallTick(), onCallTick()]);
     expect(dialled).toHaveLength(1);
+    // The other may have waited until it was clear that this one is made.
+    await client`UPDATE on_call_deliveries SET retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(dialled).toHaveLength(1);
     expect((await calls()).map((call) => call.call_result).sort()).toEqual(["limit", null]);
   });
 
