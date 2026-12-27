@@ -107,12 +107,19 @@ async function alreadyPaged(tx: Tx, runId: string, position: number, userId: str
   return Boolean(row);
 }
 
+/** The first step that reaches someone now. */
+async function firstStep(tx: Tx, run: Run, now: Date): Promise<{ index: number; target: Target } | undefined> {
+  for (const [index, step] of run.steps.entries()) {
+    const target = await resolveTarget(tx, run, step, now);
+    if (target.reachable) return { index, target };
+  }
+}
+
 /** The check failed again soon after this person acknowledged it: they are told once, without an alarm. False when it has to ring. */
 async function keepQuiet(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean> {
   if (!last.acknowledgedBy) return false;
-  let target: Target | undefined;
-  for (const step of run.steps) if ((target = await resolveTarget(tx, run, step, now)).reachable) break;
-  if (!target?.reachable || target.userId !== last.acknowledgedBy || !(await quietUntil(run.id, last.acknowledgedBy, tx))) return false;
+  const target = (await firstStep(tx, run, now))?.target;
+  if (!target || target.userId !== last.acknowledgedBy || !(await quietUntil(run.id, last.acknowledgedBy, tx))) return false;
   const [told] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries).where(and(eq(onCallDeliveries.runId, run.id), isNull(onCallDeliveries.position))).limit(1);
   if (!told) {
     const [incident] = await tx.select({ severity: sreIncidents.severity }).from(sreIncidents).where(eq(sreIncidents.id, run.incidentId));
@@ -141,6 +148,14 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
   await note(tx, run.incidentId, { state: "paged", again: true, ...(last.passedTo ? { passed: true } : {}), step: (position % run.steps.length) + 1, ...(target.userId ? { assigneeUserId: target.userId } : { channels: [{ providerId: channelId }] }) });
   await tx.update(onCallRuns).set({ position: last.position, nextStepAt: sql`${last.nextStepAt}::timestamptz` }).where(eq(onCallRuns.id, run.id));
   return true;
+}
+
+/** Nobody acknowledged. `position`: the end of the policy, or null when paging starts again, so it does not count as a page of a step. */
+async function tellAdmins(tx: Tx, run: Run, position: number | null) {
+  const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "fallback" as const, position };
+  const admins = await listProjectAdmins(run.organizationId, run.projectId, tx);
+  await tx.insert(onCallDeliveries).values(admins.length ? await messagesTo(admins.map(({ id }) => id), message, tx) : [{ ...message, method: "email", status: "nobody" }]);
+  await note(tx, run.incidentId, { state: "exhausted", emailed: admins.length });
 }
 
 /** The longest the next step waits for this one's phone page to go out or be tried twice. Longer than a claim, so a page whose app died is sent by another. */
@@ -183,9 +198,12 @@ async function takeStep(skip: string[]): Promise<boolean> {
     if (due.position === 0) {
       const before = await lastRun(tx, due.id);
       if (before && (await keepQuiet(tx, due, before, now))) return true;
-      if (before?.goOn && (await goOn(tx, due, before, now))) return true;
+      // The last wait ended while the check passed: the admins hear it now, and paging starts again.
+      const over = before?.goOn && !before.waiting && before.position === due.steps.length * (due.repeatCount + 1);
+      if (before?.goOn && !over && (await goOn(tx, due, before, now))) return true;
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
+      if (over) await tellAdmins(tx, due, null);
     }
     const last = due.steps.length * (due.repeatCount + 1);
     for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
@@ -209,13 +227,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
     }
 
     // Nobody acknowledged, or no step reaches anyone.
-    const admins = await listProjectAdmins(due.organizationId, due.projectId, tx);
-    await tx.insert(onCallDeliveries).values(
-      admins.length
-        ? await messagesTo(admins.map(({ id }) => id), { ...ids, kind: "fallback", position: last }, tx)
-        : [{ ...ids, kind: "fallback" as const, position: last, method: "email" as const, status: "nobody" as const }],
-    );
-    await note(tx, due.incidentId, { state: "exhausted", emailed: admins.length });
+    await tellAdmins(tx, due, last);
     await tx.update(onCallRuns).set({ status: "exhausted", position: last, endedAt: sql`now()` }).where(eq(onCallRuns.id, due.id));
     return true;
   });
@@ -548,7 +560,10 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
   return db.transaction(async (tx) => {
     const run = await lockRun(tx, scope, incidentId);
     if (!run || !(await pageablePerson(scope.organizationId, scope.projectId, userId, tx))) return false;
-    const position = Math.max(run.position - 1, 0);
+    // Told without an alarm, and passed on: this page takes the place of the step they were told for, so it rings again and the next step follows.
+    const quiet = run.position === 0 && (await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END` })
+      .where(and(eq(onCallDeliveries.runId, run.id), isNull(onCallDeliveries.position), isNotNull(onCallDeliveries.userId))).returning({ id: onCallDeliveries.id })).length > 0;
+    const position = quiet ? ((await firstStep(tx, run, new Date()))?.index ?? 0) : Math.max(run.position - 1, 0);
     if (await alreadyPaged(tx, run.id, position, userId)) {
       // They passed it on earlier and now get it back: their phone rings again.
       const back = await tx.update(onCallDeliveries).set({ ringAt: sql`now()` })
@@ -564,10 +579,7 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
     await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz` }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), ne(onCallDeliveries.userId, userId), sql`${onCallDeliveries.ringAt} IS NOT NULL`));
     await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.method, "push"), eq(onCallDeliveries.status, "pending")));
     const wait = run.steps[position % run.steps.length]!.waitMinutes;
-    // Told without an alarm, and passed on: this page takes the place of the first step, so it rings again and the next step follows.
-    const quiet = run.position === 0 && (await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END` })
-      .where(and(eq(onCallDeliveries.runId, run.id), isNull(onCallDeliveries.position), isNotNull(onCallDeliveries.userId))).returning({ id: onCallDeliveries.id })).length > 0;
-    if (quiet) await tx.update(onCallRuns).set({ position: 1, nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
+    if (quiet) await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
     // Before the first step (held for maintenance) that step stays due, so the policy's own person is still paged.
     // So does the next one when someone just chose "Escalate now".
     const [escalated] = await tx.select({ id: sreIncidentTimelineEvents.id }).from(sreIncidentTimelineEvents)

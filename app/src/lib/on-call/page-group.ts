@@ -196,7 +196,7 @@ export async function claimHandledPages(tx: Tx, seed: Delivery): Promise<{ page:
     sql`x.ring_at IS NOT NULL`)}`).returning();
   if (!done.length) return [];
   const roots = await tx.execute<{ id: string; root: string }>(sql`SELECT DISTINCT ON (root) id, root FROM (
-    SELECT d.id, d.run_id, d.created_at, coalesce(o.run_id, d.run_id) AS root
+    SELECT d.id, d.run_id, d.created_at, coalesce(o.run_id, CASE WHEN d.kind = 'page' AND d.position IS NULL THEN d.id ELSE d.run_id END) AS root
     FROM on_call_deliveries d LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
     WHERE d.id = ANY(${uuids(done.map((page) => page.id))})) page
     ORDER BY root, run_id = root DESC, created_at DESC`);

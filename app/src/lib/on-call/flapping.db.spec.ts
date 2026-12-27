@@ -50,6 +50,7 @@ import { acknowledgeIncident, applySourceRecovery, findOpenIncidentForSource, no
 import { deliverIncidentPush } from "@/lib/mobile/push-deliver";
 
 import { onCallTick, passRun } from "./engine";
+import { quietUntil, unstableText } from "./flapping";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncall_${randomUUID().replaceAll("-", "")}`;
@@ -150,6 +151,12 @@ async function check(name = "Checkout") {
 }
 const acknowledge = async (id: string, by = people.you) => { expect(await acknowledgeIncident(actor(by) as never, id)).toMatchObject({ ok: true, changed: true }); };
 const resolve = async (id: string, by = people.you) => { expect(await resolveIncident(actor(by) as never, id, "Fixed")).toMatchObject({ ok: true, changed: true }); };
+
+/** Opens it again: a person does, or the check long after it passed. */
+const reopen = (id: string, by: "user" | "system" = "user") => client.begin(async (tx) => {
+  await tx`UPDATE sre_incidents SET status = 'triggered', resolved_at = NULL, acknowledged_at = NULL, acknowledged_by_user_id = NULL, reopened_at = now() WHERE id = ${id}`;
+  await tx`INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type) VALUES (${randomUUID()}, ${id}, 'state_change', '{"state":"reopened"}'::jsonb, ${by})`;
+});
 
 /** Lets this much time pass for everything that happened, then runs the timer. */
 async function after(minutes: number) {
@@ -318,10 +325,118 @@ describe("a check that keeps failing and passing", () => {
     await web.recover();
     await onCallTick();
     await after(31);
-    // A person opens it again.
-    await client`UPDATE sre_incidents SET status = 'triggered', resolved_at = NULL, reopened_at = now() WHERE id = ${first}`;
+    await reopen(first, "system");
     await onCallTick();
     expect((await log(first)).at(-1)).toBe("page:0:priya:email:sent");
+  });
+
+  it("tells the admins and rings again each time the last wait ended while the check passed", async () => {
+    await addPhone(people.sam);
+    await policy([user(people.sam, 5)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    for (const gap of [0.4, 25]) {
+      mockPush.mockClear();
+      await after(4.8);
+      await web.recover();
+      await onCallTick();
+      await after(gap);
+      expect(await web.fail()).toBe(id);
+      mockPush.mockClear();
+      await onCallTick();
+      const rows = await client`SELECT kind, user_id FROM on_call_deliveries WHERE run_id = ${(await run(id))!.id} AND method = 'email' ORDER BY kind`;
+      expect(rows.map((row) => `${row.kind}:${nameOf(row.user_id)}`)).toEqual(["fallback:priya", "page:sam"]);
+      expect(rings()).toHaveLength(1);
+      expect(await run(id)).toMatchObject({ status: "paging", position: 1 });
+      const paging = await incidentPaging(reader, id);
+      expect(paging.ok && paging.paging!.pagedNow!.person!.id).toBe(people.sam);
+    }
+    // The early message to the admins does not end the policy: the wait goes on over the next reopen, then they are told again.
+    await after(3);
+    await web.recover();
+    await onCallTick();
+    await web.fail();
+    await onCallTick();
+    await after(2.1);
+    expect(await run(id)).toMatchObject({ status: "exhausted" });
+  });
+
+  it("still rings the first person when they are a project admin too", async () => {
+    await addPhone(people.priya);
+    await policy([user(people.priya, 5)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(4.8);
+    await web.recover();
+    await after(0.4);
+    await web.fail();
+    await onCallTick();
+    expect((await log(id)).slice(2).sort()).toEqual(["fallback:null:priya:email:sent", "fallback:null:priya:push:sent", "page:0:priya:email:sent", "page:0:priya:push:sent"]);
+    const stats = await pageLog(reader);
+    expect(stats.ok && stats.stats.people[0]!.pages).toBe(3);
+  });
+
+  it("takes the last step again, not the first, when its page never went out in time", async () => {
+    await policy([user(people.you, 1), user(people.sam, 1)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    mockMail.mockResolvedValue({ success: false, error: "offline" });
+    await after(1.1);
+    await web.recover();
+    await onCallTick();
+    await after(2);
+    mockMail.mockResolvedValue({ success: true });
+    await web.fail();
+    await onCallTick();
+    expect((await log(id)).at(-1)).toBe("page:1:sam:email:sent");
+  });
+
+  it("keeps the deadline when an app died before it could page again", async () => {
+    await policy([user(people.you, 5), user(people.sam)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(3);
+    await web.recover();
+    await onCallTick();
+    await web.fail();
+    await expect(onCallTick(() => { throw new Error("died"); })).rejects.toThrow("died");
+    await web.recover();
+    await onCallTick();
+    await web.fail();
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:you:email:sent", "page:0:you:email:cancelled", "page:0:you:email:sent"]);
+    await after(2.1);
+    expect(await log(id)).toContain("page:1:sam:email:sent");
+  });
+
+  it("starts at the first step when a person opens it again", async () => {
+    await policy([user(people.you, 1), user(people.sam, 30)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(1.1);
+    await web.recover();
+    await onCallTick();
+    await reopen(id);
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:you:email:sent", "page:1:sam:email:sent", "page:0:you:email:sent"]);
+  });
+
+  it("pages without the count when it takes too long", async () => {
+    const web = await check();
+    const id = await web.fail();
+    let free: () => void = () => {};
+    const locked = client.begin(async (tx) => { await tx`LOCK TABLE sre_alert_events IN ACCESS EXCLUSIVE MODE`; await new Promise<void>((done) => { free = done; }); });
+    await new Promise((done) => setTimeout(done, 200));
+    const slow = Symbol("slow");
+    const result = await Promise.race([unstableText([id]), new Promise((done) => setTimeout(() => done(slow), 4_000))]);
+    free();
+    await locked;
+    expect(result).toEqual(new Map());
   });
 
   it("takes a step again when its page never went out", async () => {
@@ -465,7 +580,8 @@ describe("failing again soon after someone acknowledged and resolved it", () => 
     expect(quiet()).toHaveLength(1);
     await after(1.1);
     expect(rings()).toHaveLength(1);
-    expect(rings()[0]!.tag).toBe(quiet()[0]!.tag);
+    // An update that arrives late must not take the place of the alarm.
+    expect(rings()[0]!.tag).not.toBe(quiet()[0]!.tag);
     // And it goes on like any other.
     await after(5.1);
     expect(await log(id)).toContain("page:1:sam:email:sent");
@@ -562,6 +678,83 @@ describe("failing again soon after someone acknowledged and resolved it", () => 
     finish();
     await dead;
     expect(await run(id)).toMatchObject({ position: 1 });
+  });
+
+  it("does not send an update that is late after the alarm", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const web = await check();
+    await handled(web);
+    mockPush.mockClear();
+    await web.fail();
+    let free: () => void = () => {};
+    const locked = client.begin(async (tx) => { await tx`LOCK TABLE mobile_alerts IN ACCESS EXCLUSIVE MODE`; await new Promise<void>((done) => { free = done; }); });
+    await new Promise((done) => setTimeout(done, 200));
+    const late = onCallTick();
+    await new Promise((done) => setTimeout(done, 700));
+    const alarm = after(1.1);
+    await new Promise((done) => setTimeout(done, 700));
+    free();
+    await Promise.all([locked, late, alarm]);
+    expect(pushed().map((message) => message.channelId)).toEqual(["page"]);
+  });
+
+  it("clears both the update and the alarm once someone has it", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 60)]);
+    const web = await check();
+    await handled(web);
+    mockPush.mockClear();
+    const id = await failAgain(web);
+    await after(10);
+    const shown = new Set(pushed().map((message) => message.tag));
+    expect(shown.size).toBe(2);
+    mockPush.mockClear();
+    await acknowledge(id, people.sam);
+    await after(1);
+    expect(pushed().map((message) => [message.tag, message.body]).sort()).toEqual([...shown].map((tag) => [tag, "Sam has it"]).sort());
+  });
+
+  it("rings when a person opens it again", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const web = await check();
+    const id = await handled(web);
+    await reopen(id);
+    await onCallTick();
+    expect(rings()).toHaveLength(2);
+    expect(await log(id)).not.toContain("page:null:you:email:sent");
+  });
+
+  it("stops being quiet on time, also in a transaction that began before", async () => {
+    await policy([user(people.you)]);
+    const web = await check();
+    await handled(web);
+    const id = await failAgain(web);
+    await client`UPDATE on_call_deliveries SET sent_at = now() - interval '9 minutes 59 seconds' WHERE position = 0`;
+    const { id: runId } = (await run(id))!;
+    await mockDatabase.transaction(async (tx) => {
+      expect(await quietUntil(runId, people.you, tx as never)).not.toBeNull();
+      await new Promise((done) => setTimeout(done, 1_100));
+      expect(await quietUntil(runId, people.you, tx as never)).toBeNull();
+    });
+  });
+
+  it("goes on after the step that was really reached when it is passed on", async () => {
+    const schedule = randomUUID();
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${schedule}, ${org}, 'empty', 'UTC', 'weekly', '09:00', '2026-01-05', now() + interval '1 day')`;
+    await policy([{ targetType: "schedule", targetId: schedule, waitMinutes: 1 }, user(people.you, 7), user(people.priya)]);
+    const web = await check();
+    await handled(web);
+    const id = await failAgain(web);
+    expect(await log(id)).toEqual(["page:null:you:email:sent"]);
+    expect(await passRun({ ...scope, userId: people.you }, id, people.sam)).toBe(true);
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ position: 2 });
+    await after(6.5);
+    expect(await log(id)).toEqual(["page:null:you:email:sent", "page:1:sam:email:sent"]);
+    await after(0.6);
+    expect((await log(id)).at(-1)).toBe("page:2:priya:email:sent");
   });
 
   it("pages the person it is passed to like any other: again each minute, then the next step", async () => {
