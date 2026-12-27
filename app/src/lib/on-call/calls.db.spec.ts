@@ -275,6 +275,26 @@ describe("calling someone who does not answer", () => {
       expect(dialled).toHaveLength(1);
     });
 
+    it("calls once about two incidents that only their failed email put together", async () => {
+      await phone("you");
+      await addPhone(people.you);
+      await policy([step(people.you)]);
+      refuseAll();
+      for (const title of ["Checkout is down", "Login is slow"]) await incident({ title });
+      await onCallTick();
+      await giveUp();
+      // As when the second one opened after the last try to reach the phone about the first.
+      await client`UPDATE on_call_deliveries SET joined_id = NULL WHERE method = 'push'`;
+      expect(await client`SELECT method FROM on_call_deliveries WHERE joined_id IS NOT NULL`).toEqual([{ method: "email" }]);
+      await tickAfter(125);
+      expect(dialled).toHaveLength(1);
+      expect(dialled[0]!.twiml).toContain("2 incidents need you now.");
+      await ended(dialled[0]!, "no-answer");
+      for (let i = 0; i < 4; i += 1) await tickAfter(125);
+      expect(dialled).toHaveLength(1);
+      expect((await calls()).map((call) => call.status).sort()).toEqual(["cancelled", "sent"]);
+    });
+
     it("calls someone who has no app, and the next person too when nobody can be told", async () => {
       await phone("you");
       await phone("sam");

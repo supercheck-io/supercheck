@@ -49,6 +49,10 @@ const waitsSince = (p: SQL) => sql`coalesce(${p}.sent_at, ${p}.created_at)`;
 const outOrFailed = (p: SQL) => sql`(${p}.status = 'sent' OR (${p}.status = 'failed' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries m
   WHERE m.run_id = ${p}.run_id AND m.position = ${p}.position AND m.user_id = ${p}.user_id AND m.kind = 'page' AND m.method <> 'call' AND m.status IN ('pending', 'sent'))))`;
 
+/** Whether a call since then was about run `runId`, whichever incident it was for. Failed pages can be in one group by email and in two by phone: then two calls would be about the same incidents. */
+const calledAbout = (runId: SQL, userId: SQL, since: SQL, other = sql`true`) => sql`EXISTS (SELECT 1 FROM on_call_calls k
+  WHERE k.user_id = ${userId} AND k.kind = 'page' AND k.started_at >= ${since} AND NOT k.refused AND k.incidents @> jsonb_build_array(jsonb_build_object('runId', ${runId})) AND ${other})`;
+
 /** FROM and WHERE of every page that has waited long enough and was not answered. */
 const unanswered = () => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
     LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
@@ -58,7 +62,7 @@ const unanswered = () => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.
     AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < t.severity)
     -- The phone says whether a page sounded. The email does for people without the app.
     AND (d.method = 'push' OR (d.method = 'email' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = d.run_id AND p.position = d.position AND p.user_id = d.user_id AND p.method = 'push' AND p.status = d.status)))
-    AND ${callNeeded(sql`d.run_id`, sql`d.user_id`, sql`d.created_at`)}
+    AND ${callNeeded(sql`d.run_id`, sql`d.user_id`, sql`d.created_at`)} AND NOT ${calledAbout(sql`d.run_id`, sql`d.user_id`, waitsSince(sql`d`))}
     -- Called since for this group, or told in the log why not. A call that left this incident out does not count.
     AND NOT EXISTS (SELECT 1 FROM on_call_deliveries c JOIN on_call_deliveries g ON g.id = c.joined_id
       WHERE c.method = 'call' AND c.user_id = d.user_id AND (c.status = 'pending' OR coalesce(c.sent_at, c.created_at) >= ${waitsSince(sql`d`)}) AND g.run_id = coalesce(o.run_id, d.run_id) AND (c.status <> 'cancelled' OR c.call_result IS NOT NULL)
@@ -123,7 +127,8 @@ async function dial(call: Delivery): Promise<Outcome> {
     incidents: incidents.map(({ incidentId, runId }) => ({ incidentId, runId })),
     // They were paged at least two minutes before this call was written.
     stillNeeded: call.runId ? sql`(${callNeeded(sql`${call.runId}::uuid`, sql`${person.id}::uuid`, sql`(${call.createdAt.toISOString()}::timestamptz - ${WAIT})`)} AND EXISTS (SELECT 1 FROM on_call_deliveries WHERE ${ownClaim(call)})
-      AND EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = ${call.runId}::uuid AND p.position = ${call.position} AND p.user_id = ${person.id}::uuid AND p.kind = 'page' AND p.method <> 'call' AND ${outOrFailed(sql`p`)} AND ${waitsSince(sql`p`)} > now() - ${NEWS}))` : undefined,
+      AND EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = ${call.runId}::uuid AND p.position = ${call.position} AND p.user_id = ${person.id}::uuid AND p.kind = 'page' AND p.method <> 'call' AND ${outOrFailed(sql`p`)} AND ${waitsSince(sql`p`)} > now() - ${NEWS}
+        AND NOT ${calledAbout(sql`p.run_id`, sql`p.user_id`, waitsSince(sql`p`), sql`k.delivery_id IS DISTINCT FROM ${call.id}::uuid`)}))` : undefined,
     twiml: (url) => (incidents.length ? pageCall(incidents, url) : testCall()),
   });
   if ("callId" in placed) {
