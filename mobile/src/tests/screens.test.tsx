@@ -70,8 +70,9 @@ let mockHeaderRight: (() => ReactNode) | undefined;
 function serve(can: Permissions, rest: Record<string, unknown>) {
   answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), "/api/mobile/on-call": { waiting: [], schedules: [] }, ...rest };
 }
+let client: QueryClient;
 function show(children: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
   return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
 }
 
@@ -686,6 +687,23 @@ describe("On-call on the phone", () => {
     await show(<IncidentScreen />);
     expect(await screen.findByText(text)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("does not reopen the list of people by itself when a handled incident is reopened", async () => {
+    const paging: Paging = { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: iso(new Date(Date.now() + 180_000)), type: "schedule", name: "Sam" } };
+    const reload = async (data: ReturnType<typeof incident>) => {
+      serve(ALL, { "/api/mobile/incidents/i1": data, "/api/sre/incidents/i1/paging": { paging }, "/api/on-call/people": { people: [] } });
+      await act(() => client.invalidateQueries());
+    };
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging }, "/api/on-call/people": { people: [] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(await screen.findByText("Pass it to")).toBeTruthy();
+    await reload(incident({ displayStatus: "resolved", resolvedAt: now }));
+    await waitFor(() => expect(screen.queryByText("Pass it to")).toBeNull());
+    await reload(incident());
+    expect(await screen.findByText(/Alerting you/)).toBeTruthy();
+    expect(screen.queryByText("Pass it to")).toBeNull();
   });
 
   it("says why nobody was paged once the incident is acknowledged or resolved too", async () => {
