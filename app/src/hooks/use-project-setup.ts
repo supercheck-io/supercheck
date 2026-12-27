@@ -79,7 +79,7 @@ export function useUserPreferences() {
 }
 
 /** Marks the first setup page as seen; `setupEmails` is sent only where that question was shown. */
-export async function savePreferences(body: { persona: null; setupEmails?: boolean }): Promise<UserPreferencesDto> {
+export async function savePreferences(body: { persona: UserPreferencesDto["persona"]; setupEmails?: boolean }): Promise<UserPreferencesDto> {
   return readJson(
     await fetch("/api/me/preferences", {
       method: "PUT",

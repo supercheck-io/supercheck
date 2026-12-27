@@ -18,6 +18,7 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkMonitorLimit: jest.
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { encryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { checkPermissionWithContext, type ProjectPermissionContext } from "@/lib/rbac/middleware";
+import { checkRolePermissionsClient, type Role } from "@/lib/rbac/permissions-client";
 import { getFirstSteps } from "./first-steps";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -110,6 +111,17 @@ describe("which projects get next steps", () => {
     allow(["monitor:create", "notification:update", "invitation:create", "sre_incident:configure", "status_page:create", "status_page:update"]);
     const steps = await getFirstSteps(context());
     expect(steps).toEqual({ visible: false, canStart: false, monitor: null });
+  });
+
+  it.each([
+    ["project_viewer", { visible: false }, []],
+    ["project_editor", { visible: true }, ["alert", "statusPage"]],
+    ["org_admin", { visible: true }, ["alert", "onCall", "statusPage", "team"]],
+  ] as const)("gives a new %s only the steps the role may do", async (role, expected, keys) => {
+    jest.mocked(checkPermissionWithContext).mockImplementation((resource, action) => checkRolePermissionsClient(role as Role, { [resource]: [action] }));
+    const steps = await getFirstSteps(context());
+    expect(steps).toMatchObject(expected);
+    expect(Object.keys(steps).filter((key) => ["alert", "team", "onCall", "statusPage"].includes(key)).sort()).toEqual(keys);
   });
 
   it("leaves out on-call where it is not available", async () => {

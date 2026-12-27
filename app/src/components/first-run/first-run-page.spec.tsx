@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import type { MemberFirstScreen } from "@/lib/first-run/types";
 import type { SetupResponse } from "@/lib/setup/types";
 import { AccessPausedProvider } from "@/components/subscription-guard";
 import { FirstRunPage } from "./first-run-page";
@@ -26,7 +27,7 @@ const { track } = jest.requireMock("@/lib/analytics/track") as { track: jest.Moc
 
 type Reply = { status: number; body: unknown; headers?: Record<string, string> };
 let setup: SetupResponse;
-let preferences: { persona: null; seen: boolean };
+let preferences: { persona: "qa" | null; seen: boolean };
 /** Answers that replace the default one, by "METHOD path". */
 let answers: Record<string, Reply | (() => Reply)>;
 let results: Array<ReturnType<typeof result>>;
@@ -747,7 +748,7 @@ describe("picking the project", () => {
 
 describe("MemberWelcome", () => {
   it("counts a new member once, marks the page as seen and opens the dashboard", async () => {
-    renderPage(<MemberWelcome />);
+    renderPage(<MemberWelcome screen={null} />);
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
     expect(calls("PUT", "/api/me/preferences")).toEqual([{ persona: null }]);
     expect(track.mock.calls).toEqual([["signup_finished", expect.objectContaining({ role: "member" })]]);
@@ -755,13 +756,98 @@ describe("MemberWelcome", () => {
 
   it("only opens the dashboard for someone who was here before, and when preferences can't be read", async () => {
     preferences.seen = true;
-    const first = renderPage(<MemberWelcome />);
+    const first = renderPage(<MemberWelcome screen={null} />);
     await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
     first.unmount();
     answers["GET /api/me/preferences"] = { status: 500, body: {} };
-    renderPage(<MemberWelcome />);
+    renderPage(<MemberWelcome screen={null} />);
     await waitFor(() => expect(replace).toHaveBeenCalledTimes(2), { timeout: 4000 });
     expect(calls("PUT", "/api/me/preferences")).toEqual([]);
     expect(track).not.toHaveBeenCalled();
+  });
+
+  const editor: MemberFirstScreen = { organizationName: "Harbor Goods", userName: "Sam Ortiz", role: "project_editor", projects: ["Storefront", "Checkout"], projectName: "Storefront", invitedBy: "Priya Nair", canBeOnCall: true };
+  const settle = () => waitFor(() => expect(calls("PUT", "/api/me/preferences")).toHaveLength(1));
+
+  it("shows an editor their projects and what on call means, saved as seen while it stays open", async () => {
+    const view = renderPage(<MemberWelcome screen={editor} />);
+    await heading("Welcome to Harbor Goods, Sam");
+    expect(screen.getByText("You can create and edit in Storefront and Checkout.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "You're not on call yet" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open incidents" })).toBeNull();
+    await settle();
+    // A refresh of the page brings no screen, because it is saved as seen now.
+    view.rerender(<MemberWelcome screen={null} />);
+    await heading("Welcome to Harbor Goods, Sam");
+    expect(replace).not.toHaveBeenCalled();
+    expect(track.mock.calls).toEqual([["signup_finished", expect.objectContaining({ role: "member" })]]);
+    fireEvent.click(screen.getByRole("button", { name: "Open Storefront" }));
+    expect(replace).toHaveBeenCalledWith("/");
+  });
+
+  it("shows a viewer where to look, and nothing about being on call", async () => {
+    renderPage(<MemberWelcome screen={{ ...editor, role: "project_viewer", projects: [], canBeOnCall: false }} />);
+    await heading("Welcome to Harbor Goods, Sam");
+    expect(screen.getByText("You can open every project. To change something, ask Priya for another role.")).toBeInTheDocument();
+    expect(screen.queryByText(/on call/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "See what's working" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open incidents" }));
+    expect(replace.mock.calls).toEqual([["/monitors"], ["/incidents"]]);
+    await settle();
+  });
+
+  it("names only the projects of a person whose viewer role is limited, and copes without names", async () => {
+    renderPage(<MemberWelcome screen={{ ...editor, userName: " ", role: "project_viewer", projects: ["A", "B", "C", "D"], invitedBy: null, canBeOnCall: false }} />);
+    await heading("Welcome to Harbor Goods");
+    expect(screen.getByText("You can open A, B and 2 more projects. To change something, ask an organization admin for another role.")).toBeInTheDocument();
+    await settle();
+  });
+
+  it.each([
+    ["org_admin", [], "You are an organization admin", "You can manage every project, all members and the settings."],
+    ["project_admin", ["Storefront"], "You are a project admin", "You can create, edit and delete in Storefront, and manage settings and members there."],
+  ] as const)("shows an %s what the role covers", async (role, projects, title, text) => {
+    renderPage(<MemberWelcome screen={{ ...editor, role, projects: [...projects] }} />);
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    await settle();
+  });
+
+  it("can't be left before the signup is counted and the screen is saved as seen", async () => {
+    useAppConfig.mockReturnValue({ isSelfHosted: false, isFetched: false, error: null });
+    const view = renderPage(<MemberWelcome screen={editor} />);
+    await waitFor(() => expect(calls("GET", "/api/me/preferences")).toHaveLength(1));
+    await act(async () => undefined);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(calls("PUT", "/api/me/preferences")).toEqual([]);
+    useAppConfig.mockReturnValue({ isSelfHosted: false, isFetched: true, error: null });
+    view.rerender(<MemberWelcome screen={editor} />);
+    expect(await screen.findByRole("button", { name: "Skip" })).toBeInTheDocument();
+    await settle();
+    expect(track).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be skipped, even when it can't be saved as seen", async () => {
+    answers["PUT /api/me/preferences"] = { status: 500, body: {} };
+    renderPage(<MemberWelcome screen={editor} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(replace).toHaveBeenCalledWith("/");
+  });
+
+  it("does not count someone with an account who joins another organization as a signup", async () => {
+    preferences = { persona: "qa", seen: true };
+    renderPage(<MemberWelcome screen={editor} />);
+    await settle();
+    expect(calls("PUT", "/api/me/preferences")).toEqual([{ persona: "qa" }]);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("shows the screen but saves nothing when preferences can't be read", async () => {
+    answers["GET /api/me/preferences"] = { status: 500, body: {} };
+    renderPage(<MemberWelcome screen={editor} />);
+    await heading("Welcome to Harbor Goods, Sam");
+    await act(async () => undefined);
+    expect(calls("PUT", "/api/me/preferences")).toEqual([]);
   });
 });
