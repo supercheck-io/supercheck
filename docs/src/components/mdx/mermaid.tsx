@@ -3,6 +3,36 @@
 import { useTheme } from 'next-themes';
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 
+// Every diagram uses this one neutral style. Pages may only add the `ok`, `bad`
+// or `start` class to a node; they never write colours.
+const palette = (dark: boolean) => dark ? {
+  background: '#141416',
+  node: '#1c1c1f',
+  border: '#3f3f46',
+  text: '#e4e4e7',
+  line: '#71717a',
+  group: '#141416',
+  okFill: '#14231a',
+  okBorder: '#3c6b4c',
+  badFill: '#2a1818',
+  badBorder: '#7a4545',
+  startFill: '#27272a',
+  startBorder: '#71717a',
+} : {
+  background: '#ffffff',
+  node: '#ffffff',
+  border: '#d4d4d8',
+  text: '#18181b',
+  line: '#a1a1aa',
+  group: '#fafafa',
+  okFill: '#f0fdf4',
+  okBorder: '#9ccfae',
+  badFill: '#fef2f2',
+  badBorder: '#e5b0b0',
+  startFill: '#f4f4f5',
+  startBorder: '#a1a1aa',
+};
+
 export function Mermaid({ chart }: { chart: string }): ReactElement {
   const id = useId();
   const renderGeneration = useRef(0);
@@ -19,56 +49,116 @@ export function Mermaid({ chart }: { chart: string }): ReactElement {
       if (cancelled) return;
       const mermaid = mermaidModule.default;
       const isSequence = /^\s*sequenceDiagram\b/m.test(chart);
+      const isState = /^\s*stateDiagram(?:-v2)?\b/m.test(chart);
       const dark = resolvedTheme === 'dark';
+      const p = palette(dark);
 
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: 'strict',
-        theme: dark ? 'dark' : 'default',
-        fontFamily: 'inherit',
-      });
-      const sequenceConfig = {
         theme: 'base',
-        sequence: {
-          mirrorActors: false,
-          actorMargin: 70,
-          width: 190,
-          height: 64,
-          messageMargin: 36,
-          noteMargin: 16,
-          wrap: true,
-          useMaxWidth: true,
-        },
+        fontFamily: 'inherit',
         themeVariables: {
           darkMode: dark,
-          actorBkg: '#1d4ed8',
-          actorBorder: '#3b82f6',
-          actorTextColor: '#ffffff',
-          actorLineColor: dark ? '#64748b' : '#94a3b8',
-          signalColor: dark ? '#93c5fd' : '#1d4ed8',
-          signalTextColor: dark ? '#e2e8f0' : '#1e293b',
-          labelBoxBkgColor: dark ? '#2e1065' : '#ede9fe',
-          labelBoxBorderColor: '#8b5cf6',
-          labelTextColor: dark ? '#ddd6fe' : '#5b21b6',
-          loopTextColor: dark ? '#ddd6fe' : '#5b21b6',
-          noteBkgColor: dark ? '#422006' : '#fef3c7',
-          noteBorderColor: '#d97706',
-          noteTextColor: dark ? '#fde68a' : '#78350f',
-          sequenceNumberColor: dark ? '#0f172a' : '#ffffff',
+          fontFamily: 'inherit',
+          fontSize: '14px',
+          background: p.background,
+          primaryColor: p.node,
+          primaryBorderColor: p.border,
+          primaryTextColor: p.text,
+          secondaryColor: p.group,
+          secondaryBorderColor: p.border,
+          secondaryTextColor: p.text,
+          tertiaryColor: p.group,
+          tertiaryBorderColor: p.border,
+          tertiaryTextColor: p.text,
+          mainBkg: p.node,
+          nodeBorder: p.border,
+          textColor: p.text,
+          titleColor: p.text,
+          lineColor: p.line,
+          defaultLinkColor: p.line,
+          clusterBkg: p.group,
+          clusterBorder: p.border,
+          edgeLabelBackground: p.background,
+          labelTextColor: p.text,
+          actorBkg: p.node,
+          actorBorder: p.border,
+          actorTextColor: p.text,
+          actorLineColor: p.line,
+          signalColor: p.line,
+          signalTextColor: p.text,
+          labelBoxBkgColor: p.group,
+          labelBoxBorderColor: p.border,
+          loopTextColor: p.text,
+          noteBkgColor: p.group,
+          noteBorderColor: p.border,
+          noteTextColor: p.text,
+          sequenceNumberColor: p.text,
+          transitionColor: p.line,
+          transitionLabelColor: p.text,
+          stateBkg: p.node,
+          stateLabelColor: p.text,
+          stateBorder: p.border,
+          compositeBackground: p.group,
+          compositeTitleBackground: p.group,
+          compositeBorder: p.border,
+          specialStateColor: p.line,
+        },
+        flowchart: {
+          useMaxWidth: true,
+          htmlLabels: true,
+          padding: 8,
+          nodeSpacing: 20,
+          rankSpacing: 28,
+          diagramPadding: 6,
+          wrappingWidth: 160,
+        },
+        sequence: {
+          useMaxWidth: true,
+          mirrorActors: false,
+          actorMargin: 36,
+          width: 190,
+          height: 40,
+          boxMargin: 8,
+          boxTextMargin: 4,
+          noteMargin: 10,
+          messageMargin: 24,
+          actorFontSize: 14,
+          messageFontSize: 14,
+          noteFontSize: 14,
+          wrap: true,
+          wrapPadding: 10,
+        },
+        state: {
+          useMaxWidth: true,
+          padding: 8,
+          nodeSpacing: 20,
+          rankSpacing: 28,
         },
         themeCSS: `
-          g[data-id="You"] rect.actor { fill: #6d28d9 !important; stroke: #8b5cf6 !important; }
-          g[data-id="Environment"] rect.actor { fill: #047857 !important; stroke: #10b981 !important; }
-          text.actor { fill: #ffffff !important; font-weight: 600; }
-          .actor-line { stroke-dasharray: 4 6; }
-          .messageLine0, .messageLine1 { stroke-width: 1.5; }
-          .messageText, .noteText { font-size: 16px !important; }
+          .node rect, .node polygon, .node path, .node circle, .node ellipse { stroke-width: 1px !important; }
+          .cluster rect, .statediagram-cluster rect { stroke-width: 1px !important; }
+          .edgePath path, .flowchart-link { stroke-width: 1px !important; }
+          .actor-line { stroke-dasharray: 3 4; stroke-width: 1px !important; }
+          .messageLine0, .messageLine1 { stroke-width: 1px !important; }
+          .nodeLabel, .edgeLabel, .label, .cluster-label, .actor, text.actor,
+          .messageText, .noteText, .loopText, .sequenceNumber, .stateLabel, .statediagram-state text {
+            font-size: 14px !important;
+          }
+          .node rect, .node polygon { rx: 6px; ry: 6px; }
         `,
-      };
+      });
 
-      const styledChart = isSequence
-        ? `%%{init: ${JSON.stringify(sequenceConfig)}}%%\n${chart}`
-        : chart;
+      const classDefs = [
+        `classDef ok fill:${p.okFill},stroke:${p.okBorder},stroke-width:1px,color:${p.text}`,
+        `classDef bad fill:${p.badFill},stroke:${p.badBorder},stroke-width:1px,color:${p.text}`,
+        `classDef start fill:${p.startFill},stroke:${p.startBorder},stroke-width:1px,color:${p.text}`,
+      ];
+      const lines = chart.split('\n');
+      const first = lines.findIndex((line) => line.trim().length > 0);
+      if (!isSequence && first !== -1) lines.splice(first + 1, 0, ...classDefs);
+      const styledChart = lines.join('\n');
       const result = await mermaid.render(renderId, styledChart);
       if (!cancelled) {
         setSvg(result.svg);

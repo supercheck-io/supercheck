@@ -74,16 +74,12 @@ flowchart LR
     L -->|None| M[Missing]
     L -->|Yes| S{Any test run yet?}
     S -->|No| M
-    S -->|Yes| F{Any linked test's latest result failed?}
+    S -->|Yes| F{Latest result failed?}
     F -->|Yes| X[Failing]
     F -->|No| C[Covered]
 
-    classDef covered fill:#047857,stroke:#34d399,color:#fff
-    classDef failing fill:#b91c1c,stroke:#f87171,color:#fff
-    classDef missing fill:#4b5563,stroke:#9ca3af,color:#fff
-    class C covered
-    class X failing
-    class M missing
+    class C ok
+    class X bad
 ```
 
 </div>

@@ -34,7 +34,7 @@ Titles must be unique per project (ignoring case and surrounding spaces). A dupl
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Tests workflow diagram" tabIndex={0}>
-<div className="min-w-[36rem]">
+<div className="min-w-[32rem]">
 
 ```mermaid
 sequenceDiagram
@@ -44,18 +44,14 @@ sequenceDiagram
     participant You as You
     participant App as Supercheck
 
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Create test and write script
-        You->>App: Run the test
-        App-->>You: Result and available artifacts
-    end
+    You->>App: Create test and write script
+    You->>App: Run the test
+    App-->>You: Result and available artifacts
     opt Test needs changes
         You->>App: Edit and run again
         App-->>You: Updated result
     end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Save for reuse
-    end
+    You->>App: Save for reuse
 ```
 
 </div>

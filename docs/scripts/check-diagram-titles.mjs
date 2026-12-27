@@ -51,6 +51,15 @@ function checkEmbeds(directory) {
     }
     if (!entry.name.endsWith('.mdx')) continue;
     const content = readFileSync(path, 'utf8');
+    for (const match of content.matchAll(/```mermaid\r?\n([\s\S]*?)```/gu)) {
+      const block = match[1];
+      if (/classDef\b/u.test(block)) errors.push(`${path}: mermaid block must not define classDef`);
+      if (/\bstyle\s/u.test(block)) errors.push(`${path}: mermaid block must not set style`);
+      if (/\blinkStyle\b/u.test(block)) errors.push(`${path}: mermaid block must not set linkStyle`);
+      if (/%%\{init/u.test(block)) errors.push(`${path}: mermaid block must not use %%{init}`);
+      if (/#[0-9a-fA-F]{3,8}\b/u.test(block)) errors.push(`${path}: mermaid block must not use a hex colour`);
+      if (/\brgba?\(/u.test(block)) errors.push(`${path}: mermaid block must not use an rgb colour`);
+    }
     for (const match of content.matchAll(/<DiagramEmbed\s+src="([^"]+)"\s+title="([^"]+)"/gu)) {
       const [, src, title] = match;
       if (words(title) > 2) errors.push(`${path}: embed title exceeds two words: ${title}`);

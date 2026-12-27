@@ -42,6 +42,8 @@ Action icons:
 - Status badges never use an area colour: `indigo` is reserved for the Communicate area, so Fixing and monitor Maintenance use `purple`.
 - Charts use `var(--chart-1)` to `var(--chart-5)`, and raw `var(--success)`, `var(--warning)` and `var(--failure)` for bright fills. Never write `hsl(var(--token))`: the tokens are oklch.
 - Contrast: Tailwind classes (`text-success`, `bg-warning/10`, `text-automate`, ...) resolve to shades that meet WCAG AA (4.5:1) on cards in light mode (`--success-strong`, `--warning-strong`, `--failure-strong`, and the 700-shade area values; 600 for communicate, still above 6:1 on white). The three `-strong` status shades also meet it on their own 10% tint. In dark mode only `--failure-strong` needs its own lighter shade. `bg-destructive` is the fill of delete buttons and badges (white text on it); `text-destructive`, `border-destructive` and `ring-destructive` resolve to the text-safe `--failure-strong`, so red text, icons and invalid fields stay readable in both themes (`status-contrast.spec.ts` checks it). Style a tag's own colour with `tagStyle` (`app/src/lib/tag-style.ts`), which keeps any picked colour readable. Don't use the raw chart `var()`s for text.
+- Mermaid diagrams use the one neutral `base` theme in `docs/src/components/mdx/mermaid.tsx` (14px type, 1px borders, left to right, light/dark tokens only); pages never set colours and may only add the `ok`, `bad` or `start` class.
+
 
 ## 3. Typography
 

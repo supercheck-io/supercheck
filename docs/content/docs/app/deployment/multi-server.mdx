@@ -11,49 +11,31 @@ Add execution workers on separate Linux servers to an existing [self-hosted](/do
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Multi-Server deployment layout diagram" tabIndex={0}>
-<div className="min-w-[52rem]">
+<div className="min-w-[70rem]">
 
 ```mermaid
-flowchart TB
-    Users[Users / CI/CD] --> T[Traefik Proxy<br/>SSL / Load Balancer]
+flowchart LR
+    Users[Users / CI/CD] --> T[Traefik<br/>SSL load balancer]
     T --> App[Next.js App<br/>UI + API]
-    App --> DB[(PostgreSQL<br/>Primary DB)] & Redis[(Redis + BullMQ<br/>Queue + Cache)] & S3[(RustFS<br/>Artifacts)]
-    App --> SRE[AI SRE Engine<br/>Read-only investigations]
-    SRE -.-> Private[Private Agents<br/>Outbound HTTPS only]
+    App --> DB[(PostgreSQL<br/>Primary DB)] & Redis[(Redis + BullMQ<br/>Queue/cache)] & S3[(RustFS<br/>Artifacts)]
+    App --> SRE[AI SRE<br/>Read-only investigation]
+    SRE -.-> Private[Private Agents<br/>Outbound HTTPS]
 
     Redis --> W_MAIN
     Redis -.->|Private network| W_2
     Redis -.->|Private network| W_3
 
     subgraph PRIMARY["Primary Server"]
-        W_MAIN[Worker 1<br/>NestJS + BullMQ<br/>WORKER_LOCATION=worker-main] --> K3S_MAIN[K3s + gVisor<br/>Sandboxed Execution]
+        W_MAIN[Worker 1<br/>NestJS<br/>WORKER_LOCATION=worker-main] --> K3S_MAIN[K3s + gVisor<br/>Sandboxed execution]
     end
 
     subgraph SERVER_2["Worker Server 2"]
-        W_2[Worker 2<br/>NestJS + BullMQ<br/>WORKER_LOCATION=worker-extra] --> K3S_2[K3s + gVisor<br/>Sandboxed Execution]
+        W_2[Worker 2<br/>NestJS<br/>WORKER_LOCATION=worker-extra] --> K3S_2[K3s + gVisor<br/>Sandboxed execution]
     end
 
     subgraph SERVER_3["Worker Server 3"]
-        W_3[Worker 3<br/>NestJS + BullMQ<br/>WORKER_LOCATION=worker-third] --> K3S_3[K3s + gVisor<br/>Sandboxed Execution]
+        W_3[Worker 3<br/>NestJS<br/>WORKER_LOCATION=worker-third] --> K3S_3[K3s + gVisor<br/>Sandboxed execution]
     end
-
-    style Users fill:#6366f1,stroke:#4338ca,color:#fff
-    style T fill:#0ea5e9,stroke:#0369a1,color:#fff
-    style App fill:#3b82f6,stroke:#1e40af,color:#fff
-    style DB fill:#f59e0b,stroke:#b45309,color:#fff
-    style Redis fill:#ef4444,stroke:#b91c1c,color:#fff
-    style S3 fill:#8b5cf6,stroke:#6d28d9,color:#fff
-    style SRE fill:#0ea5e9,stroke:#0369a1,color:#fff
-    style Private fill:#8b5cf6,stroke:#6d28d9,color:#fff
-    style W_MAIN fill:#10b981,stroke:#047857,color:#fff
-    style W_2 fill:#10b981,stroke:#047857,color:#fff
-    style W_3 fill:#10b981,stroke:#047857,color:#fff
-    style K3S_MAIN fill:#059669,stroke:#047857,color:#fff
-    style K3S_2 fill:#059669,stroke:#047857,color:#fff
-    style K3S_3 fill:#059669,stroke:#047857,color:#fff
-    style PRIMARY fill:none,stroke:#3b82f6,stroke-width:2px
-    style SERVER_2 fill:none,stroke:#64748b,stroke-width:2px,stroke-dasharray: 5 5
-    style SERVER_3 fill:none,stroke:#64748b,stroke-width:2px,stroke-dasharray: 5 5
 ```
 
 </div>
@@ -77,7 +59,7 @@ Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `uf
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Worker setup diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
+<div className="min-w-[44rem]">
 
 ```mermaid
 sequenceDiagram
@@ -88,16 +70,12 @@ sequenceDiagram
     participant App as Supercheck
     participant Environment as Worker server
 
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Add and enable execution target
-        You->>Environment: Set matching WORKER_LOCATION
-        You->>Environment: Set connections and start Compose
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Confirm worker is Active
-        You->>App: Run k6 or a monitor check
-        App-->>You: Check results
-    end
+    You->>App: Add and enable execution target
+    You->>Environment: Set matching WORKER_LOCATION
+    You->>Environment: Set connections and start Compose
+    You->>App: Confirm worker is Active
+    You->>App: Run k6 or a monitor check
+    App-->>You: Check results
 ```
 
 </div>

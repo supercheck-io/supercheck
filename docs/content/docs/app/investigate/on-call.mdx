@@ -14,24 +14,26 @@ When something breaks, one named person's phone rings. If they don't answer, the
 
 For example, with waits of 5 and 10 minutes:
 
-```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":160}}}%%
-flowchart TB
-  Incident[An incident opens] --> First[Step 1: page the person on call]
-  First --> Ack{Acknowledged in 5 minutes?}
-  Ack -->|Yes| Stop[Paging stops]
-  Ack -->|No| Second[Step 2: page the next person]
-  Second --> Ack2{Acknowledged in 10 minutes?}
-  Ack2 -->|Yes| Stop
-  Ack2 -->|No| Admins[Repeat the steps, then page the project admins]
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
-  classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-  classDef decision fill:#92400e,stroke:#fbbf24,color:#fff
-  classDef done fill:#166534,stroke:#4ade80,color:#fff
-  class Incident,First,Second,Admins action
-  class Ack,Ack2 decision
-  class Stop done
+<div className="overflow-x-auto" role="region" aria-label="On-call escalation example diagram" tabIndex={0}>
+<div className="min-w-[53rem]">
+
+```mermaid
+flowchart LR
+  Incident[Incident<br/>opens] --> First[Page on-call<br/>person]
+  First --> Ack{Ack within<br/>5 min?}
+  Ack -->|Yes| Stop[Paging<br/>stops]
+  Ack -->|No| Second[Page next<br/>person]
+  Second --> Ack2{Ack within<br/>10 min?}
+  Ack2 -->|Yes| Stop
+  Ack2 -->|No| Admins[Repeat, then<br/>page admins]
+
+  class Stop ok
 ```
+
+</div>
+</div>
 
 You need two things:
 
@@ -44,18 +46,20 @@ You need two things:
 
 Create one schedule and use it in any project's policy. A project with different people uses its own schedule.
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Schedules shared across projects diagram" tabIndex={0}>
+<div className="min-w-[27rem]">
+
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":40,"padding":12,"wrappingWidth":160}}}%%
 flowchart LR
   Checkout[Checkout project policy] --> Primary[Primary schedule]
   Website[Website project policy] --> Primary
   Payments[Payments project policy] --> PaymentsTeam[Payments team schedule]
-
-  classDef project fill:#1d4ed8,stroke:#60a5fa,color:#fff
-  classDef schedule fill:#c2410c,stroke:#fdba74,color:#fff
-  class Checkout,Website,Payments project
-  class Primary,PaymentsTeam schedule
 ```
+
+</div>
+</div>
 
 ## Set up on-call
 

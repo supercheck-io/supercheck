@@ -101,20 +101,14 @@ Requirement coverage, roles, audit log
 <div className="min-w-[72rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    Detect[Run tests and monitors] --> Triage[Review an alert and open an incident]
-    Triage --> Investigate[Run a read-only investigation]
+    Detect[Run tests and monitors] --> Triage[Review alert, open incident]
+    Triage --> Investigate[Run read-only investigation]
     Investigate --> Review[Review cited findings]
-    Review --> Fix[Apply a fix with your own tools]
-    Fix --> Confirm[Re-run checks and confirm recovery]
+    Review --> Fix[Apply your own fix]
+    Fix --> Confirm[Re-run, confirm recovery]
 
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef manual fill:#6d28d9,stroke:#a78bfa,color:#fff
-    classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class Detect,Triage,Investigate,Review action
-    class Fix manual
-    class Confirm complete
+    class Confirm ok
 ```
 
 </div>

@@ -23,7 +23,7 @@ Findings link to evidence. Weak evidence gives **Inconclusive**, not a guess
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Investigate Overview workflow diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
+<div className="min-w-[45rem]">
 
 ```mermaid
 sequenceDiagram
@@ -34,20 +34,16 @@ sequenceDiagram
     participant App as Supercheck
     participant Environment as Your systems
 
-    rect rgba(59, 130, 246, 0.08)
-        You->>App: Open or create an incident
-        You->>App: Select Run investigation
-        App-->>You: Conclusion, confidence, ranked hypotheses, cited evidence
-        You->>App: Mark Right or Wrong, or re-run with a note
-    end
+    You->>App: Open or create an incident
+    You->>App: Select Run investigation
+    App-->>You: Conclusion, confidence, ranked hypotheses, cited evidence
+    You->>App: Mark Right or Wrong, or re-run with a note
     opt A fix is needed
         You->>Environment: Apply fix with your own tools
     end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Re-run tests and review monitors
-        App-->>You: New check results
-        You->>App: Resolve and record recovery checks
-    end
+    You->>App: Re-run tests and review monitors
+    App-->>You: New check results
+    You->>App: Resolve and record recovery checks
 ```
 
 </div>
