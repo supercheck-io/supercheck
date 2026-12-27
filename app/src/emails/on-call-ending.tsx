@@ -29,7 +29,7 @@ export const OnCallEndingEmail = ({ organizationName, endsAt, schedules, plansUr
           The plan or trial of <strong>{organizationName}</strong> has ended. New incidents page nobody, and the people below no longer get on-call messages.
         </Text>
       )}
-      <Text style={paragraph}>Your schedules and escalation policies are kept. {endsAt ? "To keep paging, choose a plan before that date." : "Paging starts again when you choose a plan."}</Text>
+      <Text style={paragraph}>Your schedules and escalation policies are kept. {endsAt ? "To keep paging, choose Plus or Pro before that date." : "Paging starts again when you choose Plus or Pro."}</Text>
     </Section>
     {schedules?.length ? <DetailsTable heading="On-call schedules" fields={schedules} /> : null}
     <Section style={buttonSection}>

@@ -12,9 +12,9 @@ export function PagingOffNotice({ isOwner }: { isOwner: boolean }) {
         </span>
       </span>
       {isOwner ? (
-        <Link href="/subscribe" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Choose a plan</Link>
+        <Link href="/subscribe" className="inline-flex min-h-6 items-center font-medium underline underline-offset-4">Choose Plus or Pro</Link>
       ) : (
-        <span className="font-medium">Ask an organization owner to choose a plan.</span>
+        <span className="font-medium">Ask an organization owner to choose Plus or Pro.</span>
       )}
     </div>
   );
