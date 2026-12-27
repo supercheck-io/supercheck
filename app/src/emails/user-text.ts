@@ -8,15 +8,20 @@ const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800
 /** The cleaned name, or "" when nothing readable is left, so the caller can word the sentence without it. */
 export function userText(value: string | null | undefined, maxLength = 60): string {
   // Cut first: the patterns below are slow on a very long value.
-  const cleaned = (value ?? "").slice(0, 500)
+  // NFKC turns look-alikes such as a full-width colon or a one-dot leader into the plain character.
+  const cleaned = (value ?? "").slice(0, 500).normalize("NFKC").slice(0, 500)
     .replace(/[\p{Cc}\p{Zl}\p{Zp}<>]+/gu, " ")
     // Invisible and direction-changing characters; the joiners of Persian and Indic names stay.
     .replace(/(?![\u200C\u200D])\p{Cf}/gu, "")
-    .replace(/[\u3002\uFF0E\uFF61]/g, ".")
+    // "=?utf-8?b?...?=" in a subject is decoded by the mail app, so it could hide anything.
+    .replace(/=\?|\?=/g, " ")
+    .replace(/\u3002/g, ".")
     // Web and email addresses, with or without a scheme.
     .replace(/\S*:\/\/\S*|\b(?:https?|mailto|tel|sms):\S*|\bwww\.\S*|\S+@\S+\.\S+|\S+\.\S+\/\S*/giu, " ")
     // Phone numbers.
-    .replace(/\+?\p{Nd}(?:[\s().-]*\p{Nd}){6,}/gu, " ")
+    .replace(/\+?\p{Nd}(?:[\s\p{P}\p{S}]*\p{Nd}){6,}/gu, " ")
+    // Any other scheme ("skype:joe"); "Team: QA" stays.
+    .replace(/:(?=\S)/g, " ")
     // "acme.io" becomes "acme io"; "Acme Inc." and "J. Smith" stay (same rule as nameSchema).
     .replace(/(?<=\S)\.(?=[\p{L}\p{M}\p{N}\u200C\u200D]{2})/gu, " ")
     .replace(/\s+/g, " ")

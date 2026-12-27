@@ -5,6 +5,7 @@ describe("userText", () => {
     ["Priya Shah", "Priya Shah"],
     ["Dr. J. O'Brien-Smith", "Dr. J. O'Brien-Smith"],
     ["Acme Inc.", "Acme Inc."],
+    ["Team: QA", "Team: QA"],
     ["Acme 2026 (EU-1)", "Acme 2026 (EU-1)"],
     ["Łukasz 山田", "Łukasz 山田"],
   ])("keeps an ordinary name: %s", (value, expected) => expect(userText(value)).toBe(expected));
@@ -23,6 +24,15 @@ describe("userText", () => {
     ["tel:+15550100 Acme", "Acme"],
     ["Call +1 (800) 555-0100 now", "Call now"],
     ["Call 1.800.555.0100", "Call"],
+    ["Call 1–800–555–0199", "Call"],
+    ["Call 1/800/555/0199", "Call"],
+    ["Call 555•123•4567", "Call"],
+    ["Claim at evil․com/login", "Claim at"],
+    ["evil﹒com", "evil com"],
+    ["https：//evil․com/login Acme", "Acme"],
+    ["skype:joe", "skype joe"],
+    ["=?utf-8?b?aHR0cHM6Ly9ldmlsLmNvbQ==?=", "utf-8?b?aHR0cHM6Ly9ldmlsLmNvbQ= ="],
+    ["=\u200B?utf-8?q?hi?\u200B=", "utf-8?q?hi"],
   ])("leaves nothing a mail app would link: %s", (value, expected) => expect(userText(value)).toBe(expected));
 
   it("puts line breaks and control characters on one line", () => {
