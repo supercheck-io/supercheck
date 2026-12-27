@@ -134,6 +134,7 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `OPENAI_API_KEY` | unset | Turns on AI features |
 | `AI_PROVIDER`, `AI_MODEL` | `openai`, provider default | Use another AI provider or model |
 | `MCP_SERVER_ENABLED` | `false` | `true` lets [AI tools connect](/docs/mcp) at `https://<your-domain>/api/mcp` |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | unset | Phone calls for on-call. Calls stay hidden until all three are set |
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors and webhooks reach private addresses |
 
 Every other setting is explained in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example). It works only when `docker-compose.yml` passes it to the service.
