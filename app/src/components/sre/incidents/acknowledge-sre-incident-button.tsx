@@ -16,7 +16,8 @@ import {
   getSreIncidentsQueryKey,
 } from "@/lib/sre/query-keys";
 
-type Incident = { id: string; number: number; runId?: string };
+/** `opening`: when the outage on screen began, so a tap never answers a newer one. */
+type Incident = { id: string; number: number; runId?: string; opening?: string };
 
 /** Acknowledges exactly these incidents, one by one, and says which were refused. `onAcknowledged` runs once the views are fresh. */
 function useAcknowledge(onAcknowledged?: () => void) {
@@ -29,7 +30,7 @@ function useAcknowledge(onAcknowledged?: () => void) {
     let error: string | undefined;
     let done = "";
     for (const incident of incidents) {
-      const result = await acknowledgeSreIncident({ incidentId: incident.id, runId: incident.runId }).catch(() => null);
+      const result = await acknowledgeSreIncident({ incidentId: incident.id, runId: incident.runId, opening: incident.opening }).catch(() => null);
       if (result?.success) done = result.message;
       else {
         error = result?.error ?? "Failed to acknowledge incident";

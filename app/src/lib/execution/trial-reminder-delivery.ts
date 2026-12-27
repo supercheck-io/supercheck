@@ -1,6 +1,7 @@
 import { EmailService } from "@/lib/email-service";
 import { renderTrialNotificationEmail } from "@/lib/email-renderer";
 import type { TrialNotificationKind } from "@/emails";
+import { trialEndStopsPaging } from "@/lib/on-call/plan";
 import { signEmailOptOutToken } from "@/lib/subscriber-tokens";
 import type { DeliverTrialReminder, TrialReminderDelivery } from "./trial-lifecycle";
 
@@ -76,8 +77,20 @@ async function deliverWithUnsubscribe(delivery: TrialReminderDelivery, userIds: 
   };
 }
 
-function renderReminder(delivery: TrialReminderDelivery, unsubscribeUrl?: string) {
+/** A failed lookup only leaves the sentence out: the reminder must still go out. */
+async function pagingStops({ kind, organizationId }: TrialReminderDelivery) {
+  if (kind !== "ending") return false;
+  try {
+    return await trialEndStopsPaging(organizationId);
+  } catch (error) {
+    console.error(`On-call lookup for the trial email of org ${organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
+    return false;
+  }
+}
+
+async function renderReminder(delivery: TrialReminderDelivery, unsubscribeUrl?: string) {
   return renderTrialNotificationEmail({
+    pagingStops: await pagingStops(delivery),
     organizationName: delivery.organizationName,
     kind: delivery.kind,
     daysRemaining: delivery.daysRemaining,

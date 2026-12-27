@@ -65,7 +65,7 @@ export function Phones() {
     <section aria-labelledby="app-phones">
       <h2 id="app-phones" className="mb-1 text-sm font-semibold">Supercheck app</h2>
       <p className="mb-3 max-w-prose text-sm text-muted-foreground">
-        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : isSelfHosted ? "The Supercheck app works with Supercheck Cloud, not with a self-hosted server." : "No phone is signed in. Phones that are signed in to the Supercheck app appear here, and ring when you are paged."}
+        {phones.length ? "Only you see your phones. Choose which projects alert each one in the app, under Settings." : isSelfHosted ? "The Supercheck app works with Supercheck Cloud, not with a self-hosted server." : "No phone is signed in. The Supercheck phone app is coming. Phones that are signed in to the Supercheck app appear here, and ring when you are paged."}
       </p>
       <ul className="@container grid gap-3">
         {phones.map((phone) => (

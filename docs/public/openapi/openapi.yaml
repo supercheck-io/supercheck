@@ -7815,8 +7815,10 @@ paths:
       description: "Requests one check in each available monitor location, outside its
         schedule. It is a normal check: it counts for uptime and can send alerts
         and open incidents. Requires monitor manage or update permission. One
-        check per monitor every 30 seconds. The check runs in the background;
-        read its result with `GET /api/monitors/{id}/results`."
+        check per monitor every 30 seconds. With an API key on Supercheck Cloud,
+        one check per monitor in the shortest interval your plan allows. The
+        `Retry-After` header says how long to wait. The check runs in the
+        background; read its result with `GET /api/monitors/{id}/results`."
       tags:
         - Monitors
       responses:
@@ -7849,7 +7851,7 @@ paths:
           description: The monitor is paused, or it is a heartbeat monitor, which has no
             check to run
         "429":
-          description: This monitor was checked in the last 30 seconds
+          description: This monitor was checked a moment ago
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -11928,9 +11930,9 @@ paths:
         "401":
           description: Not authenticated
         "402":
-          description: 'Billing could not be confirmed (Supercheck Cloud only). Ending,
-            cancelling and reading stay available. Body: `{ error, code:
-            "subscription_required" }`.'
+          description: 'Declaring maintenance needs a paid plan or an active trial
+            (Supercheck Cloud only). Ending, cancelling and reading stay
+            available. Body: `{ error, code: "subscription_required" }`.'
           content:
             application/json:
               schema:

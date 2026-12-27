@@ -1,6 +1,6 @@
 {
-  "id": "3ed0acf5-d94a-487c-b3e7-d76d983f5118",
-  "prevId": "3fc006aa-337c-4fff-a860-1a65dee49742",
+  "id": "b1d0a71e-e36a-4d40-b98e-a4576b586e7d",
+  "prevId": "3ed0acf5-d94a-487c-b3e7-d76d983f5118",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2916,12 +2916,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "previous_settings": {
-          "name": "previous_settings",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2989,7 +2983,7 @@
       "checkConstraints": {
         "trial_suspensions_type_check": {
           "name": "trial_suspensions_type_check",
-          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page', 'monitor_settings', 'status_page_domain')"
+          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page')"
         }
       },
       "isRLSEnabled": false
@@ -4619,6 +4613,12 @@
         },
         "on_call_ending_notified_for": {
           "name": "on_call_ending_notified_for",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "on_call_ended_notified_at": {
+          "name": "on_call_ended_notified_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -13713,7 +13713,7 @@
       "checkConstraints": {
         "plan_limits_plan_check": {
           "name": "plan_limits_plan_check",
-          "value": "\"plan_limits\".\"plan\" IN ('free', 'plus', 'pro', 'unlimited')"
+          "value": "\"plan_limits\".\"plan\" IN ('plus', 'pro', 'unlimited')"
         }
       },
       "isRLSEnabled": false

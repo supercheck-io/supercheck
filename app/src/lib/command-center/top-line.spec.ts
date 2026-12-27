@@ -11,10 +11,10 @@ const viewer = { acknowledge: false, declare: false, createMonitor: false, runJo
 
 type Monitors = Extract<TopLineInput["monitors"], { data: unknown }>["data"];
 const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], unchecked: [], planned: { names: [], until: null }, ...over } });
-const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
+const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; down?: string[]; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
   data: {
-    worst: { id: "i1", number: 1, title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
-    paging: rest.paging === "failed" ? "failed" : rest.paging ? { data: rest.paging } : null, cause: rest.cause ?? null, monitors: rest.monitors ?? { up: 0, total: 2, closesItself: true },
+    worst: { id: "i1", number: 1, title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), openingAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
+    paging: rest.paging === "failed" ? "failed" : rest.paging ? { data: rest.paging } : null, cause: rest.cause ?? null, monitors: { down: [], ...(rest.monitors ?? { up: 0, total: 2, closesItself: true }) },
   },
 });
 const base: TopLineInput = {
@@ -42,6 +42,12 @@ describe("the sentence of each version of the page", () => {
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
     ["watching the fix", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
       ["warning", "Watching the fix", "Checkout is working again", "Both monitors are up. The incident closes when it stays that way."], ["open_incident"]],
+    ["the fix did not hold", { incident: incident({ displayStatus: "monitoring", acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 2, down: ["Checkout API"], closesItself: false } }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout API is down again", "Priya Nair is handling it."], ["open_incident"]],
+    ["the fix did not hold for two monitors, and nobody has it", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 0, total: 2, down: ["Checkout API", "Cart"], closesItself: false } }) },
+      ["failure", "SEV1, open for 4 minutes", "2 monitors are down again", "Nobody has acknowledged it yet."], ["acknowledge", "open_incident"]],
+    ["down without an incident while another incident is only watched", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }), incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
     ["a failed job only", { failedJobs: { data: [job] } },
       ["warning", "1 thing to look at", "Everything is up, but Sign-in tests failed", "The last run failed 22 minutes ago. Everything we watch is working."], ["open_run", "run_again"]],
     ["down without an incident", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }) },
@@ -100,8 +106,9 @@ it("follows one order: each step taken away shows the next", () => {
   const kinds: string[] = [topLine(all).kind];
   const steps: Array<Partial<TopLineInput>> = [
     { monitors: watched({ counts: { ...counts, planned: 1 }, down: [down], planned: { names: ["Website"], until: null } }) },
-    { incident: { data: null } },
+    { incident: incident({ displayStatus: "monitoring" }) },
     { monitors: watched({ counts: { ...counts, planned: 1 }, planned: { names: ["Website"], until: null } }) },
+    { incident: { data: null } },
     { services: { data: [] } },
     { monitors: watched() },
     { nobodyOnCall: null },
@@ -110,7 +117,7 @@ it("follows one order: each step taken away shows the next", () => {
   ];
   let now = all;
   for (const step of steps) kinds.push(topLine((now = { ...now, ...step })).kind);
-  expect(kinds).toEqual(["checks_stopped", "incident", "down", "service", "planned", "nobody_on_call", "job_failed", "open_update", "clear"]);
+  expect(kinds).toEqual(["checks_stopped", "incident", "down", "watching", "service", "planned", "nobody_on_call", "job_failed", "open_update", "clear"]);
 });
 
 describe("never says more than is known", () => {
@@ -126,7 +133,7 @@ describe("never says more than is known", () => {
     expect(say(topLine({ ...base, monitors: null })).slice(0, 3)).toEqual(["neutral", "No open incidents", "Nobody has reported a problem"]);
     expect(sentence(topLine({ ...base, monitors: null, failedJobs: { data: [job] } }).title, NOW)).toBe("Sign-in tests failed");
   });
-  it("does not say that it works again while a monitor is still down", () => {
+  it("does not say that it works again while a monitor is not known to be up", () => {
     const line = topLine({ ...base, incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 1, total: 2, closesItself: true } }) });
     expect(say(line).slice(2)).toEqual(["Checkout is failing", "A fix is in place, and we are checking that it holds."]);
   });
@@ -197,4 +204,6 @@ it("keeps its key while only the time passes, and changes it when somebody ackno
   const key = (over: Partial<OpenIncident>) => topLine({ ...base, incident: incident(over) }).key;
   expect(key({ openedAt: at(-9) })).toBe(key({}));
   expect(key({ acknowledgedAt: at(0) })).not.toBe(key({}));
+  const again = (failing: string[]) => topLine({ ...base, incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 0, total: 2, down: failing, closesItself: true } }) }).key;
+  expect(new Set([key({}), again([]), again(["API"])]).size).toBe(3);
 });

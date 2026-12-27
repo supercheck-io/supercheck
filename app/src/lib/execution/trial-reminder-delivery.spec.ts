@@ -13,6 +13,10 @@ jest.mock("@/lib/email-service", () => ({
 jest.mock("@/lib/email-renderer", () => ({
   renderTrialNotificationEmail: (...args: unknown[]) => mockRender(...args),
 }));
+const mockStopsPaging = jest.fn();
+jest.mock("@/lib/on-call/plan", () => ({
+  trialEndStopsPaging: (...args: unknown[]) => mockStopsPaging(...args),
+}));
 import {
   deliverTrialReminder,
   trialSubscribeUrl,
@@ -32,6 +36,7 @@ const delivery = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockStopsPaging.mockResolvedValue(false);
   mockRender.mockResolvedValue({
     subject: "Subject",
     html: "<p>html</p>",
@@ -64,6 +69,30 @@ describe("trialSubscribeUrl", () => {
 });
 
 describe("deliverTrialReminder", () => {
+  it.each([true, false])("tells the ending email whether paging stops: %s", async (stops) => {
+    mockStopsPaging.mockResolvedValue(stops);
+    mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
+    await deliverTrialReminder(delivery);
+    expect(mockStopsPaging).toHaveBeenCalledWith("org");
+    expect(mockRender).toHaveBeenCalledWith(expect.objectContaining({ pagingStops: stops }));
+  });
+
+  it("looks it up for no other reminder", async () => {
+    mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
+    await deliverTrialReminder({ ...delivery, kind: "ended" });
+    expect(mockStopsPaging).not.toHaveBeenCalled();
+  });
+
+  it("still sends the ending email when the on-call lookup fails", async () => {
+    mockStopsPaging.mockRejectedValue(new Error("down"));
+    mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    await expect(deliverTrialReminder(delivery)).resolves.toMatchObject({ done: true });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockRender).toHaveBeenCalledWith(expect.objectContaining({ pagingStops: false }));
+    log.mockRestore();
+  });
+
   it("renders the reminder and sends it to the owners", async () => {
     mockSend.mockResolvedValue({
       sentCount: 1,

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Eye, Plus, type LucideIcon } from "lucide-react";
+import { Eye, Plus, Users, type LucideIcon } from "lucide-react";
 
 import { InfoPopover } from "@/components/ui/info-popover";
 import { AREA_TEXT, NAV } from "@/lib/nav-areas";
@@ -64,6 +64,14 @@ export const PAGE_HELP = {
     doFirstIcon: Plus,
     docs: "https://supercheck.io/docs/app/admin/ai-sre-setup#services",
   },
+  onCall: {
+    what: "On-call decides who is woken when something breaks.",
+    leadsTo: "The policy says who is paged first, and who is next if nobody answers.",
+    leadsToIcon: NAV.incidents.icon,
+    doFirst: "Start with a schedule, then add an escalation policy.",
+    doFirstIcon: Plus,
+    docs: "https://supercheck.io/docs/app/investigate/on-call",
+  },
   statusPages: {
     what: "A status page shows your users what is working right now.",
     leadsTo: "During an incident, you post updates there.",
@@ -79,6 +87,54 @@ export const PAGE_HELP = {
     doFirst: "Add the address or login your tests need.",
     doFirstIcon: Plus,
     docs: "https://supercheck.io/docs/app/automate/variables",
+  },
+  dashboard: {
+    what: "Command Center shows what needs you right now in this project.",
+    leadsTo: "Anything broken comes first, with who is on it and a link to the incident.",
+    leadsToIcon: NAV.incidents.icon,
+    doFirst: "Read the top line. If something is down, acknowledge it.",
+    doFirstIcon: Eye,
+    docs: "https://supercheck.io/docs/app/communicate/dashboard",
+  },
+  copilot: {
+    what: "Copilot answers questions about your monitors, runs and incidents.",
+    leadsTo: "Answers link to the items they name. Nothing changes until you confirm it.",
+    leadsToIcon: NAV.incidents.icon,
+    doFirst: "Ask which monitors are down, and since when.",
+    doFirstIcon: Plus,
+    docs: "https://supercheck.io/docs/app/investigate/copilot",
+  },
+  notifications: {
+    what: "A channel is where Supercheck sends alerts, such as email or Slack.",
+    leadsTo: "Delivery history shows what was sent. Status page subscribers are managed on each status page.",
+    leadsToIcon: NAV.deliveryHistory.icon,
+    doFirst: "Create one channel and send a test to it.",
+    doFirstIcon: Plus,
+    docs: "https://supercheck.io/docs/app/communicate/alerts",
+  },
+  requirements: {
+    what: "A requirement is something your product must do, linked to the tests that prove it.",
+    leadsTo: "Each time those tests run, you see if it is covered, failing or missing a test.",
+    leadsToIcon: NAV.runs.icon,
+    doFirst: "Add one requirement and link a test to it.",
+    doFirstIcon: Plus,
+    docs: "https://supercheck.io/docs/app/automate/requirements",
+  },
+  organization: {
+    what: "Your organization holds your projects, people and settings.",
+    leadsTo: "The role you give a person decides what they can see and change.",
+    leadsToIcon: Users,
+    doFirst: "Invite the people who should get alerts.",
+    doFirstIcon: Plus,
+    docs: "https://supercheck.io/docs/app/admin/organization",
+  },
+  superAdmin: {
+    what: "Super Admin manages every user and organization on this server.",
+    leadsTo: "Changes here affect everyone, not only your own organization.",
+    leadsToIcon: NAV.organization.icon,
+    doFirst: "Check the overview, then open Queues if runs are waiting.",
+    doFirstIcon: Eye,
+    docs: "https://supercheck.io/docs/app/deployment/super-admin",
   },
 } satisfies Record<string, PageHelpEntry>;
 

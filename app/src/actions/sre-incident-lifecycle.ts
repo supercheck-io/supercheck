@@ -44,7 +44,7 @@ const assignSchema = z.object({
   role: z.enum(["assignee", "commander"]).default("assignee"),
 });
 const incidentIdSchema = z.object({ incidentId: z.string().guid() });
-const acknowledgeSchema = incidentIdSchema.extend({ runId: z.string().guid().optional() });
+const acknowledgeSchema = incidentIdSchema.extend({ runId: z.string().guid().optional(), opening: z.string().datetime().optional() });
 const resolveSchema = z.object({
   incidentId: z.string().guid(),
   summary: z.string().trim().min(1, "A resolution summary is required").max(MAX_RESOLUTION_SUMMARY_LENGTH),
@@ -141,7 +141,7 @@ export async function acknowledgeSreIncident(
     if (!auth.ok) return { success: false, error: auth.error };
     const limited = await updateRateLimitError(auth.actor, parsed.data.incidentId);
     if (limited) return { success: false, error: limited };
-    const result = await acknowledgeIncident(auth.actor, parsed.data.incidentId, parsed.data.runId);
+    const result = await acknowledgeIncident(auth.actor, parsed.data.incidentId, parsed.data.runId, parsed.data.opening);
     if (!result.ok) return { success: false, error: result.error };
     refresh(parsed.data.incidentId);
     return {

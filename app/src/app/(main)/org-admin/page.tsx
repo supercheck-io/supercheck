@@ -17,6 +17,7 @@ import { TableBadge } from "@/components/ui/table-badge";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { SectionTabs, type SectionTab } from "@/components/shared/section-tabs";
 import { Button } from "@/components/ui/button";
 import {
@@ -930,6 +931,8 @@ function OrgAdminDashboardContent() {
           icon={NAV.organization.icon}
           tone={NAV.organization.tone}
           titleAdornment={
+            <>
+            <PageHelp page="organization" />
             <span className="inline-flex min-w-0 max-w-[min(320px,100%)] items-center gap-1">
               <TableBadge tone="info" className="min-w-0 shrink">
                 <Building2 className="mr-1.5 h-3.5 w-3.5 shrink-0" />
@@ -1007,6 +1010,7 @@ function OrgAdminDashboardContent() {
                 />
               )}
             </span>
+            </>
           }
           actions={
             <SectionTabs

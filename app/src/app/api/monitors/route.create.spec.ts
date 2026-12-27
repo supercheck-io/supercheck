@@ -36,7 +36,6 @@ const monitorResumeBlockedResponse = jest.fn();
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: jest.fn().mockResolvedValue(null),
   monitorResumeBlockedResponse: (...a: unknown[]) => monitorResumeBlockedResponse(...a),
-  freeMonitorErrorResponse: jest.fn().mockResolvedValue(null),
 }));
 const insertWithinPlanLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: (...a: unknown[]) => insertWithinPlanLimit(...a) }));
@@ -829,7 +828,7 @@ describe("heartbeat monitors (B6, B7)", () => {
     const { trialIntervalErrorResponse } = jest.requireMock("@/lib/execution/trial-interval-response") as { trialIntervalErrorResponse: jest.Mock };
     trialIntervalErrorResponse.mockResolvedValueOnce(Response.json({ error: "interval" }, { status: 403 }));
     expect((await create({ frequencyMinutes: 1 })).status).toBe(403);
-    expect(trialIntervalErrorResponse).toHaveBeenCalledWith("org-1", 1, expect.any(String));
+    expect(trialIntervalErrorResponse).toHaveBeenCalledWith("org-1", 1);
     insertWithinPlanLimit.mockResolvedValueOnce({ ok: false, check: { error: "Monitor limit reached", limit: 1 } });
     const limited = await create({});
     expect(limited.status).toBe(403);
@@ -842,11 +841,11 @@ describe("heartbeat monitors (B6, B7)", () => {
     trialIntervalErrorResponse.mockResolvedValueOnce(Response.json({ error: "interval" }, { status: 400 }));
     const rejected = await create({ frequencyMinutes: 1440, config: { heartbeat: { cron: "* * * * *" } } });
     expect(rejected.status).toBe(400);
-    expect(trialIntervalErrorResponse).toHaveBeenLastCalledWith("org-1", 1, expect.any(String));
+    expect(trialIntervalErrorResponse).toHaveBeenLastCalledWith("org-1", 1);
     expect(insertMonitorRecord).not.toHaveBeenCalled();
     const allowed = await create({ frequencyMinutes: 1440, config: { heartbeat: { cron: "*/30 * * * *" } } });
     expect(allowed.status).toBe(201);
-    expect(trialIntervalErrorResponse).toHaveBeenLastCalledWith("org-1", 30, "heartbeat");
+    expect(trialIntervalErrorResponse).toHaveBeenLastCalledWith("org-1", 30);
   });
 
   it("collection PUT refuses a type change to heartbeat and never returns the token columns", async () => {

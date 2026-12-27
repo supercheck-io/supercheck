@@ -7,6 +7,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { authErrorResponse, isAuthError, requireAuthContext } from "@/lib/auth-context";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { liveMonitor } from "@/lib/deletion/visibility";
+import { isPolarEnabled } from "@/lib/feature-flags";
 import { subscriptionDeniedResponse } from "@/lib/execution/trial-interval-response";
 import { createLogger } from "@/lib/logger/index";
 import { getQueues, getRedisConnection } from "@/lib/queue";
@@ -21,7 +22,7 @@ const logger = createLogger({ module: "monitor-check-api" }) as { error: (data: 
 
 /** One extra check per monitor in this time, whoever asks: a check uses the same workers as the schedule. */
 const COOLDOWN_SECONDS = 30;
-const tooSoon = () => NextResponse.json({ error: "This monitor was checked a moment ago. Try again shortly." }, { status: 429, headers: { "Retry-After": String(COOLDOWN_SECONDS) } });
+const tooSoon = (seconds = COOLDOWN_SECONDS) => NextResponse.json({ error: "This monitor was checked a moment ago. Try again shortly." }, { status: 429, headers: { "Retry-After": String(seconds) } });
 
 /**
  * POST /api/monitors/[id]/check: run one check now, in each available monitor location.
@@ -51,6 +52,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "This monitor is paused. Resume it first." }, { status: 409 });
     }
     await subscriptionService.blockUntilSubscribed(context.organizationId);
+    // An API key may check no more often than the plan lets a monitor run. A signed-in person keeps the short wait.
+    const keySeconds = context.isCliAuth && isPolarEnabled()
+      ? (await subscriptionService.getOrganizationPlan(context.organizationId)).minCheckIntervalMinutes * 60
+      : 0;
 
     const { monitorSchedulerQueue } = await getQueues();
     // One job id per time slot, so two people pressing at once start one check. The scheduler reads the monitor
@@ -58,15 +63,36 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const now = Date.now();
     const slot = Math.floor(now / (COOLDOWN_SECONDS * 1000));
     const jobId = `check-now-${monitor.id}-${slot}`;
+    const redis = await getRedisConnection();
+    const token = randomUUID();
+    const held: string[] = [];
+    const take = async (key: string, seconds: number) => {
+      const taken = await withRedisDeadline(redis, () => redis.set(key, token, "EX", seconds, "NX"));
+      if (taken) held.push(key);
+      return !!taken;
+    };
+    // A request that starts no check leaves no wait behind.
+    const release = async () => {
+      for (const key of held) {
+        await withRedisDeadline(redis, () => redis.eval(
+          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, token,
+        ));
+      }
+    };
+    // Per monitor, not per key, so a second API key does not get round it.
+    const apiKey = `monitor:check-now:api:${monitor.id}`;
+    if (keySeconds > COOLDOWN_SECONDS && !(await take(apiKey, keySeconds))) {
+      const left = await withRedisDeadline(redis, () => redis.ttl(apiKey));
+      return tooSoon(left > 0 ? left : keySeconds);
+    }
     const previous = await monitorSchedulerQueue.getJob(`check-now-${monitor.id}-${slot - 1}`);
     if ((previous && now - previous.timestamp < COOLDOWN_SECONDS * 1000) || (await monitorSchedulerQueue.getJob(jobId))) {
+      await release();
       return tooSoon();
     }
     // Also cover concurrent requests straddling a slot boundary before either job exists.
-    const redis = await getRedisConnection();
-    const key = `monitor:check-now:${monitor.id}`;
-    const token = randomUUID();
-    if (!(await withRedisDeadline(redis, () => redis.set(key, token, "EX", COOLDOWN_SECONDS, "NX")))) {
+    if (!(await take(`monitor:check-now:${monitor.id}`, COOLDOWN_SECONDS))) {
+      await release();
       return tooSoon();
     }
     try {
@@ -76,9 +102,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         { jobId, removeOnComplete: { age: COOLDOWN_SECONDS * 2 }, removeOnFail: { age: 3600, count: 100 } },
       );
     } catch (error) {
-      await withRedisDeadline(redis, () => redis.eval(
-        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, token,
-      ));
+      await release();
       throw error;
     }
     await logAuditEvent({

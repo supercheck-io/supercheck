@@ -9,15 +9,13 @@ import { isPolarEnabled } from "@/lib/feature-flags";
 import { trialSubscribeUrl } from "@/lib/execution/trial-reminder-delivery";
 import { db } from "@/utils/db";
 
-import { organizationHasOnCall } from "./plan";
+import { organizationHasOnCall, usesOnCall } from "./plan";
 
 const NOTICE_MS = 7 * 86_400_000;
 const BATCH = 50;
 
 type Org = { id: string; name: string };
 type Told = Partial<Pick<typeof organization.$inferInsert, "onCallEndingNotifiedFor" | "onCallEndedNotifiedAt" | "onCallCallsUsedNotifiedAt">>;
-
-const usesOnCall = sql`EXISTS (SELECT 1 FROM escalation_policies ep JOIN projects p ON p.id = ep.project_id AND p.status <> 'deleted' WHERE ep.organization_id = ${organization.id})`;
 
 /** Emails who manages each organization, then records it: a failed send is tried again on the next run. Returns how many went out. */
 async function tell<T extends Org>(due: T[], now: Date, admins: "too" | "instead", content: (org: T) => Promise<RenderedEmail>, told: (org: T) => Told): Promise<number> {

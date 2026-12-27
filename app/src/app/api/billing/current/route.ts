@@ -17,7 +17,6 @@ import {
 import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { publishedPage } from "@/lib/billing/plan-caps";
-import { stillPausedMonitors } from "@/lib/billing/free-plan";
 import { getPlanPricing, isCloudHosted } from "@/lib/feature-flags";
 import { EXTRA_MEMBER_PRICE_CENTS, effectiveMemberLimit } from "@/lib/billing/member-seats";
 
@@ -113,23 +112,17 @@ export async function GET() {
     const periodEnd = org.usagePeriodEnd ?? org.subscriptionEndsAt;
 
     const memberLimit = effectiveMemberLimit(plan, org.memberUnits);
-    const pausedMonitors = access.isActive ? await stillPausedMonitors(organizationId).catch((error) => {
-      console.error("Could not list the monitors that are still paused:", error);
-      return null;
-    }) : null;
-    // Something the plan does not include is not "100% used".
+    // A lapsed organization has no allowances, so report 0% rather than "100% used".
     const toPercent = (used: number, included: number) =>
-      included > 0 ? Math.floor((used / included) * 100) : used > 0 && plan.id !== "blocked" && plan.plan !== "free" ? 100 : 0;
+      plan.id === "blocked" ? 0 : included > 0 ? Math.floor((used / included) * 100) : 100;
 
     return NextResponse.json({
       organizationId,
       trial: trial ?? null,
-      pausedMonitors,
       subscription: {
         plan: effectivePlan,
         status: access.status ?? "none",
         accessReason: access.reason,
-        free: plan.plan === "free",
         hasBillingCustomer: isCloudHosted() && Boolean(org.polarCustomerId),
         // The plan is cleared when a subscription is revoked, so it cannot tell whether one ever existed.
         hasSubscribed: Boolean(org.subscriptionId),

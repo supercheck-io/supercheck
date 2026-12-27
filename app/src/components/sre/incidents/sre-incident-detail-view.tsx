@@ -206,7 +206,7 @@ export function SreIncidentDetailView({
             </div>
           </div>
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber, runId: incident.runId ?? undefined }} />}
+            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber, runId: incident.runId ?? undefined, opening: new Date(incident.reopenedAt ?? incident.createdAt).toISOString() }} />}
             {needsResolve && (
               <Button size="sm" onClick={() => setResolveOpen(true)}>
                 <Check className="h-4 w-4" />

@@ -21,9 +21,9 @@ export const input = (change: Partial<TopLineInput> = {}): TopLineInput => ({
 export const worst = (change: Partial<Found["worst"]> = {}, rest: Partial<Found> = {}): Partial<TopLineInput> => ({
   incident: {
     data: {
-      worst: { id: "i1", number: 12, title: "Checkout fails", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: AT, acknowledgedAt: null, assignee: null, ...change },
+      worst: { id: "i1", number: 12, title: "Checkout fails", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: AT, openingAt: AT, acknowledgedAt: null, assignee: null, ...change },
       paging: { data: { runId: "run9", status: "paging", now: { id: "me", name: "Maya", at: AT, sent: true, channel: false, quiet: false }, next: { name: "Sam", at: new Date(Date.now() + 60_000).toISOString() } } },
-      cause: "The payment service refuses connections.", monitors: { up: 0, total: 2, closesItself: true },
+      cause: "The payment service refuses connections.", monitors: { up: 0, total: 2, down: [], closesItself: true },
       ...rest,
     },
   },

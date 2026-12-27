@@ -192,6 +192,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     incident: {
       ...incident,
       displayStatus: getDisplayStatus(incident.status, incident.acknowledgedAt).value,
+      /** What Acknowledge answers, as on Home. */
+      openingAt: incident.reopenedAt ?? incident.createdAt,
       rootCause,
       // A confidence belongs to a root cause; without one it would describe nothing.
       confidence: rootCause && incident.confidence != null ? Number(incident.confidence) : null,

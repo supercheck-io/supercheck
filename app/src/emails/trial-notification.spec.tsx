@@ -1,13 +1,18 @@
 /** @jest-environment node */
 import { renderToStaticMarkup } from "react-dom/server";
-import catalog from "@/lib/billing/plan-catalog.json";
 import {
   TrialNotificationEmail,
   trialNotificationSubject,
   type TrialNotificationKind,
 } from "./trial-notification";
+import { renderTrialNotificationEmail } from "@/lib/email-renderer";
 
-const freeRuns = `you move to the Free plan, which runs up to ${catalog.free.limits.maxMonitors} uptime monitors, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes, and ${catalog.free.limits.maxStatusPages} status page`;
+// Real @react-email/render needs a dynamic import Jest cannot run; its text conversion does not.
+jest.mock("@react-email/render", () => {
+  const { toPlainText } = jest.requireActual("@react-email/render");
+  const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+  return { plainTextSelectors: [], render: async (el: React.ReactElement, options?: { plainText?: boolean }) => (options?.plainText ? toPlainText(renderToStaticMarkup(el)) : renderToStaticMarkup(el)) };
+});
 
 const base = {
   organizationName: "Acme",
@@ -74,36 +79,44 @@ describe("TrialNotificationEmail", () => {
     [0, 1, "your status page will be archived."],
     [2, 2, "your 2 monitors will be paused and your 2 status pages will be archived."],
   ])("names only what the end will change (%i monitors, %i status pages)", (monitors, pages, sentence) => {
-    const markup = account("ending", monitors, pages);
-    expect(markup).toContain(`${freeRuns}, and ${sentence}`);
-    expect(markup).toContain("Nothing is deleted, and subscribing restores what the end of the trial paused or archived.");
+    expect(account("ending", monitors, pages)).toContain(`If the trial ends first, ${sentence}`);
+  });
+
+  it.each([
+    ["monitors", { monitorCount: 2, statusPageCount: 0, isEmpty: false }],
+    ["nothing to pause", { monitorCount: 0, statusPageCount: 0, isEmpty: false }],
+    ["nothing set up", { monitorCount: 0, statusPageCount: 0, isEmpty: true }],
+  ])("says that paging stops too, in HTML and text, only when on-call is in use (%s)", async (_, account) => {
+    const sentence = "on-call paging stops too: new incidents page nobody unless you choose Plus or Pro.";
+    for (const pagingStops of [true, false]) {
+      const email = await renderTrialNotificationEmail({ ...base, ...account, kind: "ending", daysRemaining: 3, pagingStops });
+      for (const body of [email.html, email.text.replace(/\s+/g, " ")]) expect(body.includes(sentence)).toBe(pagingStops);
+    }
   });
 
   it("does not tell an account with nothing set up that anything will be paused", () => {
     const markup = account("ending", 0, 0, true);
-    expect(markup).toContain("You have no monitor set up yet.");
-    expect(markup).toContain(`After the trial ${freeRuns}.`);
-    expect(markup).not.toMatch(/paused|archived/);
+    expect(markup).toContain("You have no monitor set up, so nothing will be paused when the trial ends.");
     expect(markup).toContain("Start monitoring");
     expect(markup).not.toContain("Nothing is deleted");
   });
 
   it("invites an empty ended account to reply and see plans, without claiming anything was paused", () => {
     const markup = account("ended", 0, 0, true);
-    expect(markup).toContain(`You are now on the Free plan, which runs up to ${catalog.free.limits.maxMonitors} uptime monitors, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes, and ${catalog.free.limits.maxStatusPages} status page.`);
-    expect(markup).toContain("You can create your first monitor any time.");
+    expect(markup).toContain("creating monitors now needs a plan");
     expect(markup).toContain("reply and tell us what you wanted to check");
     expect(markup).toContain("See plans");
     expect(markup).not.toMatch(/paused|archived|Restore/);
   });
 
   it("claims no pause for an account whose setup was already switched off", () => {
-    expect(account("ending", 0, 0)).toContain(`After the trial ${freeRuns}. Test and job runs stop. Choose a plan to keep running them. Nothing is deleted.`);
+    expect(account("ending", 0, 0)).toContain("nothing will be paused");
     expect(account("ending", 0, 0)).not.toContain("You have no monitor set up");
-    expect(account("ending", 0, 0)).not.toMatch(/paused|archived/);
-    expect(account("ended", 0, 0)).toContain(`You are now on the Free plan, which runs up to ${catalog.free.limits.maxMonitors} uptime monitors, checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes, and ${catalog.free.limits.maxStatusPages} status page. Test and job runs have stopped.`);
     expect(account("ended", 0, 0)).not.toMatch(/are paused|are archived|is paused|is archived/);
     expect(account("ended", 0, 0)).toContain("Nothing was deleted");
+    // Accounts with only tests or jobs land here: their runs stop with the trial.
+    expect(account("ending", 0, 0)).toContain("Test and job runs stop when the trial ends.");
+    expect(account("ended", 0, 0)).toContain("Test and job runs have stopped.");
   });
 
   it("tells a 50% browser-minute user what is used and links to subscribe", () => {

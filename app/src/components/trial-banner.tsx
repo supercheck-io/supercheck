@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
-import catalog from "@/lib/billing/plan-catalog.json";
 import {
   SUBSCRIPTION_STATUS_QUERY_KEY,
   fetchSubscriptionStatus,
@@ -60,8 +59,8 @@ export function TrialBanner({
     >
       <span className="flex items-center gap-2">
         <Clock className={`h-4 w-4 shrink-0 ${endingSoon ? "text-warning" : ""}`} aria-hidden="true" />
-        {trialBannerMessage(trial)} After that, the Free plan keeps up to {catalog.free.limits.maxMonitors} uptime
-        monitors and {catalog.free.limits.maxStatusPages} status page running. Browser monitors, tests and jobs stop.
+        {trialBannerMessage(trial)} Subscribe to keep your monitors and status
+        pages running after it ends.
       </span>
       <Link
         href="/subscribe"

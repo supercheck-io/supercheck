@@ -8,6 +8,7 @@ import { columns } from "./columns";
 import { DataTable } from "./data-table";
 import { useRequirementsStats } from "@/hooks/use-requirements-stats";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import {
     FormSheet,
@@ -270,7 +271,8 @@ export default function RequirementsPage() {
                     title="Requirements"
                     icon={NAV.requirements.icon}
                     tone={NAV.requirements.tone}
-                    description={stats?.total ? `${stats.coveragePercent}% covered by passing tests${stats.atRiskCount ? `, ${stats.atRiskCount} high priority at risk` : ""}` : "Manage requirements and their test coverage"}
+                    titleAdornment={<PageHelp page="requirements" />}
+                    description={stats?.total ? `${stats.coveragePercent}% covered by passing tests${stats.atRiskCount ? `, ${stats.atRiskCount} high priority at risk` : ""}` : "What your product must do, and the tests that prove it"}
                     actions={
                         <>
                             <TabsList>

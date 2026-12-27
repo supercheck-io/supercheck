@@ -1,6 +1,6 @@
 {
-  "id": "2f592d8e-019c-4192-a430-b8083fa8e455",
-  "prevId": "b1d0a71e-e36a-4d40-b98e-a4576b586e7d",
+  "id": "144fc013-6ecd-4567-98eb-fa34ced27474",
+  "prevId": "2f592d8e-019c-4192-a430-b8083fa8e455",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2916,12 +2916,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "previous_settings": {
-          "name": "previous_settings",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2989,7 +2983,7 @@
       "checkConstraints": {
         "trial_suspensions_type_check": {
           "name": "trial_suspensions_type_check",
-          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page', 'monitor_settings', 'status_page_domain')"
+          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page')"
         }
       },
       "isRLSEnabled": false
@@ -13732,7 +13726,7 @@
       "checkConstraints": {
         "plan_limits_plan_check": {
           "name": "plan_limits_plan_check",
-          "value": "\"plan_limits\".\"plan\" IN ('free', 'plus', 'pro', 'unlimited')"
+          "value": "\"plan_limits\".\"plan\" IN ('plus', 'pro', 'unlimited')"
         }
       },
       "isRLSEnabled": false
@@ -25508,6 +25502,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ask_again_minutes": {
+          "name": "ask_again_minutes",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -25587,6 +25587,10 @@
         "escalation_policies_repeat_count_check": {
           "name": "escalation_policies_repeat_count_check",
           "value": "\"escalation_policies\".\"repeat_count\" BETWEEN 0 AND 5"
+        },
+        "escalation_policies_ask_again_minutes_check": {
+          "name": "escalation_policies_ask_again_minutes_check",
+          "value": "\"escalation_policies\".\"ask_again_minutes\" IN (30, 60, 120, 240)"
         }
       },
       "isRLSEnabled": false
@@ -26231,6 +26235,37 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ask_again_minutes": {
+          "name": "ask_again_minutes",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ask_at": {
+          "name": "ask_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "asked_at": {
+          "name": "asked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restarted_at": {
+          "name": "restarted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_position": {
+          "name": "first_position",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -26267,6 +26302,22 @@
           ],
           "isUnique": false,
           "where": "status = 'paging'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_runs_ask_idx": {
+          "name": "on_call_runs_ask_idx",
+          "columns": [
+            {
+              "expression": "ask_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "ask_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { cleanup } from "@testing-library/react";
 import { useOrganizations } from "@/hooks/use-organizations";
-import { freePlanText, trialEndedText } from "@/lib/billing/trial-copy";
 import { toast } from "sonner";
 import SubscribePage from "./page";
 
@@ -367,7 +366,7 @@ describe("signup plan selection", () => {
         screen.getByRole("heading", { name: "Restore your subscription" }),
       ).toBeVisible();
       expect(
-        screen.getByText(`Your subscription has ended. ${freePlanText()}`),
+        screen.getByText("Your subscription has ended. Choose a plan below to restore access."),
       ).toBeVisible();
     },
   );
@@ -520,34 +519,16 @@ describe("signup plan selection", () => {
       expect(screen.getByText("Trial ended")).toBeVisible();
       expect(screen.getByText("Trial ended")).toHaveClass("text-amber-800");
       expect(
-        screen.getByText(trialEndedText()),
+        screen.getByText(
+          /monitors are paused and your status pages are archived/,
+        ),
       ).toBeVisible();
-      expect(screen.getByText(trialEndedText())).toHaveTextContent("paused, not deleted");
+      expect(screen.getByText(/Check details are kept for 7 days, and outage records for longer/)).toBeVisible();
       expect(
         screen.queryByRole("link", { name: /Continue with your trial/ }),
       ).not.toBeInTheDocument();
       expect(screen.queryByText("Is there a free trial?")).not.toBeInTheDocument();
       expect(screen.getByText("Can I change plans?")).toBeInTheDocument();
-    });
-
-    it("shows a Free plan organization its plan and how to keep using it", async () => {
-      (useQuery as jest.Mock).mockReturnValue({
-        data: {
-          organizationId: organization.id,
-          isActive: false,
-          plan: null,
-          status: "none",
-          reason: "inactive",
-          free: true,
-          trial: null,
-        },
-        isPending: false,
-        isError: false,
-      });
-      render(<SubscribePage />);
-      expect(await screen.findByText("Free plan")).toBeVisible();
-      expect(screen.getByText(freePlanText())).toBeVisible();
-      expect(screen.getByRole("link", { name: /Continue on Free/ })).toHaveAttribute("href", "/");
     });
 
     it.each([
@@ -563,7 +544,7 @@ describe("signup plan selection", () => {
       expect(await screen.findByRole("button", { name: "Resubscribe to Plus" })).toBeEnabled();
       expect(screen.getByRole("heading", { name: "Restore your subscription" })).toBeVisible();
       expect(screen.getByText("Subscription ended")).toBeVisible();
-      expect(screen.getByText(`Your subscription has ended. ${freePlanText()}`)).toBeVisible();
+      expect(screen.getByText("Your subscription has ended. Choose a plan below to restore access.")).toBeVisible();
       expect(screen.queryByText(/trial has ended|Trial ended|Check details are kept/)).not.toBeInTheDocument();
     });
 

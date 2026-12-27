@@ -284,6 +284,7 @@ export async function renderTrialNotificationEmail(params: {
   ctaUrl?: string;
   manageBillingUrl?: string;
   unsubscribeUrl?: string;
+  pagingStops?: boolean;
 }): Promise<RenderedEmail> {
   const component = TrialNotificationEmail(params);
 

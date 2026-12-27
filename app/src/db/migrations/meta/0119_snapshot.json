@@ -1,6 +1,6 @@
 {
-  "id": "d54fb06f-fc6b-474d-ae3c-2ba46c87d404",
-  "prevId": "9e166af5-51c6-47ae-b3f1-2068ea816c68",
+  "id": "3fc006aa-337c-4fff-a860-1a65dee49742",
+  "prevId": "d54fb06f-fc6b-474d-ae3c-2ba46c87d404",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2916,12 +2916,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "previous_settings": {
-          "name": "previous_settings",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2989,7 +2983,7 @@
       "checkConstraints": {
         "trial_suspensions_type_check": {
           "name": "trial_suspensions_type_check",
-          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page', 'monitor_settings', 'status_page_domain')"
+          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page')"
         }
       },
       "isRLSEnabled": false
@@ -13693,7 +13687,7 @@
       "checkConstraints": {
         "plan_limits_plan_check": {
           "name": "plan_limits_plan_check",
-          "value": "\"plan_limits\".\"plan\" IN ('free', 'plus', 'pro', 'unlimited')"
+          "value": "\"plan_limits\".\"plan\" IN ('plus', 'pro', 'unlimited')"
         }
       },
       "isRLSEnabled": false
@@ -25651,6 +25645,18 @@
         "ring_at": {
           "name": "ring_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "joined_id": {
+          "name": "joined_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "severity": {
+          "name": "severity",
+          "type": "varchar(10)",
           "primaryKey": false,
           "notNull": false
         },

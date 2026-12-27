@@ -42,15 +42,15 @@ it("says how much is covered by passing tests, and what is at risk", () => {
   const text = (next: typeof stats) => {
     stats = next;
     const view = render(<Requirements />);
-    const found = view.container.querySelector("h1")!.nextElementSibling!.textContent;
+    const found = view.container.querySelector("h1")!.parentElement!.nextElementSibling!.textContent;
     view.unmount();
     stats = undefined;
     return found;
   };
   expect(text({ total: 8, coveragePercent: 63, atRiskCount: 2 })).toBe("63% covered by passing tests, 2 high priority at risk");
   expect(text({ total: 8, coveragePercent: 100, atRiskCount: 0 })).toBe("100% covered by passing tests");
-  expect(text({ total: 0, coveragePercent: 0, atRiskCount: 0 })).toBe("Manage requirements and their test coverage");
-  expect(text(undefined)).toBe("Manage requirements and their test coverage");
+  expect(text({ total: 0, coveragePercent: 0, atRiskCount: 0 })).toBe("What your product must do, and the tests that prove it");
+  expect(text(undefined)).toBe("What your product must do, and the tests that prove it");
 });
 
 it("shows an error with Retry instead of an empty table when the load fails", () => {

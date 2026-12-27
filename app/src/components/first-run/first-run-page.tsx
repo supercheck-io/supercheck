@@ -188,8 +188,8 @@ function FirstRun({ setup, projectId, seen, isCreator }: { setup: SetupResponse;
   const asksSetupEmails = isNew && isCreator && isFetched && !configError && !isSelfHosted;
   useSignupOnce("creator", isNew && isCreator);
 
-  // The Free plan can watch a website. Without access the server refuses the monitor only after the alert email is saved; the notice above says why.
-  const paused = useAccessPaused() === "billing";
+  // Without access the server refuses the monitor only after the alert email is saved; the notice above says why.
+  const paused = useAccessPaused() !== null;
   const lockToken = useMemo(() => crypto.randomUUID(), []);
   const [site, setSite] = useState<WatchedSite | null>(null);
   const tried = useRef(false);

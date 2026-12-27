@@ -11,6 +11,7 @@ import { NextSteps } from "@/components/first-run/next-steps";
 import { stepProgress } from "@/components/first-run/use-first-steps";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,7 +38,7 @@ function Frame({ project, status, children }: { project?: string; status?: React
       <PageBreadcrumbs items={BREADCRUMBS} />
       <Card className="m-4 shadow-sm">
         <CardContent className="space-y-4 p-6">
-          <PageHeader title={NAV.dashboard.title} description={project ? `What needs you in ${project} right now` : "What needs you right now"} icon={NAV.dashboard.icon} tone={NAV.dashboard.tone} actions={status} />
+          <PageHeader title={NAV.dashboard.title} titleAdornment={<PageHelp page="dashboard" />} description={project ? `What needs you in ${project} right now` : "What needs you right now"} icon={NAV.dashboard.icon} tone={NAV.dashboard.tone} actions={status} />
           {children}
         </CardContent>
       </Card>

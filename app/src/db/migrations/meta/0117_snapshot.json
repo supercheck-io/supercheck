@@ -1,6 +1,6 @@
 {
-  "id": "6fa8ee44-0c57-4678-a3a4-267b4d43462b",
-  "prevId": "4fd57832-8c82-4e7d-ba7b-cc764f44b4d3",
+  "id": "9e166af5-51c6-47ae-b3f1-2068ea816c68",
+  "prevId": "6fa8ee44-0c57-4678-a3a4-267b4d43462b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2916,12 +2916,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "previous_settings": {
-          "name": "previous_settings",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2989,7 +2983,7 @@
       "checkConstraints": {
         "trial_suspensions_type_check": {
           "name": "trial_suspensions_type_check",
-          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page', 'monitor_settings', 'status_page_domain')"
+          "value": "\"trial_suspensions\".\"resource_type\" IN ('monitor', 'status_page')"
         }
       },
       "isRLSEnabled": false
@@ -4610,11 +4604,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "on_call_enabled_at": {
-          "name": "on_call_enabled_at",
-          "type": "timestamp with time zone",
+        "on_call_page_severities": {
+          "name": "on_call_page_severities",
+          "type": "text[]",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{sev1,sev2}'"
         },
         "deletion_requested_at": {
           "name": "deletion_requested_at",
@@ -4705,6 +4700,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "organization_on_call_page_severities_check": {
+          "name": "organization_on_call_page_severities_check",
+          "value": "\"organization\".\"on_call_page_severities\" <@ '{sev1,sev2,sev3,sev4}'::text[] AND cardinality(\"organization\".\"on_call_page_severities\") > 0"
+        },
         "organization_playwright_minutes_used_required_check": {
           "name": "organization_playwright_minutes_used_required_check",
           "value": "playwright_minutes_used IS NOT NULL"
@@ -13688,7 +13687,7 @@
       "checkConstraints": {
         "plan_limits_plan_check": {
           "name": "plan_limits_plan_check",
-          "value": "\"plan_limits\".\"plan\" IN ('free', 'plus', 'pro', 'unlimited')"
+          "value": "\"plan_limits\".\"plan\" IN ('plus', 'pro', 'unlimited')"
         }
       },
       "isRLSEnabled": false
@@ -14979,8 +14978,7 @@
           "name": "page_severities",
           "type": "text[]",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{sev1,sev2}'"
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -25626,6 +25624,12 @@
           "notNull": true,
           "default": "now()"
         },
+        "shift_starts_at": {
+          "name": "shift_starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "shift_ends_at": {
           "name": "shift_ends_at",
           "type": "timestamp with time zone",
@@ -25687,6 +25691,21 @@
               "asc": true,
               "nulls": "last"
             },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_deliveries_created_at_idx": {
+          "name": "on_call_deliveries_created_at_idx",
+          "columns": [
             {
               "expression": "created_at",
               "isExpression": false,
@@ -25846,7 +25865,7 @@
       "checkConstraints": {
         "on_call_deliveries_kind_check": {
           "name": "on_call_deliveries_kind_check",
-          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'test')"
+          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'removed', 'test')"
         },
         "on_call_deliveries_method_check": {
           "name": "on_call_deliveries_method_check",
@@ -26405,12 +26424,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "name": {
           "name": "name",
           "type": "varchar(100)",
@@ -26470,11 +26483,11 @@
         }
       },
       "indexes": {
-        "on_call_schedules_project_name_unique_idx": {
-          "name": "on_call_schedules_project_name_unique_idx",
+        "on_call_schedules_organization_name_unique_idx": {
+          "name": "on_call_schedules_organization_name_unique_idx",
           "columns": [
             {
-              "expression": "project_id",
+              "expression": "organization_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -26487,21 +26500,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_schedules_organization_id_idx": {
-          "name": "on_call_schedules_organization_id_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26544,19 +26542,6 @@
           "tableTo": "organization",
           "columnsFrom": [
             "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "on_call_schedules_project_id_projects_id_fk": {
-          "name": "on_call_schedules_project_id_projects_id_fk",
-          "tableFrom": "on_call_schedules",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
           ],
           "columnsTo": [
             "id"

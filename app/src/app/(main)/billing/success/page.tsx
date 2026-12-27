@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useEffect, useState, useCallback, useRef } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { sanitizeNextPath } from "@/lib/auth/safe-next-path";
 import { AuthCallout, AuthCard, AuthHeader, AuthLoading } from "@/components/auth/auth-shell";
@@ -17,7 +16,6 @@ function BillingSuccessContent() {
   const [isVerifying, setIsVerifying] = useState(true);
   const [subscriptionVerified, setSubscriptionVerified] = useState(false);
   const [showRetry, setShowRetry] = useState(false);
-  const [paused, setPaused] = useState<{ count: number; names: string[] } | null>(null);
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const attemptsRef = useRef(0);
   const pollingGeneration = useRef(0);
@@ -102,10 +100,6 @@ function BillingSuccessContent() {
         return;
       }
       if (verified === "active") {
-        // Paying restores what the plan end paused, not what the owner paused. A failure here hides only this note.
-        const billing = await fetch("/api/billing/current", { cache: "no-store", signal: AbortSignal.timeout(5000) }).then((response) => response.ok ? response.json() : null).catch(() => null);
-        if (generation !== pollingGeneration.current) return;
-        setPaused(billing?.pausedMonitors?.count > 0 && (!organizationId || billing.organizationId === organizationId) ? billing.pausedMonitors : null);
         setSubscriptionVerified(true);
         setIsVerifying(false);
         setShowRetry(false);
@@ -125,7 +119,7 @@ function BillingSuccessContent() {
     };
 
     pollSubscription();
-  }, [organizationId, verifySubscription, stopPolling]);
+  }, [verifySubscription, stopPolling]);
 
   // A retry first asks the provider directly, so a lost webhook doesn't wait for the scheduled repair.
   const retryVerification = useCallback(async () => {
@@ -168,8 +162,8 @@ function BillingSuccessContent() {
   }, [startPolling, stopPolling]);
 
   useEffect(() => {
-    // Only start countdown after subscription is verified, and never take the paused monitors away unread.
-    if (!subscriptionVerified || paused) return;
+    // Only start countdown after subscription is verified
+    if (!subscriptionVerified) return;
 
     const timer = setInterval(() => {
       setCountdown((prev) => {
@@ -184,7 +178,7 @@ function BillingSuccessContent() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [goToOrganization, paused, subscriptionVerified]);
+  }, [goToOrganization, subscriptionVerified]);
 
   // Presentation only: every state below comes from the verification logic above.
   const title = isVerifying
@@ -193,7 +187,7 @@ function BillingSuccessContent() {
   const description = isVerifying
     ? "This usually takes a few seconds."
     : subscriptionVerified
-      ? navigationError || paused ? "Thanks for subscribing." : `Thanks for subscribing. Taking you to Supercheck in ${countdown}s.`
+      ? navigationError ? "Thanks for subscribing." : `Thanks for subscribing. Taking you to Supercheck in ${countdown}s.`
       : navigationError ? undefined : "Payment can take a moment to reach us. Retry in a few seconds.";
 
   return (
@@ -205,14 +199,6 @@ function BillingSuccessContent() {
         <AuthHeader title={title} description={description} status={subscriptionVerified ? "success" : undefined} />
 
         {navigationError && <AuthCallout variant="error">{navigationError}</AuthCallout>}
-
-        {subscriptionVerified && paused && (
-          <AuthCallout variant="info">
-            {paused.count === 1 ? "1 monitor is still paused" : `${paused.count} monitors are still paused`}: {paused.names.join(", ")}
-            {paused.count > paused.names.length ? ` and ${paused.count - paused.names.length} more` : ""}. They stay off until you resume them.{" "}
-            <Link href="/monitors" className="font-medium underline underline-offset-4">Open monitors</Link>
-          </AuthCallout>
-        )}
 
         <div className="flex flex-col gap-2">
           {showRetry ? (

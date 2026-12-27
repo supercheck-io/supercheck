@@ -39,6 +39,7 @@ import { onCallIsBehind } from "./health";
 import { createPolicy, createSchedule, setUpOnCall, deletePolicy, updateSchedule, type OnCallActor } from "./manage";
 import { watchShifts } from "./shift-changes";
 import { whoIsPaged, whyNotPaged } from "./who-is-paged";
+import { trialEndStopsPaging } from "./plan";
 import { tellOnCallEnded, warnOnCallEnding } from "./plan-ending";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -333,6 +334,26 @@ describe("the warning before a plan ends", () => {
     mockEmail.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["org_owner@example.test"], serverFailed: true });
     expect(await warnOnCallEnding()).toBe(0);
     expect(await warnOnCallEnding()).toBe(1);
+  });
+});
+
+describe("whether the end of a trial stops paging", () => {
+  const withPolicy = () => client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count) VALUES (${randomUUID()}, ${org}, ${project}, 'P', ${JSON.stringify([{ targetType: "user", targetId: owner, waitMinutes: 5 }])}::text::jsonb, 0)`;
+  beforeEach(async () => {
+    await billing({ plan: null, status: "none", customer: null });
+    await trial(3);
+  });
+
+  it("does with a policy in a live project, and not without one", async () => {
+    expect(await trialEndStopsPaging(org)).toBe(false);
+    await withPolicy();
+    expect(await trialEndStopsPaging(org)).toBe(true);
+  });
+
+  it("does not when the only policy is in a deleted project", async () => {
+    await withPolicy();
+    await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`;
+    expect(await trialEndStopsPaging(org)).toBe(false);
   });
 });
 

@@ -16,6 +16,8 @@ export type AlertContent = {
   severity: string | null;
   /** On-call wakes the one person it is about, so this one stays a normal alert for everyone else, whatever the severity. */
   calm?: boolean;
+  /** When this opening of the incident began: an answer from the notification is for this one only. */
+  opening?: string;
 };
 
 export type AlertDevice = Pick<
@@ -77,7 +79,7 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     to: device.pushToken,
     title: device.hideDetails ? (more ? `${group!.count} incidents need a look` : HIDDEN[alert.kind]) : alertLine(alert.title, TITLE_MAX - more.length) + more,
     body: device.hideDetails ? "Open Supercheck to see what happened." : alertLine(alert.body, BODY_MAX),
-    data: more ? { kind: "on_call" } : { kind: alert.kind, targetId: alert.targetId, projectId: alert.projectId, ...(group?.runId ? { runId: group.runId } : {}) },
+    data: more ? { kind: "on_call" } : { kind: alert.kind, targetId: alert.targetId, projectId: alert.projectId, ...(group?.runId ? { runId: group.runId } : alert.opening ? { opening: alert.opening } : {}) },
     ttl: urgent ? 3600 : 4 * 3600,
     priority: quiet && !group?.quiet ? "normal" : "high",
     // An iPhone mutes a critical alert like any other unless its sound is marked critical too.

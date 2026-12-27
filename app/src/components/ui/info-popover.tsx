@@ -95,7 +95,7 @@ export function InfoPopover({
         {items?.length ? (
           <ul className="space-y-2">
             {items.map(({ icon: ItemIcon, iconClassName, title: itemTitle, description: itemDescription }, index) => (
-              <li key={`${index}-${itemTitle}`} className="flex items-start gap-3 rounded-md bg-muted/30 p-2">
+              <li key={`${index}-${itemTitle}`} className="flex items-start gap-3 rounded-md border bg-background p-2">
                 {ItemIcon ? (
                   <ItemIcon
                     className={cn("mt-0.5 h-4 w-4 shrink-0", iconClassName ?? "text-muted-foreground")}

@@ -2,7 +2,7 @@
 
 import { ceilUsageCostCents } from "@/lib/billing/usage-cost";
 import catalog from "@/lib/billing/plan-catalog.json";
-import { freePlanText } from "@/lib/billing/trial-copy";
+import { trialEndedText } from "@/lib/billing/trial-copy";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -45,7 +45,6 @@ interface SubscriptionData {
     subscriptionEndsAt?: string | null;
     hasBillingCustomer?: boolean;
     accessReason?: string;
-    free?: boolean;
     /** Whether a paid subscription ever existed. The plan is cleared when one is revoked. */
     hasSubscribed?: boolean;
     // Pricing info from API
@@ -296,7 +295,6 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
   const onTrial = !hasSubscription && Boolean(data.trial?.active);
   // Never paid: the trial ended, not a subscription.
   const trialEnded = !hasSubscription && !expired && !unconfirmed && data.trial?.active === false;
-  const onFree = !hasSubscription && !onTrial && Boolean(data.subscription.free);
   const plan = data.subscription.plan
     ? planDetails[data.subscription.plan]
     : null;
@@ -346,7 +344,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="text-2xl font-semibold">
-                {plan ? `${plan.name} plan` : onTrial ? "Free trial" : onFree ? "Free plan" : "No active plan"}
+                {plan ? `${plan.name} plan` : onTrial ? "Free trial" : "No active plan"}
               </h3>
               <Badge
                 className={`${plan ? plan.color : "bg-muted text-muted-foreground"} text-sm`}
@@ -470,19 +468,18 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
       {!hasSubscription && !onTrial && (
         <p className="text-sm text-muted-foreground">
           {trialEnded
-            ? `Your free trial has ended. ${freePlanText()}`
+            ? `Your free trial has ended. ${trialEndedText()}`
             : expired
-              ? `Your subscription has ended. ${freePlanText()}`
-              : onFree ? freePlanText()
+              ? "Your subscription has ended. Choose a plan to restore access. Existing data remains subject to the retention policy."
               : "Choose a plan to view paid usage and resource allowances."}
         </p>
       )}
 
       {/* Usage & Resources - Combined Compact Grid */}
-      {(hasSubscription || onTrial || onFree) && (
+      {(hasSubscription || onTrial) && (
         <div className="grid gap-4 md:grid-cols-2">
-          {/* Usage This Period. Free includes no metered usage. */}
-          {!onFree && <Card>
+          {/* Usage This Period */}
+          <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-medium">
                 {onTrial ? "Trial usage" : "Usage this period"}
@@ -530,7 +527,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
                 percentage={data.usage.sreInvestigations.percentage}
               />
             </CardContent>
-          </Card>}
+          </Card>
 
           {/* Resource Limits - Compact */}
           <Card>

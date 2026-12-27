@@ -331,6 +331,10 @@ services:
     environment:
       <<: *common-env
       # App-specific configuration (inherits all common env vars)
+      # Optional: phone calls when on call. Calls stay hidden until all three are set.
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:3000/api/health"]

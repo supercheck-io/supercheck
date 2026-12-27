@@ -31,7 +31,7 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   const { currentProject } = useProjectContext();
   const accessPaused = useAccessPaused();
   const canCreateRole = !!currentProject?.userRole && canCreateMonitors(normalizeRole(currentProject.userRole));
-  const canCreate = accessPaused !== "billing" && canCreateRole;
+  const canCreate = !accessPaused && canCreateRole;
   const [tableKey, setTableKey] = useState(0);
   const isMounted = useSyncExternalStore(
     () => () => {},

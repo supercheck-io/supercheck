@@ -332,6 +332,15 @@ describe("Home", () => {
     expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
+  it("is red and says that customers do not know when a watched incident's monitor is down again", async () => {
+    const line = topLine(input(worst({ displayStatus: "monitoring", acknowledgedAt: now }, { monitors: { up: 1, total: 2, down: ["Orders API"], closesItself: false } })));
+    expect(line.tone).toBe("failure");
+    await show_({ line, monitors: { counts: { down: 1, up: 3, planned: 0, paused: 0, pending: 0 }, down: [] }, incidents: { open: [{ ...row, displayStatus: "monitoring", acknowledgedAt: now }], resolved: [] } });
+    expect(await screen.findByRole("header", { name: "Orders API is down again" })).toBeTruthy();
+    expect(screen.getByText("Customers do not know about this yet, Shop status")).toBeTruthy();
+    expect(screen.queryByText("Watching the fix")).toBeNull();
+  });
+
   it("stays clear while someone is only asked if they are still working on an incident elsewhere", async () => {
     await show_({}, { "/api/mobile/on-call": { waiting: [{ id: "i9", runId: "run9", asked: true, number: 9, title: "Search fails", severity: "sev2", project: { id: "p2", name: "Search" } }], schedules: [] } });
     expect(await screen.findByText("Still working on this? Search fails")).toBeTruthy();
@@ -444,11 +453,25 @@ describe("Home", () => {
 
 describe("Incident", () => {
   it("acknowledges first", async () => {
-    serve(ALL, { "/api/mobile/incidents/i1": incident() });
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ openingAt: now }) });
     await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: `/api/sre/incidents/i1/acknowledge?opening=${encodeURIComponent(now)}`, body: undefined }]));
     expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+  });
+
+  it("says so and shows the new outage when it opened again before the tap", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ openingAt: now }) });
+    await show(<IncidentScreen />);
+    const button = await screen.findByRole("button", { name: "Acknowledge" });
+    answers["/api/mobile/incidents/i1"] = incident({ title: "Checkout fails again", openingAt: new Date(Date.now() + 60_000).toISOString() });
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This incident opened again. Refresh to see it" }) }));
+    await fireEvent.press(button);
+    expect(await screen.findByText("This incident opened again. Refresh to see it")).toBeTruthy();
+    expect(await screen.findByText("Checkout fails again")).toBeTruthy();
+    expect(screen.queryByText("Acknowledged. Reminders stop.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toBeTruthy();
   });
 
   it("offers a check while it fails, and to resolve once it passes", async () => {
@@ -617,10 +640,8 @@ describe("Investigation", () => {
 
   it.each([
     [429, "daily_ai_limit", "Your organization has used today's AI allowance, which resets at 00:00 UTC."],
-    [402, "trial_limit", "Your trial's AI investigations are used up."],
-    [402, "spending_limit", "Your organization has reached its spending cap."],
-    [402, "subscription_required", "AI investigations are not in your organization's plan."],
-    [402, "something_new", "AI investigations are not available to your organization right now."],
+    [402, "trial_limit", "Your plan doesn't include this. An owner can change it on the web."],
+    [402, "something_new", "Your plan doesn't include this. An owner can change it on the web."],
   ])("explains a refusal without selling anything: %s %s", async (status, code, text) => {
     serve(ALL, { [PATH]: incident() });
     answerStart({ status, body: { error: "Subscribe to continue.", code } });
@@ -644,7 +665,7 @@ describe("Investigation", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
 
     expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
-    expect(screen.queryByText(/already running|used up|No connection/)).toBeNull();
+    expect(screen.queryByText(/already running|plan doesn't include|No connection/)).toBeNull();
   });
 
   it("shows no error when the answer was lost and the investigation is done already", async () => {
@@ -1031,8 +1052,8 @@ describe("On-call on the phone", () => {
     expect(sent).toHaveLength(51);
   });
 
-  it.each([["r1", "?runId=r1"], [undefined, `?opening=${encodeURIComponent(now)}`]])("acknowledges the outage the incident shows (%s), whatever paging says", async (runId, sentRun) => {
-    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
+  it.each([["r1", now, `?opening=${encodeURIComponent(now)}`], ["r1", undefined, "?runId=r1"], [undefined, undefined, ""]])("acknowledges the outage the incident shows (%s, %s), whatever paging says", async (runId, openingAt, sentRun) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId, openingAt }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
     await show(<IncidentScreen />);
     await screen.findByText(/Alerting you/);
     await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));

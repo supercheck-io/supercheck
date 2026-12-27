@@ -124,7 +124,7 @@ export default function StatusPagesList() {
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const accessPaused = useAccessPaused();
   const canCreateRole = canCreateStatusPages(normalizedRole);
-  const canCreate = accessPaused !== "billing" && canCreateRole;
+  const canCreate = !accessPaused && canCreateRole;
   const canDelete = canDeleteStatusPages(normalizedRole);
 
   // Transform API response to local StatusPage type

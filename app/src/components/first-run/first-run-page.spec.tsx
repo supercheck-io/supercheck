@@ -381,7 +381,7 @@ describe("an address that can't be used saves nothing", () => {
   });
 
   it("is off while the organization has no access, except for leaving", async () => {
-    renderPage(<AccessPausedProvider value="billing"><FirstRunPage /></AccessPausedProvider>);
+    renderPage(<AccessPausedProvider value="trial"><FirstRunPage /></AccessPausedProvider>);
     await heading("What should we watch?");
     expect(screen.getByRole("button", { name: "Start checking" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "I don't have a website to check yet" })).toBeEnabled();

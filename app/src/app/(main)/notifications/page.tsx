@@ -27,10 +27,10 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
 import { CallNumber } from "@/components/alerts/call-number";
 import { Phones } from "@/components/alerts/phones";
-import { InfoPopover } from "@/components/ui/info-popover";
 
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { toast } from "sonner";
 import { NotificationChannelsComponent } from "@/components/alerts/notification-channels-component";
 import { NotificationChannel } from "@/components/alerts/notification-channels-schema";
@@ -256,19 +256,7 @@ function NotificationsPage() {
                   icon={NAV.notifications.icon}
                   tone={NAV.notifications.tone}
                   description="Choose where Supercheck sends alerts and incident updates, and see what was sent"
-                  titleAdornment={
-                    <InfoPopover
-                      label="About notifications"
-                      title="Notifications"
-                      icon={NAV.notifications.icon}
-                      items={[
-                        { icon: BellRing, title: "Channels", description: "Where Supercheck sends alerts and incident updates." },
-                        { icon: History, title: "Delivery history", description: "The alert notifications sent for your monitors and jobs." },
-                        { icon: Smartphone, title: "My phones", description: "Your own phones. Only you see them." },
-                        { icon: Users, title: "Status page subscribers", description: "Managed on each status page." },
-                      ]}
-                    />
-                  }
+                  titleAdornment={<PageHelp page="notifications" />}
                   actions={
                     <div className="flex flex-wrap items-center gap-2">
                       <SectionTabs tabs={TABS} value={tab} onValueChange={onTabChange} />
