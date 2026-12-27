@@ -42,7 +42,7 @@ test("the first scenario renders to HTML, including the default choice and one l
   const html = renderToStaticMarkup(createElement(Explainer, onCallExplainer));
   assert.match(html, /aria-pressed="true"[^>]*>Priya sleeps through it</);
   assert.ok(html.includes("Priya resolves the incident."));
-  assert.ok(html.includes("Sam acknowledges; all ringing stops."));
+  assert.ok(html.includes("Sam acknowledges. All ringing stops."));
   assert.equal(html.match(/aria-live="polite"/g)?.length, 1);
 });
 

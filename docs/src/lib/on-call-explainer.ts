@@ -24,7 +24,7 @@ export const onCallExplainer: ExplainerContent = {
         { row: "check", from: fail, to: { after: "pass", plus: 0 }, tone: "quiet", label: "Failing" },
         { row: "check", from: { after: "pass", plus: 0 }, to: answerEnd, tone: "quiet", label: "Passing" },
         { row: "priya", from: { step: 0 }, to: { after: "ack", plus: 0 }, tone: "alert", label: "Rings" },
-        { row: "priya", from: { after: "ack", plus: 0 }, to: answerEnd, tone: "quiet", label: "Has it" },
+        { row: "priya", from: { after: "ack", plus: 0 }, to: answerEnd, tone: "quiet", label: "" },
         { row: "sam", from: fail, to: answerEnd, tone: "quiet", label: "" },
       ],
       moments: [
@@ -50,7 +50,7 @@ export const onCallExplainer: ExplainerContent = {
         { row: "priya", from: { step: 1 }, to: sleepEnd, tone: "quiet", label: "" },
         { row: "sam", from: fail, to: { step: 1 }, tone: "quiet", label: "" },
         { row: "sam", from: { step: 1 }, to: { after: "ack", plus: 0 }, tone: "alert", label: "Rings" },
-        { row: "sam", from: { after: "ack", plus: 0 }, to: sleepEnd, tone: "quiet", label: "Has it" },
+        { row: "sam", from: { after: "ack", plus: 0 }, to: sleepEnd, tone: "quiet", label: "" },
       ],
       moments: [
         { id: "fail", time: fail, text: "The check on the checkout page fails." },
