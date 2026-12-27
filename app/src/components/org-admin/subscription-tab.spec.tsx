@@ -1,3 +1,4 @@
+import { freePlanText } from "@/lib/billing/trial-copy";
 import { useOrganizations } from "@/hooks/use-organizations";
 import { useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -240,7 +241,7 @@ describe("SubscriptionTab", () => {
   it("tells an organization that never subscribed that its trial ended, not a subscription", async () => {
     showTrial({ active: false, daysRemaining: 0 });
     expect(await screen.findByText("Trial ended")).toBeInTheDocument();
-    expect(screen.getByText(/Your free trial has ended\. Your monitors are paused .* Check details are kept for 7 days, and outage records for longer\./)).toBeInTheDocument();
+    expect(screen.getByText(`Your free trial has ended. ${freePlanText()}`)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
     expect(screen.queryByText(/subscription ended|Your subscription has ended|Resubscribe/i)).not.toBeInTheDocument();
   });

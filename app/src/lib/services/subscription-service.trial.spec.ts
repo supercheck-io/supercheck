@@ -3,6 +3,7 @@ import {
   SubscriptionService,
   SubscriptionAccessDeniedError,
 } from "./subscription-service";
+import { FREE_UPGRADE_MESSAGE } from "@/lib/billing/free-plan";
 import { TRIAL_LIMITS } from "@/lib/execution/trial-limits";
 import { db } from "@/utils/db";
 import { isPolarEnabled } from "@/lib/feature-flags";
@@ -20,6 +21,11 @@ jest.mock("@/utils/db", () => ({
 jest.mock("@/lib/feature-flags", () => ({
   isPolarEnabled: jest.fn(),
   getPolarConfig: jest.fn(),
+}));
+const isOnFreePlan = jest.fn();
+jest.mock("@/lib/billing/free-plan", () => ({
+  ...jest.requireActual("@/lib/billing/free-plan"),
+  isOnFreePlan: (...args: unknown[]) => isOnFreePlan(...args),
 }));
 
 const org = jest.mocked(db.query.organization.findFirst);
@@ -66,6 +72,7 @@ describe("trial access", () => {
   beforeEach(() => {
     jest.resetAllMocks();
     jest.mocked(isPolarEnabled).mockReturnValue(true);
+    isOnFreePlan.mockResolvedValue(false);
     org.mockResolvedValue(unsubscribedOrg as never);
     entitlement.mockResolvedValue(trial() as never);
   });
@@ -112,29 +119,49 @@ describe("trial access", () => {
     ).rejects.toBeInstanceOf(SubscriptionAccessDeniedError);
   });
 
-  it("denies an expired trial like any unsubscribed organization", async () => {
+  it("gives an expired trial the Free plan instead of refusing it", async () => {
     entitlement.mockResolvedValue(
       trial({ expiresAt: new Date(Date.now() - 1) }) as never,
     );
-    await expect(service.getOrganizationPlan("org")).rejects.toThrow(
-      "No active subscription",
-    );
-    await expect(service.blockUntilSubscribed("org")).rejects.toBeInstanceOf(
-      SubscriptionAccessDeniedError,
-    );
-    await expect(
-      service.requireValidPolarCustomer("org"),
-    ).rejects.toBeInstanceOf(SubscriptionAccessDeniedError);
+    isOnFreePlan.mockResolvedValue(true);
+    planRow.mockResolvedValue({ id: "plan-free", plan: "free", maxMonitors: 3, maxStatusPages: 1 } as never);
+    await expect(service.getOrganizationPlan("org")).resolves.toMatchObject({
+      plan: "free",
+      maxMonitors: 3,
+    });
+    await expect(service.getOrganizationPlanSafe("org")).resolves.toMatchObject({
+      plan: "free",
+      maxMonitors: 3,
+    });
+    await expect(service.blockUntilSubscribed("org")).rejects.toThrow(FREE_UPGRADE_MESSAGE);
+    await expect(service.blockUntilSubscribed("org", { allowFree: true })).resolves.toBeUndefined();
+    await expect(service.requireValidPolarCustomer("org")).rejects.toBeInstanceOf(SubscriptionAccessDeniedError);
+    await expect(service.requireValidPolarCustomer("org", { allowFree: true })).resolves.toBeUndefined();
   });
 
-  it("denies an organization that never had a trial", async () => {
+  it("gives an organization that never had a trial the Free plan", async () => {
     entitlement.mockResolvedValue(undefined as never);
-    await expect(service.getOrganizationPlan("org")).rejects.toThrow(
-      "No active subscription",
-    );
-    await expect(service.blockUntilSubscribed("org")).rejects.toBeInstanceOf(
-      SubscriptionAccessDeniedError,
-    );
+    isOnFreePlan.mockResolvedValue(true);
+    planRow.mockResolvedValue({ id: "plan-free", plan: "free", maxMonitors: 3 } as never);
+    await expect(service.getOrganizationPlan("org")).resolves.toMatchObject({
+      plan: "free",
+      maxMonitors: 3,
+    });
+    await expect(service.getOrganizationPlanSafe("org")).resolves.toMatchObject({
+      plan: "free",
+    });
+    await expect(service.blockUntilSubscribed("org", { allowFree: true })).resolves.toBeUndefined();
+  });
+
+  it("refuses an active subscription that could not be confirmed", async () => {
+    entitlement.mockResolvedValue(undefined as never);
+    org.mockResolvedValue({ ...unsubscribedOrg, subscriptionStatus: "active" } as never);
+    await expect(service.getOrganizationPlan("org")).rejects.toThrow("No active subscription");
+    await expect(service.getOrganizationPlanSafe("org")).resolves.toMatchObject({
+      id: "blocked",
+      maxMonitors: 0,
+    });
+    await expect(service.blockUntilSubscribed("org")).rejects.toBeInstanceOf(SubscriptionAccessDeniedError);
   });
 
   it("prefers a paid plan over a lingering trial entitlement", async () => {
@@ -168,6 +195,26 @@ describe("trial access", () => {
   });
 
   describe("usage display", () => {
+    it("reports no usage on the Free plan, whatever the old paid counters say", async () => {
+      org.mockResolvedValue({
+        ...unsubscribedOrg,
+        aiCreditsUsed: 12,
+        playwrightMinutesUsed: 30,
+        k6VuMinutesUsed: 20,
+        sreInvestigationUnitsUsed: "5",
+      } as never);
+      entitlement.mockResolvedValue(undefined as never);
+      isOnFreePlan.mockResolvedValue(true);
+      planRow.mockResolvedValue({ id: "plan-free", plan: "free" } as never);
+      const none = { used: 0, included: 0, overage: 0 };
+      await expect(service.getUsageSafe("org")).resolves.toEqual({
+        playwrightMinutes: none,
+        k6VuMinutes: none,
+        aiCredits: none,
+        sreInvestigations: none,
+      });
+    });
+
     it("reports trial browser time and investigations instead of the billing counters", async () => {
       org.mockResolvedValue({
         ...unsubscribedOrg,

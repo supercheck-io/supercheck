@@ -13,10 +13,12 @@ const mockMemberships = jest.fn();
 const mockOrgs = jest.fn();
 const mockAccess = jest.fn();
 const mockTrial = jest.fn();
+const mockFree = jest.fn();
 let enabled = true;
 const mockActiveProjectId = jest.fn(async (_token: string): Promise<string | null> => null);
 jest.mock("@/lib/project-context", () => ({ getSessionActiveProjectId: (t: string) => mockActiveProjectId(t) }));
 jest.mock("@/lib/execution/trial-limits", () => ({ getActiveTrial: (...args: unknown[]) => mockTrial(...args) }));
+jest.mock("@/lib/billing/free-plan", () => ({ isOnFreePlan: (...args: unknown[]) => mockFree(...args) }));
 
 jest.mock("next/navigation", () => ({ redirect: (u: string) => mockRedirect(u), useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -56,6 +58,7 @@ beforeEach(() => {
   mockMemberships.mockResolvedValue([{ organizationId: "o1", role: "org_owner" }]);
   mockAccess.mockResolvedValue({ isActive: true });
   mockTrial.mockResolvedValue(undefined);
+  mockFree.mockResolvedValue(false);
   mockOrgs.mockResolvedValue([{ id: "o1", name: "Acme Inc" }]);
   mockProjects.mockResolvedValue([project("project_admin", true)]);
 });
@@ -141,6 +144,15 @@ describe("/device page", () => {
     mockTrial.mockResolvedValue({ organizationId: "o1" });
     await render_("BCDF-GHJK");
     expect(mockTrial).toHaveBeenCalledWith("o1");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a plan" })).not.toBeInTheDocument();
+  });
+
+  it("does not show a plan warning on the Free plan", async () => {
+    mockAccess.mockResolvedValue({ isActive: false });
+    mockFree.mockResolvedValue(true);
+    await render_("BCDF-GHJK");
+    expect(mockFree).toHaveBeenCalledWith("o1");
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Choose a plan" })).not.toBeInTheDocument();
   });

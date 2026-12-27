@@ -12,6 +12,7 @@
  */
 
 import { subscriptionService } from "./subscription-service";
+import { FREE_UPGRADE_MESSAGE } from "@/lib/billing/free-plan";
 import { isCloudHosted, isPolarEnabled } from "@/lib/feature-flags";
 import { db } from "@/utils/db";
 import { organization } from "@/db/schema";
@@ -65,6 +66,10 @@ export class UsageTracker {
           limit,
           status: 429,
         };
+      }
+
+      if (plan.plan === "free") {
+        return { allowed: false, reason: FREE_UPGRADE_MESSAGE, used: 0, limit: 0, status: 429 };
       }
 
       // ATOMIC: Increment only if under limit by putting the condition in WHERE.

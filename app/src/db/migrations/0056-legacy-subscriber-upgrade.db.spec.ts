@@ -4,7 +4,7 @@
 // holds only a plaintext signing secret then runs the full migrator.
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -47,6 +47,8 @@ beforeAll(async () => {
   try {
     const dir = path.join(work, "src/db/migrations");
     cpSync(path.join(APP_ROOT, "src/db/migrations"), dir, { recursive: true, filter: (src) => !/\/(005[6-9]|00[6-9]\d|0[1-9]\d\d)_[^/]*\.sql$/.test(src) });
+    // Today's seed adds the Free plan, which only a later migration allows.
+    writeFileSync(path.join(dir, "0055_zz_allow_free.sql"), "ALTER TABLE plan_limits DROP CONSTRAINT IF EXISTS plan_limits_plan_check;");
     await migrate(work);
   } finally {
     rmSync(work, { recursive: true, force: true });

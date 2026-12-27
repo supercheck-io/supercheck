@@ -17042,7 +17042,7 @@
             "description": "Not authenticated"
           },
           "402": {
-            "description": "Declaring maintenance needs a paid plan or an active trial (Supercheck Cloud only). Ending, cancelling and reading stay available. Body: `{ error, code: \"subscription_required\" }`.",
+            "description": "Billing could not be confirmed (Supercheck Cloud only). Ending, cancelling and reading stay available. Body: `{ error, code: \"subscription_required\" }`.",
             "content": {
               "application/json": {
                 "schema": {

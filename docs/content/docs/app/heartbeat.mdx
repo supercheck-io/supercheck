@@ -36,7 +36,7 @@ stateDiagram-v2
 - With a cron schedule, the next ping is due at the next cron time after the last ping, in the monitor's time zone. Deadlines move with daylight saving: a skipped local time fires after the gap, and a repeated one fires once.
 - A job that finishes shortly before its slot (up to the grace period, at most 15 minutes or half the gap between slots) is not held to that slot.
 - The monitor's interval is set to the longest gap of the schedule. It is the deadline for a resumed or just-edited monitor until its next ping.
-- During a trial, the shortest gap of a cron schedule must respect the plan's minimum check interval, like any monitor.
+- On a trial or the Free plan, the shortest gap of a cron schedule must respect the plan's minimum check interval, like any monitor.
 
 </Accordion>
 </Accordions>

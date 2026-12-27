@@ -7,7 +7,7 @@ import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { resumeRefusalResponse, withResumeWithinPlan, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
 import { cronFallbackMinutes, trialIntervalMinutes } from "@/lib/heartbeat/schedule";
 import { heartbeatSchedule } from "@/lib/heartbeat/state";
-import { monitorResumeBlockedResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
+import { freeMonitorErrorResponse, monitorResumeBlockedResponse, trialIntervalErrorResponse } from "@/lib/execution/trial-interval-response";
 import { monitorConfigForRead, monitorTargetForRead, monitorResultForRead } from "@/lib/monitor-read-config";
 import { monitorForResponse, WITHOUT_HEARTBEAT_TOKEN } from "@/lib/monitor-response";
 import { NextRequest, NextResponse } from "next/server";
@@ -276,10 +276,12 @@ export async function PUT(
 
     const trialMinutes = trialIntervalMinutes(currentMonitor.type, rawData.config, currentMonitor.config, rawData.frequencyMinutes);
     if (trialMinutes !== undefined) {
-      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes);
+      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes, currentMonitor.type);
       if (trialIntervalError) return trialIntervalError;
     }
 
+    const freeMonitorError = await freeMonitorErrorResponse(currentMonitor.organizationId, rawData);
+    if (freeMonitorError) return freeMonitorError;
     const resumeBlocked = await monitorResumeBlockedResponse(currentMonitor.organizationId, currentMonitor.status, rawData);
     if (resumeBlocked) return resumeBlocked;
 
@@ -710,10 +712,14 @@ export async function PATCH(
 
     const trialMinutes = trialIntervalMinutes(currentMonitor.type, rawData.config, currentMonitor.config, rawData.frequencyMinutes);
     if (trialMinutes !== undefined) {
-      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes);
+      const trialIntervalError = await trialIntervalErrorResponse(currentMonitor.organizationId, trialMinutes, currentMonitor.type);
       if (trialIntervalError) return trialIntervalError;
     }
 
+    // PATCH merges into the stored config, so the result decides, not the part that was sent.
+    const freeMonitorError = await freeMonitorErrorResponse(currentMonitor.organizationId, isObject(rawData.config) && "locationConfig" in rawData.config
+      ? { ...rawData, config: mergePatch(currentMonitor.config ?? {}, rawData.config) } : rawData);
+    if (freeMonitorError) return freeMonitorError;
     const resumeBlocked = await monitorResumeBlockedResponse(currentMonitor.organizationId, currentMonitor.status, rawData);
     if (resumeBlocked) return resumeBlocked;
 

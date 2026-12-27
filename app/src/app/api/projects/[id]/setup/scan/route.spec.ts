@@ -81,7 +81,7 @@ describe("POST setup/scan", () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ scanId: SCAN_ID });
     expect(enqueueScan).toHaveBeenCalledWith(PROJECT, "https://93.184.216.34:8443/app");
-    expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith(ORG);
+    expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith(ORG, { allowFree: true });
     const audit = (logAuditEvent as jest.Mock).mock.calls[0][0];
     expect(audit).toMatchObject({ action: "project_setup.scanned", metadata: { host: "93.184.216.34:8443" } });
     expect(JSON.stringify(audit)).not.toMatch(/s3cret|pw|\/app|frag/);

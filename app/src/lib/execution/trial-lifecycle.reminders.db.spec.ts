@@ -129,11 +129,11 @@ it("sends the day-3 tip only to accounts with a monitor or test and no synthetic
 
 it("counts what the end of the trial will pause and archive", async () => {
   const active = await trial(28);
-  await monitor(active);
-  await monitor(active);
+  for (let i = 0; i < 5; i++) await monitor(active); // 3 stay on Free
   await monitor(active, { status: "paused" });
   await monitor(active, { deletingAt: NOW });
   await statusPage(active, "published");
+  await statusPage(active, "published"); // 1 stays on Free
   await statusPage(active, "draft");
   const empty = await trial(28);
   const testOnly = await trial(28);

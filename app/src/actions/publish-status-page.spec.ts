@@ -32,10 +32,10 @@ describe("publishStatusPage access", () => {
     requireValidPolarCustomer.mockResolvedValue(undefined);
   });
 
-  it("does not bring an archived page back online for an organization without access (expired trial)", async () => {
-    blockUntilSubscribed.mockRejectedValue(new SubscriptionAccessDeniedError("Your free trial has ended. Subscribe to continue.", "subscription_required"));
+  it("does not bring an archived page back online when billing could not be confirmed", async () => {
+    blockUntilSubscribed.mockRejectedValue(new SubscriptionAccessDeniedError("Active subscription required. Visit /billing to subscribe to Plus or Pro.", "subscription_required"));
     const result = await publishStatusPage(pageId);
-    expect(result).toEqual({ success: false, message: "Your free trial has ended. Subscribe to continue." });
+    expect(result).toEqual({ success: false, message: "Active subscription required. Visit /billing to subscribe to Plus or Pro." });
     expect(db.query.statusPages.findFirst).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
   });
@@ -43,7 +43,7 @@ describe("publishStatusPage access", () => {
   it("checks the subscription before looking at the page", async () => {
     jest.mocked(db.query.statusPages.findFirst).mockResolvedValue(undefined);
     await publishStatusPage(pageId);
-    expect(blockUntilSubscribed).toHaveBeenCalledWith("org");
-    expect(requireValidPolarCustomer).toHaveBeenCalledWith("org");
+    expect(blockUntilSubscribed).toHaveBeenCalledWith("org", { allowFree: true });
+    expect(requireValidPolarCustomer).toHaveBeenCalledWith("org", { allowFree: true });
   });
 });

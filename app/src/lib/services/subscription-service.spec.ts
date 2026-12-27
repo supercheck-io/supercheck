@@ -39,8 +39,14 @@ jest.mock("@/lib/billing/member-seats", () => ({
   ...jest.requireActual("@/lib/billing/member-seats"),
   countSeatsInUse: jest.fn(),
 }));
+const mockIsOnFreePlan = jest.fn();
+jest.mock("@/lib/billing/free-plan", () => ({
+  ...jest.requireActual("@/lib/billing/free-plan"),
+  isOnFreePlan: (...args: unknown[]) => mockIsOnFreePlan(...args),
+}));
 
 // Import mocked modules
+import { FREE_UPGRADE_MESSAGE } from "@/lib/billing/free-plan";
 import { countSeatsInUse, PRO_INCLUDED_MEMBERS } from "@/lib/billing/member-seats";
 import { db } from "@/utils/db";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
@@ -147,6 +153,7 @@ describe("SubscriptionService", () => {
       status: 200,
       json: async () => ({ id: testPolarCustomerId }),
     });
+    mockIsOnFreePlan.mockResolvedValue(false);
   });
 
   // ==========================================================================
@@ -203,11 +210,33 @@ describe("SubscriptionService", () => {
           );
         });
 
-        it("should throw error when no active subscription in cloud mode", async () => {
+        it("should return Free plan limits when no subscription is in force", async () => {
           mockDbQueryOrgFindFirst.mockResolvedValue({
             ...mockOrganization,
             subscriptionPlan: null,
             subscriptionStatus: "none",
+          });
+          mockDbQueryPlanLimitsFindFirst.mockResolvedValue({
+            ...mockPlanLimits,
+            id: "plan-free",
+            plan: "free" as const,
+            maxMonitors: 3,
+            playwrightMinutesIncluded: 0,
+          });
+          mockIsOnFreePlan.mockResolvedValue(true);
+
+          const result = await service.getOrganizationPlan(testOrgId);
+
+          expect(result.plan).toBe("free");
+          expect(result.maxMonitors).toBe(3);
+          expect(result.playwrightMinutesIncluded).toBe(0);
+        });
+
+        it("should throw error when an active subscription has no plan", async () => {
+          mockDbQueryOrgFindFirst.mockResolvedValue({
+            ...mockOrganization,
+            subscriptionPlan: null,
+            subscriptionStatus: "active",
           });
 
           await expect(service.getOrganizationPlan(testOrgId)).rejects.toThrow(
@@ -215,17 +244,32 @@ describe("SubscriptionService", () => {
           );
         });
 
-        it("should throw error when subscription is canceled", async () => {
-          // Canceled subscription without end date should throw
+        it("should throw error when an active subscription's Polar customer is invalid", async () => {
+          mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+          await expect(service.getOrganizationPlan(testOrgId)).rejects.toThrow(
+            "No active subscription",
+          );
+        });
+
+        it("should return Free plan limits for a canceled subscription without an end date", async () => {
+          // A canceled subscription with no grace period is on the Free plan
           mockDbQueryOrgFindFirst.mockResolvedValue({
             ...mockOrganization,
             subscriptionStatus: "canceled",
             subscriptionEndsAt: null, // No grace period without end date
           });
+          mockDbQueryPlanLimitsFindFirst.mockResolvedValue({
+            ...mockPlanLimits,
+            id: "plan-free",
+            plan: "free" as const,
+            maxMonitors: 3,
+          });
+          mockIsOnFreePlan.mockResolvedValue(true);
 
-          await expect(service.getOrganizationPlan(testOrgId)).rejects.toThrow(
-            "No active subscription",
-          );
+          const result = await service.getOrganizationPlan(testOrgId);
+          expect(result.plan).toBe("free");
+          expect(result.maxMonitors).toBe(3);
         });
 
         it("should allow access for past_due subscription", async () => {
@@ -258,8 +302,8 @@ describe("SubscriptionService", () => {
           expect(result).toEqual(mockPlanLimits);
         });
 
-        it("should throw error for canceled subscription past grace period", async () => {
-          // Canceled subscriptions lose access after subscriptionEndsAt
+        it("should return Free plan limits for a canceled subscription past grace period", async () => {
+          // Canceled subscriptions fall to the Free plan after subscriptionEndsAt
           const pastDate = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000); // 1 day ago
           mockDbQueryOrgFindFirst.mockResolvedValue({
             ...mockOrganization,
@@ -267,10 +311,17 @@ describe("SubscriptionService", () => {
             subscriptionPlan: "plus",
             subscriptionEndsAt: pastDate,
           });
+          mockDbQueryPlanLimitsFindFirst.mockResolvedValue({
+            ...mockPlanLimits,
+            id: "plan-free",
+            plan: "free" as const,
+            maxMonitors: 3,
+          });
+          mockIsOnFreePlan.mockResolvedValue(true);
 
-          await expect(service.getOrganizationPlan(testOrgId)).rejects.toThrow(
-            "No active subscription",
-          );
+          const result = await service.getOrganizationPlan(testOrgId);
+          expect(result.plan).toBe("free");
+          expect(result.maxMonitors).toBe(3);
         });
       });
 
@@ -321,16 +372,23 @@ describe("SubscriptionService", () => {
         it.each([
           ["never subscribed", { subscriptionPlan: null, subscriptionStatus: "none" }],
           ["canceled and expired", { subscriptionStatus: "canceled", subscriptionEndsAt: new Date(Date.now() - 86_400_000) }],
-        ])("should return blocked limits for a lapsed organization (%s)", async (_case, fields) => {
+        ])("should return Free plan limits for a lapsed organization (%s)", async (_case, fields) => {
           mockDbQueryOrgFindFirst.mockResolvedValue({ ...mockOrganization, ...fields, polarCustomerId: null });
+          mockDbQueryPlanLimitsFindFirst.mockResolvedValue({
+            ...mockPlanLimits,
+            id: "plan-free",
+            plan: "free" as const,
+            maxMonitors: 3,
+            playwrightMinutesIncluded: 0,
+          });
+          mockIsOnFreePlan.mockResolvedValue(true);
 
           const result = await service.getOrganizationPlanSafe(testOrgId);
 
-          expect(result.id).toBe("blocked");
-          expect(result.maxMonitors).toBe(0);
+          expect(result.plan).toBe("free");
+          expect(result.maxMonitors).toBe(3);
           expect(result.playwrightMinutesIncluded).toBe(0);
-          // Display only: enforcement still rejects the same organization.
-          await expect(service.getOrganizationPlan(testOrgId)).rejects.toThrow("No active subscription");
+          await expect(service.getOrganizationPlan(testOrgId)).resolves.toMatchObject({ plan: "free", maxMonitors: 3 });
         });
       });
 
@@ -342,6 +400,19 @@ describe("SubscriptionService", () => {
 
           expect(result.maxMonitors).toBe(0);
           expect(result.playwrightMinutesIncluded).toBe(0);
+        });
+
+        it("should return blocked state for an active subscription with no plan", async () => {
+          mockDbQueryOrgFindFirst.mockResolvedValue({
+            ...mockOrganization,
+            subscriptionPlan: null,
+            subscriptionStatus: "active",
+          });
+
+          const result = await service.getOrganizationPlanSafe(testOrgId);
+
+          expect(result.id).toBe("blocked");
+          expect(result.maxMonitors).toBe(0);
         });
 
         it("should return blocked state for unlimited plan in cloud mode", async () => {
@@ -551,17 +622,40 @@ describe("SubscriptionService", () => {
 
     describe("getUsageSafe", () => {
       describe("Positive Cases", () => {
-        it("should return usage even for unsubscribed users", async () => {
+        it("should report no usage for an organization on the Free plan", async () => {
           mockDbQueryOrgFindFirst.mockResolvedValue({
             ...mockOrganization,
             subscriptionPlan: null,
             subscriptionStatus: "none",
             polarCustomerId: null,
           });
+          mockDbQueryPlanLimitsFindFirst.mockResolvedValue({
+            ...mockPlanLimits,
+            id: "plan-free",
+            plan: "free" as const,
+          });
+          mockIsOnFreePlan.mockResolvedValue(true);
 
           const result = await service.getUsageSafe(testOrgId);
 
-          expect(result.playwrightMinutes.used).toBeDefined();
+          expect(result).toEqual({
+            playwrightMinutes: { used: 0, included: 0, overage: 0 },
+            k6VuMinutes: { used: 0, included: 0, overage: 0 },
+            aiCredits: { used: 0, included: 0, overage: 0 },
+            sreInvestigations: { used: 0, included: 0, overage: 0 },
+          });
+        });
+
+        it("should show counters against blocked limits when an active subscription is unconfirmed", async () => {
+          mockDbQueryOrgFindFirst.mockResolvedValue({
+            ...mockOrganization,
+            subscriptionPlan: null,
+            subscriptionStatus: "active",
+          });
+
+          const result = await service.getUsageSafe(testOrgId);
+
+          expect(result.playwrightMinutes).toEqual({ used: 100, included: 0, overage: 100 });
         });
       });
     });
@@ -825,11 +919,23 @@ describe("SubscriptionService", () => {
       });
 
       describe("Negative Cases", () => {
-        it("should block without subscription in cloud mode", async () => {
+        it("should block a Free organization unless the caller allows Free", async () => {
           mockDbQueryOrgFindFirst.mockResolvedValue({
             ...mockOrganization,
             subscriptionPlan: null,
             subscriptionStatus: "none",
+          });
+          mockIsOnFreePlan.mockResolvedValue(true);
+
+          await expect(service.blockUntilSubscribed(testOrgId)).rejects.toThrow(FREE_UPGRADE_MESSAGE);
+          await expect(service.blockUntilSubscribed(testOrgId, { allowFree: true })).resolves.toBeUndefined();
+        });
+
+        it("should block without subscription in cloud mode", async () => {
+          mockDbQueryOrgFindFirst.mockResolvedValue({
+            ...mockOrganization,
+            subscriptionPlan: null,
+            subscriptionStatus: "active",
           });
 
           await expect(service.blockUntilSubscribed(testOrgId)).rejects.toThrow(
@@ -1253,11 +1359,31 @@ describe("SubscriptionService", () => {
     });
 
     describe("Negative Cases", () => {
-      it("should throw descriptive error for unsubscribed users", async () => {
+      it("should return the Free plan for an organization with no subscription", async () => {
         mockDbQueryOrgFindFirst.mockResolvedValue({
           ...mockOrganization,
           subscriptionPlan: null,
           subscriptionStatus: "none",
+        });
+        mockDbQueryPlanLimitsFindFirst.mockResolvedValue({
+          ...mockPlanLimits,
+          id: "plan-free",
+          plan: "free" as const,
+          maxMonitors: 3,
+        });
+        mockIsOnFreePlan.mockResolvedValue(true);
+
+        const result = await service.getEffectivePlan(testOrgId);
+
+        expect(result.plan).toBe("free");
+        expect(result.maxMonitors).toBe(3);
+      });
+
+      it("should throw descriptive error for an active subscription that could not be confirmed", async () => {
+        mockDbQueryOrgFindFirst.mockResolvedValue({
+          ...mockOrganization,
+          subscriptionPlan: null,
+          subscriptionStatus: "active",
         });
 
         await expect(service.getEffectivePlan(testOrgId)).rejects.toThrow(

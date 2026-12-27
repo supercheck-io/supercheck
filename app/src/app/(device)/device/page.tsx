@@ -10,6 +10,7 @@ import { member, organization } from "@/db/schema";
 import { getUserProjects } from "@/lib/session";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { getActiveTrial } from "@/lib/execution/trial-limits";
+import { isOnFreePlan } from "@/lib/billing/free-plan";
 import { canManageAPIKeys } from "@/lib/rbac/client-permissions";
 import {
   isDeviceAuthEnabled,
@@ -147,7 +148,7 @@ export default async function DevicePage({
         const access = await Promise.race([
           (async () => {
             const paid = await subscriptionService.getSubscriptionAccessStatus(id);
-            return { isActive: paid.isActive || !!(await getActiveTrial(id)) };
+            return { isActive: paid.isActive || !!(await getActiveTrial(id)) || (await isOnFreePlan(id)) };
           })(),
           new Promise<never>((_, reject) => setTimeout(() => reject(new Error("plan lookup timed out")), 3000)),
         ]);

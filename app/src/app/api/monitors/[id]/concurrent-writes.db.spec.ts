@@ -22,7 +22,7 @@ jest.mock("@/lib/monitor-scheduler", () => ({ scheduleMonitor: jest.fn(async () 
 jest.mock("@/lib/monitor-schedule-reconcile", () => ({ reconcileMonitorSchedule: jest.fn() }));
 jest.mock("@/lib/queue", () => ({ addMonitorExecutionJobToQueue: jest.fn() }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
-jest.mock("@/lib/execution/trial-interval-response", () => ({ monitorResumeBlockedResponse: async () => null, trialIntervalErrorResponse: async () => null }));
+jest.mock("@/lib/execution/trial-interval-response", () => ({ freeMonitorErrorResponse: async () => null, monitorResumeBlockedResponse: async () => null, trialIntervalErrorResponse: async () => null }));
 // Runs after the route has read the monitor and before it writes it.
 jest.mock("@/lib/monitor-secret-refs", () => {
   const actual = jest.requireActual("@/lib/monitor-secret-refs");

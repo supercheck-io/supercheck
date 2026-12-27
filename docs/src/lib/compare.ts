@@ -39,7 +39,7 @@ export interface Comparison {
 
 const CLOUD = {
   name: "Hosted service",
-  supercheck: `Supercheck Cloud, with a ${catalog.trial.durationDays}-day free trial and no card required`,
+  supercheck: `Supercheck Cloud, with a Free plan and a ${catalog.trial.durationDays}-day free trial, no card required`,
 };
 
 const SELF_HOST = {
@@ -70,7 +70,7 @@ const sharedFaq = (name: string, { playwright = true } = {}) => [
   },
   {
     question: "Does Supercheck have a free plan?",
-    answer: `Supercheck Cloud has no free plan: it starts with a ${catalog.trial.durationDays}-day free trial with no card required, then the Plus or Pro plan.`,
+    answer: `Yes. Supercheck Cloud has a Free plan with ${catalog.free.limits.maxMonitors} uptime monitors checked every ${catalog.free.limits.minCheckIntervalMinutes} minutes from one location, ${catalog.free.limits.maxStatusPages} status page on its Supercheck address with up to ${catalog.free.limits.maxStatusPageSubscribers} subscribers, ${catalog.free.limits.maxTeamMembers} member and ${catalog.free.limits.maxProjects} project. New accounts start with a ${catalog.trial.durationDays}-day free trial with no card required, then move to the Free plan. Tests, browser monitors, jobs, load tests, AI and custom domains need Plus or Pro.`,
   },
   ...(playwright ? [{
     question: `Can I bring my Playwright tests from ${name}?`,

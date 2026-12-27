@@ -1,3 +1,4 @@
+import catalog from "./plan-catalog.json";
 import { PRICING_FAQS } from "./pricing-copy";
 import {
   DEFAULT_OVERAGE_PRICING,
@@ -6,6 +7,13 @@ import {
 } from "./pricing-defaults";
 
 describe("pricing defaults and copy", () => {
+  // The seed writes every limit of every plan when the app starts, so one missing key stops the start.
+  it("gives every plan the same limits", () => {
+    const keys = (limits: object) => Object.keys(limits).sort();
+    expect(keys(catalog.free.limits)).toEqual(keys(catalog.plus.limits));
+    expect(keys(catalog.pro.limits)).toEqual(keys(catalog.plus.limits));
+  });
+
   it("keeps fractional K6 display rates consistent with admission cents", () => {
     expect(DEFAULT_OVERAGE_PRICING.plus.k6VuMinutes).toBe(
       DEFAULT_OVERAGE_PRICING_CENTS.plus.k6VuMinutes / 100,

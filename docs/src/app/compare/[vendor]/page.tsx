@@ -149,7 +149,7 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
                   Supercheck
                 </h3>
                 <p className="mt-4 flex-1 text-sm leading-relaxed text-fd-muted-foreground">
-                  Supercheck Cloud starts with a free trial, no card required:{" "}
+                  Supercheck Cloud has a Free plan and starts with a free trial, no card required:{" "}
                   {SUPERCHECK_PLANS.map(
                     (plan) =>
                       `${plan.name} is $${plan.monthlyFee} a month with ${plan.includedPlaywrightMinutes.toLocaleString("en-US")} Playwright minutes, then $${plan.overagePerMinute} a minute`,

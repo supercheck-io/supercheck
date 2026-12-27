@@ -1,4 +1,6 @@
 /** @jest-environment node */
+// Loaded before the mocked free-plan so its circular import of trial-limits resolves.
+import "@/lib/execution/trial-limits";
 import {
   clearExecutionPolicyCache,
   POLICY_TTL_MS,
@@ -19,6 +21,11 @@ jest.mock("@/utils/db", () => ({
 jest.mock("@/lib/feature-flags", () => ({
   isCloudHosted: jest.fn(),
   isPolarEnabled: jest.fn(),
+}));
+const isOnFreePlan = jest.fn();
+jest.mock("@/lib/billing/free-plan", () => ({
+  ...jest.requireActual("@/lib/billing/free-plan"),
+  isOnFreePlan: (...args: unknown[]) => isOnFreePlan(...args),
 }));
 jest.mock("@/lib/services/subscription-service", () => {
   class SubscriptionAccessDeniedError extends Error {}
@@ -64,6 +71,7 @@ beforeEach(() => {
   clearExecutionPolicyCache();
   jest.mocked(isCloudHosted).mockReturnValue(true);
   jest.mocked(isPolarEnabled).mockReturnValue(true);
+  isOnFreePlan.mockResolvedValue(false);
   jest.mocked(subscriptionService.blockUntilSubscribed).mockResolvedValue();
   jest
     .mocked(subscriptionService.requireValidPolarCustomer)
@@ -116,6 +124,21 @@ it("refuses missing or expired cloud entitlements instead of defaulting to capac
   await expect(getExecutionPolicy("org")).rejects.toThrow(
     "Execution entitlement required",
   );
+});
+it("explains the Free plan when an expired trial belongs to an organization with no paid access", async () => {
+  isOnFreePlan.mockResolvedValue(true);
+  jest
+    .mocked(subscriptionService.blockUntilSubscribed)
+    .mockRejectedValue(
+      new SubscriptionAccessDeniedError("inactive", "subscription_required"),
+    );
+  jest
+    .mocked(db.query.executionEntitlements.findFirst)
+    .mockResolvedValue({ ...trial, expiresAt: new Date(Date.now() - 1) } as never);
+  await expect(getExecutionPolicy("org")).rejects.toMatchObject({
+    status: 402,
+    message: "Running tests and jobs is not included in the Free plan. Upgrade to Plus to run them.",
+  });
 });
 it("does not turn operational failures into trial access", async () => {
   jest

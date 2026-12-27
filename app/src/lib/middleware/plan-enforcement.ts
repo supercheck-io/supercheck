@@ -9,7 +9,8 @@ import { getExecutionPolicy } from "@/lib/execution/execution-policy";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { db } from "@/utils/db";
-import { monitors, organization, statusPages } from "@/db/schema";
+import { monitors, organization, statusPages, trialSuspensions } from "@/db/schema";
+import { FREE_BROWSER_MONITOR_MESSAGE, detachCustomDomains, slowMonitorsToFree } from "@/lib/billing/free-plan";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { EXTRA_MEMBER_PRICE_CENTS, MAX_MEMBER_SEATS, effectiveMemberLimit } from "@/lib/billing/member-seats";
 import { notInDeletedProject, withPlanLimitLock, PlanLimitBusyError, type PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
@@ -35,9 +36,9 @@ function planName(plan: { id: string; plan: string }): string {
   return plan.id === "trial" ? "trial" : plan.plan;
 }
 
-/** The plan that lifts the limit: Plus for a trial (which has none yet), Pro for Plus, nothing above that. */
+/** The plan that lifts the limit: Plus for a trial or Free, Pro for Plus, nothing above that. */
 function upgradeFrom(plan: { id: string; plan: string }): "plus" | "pro" | undefined {
-  if (plan.id === "trial") return "plus";
+  if (plan.id === "trial" || plan.plan === "free") return "plus";
   return plan.plan === "plus" ? "pro" : undefined;
 }
 
@@ -189,6 +190,23 @@ export async function checkResumeWithinPlan(
   };
 }
 
+/**
+ * The owner chose to run this one, so an upgrade must not "restore" it over a later pause. On Free it runs within
+ * the plan: every 5 minutes from one location, and a page on its Supercheck address only.
+ */
+async function settleResumed(
+  tx: PlanLimitTransaction, organizationId: string, resource: "monitor" | "status_page", targetId: string,
+  plan: { plan: string; minCheckIntervalMinutes: number } | undefined, row: unknown,
+) {
+  await tx.delete(trialSuspensions).where(and(
+    eq(trialSuspensions.organizationId, organizationId), eq(trialSuspensions.resourceType, resource), eq(trialSuspensions.resourceId, targetId)));
+  if (plan?.plan !== "free") return;
+  if (resource === "status_page") return detachCustomDomains(tx, organizationId, [targetId]);
+  const [slowed] = await slowMonitorsToFree(tx, organizationId, [targetId], plan.minCheckIntervalMinutes);
+  // The written row was read before this; refresh it for the schedule and the response.
+  if (slowed && row && typeof row === "object") Object.assign(row, { frequencyMinutes: slowed.frequencyMinutes, config: slowed.config, updatedAt: slowed.updatedAt });
+}
+
 type ResumeDenied = Extract<Awaited<ReturnType<typeof checkResumeWithinPlan>>, { allowed: false }>;
 export type ResumeOutcome<T> = { ok: true; value: T } | { ok: false; denied: ResumeDenied } | { ok: false; busy: true };
 
@@ -212,15 +230,19 @@ export async function withResumeWithinPlan<T>(
   try {
     return await withPlanLimitLock(organizationId, resource === "monitor" ? "monitors" : "status_pages", async (tx) => {
       const [current] = resource === "monitor"
-        ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId))
+        ? await tx.select({ status: monitors.status, type: monitors.type }).from(monitors).where(eq(monitors.id, targetId))
         : await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, targetId));
       const alreadyOn = resource === "monitor" ? current?.status !== "paused" : current?.status === "published";
       if (resource === "monitor" && current?.status === "paused") await whenPaused?.();
       if (current && !alreadyOn) {
         const cap = await checkResumeWithinPlan(organizationId, resource, { executor: tx, plan });
         if (!cap.allowed) return { ok: false as const, denied: cap };
+        if (plan?.plan === "free" && "type" in current && current.type === "synthetic_test") {
+          return { ok: false as const, denied: { allowed: false as const, error: FREE_BROWSER_MONITOR_MESSAGE, limit: 0, upgrade: "plus" as const } };
+        }
       }
       const value = await write(tx);
+      if (value && current && !alreadyOn) await settleResumed(tx, organizationId, resource, targetId, plan, Array.isArray(value) ? value[0] : value);
       // A heartbeat resumed here counts its deadline from now, not from its last ping before the pause.
       if (resource === "monitor" && current?.status === "paused") {
         const [anchored] = await tx

@@ -16,6 +16,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ hasPermissionForUser: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const monitorResumeBlockedResponse = jest.fn();
 jest.mock("@/lib/execution/trial-interval-response", () => ({
+  freeMonitorErrorResponse: async () => null,
   monitorResumeBlockedResponse: (...a: unknown[]) => monitorResumeBlockedResponse(...a),
   ensureSubscribedForResume: (...a: unknown[]) => ensureSubscribedForResume(...a),
   subscriptionDeniedResponse: (e: { denied?: boolean }) => (e?.denied ? Response.json({ error: "Trial ended" }, { status: 402 }) : null),

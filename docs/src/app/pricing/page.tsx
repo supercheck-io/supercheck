@@ -1,6 +1,6 @@
 import catalog from "../../../../app/src/lib/billing/plan-catalog.json";
 import { trialFaqs, trialHighlights } from '../../../../app/src/lib/billing/trial-copy';
-import { ENTERPRISE_PLAN, PLAN_BASICS, PLAN_FEATURE_TONE, SHARED_PRICING_FAQS, featureLead, planFeatureList, type PlanFeature, type PlanFeatureKind } from '../../../../app/src/lib/billing/pricing-copy';
+import { ENTERPRISE_PLAN, FREE_PLAN_FEATURES, PLAN_BASICS, PLAN_FEATURE_TONE, SHARED_PRICING_FAQS, featureLead, planFeatureList, type PlanFeature, type PlanFeatureKind } from '../../../../app/src/lib/billing/pricing-copy';
 import React from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, Code, Database, Gauge, Globe, GraduationCap, Handshake, Layers, LifeBuoy, MapPin, ScanSearch, SlidersHorizontal, Sparkles, Tally4, Users, Wallet, type LucideIcon } from 'lucide-react';
@@ -45,6 +45,15 @@ const plans: {
     highlighted: boolean;
 }[] = [
     {
+        name: catalog.free.name,
+        price: `$${catalog.free.monthlyPriceCents / 100}`,
+        description: catalog.free.description,
+        features: FREE_PLAN_FEATURES,
+        cta: 'Start free',
+        ctaLink: SIGN_UP_URL,
+        highlighted: false,
+    },
+    {
         name: catalog.plus.name,
         price: `$${catalog.plus.monthlyPriceCents / 100}`,
         period: '/month',
@@ -87,6 +96,7 @@ const CUSTOM = 'Custom';
 interface ComparisonItem {
     name: string;
     hint?: string;
+    free: string;
     plus: string;
     pro: string;
     enterprise: string;
@@ -95,59 +105,59 @@ interface ComparisonItem {
 const comparisonFeatures: { category: string; description: string; icon: LucideIcon; items: ComparisonItem[] }[] = [
     {
         category: 'Usage limits', description: 'What each plan includes every month, and where checks run.', icon: Gauge, items: [
-            { name: 'Monitors', plus: `${Number(catalog.plus.limits.maxMonitors).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxMonitors).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Playwright minutes/month', hint: 'Shared by Playwright tests and synthetic monitors', plus: `${Number(catalog.plus.limits.playwrightMinutesIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.playwrightMinutesIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'k6 VU minutes/month', plus: `${Number(catalog.plus.limits.k6VuMinutesIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.k6VuMinutesIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'AI credits/month', hint: 'Included, subject to fair use. No overage charges.', plus: `${Number(catalog.plus.limits.aiCreditsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.aiCreditsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'AI SRE investigations/month', hint: 'Only completed investigation reports count', plus: `${Number(catalog.plus.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Default overage cap', hint: 'Hard stop at the cap. Owners can raise or lower the cap, or turn off the hard stop.', plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents), enterprise: CUSTOM },
-            { name: 'Read-only evidence connectors', hint: 'AI SRE reads logs, metrics, traces and deploys from GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
-            { name: 'Private Agent support', hint: 'Run connectors inside your own network without opening inbound access', plus: 'Included', pro: 'Included', enterprise: CUSTOM },
-            { name: 'Concurrent runs', hint: 'Tests and jobs that run at once. Extra runs wait in the queue, up to the queued-runs limit.', plus: `${Number(catalog.plus.limits.runningCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.runningCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Queued runs', plus: `${Number(catalog.plus.limits.queuedCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.queuedCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Minimum check interval', plus: minutes(catalog.plus.limits.minCheckIntervalMinutes), pro: minutes(catalog.pro.limits.minCheckIntervalMinutes), enterprise: CUSTOM },
-            { name: 'Minimum synthetic check interval', plus: `${catalog.syntheticMinIntervalMinutes} minutes`, pro: `${catalog.syntheticMinIntervalMinutes} minutes`, enterprise: CUSTOM },
-            { name: 'HTTP, SSL, ping, port and MCP monitoring locations', plus: 'Europe, US East, Asia Pacific (Singapore)', pro: 'Europe, US East, Asia Pacific (Singapore)', enterprise: CUSTOM },
-            { name: 'Browser checks, Playwright tests and k6 execution', plus: 'Europe', pro: 'Europe', enterprise: CUSTOM },
+            { name: 'Monitors', free: `${Number(catalog.free.limits.maxMonitors).toLocaleString("en-US")} uptime`, plus: `${Number(catalog.plus.limits.maxMonitors).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxMonitors).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Playwright minutes/month', hint: 'Shared by Playwright tests and synthetic monitors', free: NONE, plus: `${Number(catalog.plus.limits.playwrightMinutesIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.playwrightMinutesIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'k6 VU minutes/month', free: NONE, plus: `${Number(catalog.plus.limits.k6VuMinutesIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.k6VuMinutesIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'AI credits/month', hint: 'Included, subject to fair use. No overage charges.', free: NONE, plus: `${Number(catalog.plus.limits.aiCreditsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.aiCreditsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'AI SRE investigations/month', hint: 'Only completed investigation reports count', free: NONE, plus: `${Number(catalog.plus.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.sreInvestigationUnitsIncluded).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Default overage cap', hint: 'Hard stop at the cap. Owners can raise or lower the cap, or turn off the hard stop.', free: NONE, plus: usd(catalog.plus.limits.defaultSpendingLimitCents), pro: usd(catalog.pro.limits.defaultSpendingLimitCents), enterprise: CUSTOM },
+            { name: 'Read-only evidence connectors', hint: 'AI SRE reads logs, metrics, traces and deploys from GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more', free: NONE, plus: 'Included', pro: 'Included', enterprise: CUSTOM },
+            { name: 'Private Agent support', hint: 'Run connectors inside your own network without opening inbound access', free: NONE, plus: 'Included', pro: 'Included', enterprise: CUSTOM },
+            { name: 'Concurrent runs', hint: 'Tests and jobs that run at once. Extra runs wait in the queue, up to the queued-runs limit.', free: NONE, plus: `${Number(catalog.plus.limits.runningCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.runningCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Queued runs', free: NONE, plus: `${Number(catalog.plus.limits.queuedCapacity).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.queuedCapacity).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Minimum check interval', free: minutes(catalog.free.limits.minCheckIntervalMinutes), plus: minutes(catalog.plus.limits.minCheckIntervalMinutes), pro: minutes(catalog.pro.limits.minCheckIntervalMinutes), enterprise: CUSTOM },
+            { name: 'Minimum synthetic check interval', free: NONE, plus: `${catalog.syntheticMinIntervalMinutes} minutes`, pro: `${catalog.syntheticMinIntervalMinutes} minutes`, enterprise: CUSTOM },
+            { name: 'HTTP, SSL, ping, port and MCP monitoring locations', free: 'One location', plus: 'Europe, US East, Asia Pacific (Singapore)', pro: 'Europe, US East, Asia Pacific (Singapore)', enterprise: CUSTOM },
+            { name: 'Browser checks, Playwright tests and k6 execution', free: NONE, plus: 'Europe', pro: 'Europe', enterprise: CUSTOM },
         ]
     },
     {
         category: 'AI SRE', description: 'Copilot and evidence-backed incident investigations.', icon: Sparkles, items: [
-            { name: 'Standalone AI SRE Copilot', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Incident-scoped Copilot', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Evidence graph and reports', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Report snapshots and feedback', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Bring-your-own AI provider', plus: NONE, pro: NONE, enterprise: 'On request' },
+            { name: 'Standalone AI SRE Copilot', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Incident-scoped Copilot', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Evidence graph and reports', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Report snapshots and feedback', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Bring-your-own AI provider', free: NONE, plus: NONE, pro: NONE, enterprise: 'On request' },
         ]
     },
     {
         category: 'Team and projects', description: 'People, projects and public status pages.', icon: Users, items: [
-            { name: 'Team members', plus: `${Number(catalog.plus.limits.maxTeamMembers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxTeamMembers).toLocaleString("en-US")}, then ${usd(catalog.pro.extraMemberPriceCents)}/member/month up to ${fmt(catalog.pro.maxTotalMembers)}`, enterprise: CUSTOM },
-            { name: 'Projects', plus: `${Number(catalog.plus.limits.maxProjects).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxProjects).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Status pages', plus: `${Number(catalog.plus.limits.maxStatusPages).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPages).toLocaleString("en-US")}`, enterprise: CUSTOM },
-            { name: 'Subscribers per status page', plus: `${Number(catalog.plus.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Team members', free: `${Number(catalog.free.limits.maxTeamMembers).toLocaleString("en-US")}`, plus: `${Number(catalog.plus.limits.maxTeamMembers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxTeamMembers).toLocaleString("en-US")}, then ${usd(catalog.pro.extraMemberPriceCents)}/member/month up to ${fmt(catalog.pro.maxTotalMembers)}`, enterprise: CUSTOM },
+            { name: 'Projects', free: `${Number(catalog.free.limits.maxProjects).toLocaleString("en-US")}`, plus: `${Number(catalog.plus.limits.maxProjects).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxProjects).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Status pages', free: `${Number(catalog.free.limits.maxStatusPages).toLocaleString("en-US")}`, plus: `${Number(catalog.plus.limits.maxStatusPages).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPages).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'Subscribers per status page', free: `${Number(catalog.free.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, plus: `${Number(catalog.plus.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, enterprise: CUSTOM },
         ]
     },
     {
         category: 'Data retention', description: 'How long results and history are kept.', icon: Database, items: [
-            { name: 'Check details', hint: 'Every individual check result with its response and error', plus: `${Number(catalog.plus.limits.dataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.dataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
-            { name: 'Hourly charts', hint: 'Hourly response time and uptime charts', plus: `${Number(catalog.plus.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
-            { name: 'Daily uptime history', hint: 'Daily uptime behind long-range charts and the 90-day status page bar', plus: `${Math.max(catalog.plus.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, pro: `${Math.max(catalog.pro.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
-            { name: 'Job run history', plus: `${Number(catalog.plus.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
+            { name: 'Check details', hint: 'Every individual check result with its response and error', free: `${Number(catalog.free.limits.dataRetentionDays).toLocaleString("en-US")} days`, plus: `${Number(catalog.plus.limits.dataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.dataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
+            { name: 'Hourly charts', hint: 'Hourly response time and uptime charts', free: `${Number(catalog.free.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, plus: `${Number(catalog.plus.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.aggregatedDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
+            { name: 'Daily uptime history', hint: 'Daily uptime behind long-range charts and the 90-day status page bar', free: `${Math.max(catalog.free.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, plus: `${Math.max(catalog.plus.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, pro: `${Math.max(catalog.pro.limits.aggregatedDataRetentionDays, catalog.minDailyAggregateRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
+            { name: 'Job run history', free: `${Number(catalog.free.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, plus: `${Number(catalog.plus.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, pro: `${Number(catalog.pro.limits.jobDataRetentionDays).toLocaleString("en-US")} days`, enterprise: CUSTOM },
         ]
     },
     {
-        category: 'Features and support', description: 'Everything else that comes with every plan.', icon: LifeBuoy, items: [
-            { name: 'Custom domains', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'CI/CD integration', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Cron job scheduling', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Requirements and coverage tracking', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Supercheck Recorder (Chrome and Edge)', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Variables, secrets and file data', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Role-based access and audit log', plus: CHECK, pro: CHECK, enterprise: CHECK },
-            { name: 'Support', plus: 'Email', pro: 'Priority email', enterprise: 'Custom SLA' },
-            { name: 'Dedicated account manager', plus: NONE, pro: NONE, enterprise: CHECK },
-            { name: 'Onboarding and training', plus: NONE, pro: NONE, enterprise: CHECK },
+        category: 'Features and support', description: 'Everything else, by plan.', icon: LifeBuoy, items: [
+            { name: 'Custom domains', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'CI/CD integration', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Cron job scheduling', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Requirements and coverage tracking', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Supercheck Recorder (Chrome and Edge)', free: NONE, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Variables, secrets and file data', free: CHECK, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Role-based access and audit log', free: CHECK, plus: CHECK, pro: CHECK, enterprise: CHECK },
+            { name: 'Support', free: 'Community', plus: 'Email', pro: 'Priority email', enterprise: 'Custom SLA' },
+            { name: 'Dedicated account manager', free: NONE, plus: NONE, pro: NONE, enterprise: CHECK },
+            { name: 'Onboarding and training', free: NONE, plus: NONE, pro: NONE, enterprise: CHECK },
         ]
     },
 ];
@@ -189,7 +199,7 @@ const productJsonLd = {
     name: 'Supercheck Cloud',
     description: 'Managed Playwright testing, k6 load testing, uptime monitoring, status pages and AI SRE investigations.',
     brand: { '@type': 'Brand', name: 'Supercheck' },
-    offers: (['plus', 'pro'] as const).map((id) => ({
+    offers: (['free', 'plus', 'pro'] as const).map((id) => ({
         '@type': 'Offer',
         name: catalog[id].name,
         description: catalog[id].description,
@@ -289,7 +299,7 @@ export default function PricingPage() {
                         Simple plans for Cloud.
                     </h1>
                     <p className="mt-5 max-w-2xl text-pretty text-lg text-fd-muted-foreground">
-                        Start with a {trial.durationDays}-day free trial, no card required. Pick a plan when you are ready.
+                        Start with a {trial.durationDays}-day free trial, no card required. After it, stay on Free or pick a plan.
                     </p>
                     <details className="group mt-4">
                         <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary [&::-webkit-details-marker]:hidden">
@@ -314,11 +324,11 @@ export default function PricingPage() {
                     </nav>
                 </div>
 
-                <div id="plans" className="grid scroll-mt-20 overflow-hidden rounded-xl border border-fd-border lg:grid-cols-3">
+                <div id="plans" className="grid scroll-mt-20 overflow-hidden rounded-xl border border-fd-border sm:grid-cols-2 lg:grid-cols-4">
                     {plans.map((plan) => (
                         <div
                             key={plan.name}
-                            className={`flex flex-col border-fd-border p-6 sm:p-8 [&:not(:first-child)]:border-t lg:[&:not(:first-child)]:border-t-0 lg:[&:not(:first-child)]:border-l bg-fd-background`}
+                            className={`flex flex-col border-fd-border p-6 sm:p-8 [&:not(:first-child)]:border-t sm:[&:nth-child(even)]:border-l sm:[&:nth-child(2)]:border-t-0 lg:[&:not(:first-child)]:border-t-0 lg:[&:not(:first-child)]:border-l bg-fd-background`}
                         >
                             <h2 className="flex h-6 items-center gap-2 text-sm font-medium">
                                 {plan.name}
@@ -385,8 +395,8 @@ export default function PricingPage() {
                                                     {item.name}
                                                     {item.hint && <span className="block text-xs text-fd-muted-foreground">{item.hint}</span>}
                                                 </dt>
-                                                <dd className="mt-1.5 grid grid-cols-3 gap-2 text-center text-sm">
-                                                    {([['Plus', item.plus], ['Pro', item.pro], ['Enterprise', item.enterprise]] as const).map(([plan, value]) => (
+                                                <dd className="mt-1.5 grid grid-cols-2 gap-2 text-center text-sm">
+                                                    {([['Free', item.free], ['Plus', item.plus], ['Pro', item.pro], ['Enterprise', item.enterprise]] as const).map(([plan, value]) => (
                                                         <span key={plan} className="rounded-md bg-fd-muted/40 px-2 py-1.5">
                                                             <span className="block text-[11px] text-fd-muted-foreground">{plan}</span>
                                                             <ComparisonCell value={value} />
@@ -403,8 +413,8 @@ export default function PricingPage() {
                         <table className="mt-6 hidden w-full table-fixed text-sm md:table" aria-label="Full plan feature comparison">
                             <thead>
                                 <tr>
-                                    <th scope="col" className="sticky top-14 z-10 w-2/5 border-b border-fd-border bg-fd-background py-4 pr-6 text-left text-sm font-normal text-fd-muted-foreground">Feature</th>
-                                    {['Plus', 'Pro', 'Enterprise'].map((plan) => (
+                                    <th scope="col" className="sticky top-14 z-10 w-1/3 border-b border-fd-border bg-fd-background py-4 pr-6 text-left text-sm font-normal text-fd-muted-foreground">Feature</th>
+                                    {['Free', 'Plus', 'Pro', 'Enterprise'].map((plan) => (
                                         <th key={plan} scope="col" className="sticky top-14 z-10 border-b border-fd-border bg-fd-background px-4 py-4 text-center text-xl font-medium tracking-tight">{plan}</th>
                                     ))}
                                 </tr>
@@ -412,7 +422,7 @@ export default function PricingPage() {
                             {comparisonFeatures.map((category) => (
                                 <tbody key={category.category}>
                                     <tr>
-                                        <th scope="colgroup" colSpan={4} className="pt-12 pb-4 text-left font-normal">
+                                        <th scope="colgroup" colSpan={5} className="pt-12 pb-4 text-left font-normal">
                                             <span className="flex items-center gap-2 text-xl font-medium tracking-tight">
                                                 <category.icon aria-hidden="true" className="size-5 text-fd-muted-foreground" />
                                                 {category.category}
@@ -426,6 +436,7 @@ export default function PricingPage() {
                                                 {item.name}
                                                 {item.hint && <span className="block max-w-sm text-xs text-fd-muted-foreground">{item.hint}</span>}
                                             </th>
+                                            <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.free} /></td>
                                             <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.plus} /></td>
                                             <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.pro} /></td>
                                             <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.enterprise} /></td>

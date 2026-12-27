@@ -5,7 +5,7 @@
 // for ssl_renewed, and 0070 drops the unused monitors.muted_until.
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -64,6 +64,8 @@ beforeAll(async () => {
       recursive: true,
       filter: (src) => !/\/(006[89]|00[7-9]\d|0[1-9]\d\d)_[^/]*\.sql$/.test(src),
     });
+    // Today's seed adds the Free plan, which only a later migration allows.
+    writeFileSync(path.join(work, "src/db/migrations/0067_zz_allow_free.sql"), "ALTER TABLE plan_limits DROP CONSTRAINT IF EXISTS plan_limits_plan_check;");
     await migrate(work);
   } finally {
     rmSync(work, { recursive: true, force: true });

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import catalog from "@/lib/billing/plan-catalog.json";
 import {
   TrialBanner,
   trialBannerMessage,
@@ -70,10 +71,10 @@ describe("TrialBanner", () => {
     );
   });
 
-  it("explains what continues after subscribing", () => {
+  it("explains what the Free plan keeps after the trial", () => {
     renderBanner(trial(9));
     expect(screen.getByRole("status")).toHaveTextContent(
-      "monitors and status pages",
+      `After that, the Free plan keeps up to ${catalog.free.limits.maxMonitors} uptime monitors and ${catalog.free.limits.maxStatusPages} status page running. Browser monitors, tests and jobs stop.`,
     );
   });
 

@@ -42,7 +42,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: policy.error, details: policy.details }, { status: 400 });
     }
 
-    await subscriptionService.blockUntilSubscribed(ctx.organizationId);
+    await subscriptionService.blockUntilSubscribed(ctx.organizationId, { allowFree: true });
 
     // A slot is spent only by a request that will run.
     const limited =

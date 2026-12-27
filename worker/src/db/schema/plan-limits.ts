@@ -17,7 +17,7 @@ import { sql } from 'drizzle-orm';
 import { createInsertSchema, createSelectSchema } from 'drizzle-zod';
 
 /**
- * Plan limits configuration for Plus, Pro, and Unlimited tiers
+ * Plan limits configuration for Free, Plus, Pro, and Unlimited tiers
  * Defines quotas and features available for each subscription plan
  */
 export const planLimits = pgTable('plan_limits', {
@@ -26,7 +26,10 @@ export const planLimits = pgTable('plan_limits', {
     .$defaultFn(() => sql`uuidv7()`),
 
   // Plan identifier
-  plan: text('plan').$type<'plus' | 'pro' | 'unlimited'>().notNull().unique(),
+  plan: text('plan')
+    .$type<'free' | 'plus' | 'pro' | 'unlimited'>()
+    .notNull()
+    .unique(),
 
   // Monitor limits
   maxMonitors: integer('max_monitors').notNull(),

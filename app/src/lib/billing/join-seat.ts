@@ -3,6 +3,7 @@ import { member, organization, planLimits } from "@/db/schema";
 import { getActiveTrial, hasPaidAccess } from "@/lib/execution/trial-limits";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import type { db } from "@/utils/db";
+import { getFreeLimits, hasNoSubscription } from "./free-plan";
 import { effectiveMemberLimit } from "./member-seats";
 
 /** What `canAddMember` needs from the organization; the caller reads it under its own lock. */
@@ -23,7 +24,7 @@ export async function canAddMember(
 ): Promise<boolean> {
   if (!isPolarEnabled()) return true;
   if (!org) return false;
-  // A paid plan sets the cap; an organization on a free trial has no plan and uses its trial's cap.
+  // A paid plan sets the cap; without one it is the trial's cap, then the Free plan's.
   let maxMembers: number | undefined;
   if (hasPaidAccess(org, new Date())) {
     const [limits] = await tx.select({ max: planLimits.maxTeamMembers }).from(planLimits)
@@ -33,6 +34,7 @@ export async function canAddMember(
       : undefined;
   } else {
     maxMembers = (await getActiveTrial(org.id, tx))?.maxTeamMembers;
+    if (maxMembers === undefined && hasNoSubscription(org)) maxMembers = (await getFreeLimits(tx)).maxTeamMembers;
   }
   if (maxMembers === undefined) return false;
   const [members] = await tx.select({ count: sql<number>`count(*)::int` }).from(member)

@@ -3,6 +3,10 @@ export const BILLING_VERIFICATION_FAILED = 'Unable to verify';
 export const BILLING_NOT_CONFIGURED =
   'Cloud billing enforcement is not configured';
 
+/** The organization is on the Free plan, which runs only a few uptime monitors. */
+export const FREE_PLAN_NOT_INCLUDED =
+  'This is not included in the Free plan. Upgrade to Plus to run it.';
+
 /** Prefix of the hard-stop reason; only this block sends the spending-limit email. */
 export const SPENDING_LIMIT_REACHED = 'Monthly spending limit of';
 

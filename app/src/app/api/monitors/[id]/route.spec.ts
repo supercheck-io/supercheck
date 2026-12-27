@@ -38,9 +38,11 @@ jest.mock("@/lib/monitor-schedule-reconcile", () => ({ reconcileMonitorSchedule:
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const trialIntervalErrorResponse = jest.fn();
 const monitorResumeBlockedResponse = jest.fn();
+const freeMonitorErrorResponse = jest.fn();
 jest.mock("@/lib/execution/trial-interval-response", () => ({
   trialIntervalErrorResponse: (...args: unknown[]) => trialIntervalErrorResponse(...args),
   monitorResumeBlockedResponse: (...args: unknown[]) => monitorResumeBlockedResponse(...args),
+  freeMonitorErrorResponse: (...args: unknown[]) => freeMonitorErrorResponse(...args),
 }));
 jest.mock("@/lib/s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
 jest.mock("@/lib/queue", () => ({}));
@@ -103,6 +105,7 @@ describe("monitor update location validation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     monitorResumeBlockedResponse.mockResolvedValue(null);
+    freeMonitorErrorResponse.mockResolvedValue(null);
     update.mockReturnValue({
       set: jest.fn().mockReturnValue({
         where: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([]) }),
@@ -394,7 +397,7 @@ describe("trial check interval on monitor updates", () => {
     trialIntervalErrorResponse.mockResolvedValueOnce(tooFast());
     const response = await call(handler, method, { frequencyMinutes: 1 });
     expect(response.status).toBe(400);
-    expect(trialIntervalErrorResponse).toHaveBeenCalledWith("org-1", 1);
+    expect(trialIntervalErrorResponse).toHaveBeenCalledWith("org-1", 1, expect.any(String));
     expect(update).not.toHaveBeenCalled();
   });
 

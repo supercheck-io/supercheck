@@ -60,6 +60,15 @@ async function seed(fields: { status: "active" | "canceled" | "past_due" | "none
     await mockDatabase.insert(schema.executionEntitlements).values({ organizationId: org.id, expiresAt: fields.trialEndsAt } as never);
   }
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  // Older ones fill the Free plan, so the returned monitor and page are the ones over it.
+  const older = new Date(NOW.getTime() - 90 * DAY);
+  await mockDatabase.insert(schema.monitors).values([1, 2, 3].map((n) => ({
+    organizationId: org.id, projectId: project.id, name: `Kept ${n}`, type: "http_request" as const,
+    target: "https://example.com", frequencyMinutes: 5, status: "up" as const, createdAt: older,
+  })));
+  await mockDatabase.insert(schema.statusPages).values({
+    organizationId: org.id, projectId: project.id, name: "Kept", subdomain: randomUUID().replaceAll("-", ""), status: "published" as const, createdAt: older,
+  });
   const [monitor] = await mockDatabase.insert(schema.monitors).values({
     organizationId: org.id, projectId: project.id, name: "M", type: "http_request" as const,
     target: "https://example.com", frequencyMinutes: 5, status: fields.monitorStatus ?? ("up" as const), scheduledJobId: "sched-1",
@@ -92,6 +101,7 @@ it("suspends revoked and period-ended organizations once, and restores them on r
   expect(await suspendLapsedOrganizations({ now: NOW })).toMatchObject({ organizations: 0, monitorsPaused: 0 });
 
   // Resubscribing goes through the existing restore path.
+  await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active", subscriptionPlan: "plus" }).where(eq(schema.organization.id, revoked.org.id));
   expect(await restoreTrialSuspensions(revoked.org.id)).toEqual({ monitorsResumed: 1, statusPagesRestored: 1 });
   expect(await monitorStatus(revoked.monitor.id)).toBe("pending");
   expect(await pageStatus(revoked.page.id)).toBe("published");
@@ -126,7 +136,7 @@ it("ignores organizations without a billing customer, picks up an expired trial,
 it("does not unschedule a monitor that a resubscribe resumed after the pause committed", async () => {
   const { org, monitor } = await seed({ status: "none" });
   await suspendLapsedOrganizations({ now: NOW });
-  await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active" }).where(eq(schema.organization.id, org.id));
+  await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active", subscriptionPlan: "plus" }).where(eq(schema.organization.id, org.id));
   await restoreTrialSuspensions(org.id);
   deleteScheduledMonitor.mockClear();
   // The lapse run's delayed unschedule still holds the pre-restore row.
@@ -146,7 +156,7 @@ it("reschedules a monitor resumed between the unschedule write and the Redis del
   const { org, monitor } = await seed({ status: "none" });
   deleteScheduledMonitor.mockImplementationOnce(async () => true); // legacy sched-1 delete
   deleteScheduledMonitor.mockImplementationOnce(async () => {
-    await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active" }).where(eq(schema.organization.id, org.id));
+    await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active", subscriptionPlan: "plus" }).where(eq(schema.organization.id, org.id));
     await restoreTrialSuspensions(org.id);
     scheduleMonitor.mockClear();
     scheduleMonitor.mockResolvedValueOnce("sched-race");
@@ -162,7 +172,7 @@ it("does not reschedule a monitor deleted between the resume and the re-read", a
   const { org, monitor } = await seed({ status: "none" });
   deleteScheduledMonitor.mockImplementationOnce(async () => true); // legacy sched-1 delete
   deleteScheduledMonitor.mockImplementationOnce(async () => {
-    await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active" }).where(eq(schema.organization.id, org.id));
+    await mockDatabase.update(schema.organization).set({ subscriptionStatus: "active", subscriptionPlan: "plus" }).where(eq(schema.organization.id, org.id));
     await restoreTrialSuspensions(org.id);
     await mockDatabase.update(schema.monitors).set({ deletingAt: new Date() }).where(eq(schema.monitors.id, monitor.id));
     scheduleMonitor.mockClear();
