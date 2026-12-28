@@ -474,7 +474,25 @@ describe("calling someone who does not answer", () => {
     for (const id of [first, second, third]) expect(await state(id)).toEqual({ by: people.you, done: true });
   });
 
-  it("does not call for a page that went out quietly", async () => {
+  it("calls for a page that went out quietly once someone else took the one it was quiet for", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(60);
+    expect((await client`SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE r.incident_id = ${second} AND d.joined_id IS NOT NULL`).length).toBeGreaterThan(0);
+    await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${first}`;
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("Second");
+    expect(dialled[0]!.twiml).not.toContain("First");
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+  });
+
+  it("calls for a page that went out quietly while maintenance holds the one it was quiet for", async () => {
     await phone("you");
     await addPhone(people.you);
     await policy([step(people.you)]);
@@ -482,9 +500,11 @@ describe("calling someone who does not answer", () => {
     await onCallTick();
     await incident({ title: "Second" });
     await tickAfter(60);
-    await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${first}`;
+    await maintain(first);
     await tickAfter(125);
-    expect(dialled).toHaveLength(0);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("Second");
+    expect(dialled[0]!.twiml).not.toContain("First");
   });
 
   it("still calls when the page it was quiet for has a policy that never calls", async () => {

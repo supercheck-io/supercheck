@@ -1,7 +1,7 @@
 /**
  * Phones people who do not answer a page, where the policy asks for it. A call comes on top of the app alert and the email
  * and never changes when those go out or when the next step starts. It is queued two minutes after a page that sounded, or
- * was written when no message about it could be sent: one that went out quietly with another does not call. A call covers every page of its group that sounded before it; one that
+ * was written when no message about it could be sent. One that went out quietly with another is in that one's call, and gets its own when that one no longer calls. A call covers every page of its group that sounded before it; one that
  * sounds later, for a worse incident or in a later step, calls again. One that is held, for maintenance for example, is left out
  * of the call and holds up nobody else's; it calls once the hold ends, if its page is still news.
  */
@@ -53,15 +53,19 @@ const outOrFailed = (p: SQL) => sql`(${p}.status = 'sent' OR (${p}.status = 'fai
 const calledAbout = (runId: SQL, userId: SQL, since: SQL, other = sql`true`) => sql`EXISTS (SELECT 1 FROM on_call_calls k
   WHERE k.user_id = ${userId} AND k.kind = 'page' AND k.started_at >= ${since} AND NOT k.refused AND k.incidents @> jsonb_build_array(jsonb_build_object('runId', ${runId})) AND ${other})`;
 
-/** FROM and WHERE of every page that has waited long enough and was not answered. */
-const unanswered = () => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
-    LEFT JOIN on_call_deliveries t ON t.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(t.joined_id, d.joined_id)
+/** Page `j`, which sounded for a quiet one to person `userId`, still leads to a call that covers both. */
+const soundedCalls = (userId: SQL, held: SQL) => sql`(${callNeeded(sql`j.run_id`, userId, sql`j.created_at`)}
+  AND EXISTS (SELECT 1 FROM on_call_runs fr WHERE fr.id = j.run_id AND j.position >= fr.first_position AND fr.incident_id <> ALL(${held})))`;
+
+/** FROM and WHERE of every page that has waited long enough and was not answered. `quiet`: which of the pages that made no sound count. */
+const unanswered = (quiet: SQL) => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
+    LEFT JOIN on_call_deliveries j ON j.id = d.joined_id LEFT JOIN on_call_deliveries o ON o.id = coalesce(j.joined_id, d.joined_id)
   WHERE d.created_at > now() - make_interval(days => ${MAX_AGE_DAYS}) AND r.call_unanswered AND d.kind = 'page' AND d.user_id IS NOT NULL AND d.position IS NOT NULL
     -- Paging began again: only the pages since then are waiting for an answer.
     AND d.position >= r.first_position
-    AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < t.severity
-      -- It was quiet for a page whose policy never calls, so no call would come for either.
-      OR NOT (SELECT fr.call_unanswered FROM on_call_runs fr WHERE fr.id = t.run_id))
+    AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < j.severity
+      -- The page it was quiet for never calls, or was answered, passed on or held before it did: no call would come for either.
+      OR ${quiet})
     -- The phone says whether a page sounded. The email does for people without the app.
     AND (d.method = 'push' OR (d.method = 'email' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = d.run_id AND p.position = d.position AND p.user_id = d.user_id AND p.method = 'push' AND p.status = d.status)))
     AND ${callNeeded(sql`d.run_id`, sql`d.user_id`, sql`d.created_at`)} AND NOT ${calledAbout(sql`d.run_id`, sql`d.user_id`, waitsSince(sql`d`))}
@@ -74,7 +78,8 @@ const unanswered = () => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.
 async function queueCalls() {
   // shortcut: one check per unanswered incident on every tick, make it part of the query if very many are held at once.
   const held: string[] = [];
-  for (const { id } of await db.execute<{ id: string }>(sql`SELECT DISTINCT i.id ${unanswered()}`)) if (await pagingHeld(id, new Date())) held.push(id);
+  for (const { id } of await db.execute<{ id: string }>(sql`SELECT DISTINCT i.id ${unanswered(sql`true`)}`)) if (await pagingHeld(id, new Date())) held.push(id);
+  const heldIds = sql`${`{${held.join(",")}}`}::uuid[]`;
   await db.transaction(async (tx) => {
     // Another app that queues at this moment comes first, and this one then sees its calls.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('on-call:queue-calls', 0))`);
@@ -82,7 +87,7 @@ async function queueCalls() {
       INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, position, schedule_id, user_id, method, joined_id)
       SELECT uuidv7(), q.organization_id, q.project_id, 'page', q.run_id, q.position, q.schedule_id, q.user_id, 'call', q.first FROM (
         SELECT DISTINCT ON (d.user_id, coalesce(o.run_id, d.run_id)) d.organization_id, d.project_id, d.run_id, d.position, d.schedule_id, d.user_id, coalesce(o.id, d.id) AS first
-        ${unanswered()} AND i.id <> ALL(${`{${held.join(",")}}`}::uuid[])
+        ${unanswered(sql`NOT ${soundedCalls(sql`d.user_id`, heldIds)}`)} AND i.id <> ALL(${heldIds})
         ORDER BY d.user_id, coalesce(o.run_id, d.run_id), i.severity, ${waitsSince(sql`d`)}, d.id) q
       -- One of a locked organization waits for a later tick, as in the engine: waiting for it here would hold up every call.
       JOIN organization org ON org.id = q.organization_id LIMIT ${MAX_PER_TICK} FOR KEY SHARE OF org SKIP LOCKED`);

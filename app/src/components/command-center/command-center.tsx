@@ -158,7 +158,7 @@ function View({ seed }: { seed: CommandCenterSeed | null }) {
   const old = age > NOT_LIVE_AFTER_MS;
   const lost = old && (query.isError || query.fetchStatus === "paused");
   const progress = steps ? { ...stepProgress(steps), site: steps.monitor?.status === "up" ? siteHost(steps.monitor.target) : null } : null;
-  const line = lost ? notLiveLine(data.at) : old ? updatingLine(data.at) : progress ? withFirstSteps(data.line, progress) : data.line;
+  const line = lost ? notLiveLine(data.at, data.line) : old ? updatingLine(data.at, data.line) : progress ? withFirstSteps(data.line, progress) : data.line;
   const canCreate = Boolean(currentProject && checkRolePermissionsClient(currentProject.userRole, { monitor: ["create"] }));
 
   return (

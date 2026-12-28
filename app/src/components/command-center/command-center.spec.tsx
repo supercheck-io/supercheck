@@ -213,6 +213,17 @@ describe("no answer", () => {
     expect(announced()).toMatch(/^All clear\./);
   });
 
+  it("keeps the incident it takes the place of, with a link and no button that answers old news", async () => {
+    jest.useFakeTimers();
+    current = answer({ line: incidentLine, broken: true });
+    await show();
+    current = null;
+    await act(async () => { await jest.advanceTimersByTimeAsync(150_000); });
+    expect(line()).toHaveTextContent("Last known: Checkout is failing.");
+    expect(screen.getByRole("link", { name: "Open incident" })).toHaveAttribute("href", "/incidents/i1");
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
   it("is also not live when the browser is offline", async () => {
     jest.useFakeTimers();
     await show();
