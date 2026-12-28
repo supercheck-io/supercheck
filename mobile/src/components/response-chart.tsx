@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { PanResponder, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Line, Path } from "react-native-svg";
 
 import { X } from "@/components/icons";
@@ -83,26 +83,17 @@ export function ResponseChart({ title, history, range, ago }: { title: string; h
   const [cursor, setCursor] = useState<number | null>(null);
   // Only what was measured can be read: the cursor steps over the rest.
   const points = useMemo(() => history.buckets.filter((bucket) => bucket.total > 0), [history.buckets]);
-  const responder = useMemo(() => {
-    const point = (x: number) => {
-      if (!width || !points.length) return;
-      const at = history.from + Math.min(1, Math.max(0, x / width)) * (history.to - history.from);
-      setCursor(points.reduce((best, bucket) => (Math.abs(bucket.t - at) < Math.abs(best.t - at) ? bucket : best)).t);
-    };
-    return PanResponder.create({
-      // A tap reads a point. Only a sideways drag is kept: any other movement goes to the page, which scrolls.
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_event, gesture) => isAcross(gesture),
-      onPanResponderMove: (event, gesture) => {
-        if (isAcross(gesture)) point(event.nativeEvent.locationX);
-      },
-      onPanResponderRelease: (event, { dx, dy }) => {
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) point(event.nativeEvent.locationX);
-      },
-      onPanResponderTerminationRequest: (_event, gesture) => !isAcross(gesture),
-      onShouldBlockNativeResponder: () => false,
-    });
+  const point = useCallback((x: number) => {
+    if (!width || !points.length) return;
+    const at = history.from + Math.min(1, Math.max(0, x / width)) * (history.to - history.from);
+    setCursor(points.reduce((best, bucket) => (Math.abs(bucket.t - at) < Math.abs(best.t - at) ? bucket : best)).t);
   }, [history.from, history.to, points, width]);
+  // Only a sideways drag is taken, and then kept: Android's page scroll cannot cut it off. Any other movement scrolls the page.
+  const responder = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_event, gesture) => isAcross(gesture),
+    onPanResponderMove: (event) => point(event.nativeEvent.locationX),
+    onPanResponderTerminationRequest: () => false,
+  }), [point]);
 
   const average = history.summary.avgResponseTimeMs;
   const top = scaleTop(Math.max(...history.buckets.map((bucket) => bucket.avgMs ?? 0)));
@@ -133,8 +124,10 @@ export function ResponseChart({ title, history, range, ago }: { title: string; h
           accessibilityValue={{ text: chosen ? describe(chosen, range) : "" }}
           accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
           onAccessibilityAction={(event) => step(event.nativeEvent.actionName === "increment" ? 1 : -1)}
-          {...responder.panHandlers}
         >
+          <View style={StyleSheet.absoluteFill} {...responder.panHandlers}>
+            <Pressable testID="chart-touch" accessible={false} style={StyleSheet.absoluteFill} onPress={(event) => point(event.nativeEvent.locationX)} />
+          </View>
           {/* Nothing in here takes the touch, so its place is always measured from the left edge of the chart. */}
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             {spans.map(({ start, end }) => <View key={start} style={[styles.failed, { left: `${start * 100}%`, width: `${Math.max(0.6, (end - start) * 100)}%`, backgroundColor: colors.failureWash }]} />)}

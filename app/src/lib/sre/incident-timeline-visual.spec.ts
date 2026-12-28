@@ -39,3 +39,11 @@ it("breaks a group at what a person did and keeps the end of paging outside it",
   expect([...groups.keys()]).toEqual(["9", "8", "7"]);
   expect(groups.get("9")!.title).toBe("Paged 3 people");
 });
+
+it("counts channels as channels, and people told without an alarm apart", () => {
+  const event = (id: string, eventData: Record<string, unknown>) => ({ id, eventType: "notification", actorUserId: null, eventData: { kind: "on_call", ...eventData } });
+  const chat = (id: string, providerId: string) => event(id, { state: "paged", channels: [{ providerId }] });
+  expect(pagingGroups([chat("3", "slack"), chat("2", "slack"), chat("1", "slack")]).get("1")!.title).toBe("Paged 1 channel");
+  expect(pagingGroups([event("4", { state: "told_quietly", assigneeUserId: "a" }), chat("3", "slack"), chat("2", "teams"), event("1", { state: "paged", assigneeUserId: "a" })]).get("1")!.title)
+    .toBe("Paged 1 person and 2 channels, told 1 person without an alarm");
+});

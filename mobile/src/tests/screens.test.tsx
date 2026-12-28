@@ -802,10 +802,11 @@ describe("Monitor", () => {
     await waitFor(() => expect(screen.queryByText("Loading the report")).toBeNull());
     expect(screen.queryByRole("button", { name: /report/i })).toBeNull();
 
-    answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: null, reportMissing: true };
+    answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: "/notification-monitor/i1?report=e1", reportMissing: true };
     await act(async () => client.refetchQueries());
-    expect(await screen.findByText("The report could not be loaded. It may have been deleted.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Open full report" })).toBeNull();
+    expect(await screen.findByText("The report could not be shown here. It may have been deleted.")).toBeTruthy();
+    // The web page may still open it.
+    expect(screen.getByRole("button", { name: "Open full report" })).toBeTruthy();
   });
 
   it("offers to try again when the report of a check cannot be loaded", async () => {
@@ -829,6 +830,10 @@ describe("Monitor", () => {
     // Steps over the time nothing was checked.
     await swipe("decrement");
     expect(await screen.findByText(/, 150 ms$/)).toBeTruthy();
+    // A tap reads the point under the finger.
+    await fireEvent(chart, "layout", { nativeEvent: { layout: { width: 300 } } });
+    await fireEvent.press(screen.getByTestId("chart-touch", { includeHiddenElements: true }), { nativeEvent: { locationX: 300 } });
+    expect(await screen.findByText(/5 checks failed$/)).toBeTruthy();
   });
 });
 

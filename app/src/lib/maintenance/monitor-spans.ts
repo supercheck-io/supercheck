@@ -76,7 +76,7 @@ export async function listMaintenanceSpansOfMonitors(
       ),
     )
     .orderBy(desc(maintenanceWindows.id))
-    .limit(MAX_WINDOWS);
+    .limit(MAX_WINDOWS * scope.monitorIds.length);
 
   const addTo = (monitorIds: string[], start: number, end: number) => {
     if (end <= from || start >= to || end <= start) return;

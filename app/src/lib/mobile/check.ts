@@ -25,7 +25,7 @@ export async function checkFailure(check: { error: string | null; executionId: s
     message: failure?.message ?? check.error,
     testTitle: failure?.title ?? null,
     screenshotUrl: screenshotUrl(check.executionId, failure?.screenshot),
-    /** False too when the report was deleted or could not be read. */
+    /** False too when the report was deleted, is too large or could not be read. */
     hasReport: report !== null,
   };
 }
@@ -60,8 +60,8 @@ export async function getMobileCheck(context: AuthContext, monitorId: string, ch
     responseTimeMs: check.responseTimeMs,
     inMaintenance: check.inMaintenance === true,
     failure: check.isUp ? null : failure,
-    /** Page of the web app that shows the full report. It asks for a sign-in itself. */
-    reportPath: hasReport && isUuid(check.executionId) ? `/notification-monitor/${monitorId}?report=${check.executionId}` : null,
+    /** Page of the web app that shows the full report, also one the app could not read. It asks for a sign-in itself. */
+    reportPath: check.reportUrl && isUuid(check.executionId) ? `/notification-monitor/${monitorId}?report=${check.executionId}` : null,
     /** A browser check whose report was deleted or could not be read. */
     reportMissing: Boolean(check.reportUrl) && !hasReport,
   };

@@ -58,9 +58,10 @@ export async function getMonitorDays(scope: { organizationId: string; projectId:
     }
     const bars = totals.map((count, index): DayBar => {
       const start = first + index * HOUR_MS;
-      // As on the monitor page: maintenance first, then one failed check colours the hour.
+      // A failed check first: checks during maintenance are not counted, so this one failed outside it.
+      if (count.up < count.total) return "down";
       if (spans.some((span) => span.start < start + HOUR_MS && span.end > (index ? start : from))) return "maintenance";
-      return !count.total ? "none" : count.up < count.total ? "down" : "up";
+      return count.total ? "up" : "none";
     });
     return { id, uptime: checks ? (up / checks) * 100 : null, checks, failed: checks - up, avgResponseMs, bars };
   });

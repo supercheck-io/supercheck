@@ -29,15 +29,15 @@ export function openProject(projectId: string) {
   if (getPreferences().projectId !== projectId) setPreferences({ projectId });
 }
 
-function useProjectQuery<T>(key: QueryKey, path: string, options: { live?: boolean | ((data: T | undefined) => number | false); staleTime?: number } = {}) {
+function useProjectQuery<T>(key: QueryKey, path: string, options: { live?: boolean | ((data: T | undefined) => number | false); staleTime?: number | ((data: T | undefined) => number) } = {}) {
   const { projectId } = useProject();
-  const { live } = options;
+  const { live, staleTime } = options;
   return useQuery({
     queryKey: ["project", projectId, ...key],
     queryFn: ({ signal }) => api<T>(path, { projectId, signal }),
     enabled: Boolean(projectId),
     refetchInterval: typeof live === "function" ? (query) => live(query.state.data as T | undefined) : live ? LIVE : false,
-    ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
+    ...(staleTime === undefined ? {} : { staleTime: typeof staleTime === "function" ? (query: { state: { data: unknown } }) => staleTime(query.state.data as T | undefined) : staleTime }),
   });
 }
 
@@ -91,7 +91,10 @@ export const useMonitorHistory = (id: string, range: HistoryRange) =>
   useProjectQuery<MonitorHistory>(["monitor", id, "history", range], `${monitorPath(id)}/history?range=${range}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
 
 export const useMonitorCheck = (id: string, checkId: string) =>
-  useProjectQuery<MonitorCheck>(["monitor", id, "check", checkId], `/api/mobile/monitors/${encodeURIComponent(id)}/checks/${encodeURIComponent(checkId)}`, { staleTime: Infinity });
+  useProjectQuery<MonitorCheck>(["monitor", id, "check", checkId], `/api/mobile/monitors/${encodeURIComponent(id)}/checks/${encodeURIComponent(checkId)}`, {
+    // A report that could not be read is asked for again when the check is opened again.
+    staleTime: (check) => (check?.reportMissing ? 0 : Infinity),
+  });
 
 /** The most monitors the server answers for at once. */
 export const DAY_LIMIT = 100;

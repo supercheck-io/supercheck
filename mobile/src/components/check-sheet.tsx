@@ -44,7 +44,7 @@ export function CheckSheet({ monitorId, type, result, onClose }: { monitorId: st
       />
       {browser && query.isPending ? <Txt kind="small" color="mutedText">Loading the report</Txt> : null}
       {browser && failed ? <Button label="The report could not be loaded. Try again" busy={query.isFetching} onPress={() => void query.refetch()} /> : null}
-      {check?.reportMissing ? <Txt kind="small" color="mutedText">The report could not be loaded. It may have been deleted.</Txt> : null}
+      {check?.reportMissing ? <Txt kind="small" color="mutedText">The report could not be shown here. It may have been deleted.</Txt> : null}
       {reportPath ? <Button label="Open full report" icon={ExternalLink} onPress={() => void openWebPage(reportPath).catch(() => toast.failed(new Error("Could not open the report")))} /> : null}
       <Button label="Close" onPress={onClose} />
     </Sheet>

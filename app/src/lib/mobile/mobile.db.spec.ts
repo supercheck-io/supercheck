@@ -985,9 +985,9 @@ describe("screens", () => {
     expect(await read(browser.id, second.id)).toBeNull();
     expect(await read(browser.id, monitor.id, contextFor(other, outsider))).toBeNull();
 
-    // Its report was deleted: the stored error is still there, without a link that leads nowhere.
+    // Its report could not be read here: the stored error is there, and the web page may still open the report.
     mockReport.mockResolvedValue(null);
-    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: null, reportMissing: true });
+    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/notification-monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
     const passed = await add({ status: "up", isUp: true, responseTimeMs: 182 });
     expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
   });

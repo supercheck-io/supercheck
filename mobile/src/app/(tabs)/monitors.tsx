@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import { ClipboardList } from "@/components/icons";
@@ -9,6 +9,7 @@ import { Empty, List, Row, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
 import { DAY_LIMIT, useMonitorDays, useMonitors } from "@/lib/queries";
 import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
+import { useSettled } from "@/lib/use-settled";
 
 type Filter = "all" | Exclude<MonitorState, "pending">;
 const FILTERS = [["all", "All"], ["down", "Down"], ["up", "Up"], ["planned", "Planned"], ["paused", "Paused"]] as const;
@@ -39,7 +40,7 @@ export default function MonitorsScreen() {
   }, [monitors.data, filter, search]);
   // All of them when they fit in one question, so a filter or a search asks nothing new.
   const listed = monitors.data && monitors.data.length <= DAY_LIMIT ? monitors.data : shown.slice(0, SHOWN).map((item) => item.monitor);
-  const days = useMonitorDays(useDeferredValue(listed.map((monitor) => monitor.id).join(",")));
+  const days = useMonitorDays(useSettled(listed.map((monitor) => monitor.id).join(",")));
   // Null keeps the room of the bars while they load; undefined shows the row without them.
   const missing = days.isPending || days.isPlaceholderData ? null : undefined;
   return (
