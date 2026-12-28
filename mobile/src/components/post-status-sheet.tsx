@@ -30,12 +30,13 @@ export function PostStatusSheet({ onClose, ...props }: Props) {
   // What the sheet was opened for: the screen behind it may move on to another incident. Only the step of the same post is followed.
   const [opened] = useState(props);
   const { page, updateOf } = props.updateOf?.id !== opened.updateOf?.id ? opened : props;
-  // Resolved by someone else: an update would open it again for customers. With a newer one in its place it may still be open, and the server decides.
-  const gone = Boolean(opened.updateOf && !props.updateOf);
   const { incident } = opened;
   const colors = useColors();
   const toast = useToast();
   const post = usePostStatus();
+  const moved = post.error instanceof ApiError && post.error.status === 409;
+  // Resolved by someone else: an update would open it again for customers. With a newer one in its place it may still be open: the server decides, and its no is final, since the step the post is at now is not read any more.
+  const gone = Boolean(opened.updateOf && (!props.updateOf || (moved && props.updateOf.id !== opened.updateOf.id)));
   const components = usePageComponents(updateOf ? undefined : page.id);
   // An update stays at the step the post is at, also when that changes meanwhile, until someone picks another.
   const start = updateOf?.status ?? "investigating";
@@ -119,7 +120,7 @@ export function PostStatusSheet({ onClose, ...props }: Props) {
       <List>
         <SwitchRow first title="Email subscribers" detail="Off unless you choose it" value={notify} onChange={setNotify} />
       </List>
-      {gone && !post.isPending ? <Txt kind="small" color="warningText" accessibilityRole="alert">Someone else resolved this post. Your text was not sent.</Txt> : null}
+      {gone && !post.isPending ? <Txt kind="small" color="warningText" accessibilityRole="alert">Someone else resolved or changed this post. Your text was not sent.</Txt> : null}
       <Button primary label="Post update" busy={post.isPending} disabled={gone || !message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
       <Button label="Cancel" disabled={post.isPending} onPress={close} />
     </Sheet>

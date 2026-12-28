@@ -378,6 +378,23 @@ describe("Home", () => {
     expect(sent[0]!.path).toBe("/api/status-pages/page/incidents/p1/updates?expectedStatus=investigating");
   });
 
+  it("stops when the server says the post it was opened for moved on and a newer one is in its place", async () => {
+    const at = (id: string, name: string) => ({ statusPages: [{ id: "page", name: "Shop status", incident: { id, name, status: "investigating" as const } }] });
+    await show_(at("p1", "Checkout outage"));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Checkout outage/ }));
+    answers["/api/mobile/home"] = home(at("p2", "Search outage"));
+    await act(() => client.invalidateQueries());
+    const others = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => {
+      const answer = await others(url, options);
+      return options.method === "POST" ? { ok: false, status: 409, text: async () => JSON.stringify({ error: "The public incident changed" }) } : answer;
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Post update" }));
+    expect(await screen.findByText("Someone else resolved or changed this post. Your text was not sent.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Post update" }));
+    expect(sent).toHaveLength(1);
+  });
+
   it("looks up the project of a waiting incident that this phone does not know yet", async () => {
     await show_({}, { "/api/mobile/on-call": { waiting: ["p2", "p1"].map((id) => ({ id: `in-${id}`, number: 9, title: `Failing ${id}`, severity: "sev1", project: { id, name: id } })), schedules: [] } });
     await fireEvent.press(await screen.findByRole("button", { name: /Failing p2/ }));
@@ -722,7 +739,7 @@ describe("Incident", () => {
     expect(screen.queryByLabelText("Title")).toBeNull();
     // Not sent either: a server from before the check would open it again.
     conflict = false;
-    expect(await screen.findByText("Someone else resolved this post. Your text was not sent.")).toBeTruthy();
+    expect(await screen.findByText("Someone else resolved or changed this post. Your text was not sent.")).toBeTruthy();
     expect(screen.getByDisplayValue("Rolling out the fix")).toBeTruthy();
     await post();
     expect(sent).toHaveLength(1);
