@@ -1,6 +1,6 @@
 /** The number someone can be phoned on. Callers pass the id of the signed-in person, never one from a request. */
 import { randomInt } from "node:crypto";
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 
 import { member, onCallCalls, onCallPhoneNumbers } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -71,6 +71,9 @@ const REFUSED: Record<CallRefusal, [403 | 409 | 429, string]> = {
   often: [429, "Too many calls. Try again later."], busy: [409, "A call cannot be made right now. Try again in a moment."], not_needed: [409, "This call is not needed any more."],
 };
 
+/** A newer confirmation call was asked for at the same moment. */
+class Replaced extends Error {}
+
 /** Calls the person themselves, on the account of the first of their organizations that has a call left. */
 async function callThem(userId: string, call: Pick<CallRequest, "number" | "kind" | "twiml" | "before">): Promise<CallNumberResult> {
   let refused: CallRefusal = "plan";
@@ -82,6 +85,7 @@ async function callThem(userId: string, call: Pick<CallRequest, "number" | "kind
       if (refused !== "limit" && refused !== "plan") break;
     }
   } catch (error) {
+    if (error instanceof Replaced) return fail(...REFUSED.busy);
     if (!(error instanceof CallNotStarted)) throw error;
     console.warn("A phone call someone asked for did not start:", error.message);
     return fail(502, "We could not call this number. Check it and try again.");
@@ -108,13 +112,23 @@ export async function startVerification(userId: string, raw: string): Promise<Ca
     number, kind: "verify", twiml: confirmCall,
     before: async (id) => {
       call = id;
-      // Only the newest call can confirm: the screen shows its key.
-      await db.update(onCallCalls).set({ endedAt: sql`now()` }).where(and(eq(onCallCalls.userId, userId), eq(onCallCalls.kind, "verify"), isNull(onCallCalls.endedAt), ne(onCallCalls.id, id)));
       const values = {
         number: encryptJson(number), lastDigits: number.slice(-2), verifiedAt: null, codeHash: keyHash(userId, keyedHash("number", number), key),
         codeExpiresAt: sql`now() + make_interval(mins => ${KEY_MINUTES})`, updatedAt: sql`now()`,
       };
-      await db.insert(onCallPhoneNumbers).values({ userId, ...values }).onConflictDoUpdate({ target: onCallPhoneNumbers.userId, set: values, setWhere: isNull(onCallPhoneNumbers.verifiedAt) });
+      // Only the newest call can confirm: the screen shows its key. Of two asked for at once, the older one is not made.
+      const newest = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`on-call:verify:${userId}`}, 0))`);
+        const open = await tx.select({ id: onCallCalls.id }).from(onCallCalls).where(and(eq(onCallCalls.userId, userId), eq(onCallCalls.kind, "verify"), isNull(onCallCalls.endedAt))).orderBy(desc(onCallCalls.startedAt), desc(onCallCalls.id));
+        if (open[0]?.id !== id) {
+          await tx.update(onCallCalls).set({ endedAt: sql`now()`, refused: true }).where(eq(onCallCalls.id, id));
+          return false;
+        }
+        await tx.update(onCallCalls).set({ endedAt: sql`now()` }).where(and(eq(onCallCalls.userId, userId), eq(onCallCalls.kind, "verify"), isNull(onCallCalls.endedAt), ne(onCallCalls.id, id)));
+        await tx.insert(onCallPhoneNumbers).values({ userId, ...values }).onConflictDoUpdate({ target: onCallPhoneNumbers.userId, set: values, setWhere: isNull(onCallPhoneNumbers.verifiedAt) });
+        return true;
+      });
+      if (!newest) throw new Replaced();
     },
   });
   return placed.ok ? { ok: true, call, key } : placed;

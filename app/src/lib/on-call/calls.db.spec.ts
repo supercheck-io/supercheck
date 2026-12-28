@@ -9,6 +9,11 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
+let mockCounted: (() => Promise<void>) | undefined;
+jest.mock("./start-call", () => {
+  const real = jest.requireActual("./start-call");
+  return { ...real, placeCall: (request: { before?: (id: string) => Promise<void> }) => real.placeCall({ ...request, before: request.before && (async (id: string) => { await mockCounted?.(); await request.before!(id); }) }) };
+});
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 let mockSession: { user: { id: string }; session: { token: string; userId: string } } | null = null;
 jest.mock("@/utils/auth", () => ({ auth: { api: { getSession: async () => mockSession } } }));
@@ -1063,6 +1068,20 @@ describe("the number of a person", () => {
     expect(await mine()).toMatchObject({ number: { verified: false, calling: null } });
   });
 
+  it("keeps one call that can confirm when two are asked for at once", async () => {
+    // Both calls are counted before either one ends the other.
+    let arrived = 0;
+    let open: () => void;
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    mockCounted = async () => { if (++arrived === 2) open(); await both; };
+    const responses = await Promise.all([add(NUMBER.you), add(NUMBER.you)]).finally(() => { mockCounted = undefined; });
+    expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(dialled).toHaveLength(1);
+    const { call, key } = (await responses.find(({ status }) => status === 200)!.json()) as { call: string; key: string };
+    expect(await mine()).toMatchObject({ number: { calling: call } });
+    expect(await press(dialled[0]!, key)).toContain("confirmed");
+  });
+
   it("does not accept a key after the call ended or the time is up", async () => {
     const first = await start(NUMBER.you);
     await ended(first.call);
@@ -1108,8 +1127,11 @@ describe("the number of a person", () => {
 
   it("limits calls for each person, organization and number, also when they come at once", async () => {
     const statuses = (await Promise.all(Array.from({ length: 5 }, () => add(NUMBER.you)))).map((response) => response.status);
-    expect(statuses.filter((status) => status === 200)).toHaveLength(3);
-    expect(dialled).toHaveLength(3);
+    // Three count. One asked for while a newer one starts is not made, and still counts.
+    expect(statuses.filter((status) => status === 429)).toHaveLength(2);
+    expect(statuses.filter((status) => status !== 429 && status !== 200 && status !== 409)).toEqual([]);
+    expect(dialled.length).toBeGreaterThan(0);
+    expect(dialled).toHaveLength(statuses.filter((status) => status === 200).length);
     // The number is used up for everybody.
     await signIn("sam");
     expect((await add(NUMBER.you)).status).toBe(429);
