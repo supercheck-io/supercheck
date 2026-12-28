@@ -388,7 +388,7 @@ type CycleShape = {
   observed: number;
   up: number;
   recent: boolean;
-  /** UTC day of the cycle's earliest row. */
+  /** UTC day of the cycle's earliest row, or its hour with `byHour`. */
   day: string;
   strategy: CyclePolicy["strategy"] | null;
   threshold: number | null;
@@ -411,6 +411,8 @@ async function cycleShapes(input: {
   monitorRanges?: { m: string; f: string; t: string }[];
   firstAtFilter: SQL;
   nowIso: string;
+  /** Split by the UTC hour of a cycle's earliest row instead of its day. */
+  byHour?: boolean;
 }): Promise<CycleShape[]> {
   if (input.monitorRanges?.length === 0) return [];
   const ranges = sql.join(
@@ -463,7 +465,7 @@ async function cycleShapes(input: {
     )
     SELECT mid AS monitor_id, observed, up,
       (${input.nowIso}::timestamptz < COALESCE(deadline_at, first_at + interval '60 minutes')) AS recent,
-      strategy, threshold, expected, to_char(first_at at time zone 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cycles
+      strategy, threshold, expected, to_char(first_at at time zone 'UTC', ${input.byHour ? sql`'YYYY-MM-DD"T"HH24:00:00"Z"'` : sql`'YYYY-MM-DD'`}) AS day, count(*)::int AS cycles
     FROM g
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
   return executeWithoutJit<CycleShape>(query);
@@ -612,7 +614,7 @@ function histogramOfRow(row: AggregateRow): { histogram: ResponseHistogram; samp
 }
 
 /** Exact count where persisted; older rows derive it from sum / rounded average (the previous behaviour). */
-function sampleCountOfRow(row: AggregateRow): number {
+function sampleCountOfRow(row: Pick<AggregateRow, "responseSampleCount" | "totalResponseMs" | "avgResponseMs" | "successfulChecks">): number {
   if (row.responseSampleCount !== null && row.responseSampleCount !== undefined) {
     return row.responseSampleCount;
   }
@@ -1650,14 +1652,52 @@ export class MonitorAggregationService {
      * and judged up to `end` plus one cycle margin, so one that started before `end` and finished after it counts in full. */
     end?: Date,
   ): Promise<Map<string, { totalChecks: number; successfulChecks: number }>> {
-    const endMs = end ? end.getTime() : now.getTime() + 1;
     const out = new Map<string, { totalChecks: number; successfulChecks: number }>();
-    if (monitorIds.length === 0) return out;
-    const add = (id: string, total: number, up: number) => {
+    await this.readCheckCounts(monitorIds, from, now, end ? end.getTime() : now.getTime() + 1, false, (id, _hour, total, up) => {
       const current = out.get(id) ?? { totalChecks: 0, successfulChecks: 0 };
       current.totalChecks += total;
       current.successfulChecks += up;
       out.set(id, current);
+    });
+    return out;
+  }
+
+  /**
+   * The same counts split by UTC hour, for the 24-hour bars of the monitor list, with the average response time of the
+   * whole period (up checks, as in getWindowMetrics). One query more than getCheckCountsForMonitors, never one per monitor.
+   */
+  async getHourlyCheckCountsForMonitors(
+    monitorIds: string[],
+    from: Date,
+    now: Date,
+  ): Promise<Map<string, { hours: Map<number, { total: number; up: number }>; avgResponseMs: number | null }>> {
+    const hours = new Map<string, Map<number, { total: number; up: number }>>();
+    const responses = await this.readCheckCounts(monitorIds, from, now, now.getTime() + 1, true, (id, hour, total, up) => {
+      const ofMonitor = hours.get(id) ?? new Map<number, { total: number; up: number }>();
+      const current = ofMonitor.get(hour) ?? { total: 0, up: 0 };
+      ofMonitor.set(hour, { total: current.total + total, up: current.up + up });
+      hours.set(id, ofMonitor);
+    });
+    return new Map(monitorIds.map((id) => {
+      const response = responses.get(id);
+      return [id, { hours: hours.get(id) ?? new Map(), avgResponseMs: response?.n ? Math.round(response.sum / response.n) : null }];
+    }));
+  }
+
+  /** Calls `add` with counts of each monitor, with the UTC hour (ms) when `byHour`. Response times are read only then. */
+  private async readCheckCounts(
+    monitorIds: string[],
+    from: Date,
+    now: Date,
+    endMs: number,
+    byHour: boolean,
+    add: (monitorId: string, hour: number, total: number, up: number) => void,
+  ): Promise<Map<string, { sum: number; n: number }>> {
+    const responses = new Map<string, { sum: number; n: number }>();
+    if (monitorIds.length === 0) return responses;
+    const addResponse = (id: string, sum: number, n: number) => {
+      const current = responses.get(id) ?? { sum: 0, n: 0 };
+      responses.set(id, { sum: current.sum + sum, n: current.n + n });
     };
     const lastHour = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS;
     const aggregateRows = await db
@@ -1667,6 +1707,9 @@ export class MonitorAggregationService {
         location: monitorAggregates.location,
         totalChecks: monitorAggregates.totalChecks,
         successfulChecks: monitorAggregates.successfulChecks,
+        totalResponseMs: monitorAggregates.totalResponseMs,
+        avgResponseMs: monitorAggregates.avgResponseMs,
+        responseSampleCount: monitorAggregates.responseSampleCount,
       })
       .from(monitorAggregates)
       .where(
@@ -1687,7 +1730,8 @@ export class MonitorAggregationService {
     for (const row of aggregateRows) {
       const key = `${row.monitorId}|${row.periodStart.getTime()}`;
       if (row.location !== null && combined.has(key)) continue;
-      add(row.monitorId, row.totalChecks, row.successfulChecks);
+      add(row.monitorId, row.periodStart.getTime(), row.totalChecks, row.successfulChecks);
+      addResponse(row.monitorId, row.totalResponseMs ?? 0, sampleCountOfRow(row));
       if (!seen.has(key)) {
         seen.add(key);
         covered.ids.push(row.monitorId);
@@ -1761,6 +1805,7 @@ export class MonitorAggregationService {
       monitorRanges: toRecords(CYCLE_MARGIN_MS),
       firstAtFilter: sql`min(first_at) >= ${fromIso}::timestamptz AND min(first_at) < ${toIso}::timestamptz AND ${notCovered(sql`mid`, sql`min(first_at)`)}`,
       nowIso: now.toISOString(),
+      byHour,
     });
     for (const shape of shapes) {
       const base = configured.get(shape.monitor_id) ?? null;
@@ -1768,21 +1813,30 @@ export class MonitorAggregationService {
         ? { strategy: shape.strategy, threshold: shape.threshold ?? 50, expected: shape.expected ?? 0 }
         : base && { ...base, expected: shape.expected ?? Math.max(base.expected, shape.observed) };
       if (policy && shape.recent && shape.observed < policy.expected) continue;
-      add(shape.monitor_id, shape.cycles, cycleUpFromCounts(policy || null, shape.observed, shape.up) ? shape.cycles : 0);
+      add(shape.monitor_id, Date.parse(shape.day), shape.cycles, cycleUpFromCounts(policy || null, shape.observed, shape.up) ? shape.cycles : 0);
     }
 
     const soloRanges = toRecords(0);
-    const solo = soloRanges.length === 0 ? [] : await executeWithoutJit<{ monitor_id: string; total: number; up: number }>(sql`
-      SELECT ${monitorResults.monitorId} AS monitor_id, count(*)::int AS total,
+    const solo = soloRanges.length === 0 ? [] : await executeWithoutJit<{ monitor_id: string; hour: number | null; total: number; up: number }>(sql`
+      SELECT ${monitorResults.monitorId} AS monitor_id, ${byHour ? sql`floor(extract(epoch from ${monitorResults.checkedAt}) / 3600)::int` : sql`NULL::int`} AS hour, count(*)::int AS total,
              (count(*) filter (where ${monitorResults.isUp}))::int AS up
       FROM jsonb_to_recordset(${JSON.stringify(soloRanges)}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
       JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t
       WHERE ${uptimeResults} AND ${monitorResults.executionGroupId} IS NULL
         AND ${monitorResults.checkedAt} >= ${fromIso}::timestamptz AND ${monitorResults.checkedAt} < ${toIso}::timestamptz
         AND ${notCovered(sql`${monitorResults.monitorId}`, sql`${monitorResults.checkedAt}`)}
+      GROUP BY 1, 2`);
+    for (const row of solo) add(row.monitor_id, Number(row.hour) * HOUR_MS, Number(row.total), Number(row.up));
+    if (!byHour || soloRanges.length === 0) return responses;
+
+    const samples = await executeWithoutJit<{ monitor_id: string; sum: number; n: number }>(sql`
+      SELECT ${monitorResults.monitorId} AS monitor_id, sum(${monitorResults.responseTimeMs})::float AS sum, count(*)::int AS n
+      FROM jsonb_to_recordset(${JSON.stringify(soloRanges)}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
+      JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t
+      WHERE ${excludeSupersededSyntheticResults} AND ${monitorResults.isUp} AND ${monitorResults.responseTimeMs} > 0
       GROUP BY 1`);
-    for (const row of solo) add(row.monitor_id, Number(row.total), Number(row.up));
-    return out;
+    for (const row of samples) addResponse(row.monitor_id, Number(row.sum), Number(row.n));
+    return responses;
   }
 
   /**

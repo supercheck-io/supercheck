@@ -12,6 +12,7 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 import { getDailyCycleCounts, getLast24hCycleCounts } from "./monitor-availability";
 import { monitorAggregationService } from "./monitor-aggregation-service";
+import { getMonitorDays } from "./monitor-day";
 import { withDailyMetrics } from "./status-page-daily-metrics";
 
 const execFileAsync = promisify(execFile);
@@ -256,4 +257,77 @@ it("does not count an hourly aggregate that extends past an unaligned end", asyn
   const end = new Date(hour + 30 * 60_000);
   const counts = await monitorAggregationService.getCheckCountsForMonitors([monitorId], new Date(hour), new Date(), end);
   expect(counts.get(monitorId)).toEqual({ totalChecks: 1, successfulChecks: 1 }); // only the cycle before `end`
+});
+
+describe("the last 24 hours of a list of monitors", () => {
+  const scope = () => ({ organizationId: orgId, projectId });
+  const addMonitor = async (values: Partial<typeof schema.monitors.$inferInsert> = {}) =>
+    (await mockDatabase.insert(schema.monitors).values({ organizationId: orgId, projectId, name: "m", type: "http_request", target: "https://m.test", status: "up", createdAt: new Date(dayStart(40)), ...values }).returning())[0]!;
+  const check = (monitor: string, at: number, isUp: boolean, extra: Partial<typeof schema.monitorResults.$inferInsert> = {}) =>
+    ({ monitorId: monitor, checkedAt: new Date(at), isUp, status: isUp ? "up" : "down", location: "us-east", responseTimeMs: isUp ? 200 : null, ...extra }) as const;
+  // The middle of an hour, so "10 minutes ago" is always in the hour now.
+  const now = Math.floor(Date.now() / H) * H - H / 2;
+  const none = (count: number) => Array(count).fill("none");
+
+  it("draws an hour red when part of it failed, and says the same uptime as the monitor page", async () => {
+    // 1 of 3 regions up: down by the majority rule. The oldest check is in what is left of the first hour.
+    await seed([[now - D + 60_000, 3], [now - 5 * H, 3], [now - 5 * H + 60_000, 1], [now - 10 * 60_000, 2]]);
+    const read = async () => (await getMonitorDays(scope(), [monitorId], new Date(now)))[0]!;
+    const day = await read();
+    expect(day.bars).toEqual(["up", ...none(17), "down", ...none(4), "up"]);
+    expect(day).toMatchObject({ uptime: 75, checks: 4, failed: 1, avgResponseMs: 100 });
+    const page = await monitorAggregationService.getWindowMetrics(monitorId, "hourly", new Date(now - D), new Date(now));
+    expect({ uptime: page.uptimePercentage, checks: page.totalChecks, avgResponseMs: page.avgResponseMs }).toEqual({ uptime: day.uptime, checks: day.checks, avgResponseMs: day.avgResponseMs });
+    // The stored hours say the same as the checks they were made of.
+    await aggregateAll();
+    expect(await read()).toEqual(day);
+  });
+
+  it("covers new, paused and heartbeat monitors in one call, and leaves out what is not in the project", async () => {
+    const fresh = await addMonitor({ status: "pending" });
+    const paused = await addMonitor({ status: "paused", enabled: false });
+    const heartbeat = await addMonitor({ type: "heartbeat" });
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "B" }).returning();
+    const foreign = await addMonitor({ projectId: project!.id });
+    await mockDatabase.insert(schema.monitorResults).values([
+      check(paused.id, now - 3 * H, true), check(heartbeat.id, now - 2 * H, true, { responseTimeMs: null }), check(heartbeat.id, now - H, false), check(foreign.id, now - H, false),
+    ]);
+    const days = new Map((await getMonitorDays(scope(), [fresh.id, paused.id, heartbeat.id, foreign.id, randomUUID()], new Date(now))).map((day) => [day.id, day]));
+    expect([...days.keys()].sort()).toEqual([fresh.id, paused.id, heartbeat.id].sort());
+    expect(days.get(fresh.id)).toEqual({ id: fresh.id, uptime: null, checks: 0, failed: 0, avgResponseMs: null, bars: none(24) });
+    expect(days.get(paused.id)!.bars).toEqual([...none(20), "up", ...none(3)]);
+    expect(days.get(heartbeat.id)).toMatchObject({ uptime: 50, avgResponseMs: null, bars: [...none(21), "up", "down", "none"] });
+    expect(await getMonitorDays({ organizationId: randomUUID(), projectId }, [monitorId])).toEqual([]);
+  });
+
+  it("shows maintenance only on the monitors it covers, and does not count its checks", async () => {
+    const covered = await addMonitor();
+    const other = await addMonitor();
+    await mockDatabase.insert(schema.monitorResults).values([check(covered.id, now - 2 * H, false, { inMaintenance: true }), check(covered.id, now - 4 * H, true), check(other.id, now - 2 * H, false)]);
+    const startsAt = new Date(now - 2 * H - 10 * 60_000);
+    const [window] = await mockDatabase.insert(schema.maintenanceWindows).values({
+      organizationId: orgId, projectId, title: "Upgrade", scope: "monitors", recurrence: "once", timezone: "UTC", startsOn: startsAt.toISOString().slice(0, 10), localStartTime: startsAt.toISOString().slice(11, 16),
+      durationMinutes: 20, occurrenceStartsAt: startsAt, occurrenceEndsAt: new Date(startsAt.getTime() + 20 * 60_000), createdAt: new Date(now - D),
+    }).returning();
+    await mockDatabase.insert(schema.maintenanceWindowTargets).values({ windowId: window!.id, targetType: "monitor", targetId: covered.id });
+    const [first, second] = [covered.id, other.id].map((id) => async () => (await getMonitorDays(scope(), [covered.id, other.id], new Date(now))).find((day) => day.id === id)!);
+    expect(await first!()).toMatchObject({ uptime: 100, checks: 1, bars: [...none(19), "up", "none", "maintenance", "none", "none"] });
+    expect((await second!()).bars[21]).toBe("down");
+  });
+
+  it("asks the database as often for twenty monitors as for one", async () => {
+    const ids = [monitorId];
+    for (let i = 0; i < 19; i++) ids.push((await addMonitor()).id);
+    await mockDatabase.insert(schema.monitorResults).values(ids.map((id) => check(id, now - H, true)));
+    const queries = async (list: string[]) => {
+      const select = jest.spyOn(mockDatabase, "select");
+      const execute = jest.spyOn(mockDatabase, "execute");
+      const transaction = jest.spyOn(mockDatabase, "transaction");
+      await getMonitorDays(scope(), list, new Date(now));
+      const count = select.mock.calls.length + execute.mock.calls.length + transaction.mock.calls.length;
+      jest.restoreAllMocks();
+      return count;
+    };
+    expect(await queries(ids)).toBe(await queries([monitorId]));
+  });
 });
