@@ -150,7 +150,7 @@ function MonitorCreationWizardContent() {
         try {
           const { edited, ...draft } = JSON.parse(saved) as AlertConfig & { edited?: boolean };
           // Before alerts started on, the form stored its switched-off default here without anyone choosing it.
-          return edited || draft.enabled !== false ? draft : null;
+          return edited || draft.enabled !== false || draft.notificationProviders?.length ? draft : null;
         } catch {
           // Start from the defaults
         }
@@ -185,6 +185,9 @@ function MonitorCreationWizardContent() {
   const myEmail = session.data?.user?.email;
   const channelsState = channelsLoading || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
   const isMcp = searchParams?.get("type") === "mcp_server";
+  /** Off for an http:// target, although the switch may still be on. */
+  const sslChecked = (form: FormValues | undefined, payload: Record<string, unknown> | undefined) =>
+    form?.type === "website" && Boolean(form.websiteConfig_enableSslCheck) && (payload?.config as { enableSslCheck?: boolean } | undefined)?.enableSslCheck !== false;
   const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined): AlertConfig => ({
     ...(alertEdit ?? {
       enabled: true,
@@ -198,8 +201,8 @@ function MonitorCreationWizardContent() {
       ...((isHeartbeat || isMcp) && { incidentEnabled: true, incidentSeverity: "sev2" as const }),
       ...(isHeartbeat && { autoResolveIncident: true, warnings: { heartbeat_late: false } }),
     }),
-    // Follows the SSL check that is saved (off for an http:// target), also when the alert step was never opened.
-    ...(form?.type === "website" && { alertOnSslExpiration: Boolean(form.websiteConfig_enableSslCheck) && (payload?.config as { enableSslCheck?: boolean } | undefined)?.enableSslCheck !== false }),
+    // Follows the SSL check that is saved, also when the alert step was never opened.
+    ...(form?.type === "website" && { alertOnSslExpiration: sslChecked(form, payload) }),
   });
   const alertConfig = alertConfigFor(monitorData, apiData);
   // The first channel of the project is made when the monitor is saved.
@@ -647,10 +650,7 @@ function MonitorCreationWizardContent() {
             onChannelAdded={refreshChannels}
             monitorType={monitorData?.type || type}
             aiEndpoint={(monitorData as { preset?: string } | undefined)?.preset === "ai_endpoint"}
-            sslCheckEnabled={
-              monitorData?.type === "website" &&
-              !!monitorData?.websiteConfig_enableSslCheck
-            }
+            sslCheckEnabled={sslChecked(monitorData, apiData)}
           />
           )}
           {channelsState === "failed" && channelsUnknown && (
@@ -660,7 +660,7 @@ function MonitorCreationWizardContent() {
             <Button variant="outline" onClick={handleBackFromAlerts} disabled={isCreating}>
               Back
             </Button>
-            <Button onClick={() => void createMonitor(monitorData, apiData, locationConfig)} disabled={isCreating || channelsUnknown}>
+            <Button onClick={() => void createMonitor(monitorData, apiData, locationsToSave())} disabled={isCreating || channelsUnknown}>
               {isCreating ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (

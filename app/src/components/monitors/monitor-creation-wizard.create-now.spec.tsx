@@ -241,7 +241,18 @@ it("starts on although the form before stored its switched-off default, and keep
 it("sets no certificate alert when the target turned the SSL check off", async () => {
   mockSsl = true; mockSslSaved = false;
   render(<MonitorCreationWizard />);
-  expect((await createNow()).alertConfig.alertOnSslExpiration).toBe(false);
+  // The alert step must agree, or the two undo each other for ever.
+  await press("Next");
+  await screen.findByText("Team mail");
+  await press("Create Monitor");
+  await waitFor(() => expect(posts("/api/monitors")).toHaveLength(1));
+  expect(posts("/api/monitors")[0].alertConfig.alertOnSslExpiration).toBe(false);
+});
+
+it("keeps a draft from before in which someone picked channels and then switched alerts off", async () => {
+  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, notificationProviders: ["c1"] }));
+  render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Nobody is told");
 });
 
 it("leaves out a location of the draft that is gone", async () => {
@@ -249,7 +260,12 @@ it("leaves out a location of the draft that is gone", async () => {
   sessionStorage.setItem("monitor-draft-location:p1", JSON.stringify({ enabled: true, locations: ["gone", "us"], threshold: 50, strategy: "majority" }));
   sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "website" }));
   render(<MonitorCreationWizard />);
-  expect((await createNow()).config.locationConfig.locations).toEqual(["us"]);
+  // Straight to the alerts, whose button saves too.
+  await press("Change");
+  await screen.findByText("Team mail");
+  await press("Create Monitor");
+  await waitFor(() => expect(posts("/api/monitors")).toHaveLength(1));
+  expect(posts("/api/monitors")[0].config.locationConfig.locations).toEqual(["us"]);
 });
 
 it("does not bring the created monitor back as a draft", async () => {
