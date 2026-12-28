@@ -87,7 +87,7 @@ it("ends the same from an empty database, the last release and a canary that alr
   expect(empty.applied).toBe(files.length);
   expect(empty.result.plans).toEqual([
     { plan: "plus", max_team_members: 5, max_on_call_schedules: 1, max_escalation_policies: 1, max_on_call_calls: 0 },
-    { plan: "pro", max_team_members: 25, max_on_call_schedules: null, max_escalation_policies: null, max_on_call_calls: 100 },
+    { plan: "pro", max_team_members: 10, max_on_call_schedules: null, max_escalation_policies: null, max_on_call_calls: 100 },
     { plan: "unlimited", max_team_members: 999, max_on_call_schedules: null, max_escalation_policies: null, max_on_call_calls: null },
   ]);
   for (const before of [released, canary]) {
