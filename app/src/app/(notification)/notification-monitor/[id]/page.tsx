@@ -203,10 +203,20 @@ export default async function NotificationMonitorDetailsPage({
   await requireSignIn(`/notification-monitor/${id}${executionId ? `?report=${executionId}` : ""}`);
 
   let monitorWithData;
+  let openReportOf: string | null = null;
   let hasError = false;
 
   try {
     monitorWithData = await getMonitorDetailsDirectly(id);
+    // Only a report of this monitor: the address could name another one the person may see.
+    if (monitorWithData && executionId) {
+      const [check] = await db
+        .select({ id: monitorResults.id })
+        .from(monitorResults)
+        .where(and(eq(monitorResults.testExecutionId, executionId), eq(monitorResults.monitorId, id)))
+        .limit(1);
+      if (check) openReportOf = executionId;
+    }
   } catch (error) {
     console.error("Error loading notification monitor:", error);
     hasError = true;
@@ -225,7 +235,7 @@ export default async function NotificationMonitorDetailsPage({
       <MonitorDetailClient
         monitor={monitorWithData}
         isNotificationView={true}
-        openReportOf={executionId}
+        openReportOf={openReportOf}
       />
     </div>
   );

@@ -63,7 +63,7 @@ export function Row({ title, detail, left, right, badge, onPress, first, danger,
     </>
   );
   const line = first ? null : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border };
-  if (!onPress) return <View style={[styles.row, line]}>{content}</View>;
+  if (!onPress) return <View style={[styles.row, line]} {...(label ? { accessible: true, accessibilityLabel: label } : {})}>{content}</View>;
   return (
     <Pressable
       accessibilityRole="button"

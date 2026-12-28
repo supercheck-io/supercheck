@@ -819,7 +819,7 @@ describe("Monitor", () => {
 
   it("reads the chart point by point for a screen reader, with the failed ones", async () => {
     const at = Date.now() - 3_600_000;
-    const history = (up: number) => ({ data: { bucketMs: 900_000, from: at - 86_400_000, to: at + 900_000, maintenance: [], summary: { avgResponseTimeMs: 182 }, buckets: [{ t: at - 1_800_000, total: 5, up: 5, avgMs: 150 }, { t: at - 900_000, total: 0, up: 0, avgMs: null }, { t: at, total: 5, up, avgMs: up ? 214 : null }] } });
+    const history = (up: number) => ({ data: { bucketMs: 900_000, from: at - 86_400_000, to: at + 900_000, maintenance: [], summary: { avgResponseTimeMs: 182 }, buckets: [{ t: at - 172_800_000, total: 5, up: 5, avgMs: 120 }, { t: at - 1_800_000, total: 5, up: 5, avgMs: 150 }, { t: at - 900_000, total: 0, up: 0, avgMs: null }, { t: at, total: 5, up, avgMs: up ? 214 : null }] } });
     serve(ALL, { "/api/monitors/i1": { ...down, type: "http_request" }, "/api/monitors/i1/history*": history(0) });
     await show(<MonitorScreen />);
     const chart = await screen.findByLabelText("Response time, 182 ms on average, checks failed once");
@@ -830,10 +830,12 @@ describe("Monitor", () => {
     // Steps over the time nothing was checked.
     await swipe("decrement");
     expect(await screen.findByText(/, 150 ms$/)).toBeTruthy();
-    // A tap reads the point under the finger.
+    // A tap reads the point drawn under the finger, also the first one, which can start before the chart does.
     await fireEvent(chart, "layout", { nativeEvent: { layout: { width: 300 } } });
     await fireEvent.press(screen.getByTestId("chart-touch", { includeHiddenElements: true }), { nativeEvent: { locationX: 300 } });
     expect(await screen.findByText(/5 checks failed$/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("chart-touch", { includeHiddenElements: true }), { nativeEvent: { locationX: 0 } });
+    expect(await screen.findByText(/, 120 ms$/)).toBeTruthy();
   });
 });
 
@@ -950,6 +952,8 @@ describe("Run", () => {
     serve(ALL, { "/api/mobile/runs/r1": { ...run, report, reportPath: "/notification-run/r1" } });
     await show(<RunScreen />);
     expect(await screen.findByText("1 passed, 1 failed, 1 flaky, 1 skipped")).toBeTruthy();
+    // The icon alone does not say it to a screen reader.
+    expect(screen.getByLabelText(/^Sign in, Passed/)).toBeTruthy();
     expect(screen.queryByText("Why it failed")).toBeNull();
     // The first failure is open, and closes with a tap.
     expect(screen.getByText("Button not found")).toBeTruthy();

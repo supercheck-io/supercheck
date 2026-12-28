@@ -48,6 +48,7 @@ export default function MonitorsScreen() {
       top
       title="Monitors"
       query={monitors}
+      refresh={listed.length ? () => days.refetch() : undefined}
       controls={
         <View style={styles.filters}>
           <List>

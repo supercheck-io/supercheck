@@ -85,9 +85,9 @@ export function ResponseChart({ title, history, range, ago }: { title: string; h
   const points = useMemo(() => history.buckets.filter((bucket) => bucket.total > 0), [history.buckets]);
   const point = useCallback((x: number) => {
     if (!width || !points.length) return;
-    const at = history.from + Math.min(1, Math.max(0, x / width)) * (history.to - history.from);
-    setCursor(points.reduce((best, bucket) => (Math.abs(bucket.t - at) < Math.abs(best.t - at) ? bucket : best)).t);
-  }, [history.from, history.to, points, width]);
+    const away = (bucket: Bucket) => Math.abs(share(bucket.t, history) - x / width);
+    setCursor(points.reduce((best, bucket) => (away(bucket) < away(best) ? bucket : best)).t);
+  }, [history, points, width]);
   // Only a sideways drag is taken, and then kept: Android's page scroll cannot cut it off. Any other movement scrolls the page.
   const responder = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) => isAcross(gesture),
