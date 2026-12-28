@@ -92,6 +92,8 @@ export function SreIncidentDetailView({
   const [editOpen, setEditOpen] = useState(false);
   /** The opening the resolve form was opened for. Kept while the page refreshes: the form is about that outage only. */
   const [resolving, setResolving] = useState<string | null>(null);
+  // Resolved by someone else meanwhile: the form must not come back when it opens again.
+  if (resolving && detail.incident.status === "resolved") setResolving(null);
   const [showCommander, setShowCommander] = useState(false);
 
   // The post-mortem tab exists once the incident is resolved; asking for it earlier shows the overview.

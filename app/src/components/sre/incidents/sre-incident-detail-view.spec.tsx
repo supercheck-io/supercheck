@@ -820,7 +820,7 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     expect(screen.queryByRole("button", { name: "Post-mortem" })).not.toBeInTheDocument();
   });
 
-  it("keeps the resolve form on the outage it was opened for, also when the incident is resolved and opens again behind it", () => {
+  it("closes the resolve form when someone else resolves the incident, also when it opens again", () => {
     const at = (reopenedAt: Date | null, status = "investigating") => {
       const detail = detailFixture();
       Object.assign(detail.incident, { createdAt: new Date("2026-06-24T12:00:00Z"), acknowledgedAt: new Date("2026-06-24T12:10:00Z"), reopenedAt, status });
@@ -833,7 +833,12 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     rerender(at(null, "resolved"));
     expect(dialog()).toBeNull();
     rerender(at(new Date("2026-06-24T13:00:00Z")));
-    expect(dialog()).toHaveAttribute("data-opening", "2026-06-24T12:00:00.000Z");
+    expect(dialog()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Resolve incident" }));
+    expect(dialog()).toHaveAttribute("data-opening", "2026-06-24T13:00:00.000Z");
+    // Opened again while the form was open: it stays about the outage it was opened for.
+    rerender(at(new Date("2026-06-24T14:00:00Z")));
+    expect(dialog()).toHaveAttribute("data-opening", "2026-06-24T13:00:00.000Z");
   });
 
   it("shows no primary action to a viewer of an open incident", () => {

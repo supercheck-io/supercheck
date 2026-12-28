@@ -73,7 +73,8 @@ export default function SettingsScreen() {
     }
   };
   const health = phone && device ? alertHealth(phone, device) : null;
-  const fixable = phone !== null && (phone.permission !== "granted" || (Platform.OS === "android" && (!phone.page || (device?.breakThrough && !phone.urgent))));
+  const pagesHeld = Boolean(onCall && !onCall.off && phone && !phone.page);
+  const fixable = phone !== null && (phone.permission !== "granted" || (Platform.OS === "android" && (pagesHeld || (device?.breakThrough && !phone.urgent))));
 
   return (
     <Screen query={me}>
@@ -81,7 +82,7 @@ export default function SettingsScreen() {
         <>
           <List>
             {health ? <Row first title={health.title} detail={health.text} lines={4} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
-            {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} detail={phone.permission === "granted" && !phone.page ? pageProblem(phone, device)?.text : undefined} lines={3} onPress={() => void fix()} /> : null}
+            {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} detail={phone.permission === "granted" && pagesHeld ? pageProblem(phone, device)?.text : undefined} lines={3} onPress={() => void fix()} /> : null}
             <Row first={!health} title="Send a test alert" detail={test.isPending && !test.variables ? "Sending…" : "Arrives in a few seconds"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(false)} />
             <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
           </List>
