@@ -4,7 +4,7 @@ import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
   Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorCheck, MonitorDay, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
-  Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
+  Permissions, Person, Policy, Project, RecentPage, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
 } from "@/lib/types";
 
 const LIVE = 30_000;
@@ -155,12 +155,27 @@ export function useOnCall() {
 export const useSchedules = (projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
   useQuery({
     queryKey: ["on-call", "schedules", projectId],
-    queryFn: ({ signal }) => api<{ schedules: Pick<OnCallSchedule, "id" | "name" | "onCallNow">[] }>("/api/on-call/schedules", { projectId, signal }),
+    queryFn: ({ signal }) => api<{ schedules: Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers">[] }>("/api/on-call/schedules", { projectId, signal }),
     enabled: Boolean(projectId) && enabled,
     // No polling behind another tab; coming back reads it again.
     subscribed: onScreen,
     refetchInterval: LIVE,
   });
+
+/** The current project's part of the On-call tab. Null when an older server does not know the address: then its section is left out. */
+const useProjectPart = <T>(part: string, path: string, projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
+  useQuery({
+    queryKey: ["on-call", part, projectId],
+    queryFn: ({ signal }) => api<T>(path, { projectId, signal }).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }),
+    enabled: Boolean(projectId) && enabled,
+    subscribed: onScreen,
+    refetchInterval: LIVE,
+  });
+export const useRecentPages = (projectId: string | undefined, enabled: boolean, onScreen: boolean) => useProjectPart<{ pages: RecentPage[] }>("pages", "/api/mobile/on-call/pages", projectId, enabled, onScreen);
+export const usePolicies = (projectId: string | undefined, enabled: boolean, onScreen: boolean) => useProjectPart<{ policies: Policy[] }>("policies", "/api/on-call/policies", projectId, enabled, onScreen);
 
 const schedulePath = (id: string) => `/api/on-call/schedules/${encodeURIComponent(id)}`;
 export const useSchedule = (projectId: string, id: string) =>
@@ -188,10 +203,13 @@ export function useRefreshOnCall(...part: string[]) {
 export function useCover(projectId: string, scheduleId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (change: { userId: string; startsAt: string; endsAt: string } | { remove: string }) =>
-      "remove" in change
-        ? api(`${schedulePath(scheduleId)}/covers/${encodeURIComponent(change.remove)}`, { method: "DELETE", projectId })
-        : api(`${schedulePath(scheduleId)}/covers`, { method: "POST", projectId, body: change }),
+    /** `shown`: the shift as the person saw it, so that one a colleague changed meanwhile is not replaced. In the address, since an older server refuses a body with more in it. */
+    mutationFn: (change: { userId: string; startsAt: string; endsAt: string; shown: { person: Person | null; startsAt: string; endsAt: string; coverId?: string | null } } | { remove: string }) => {
+      if ("remove" in change) return api(`${schedulePath(scheduleId)}/covers/${encodeURIComponent(change.remove)}`, { method: "DELETE", projectId });
+      const { shown, ...body } = change;
+      const query = Object.entries({ shownUserId: shown.person?.id ?? "", shownFrom: shown.startsAt, shownTo: shown.endsAt, ...(shown.coverId === undefined ? {} : { shownCoverId: shown.coverId ?? "" }) });
+      return api(`${schedulePath(scheduleId)}/covers?${query.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&")}`, { method: "POST", projectId, body });
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ["on-call"] }),
   });
 }

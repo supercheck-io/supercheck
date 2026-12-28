@@ -789,7 +789,12 @@ export type PageView = {
   incident: { id: string; number: number; title: string } | null;
 };
 
-async function pages(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> {
+type PageRow = PageView & { runId: string | null; /** Of the incident's current opening, after this page. Null for an earlier opening, whose answer is not kept. */ acknowledged: boolean | null };
+
+const pages = async (where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> =>
+  (await pageRows(where, limit, showReason)).map(({ runId: _run, acknowledged: _acknowledged, ...page }) => page);
+
+async function pageRows(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageRow[]> {
   const rows = await db.select({
     // A more severe page sounded itself, also when it continued a group.
     joinedIncidentNumber: sql<number | null>`(SELECT i.incident_number FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
@@ -797,6 +802,8 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt, callResult: onCallDeliveries.callResult,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, userId: onCallDeliveries.userId, reopened: sql<boolean>`${onCallRuns.openedAt} > ${sreIncidents.createdAt}`,
+    acknowledged: sql<boolean | null>`CASE WHEN ${onCallRuns.openedAt} = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) THEN coalesce(${sreIncidents.acknowledgedAt} >= ${onCallDeliveries.createdAt}, false)
+      OR EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${sreIncidents.id} AND t.created_at >= ${onCallDeliveries.createdAt} AND t.event_data->>'state' = 'acknowledged') END`,
     runId: onCallDeliveries.runId, again: againReason(sql`${onCallRuns.id}`, sql`${onCallDeliveries.createdAt}`),
   }).from(onCallDeliveries)
     .leftJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).leftJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
@@ -813,7 +820,35 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
     channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
     incident: row.incidentId ? { id: row.incidentId, number: row.number!, title: row.title! } : null,
+    runId: row.runId, acknowledged: row.acknowledged,
   }));
+}
+
+/** One person or channel paged at one step, however many ways it went out. No `methods`: it could not be sent. */
+export type RecentPage = Pick<PageView, "id" | "at" | "step" | "person" | "channel"> & { incident: NonNullable<PageView["incident"]>; methods: string[]; acknowledged: boolean | null };
+
+/** The last pages of the project for incidents: no tests, shift notices, questions or updates without an alarm. */
+export async function recentPages(actor: OnCallActor, limit = 10): Promise<OnCallResult<{ pages: RecentPage[] }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const rows = await pageRows(and(
+    eq(onCallDeliveries.projectId, actor.project.id), eq(onCallDeliveries.organizationId, actor.organizationId),
+    inArray(onCallDeliveries.kind, ["page", "fallback"]), inArray(onCallDeliveries.status, ["pending", "sent", "failed"]),
+  ), limit * 6);
+  const groups = new Map<string, RecentPage>();
+  for (const row of rows) {
+    const target = row.person ?? row.channel;
+    if (!target || !row.incident || row.quiet || row.kind === "question") continue;
+    const key = [row.runId, row.kind, row.step, target.id].join(":");
+    const { id, at, step, person, channel, incident, acknowledged } = row;
+    const page = groups.get(key) ?? { id, at, step, person, channel, incident, methods: [], acknowledged };
+    // The rows come newest first, so the group keeps the time of the last one.
+    if (row.method && row.status !== "failed" && !page.methods.includes(row.method)) page.methods.push(row.method);
+    // Repeats of a step are one entry: acknowledged once any of them was.
+    page.acknowledged = page.acknowledged || acknowledged;
+    groups.set(key, page);
+  }
+  return { ok: true, pages: [...groups.values()].slice(0, limit) };
 }
 
 export type OnCallStats = { acknowledged: number; medianAcknowledgeMinutes: number | null; people: Array<Person & { pages: number; nightPages: number }> };

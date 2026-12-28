@@ -32,7 +32,7 @@ import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-servi
 import { onCallTick } from "./engine";
 import { loadRotation } from "./load-rotation";
 import {
-  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
+  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
   removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 import { onCallAt } from "./rotation";
@@ -952,5 +952,60 @@ describe("leaveSchedules", () => {
     await expect(leave(people.you)).resolves.toBeUndefined();
     expect(await client`SELECT 1 FROM on_call_schedule_members WHERE schedule_id = ${schedule.id}`).toHaveLength(0);
     expect(ok(await getSchedule(actor(), schedule.id)).schedule.members).toEqual([]);
+  });
+});
+
+describe("recent pages", () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  /** An incident that opened an hour ago with a run that pages you, then Sam. */
+  async function opened() {
+    const incidentId = await incident();
+    const run = randomUUID();
+    await client`UPDATE sre_incidents SET created_at = ${ago(60)}::timestamptz WHERE id = ${incidentId}`;
+    await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count, status, position, next_step_at)
+      SELECT ${run}, ${org}, ${project}, id, created_at, ${JSON.stringify([toUser(people.you), toUser(people.sam)])}::text::jsonb, 0, 'paging', 1, now() + interval '5 minutes' FROM sre_incidents WHERE id = ${incidentId}`;
+    return { incidentId, run };
+  }
+  const delivery = (run: string | null, over: { kind?: string; position?: number | null; userId?: string; method?: string; status?: string; minutes?: number } = {}) => {
+    const row = { kind: "page", position: 0, userId: people.you, method: "push", status: "sent", minutes: 50, ...over };
+    return client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, position, user_id, method, status, created_at)
+      VALUES (${randomUUID()}, ${org}, ${project}, ${row.kind}, ${run}, ${row.position}, ${row.userId}, ${row.method}, ${row.status}, ${ago(row.minutes)}::timestamptz)`;
+  };
+  const read = async (role = "project_viewer") => ok(await recentPages(actor(role))).pages;
+
+  it("gives one entry per person and step with the ways it went out, newest first, without tests and shift notices", async () => {
+    const { incidentId, run } = await opened();
+    await delivery(run, { method: "email", minutes: 51 });
+    await delivery(run);
+    await delivery(run, { position: 1, userId: people.sam, method: "email", status: "failed", minutes: 40 });
+    await delivery(null, { kind: "test", position: null, minutes: 5 });
+    await delivery(null, { kind: "shift", position: null, minutes: 5 });
+    await delivery(run, { method: "call", status: "cancelled", minutes: 5 });
+    const list = await read();
+    expect(list).toMatchObject([
+      { person: { name: "sam" }, step: 2, methods: [], acknowledged: false },
+      { person: { name: "you" }, step: 1, methods: ["push", "email"], acknowledged: false, incident: { id: incidentId, title: "Down" } },
+    ]);
+  });
+
+  it("counts an answer that came after the page, and says nothing about an earlier opening", async () => {
+    const { incidentId, run } = await opened();
+    await delivery(run);
+    await client`UPDATE sre_incidents SET acknowledged_at = ${ago(30)}::timestamptz WHERE id = ${incidentId}`;
+    await delivery(run, { position: 1, userId: people.sam, minutes: 10 });
+    expect((await read()).map((page) => [page.person!.name, page.acknowledged])).toEqual([["sam", false], ["you", true]]);
+    await client`UPDATE sre_incidents SET reopened_at = now(), acknowledged_at = NULL WHERE id = ${incidentId}`;
+    expect((await read()).map((page) => page.acknowledged)).toEqual([null, null]);
+  });
+
+  it("never shows pages of another project or organization, and needs the right to see incidents", async () => {
+    const { run } = await opened();
+    await delivery(run);
+    expect(await read()).toHaveLength(1);
+    expect(ok(await recentPages(actor("project_viewer", otherProject))).pages).toEqual([]);
+    expect(ok(await recentPages(actor("org_admin", foreignProject, otherOrg, stranger))).pages).toEqual([]);
+    // The project of one organization asked for through another.
+    expect(ok(await recentPages(actor("org_admin", project, otherOrg, stranger))).pages).toEqual([]);
+    expect(await recentPages(actor("nobody"))).toMatchObject({ code: "forbidden" });
   });
 });

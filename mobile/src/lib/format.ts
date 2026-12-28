@@ -47,6 +47,24 @@ export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: str
   return `${at(startsAt)} to ${sameDay ? clock(endsAt) : at(endsAt)}`;
 };
 
+/** "Mon 29 Dec". */
+export const shiftDay = (value: string) => new Date(value).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+
+/** Only what falls on this day: "All day", "Until 09:00", "From 09:00" or both times. */
+export function dayPart({ startsAt, endsAt }: { startsAt: string; endsAt: string }, { start, end }: { start: Date; end: Date }): string {
+  const starts = Date.parse(startsAt) > start.getTime();
+  const ends = Date.parse(endsAt) < end.getTime();
+  return starts && ends ? `${clock(startsAt)} to ${clock(endsAt)}` : starts ? `From ${clock(startsAt)}` : ends ? `Until ${clock(endsAt)}` : "All day";
+}
+
+/** "6 days left", "5 h left", "20 min left": one unit, rounded down, so it never promises more. */
+export function timeLeft(endsAt: string, now: number): string {
+  const minutes = Math.max(1, Math.floor((Date.parse(endsAt) - now) / 60_000));
+  const days = Math.floor(minutes / 1440);
+  if (days > 1) return `${days} days left`;
+  return `${minutes >= 60 ? `${Math.floor(minutes / 60)} h` : `${minutes} min`} left`;
+}
+
 export const milliseconds = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value).toLocaleString()} ms`);
 
 /** As `milliseconds`, but in seconds from one second on: for tests and charts, where most values are that long. */

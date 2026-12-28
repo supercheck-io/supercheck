@@ -3,19 +3,20 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
+import { Avatar } from "@/components/on-call-parts";
+import { useOnline } from "@/components/screen";
 import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, IconButton, Txt } from "@/components/ui";
 import { errorText } from "@/lib/api";
 import { planDays, startOfDay, twoWeeks, weekBars, type DayPlan } from "@/lib/calendar-days";
-import { shiftRange } from "@/lib/format";
+import { dayPart, shiftRange } from "@/lib/format";
 import { initials, shiftText } from "@/lib/on-call";
+import { personTones } from "@/lib/person-tone";
 import { useCalendar, useCover } from "@/lib/queries";
-import { useColors, type ColorName } from "@/lib/theme";
+import { useColors } from "@/lib/theme";
 import type { CalendarShift, ScheduleDetail } from "@/lib/types";
 
-/** One colour per person, always next to their name or initials. No red: that is for time nobody covers. */
-const TONES: ColorName[] = ["typeSky", "typeTeal", "typeFuchsia", "warning", "purple", "typeRose"];
 /** Larger letters would not fit in a seventh of the screen; the panel below shows the same words at full size. */
 const GRID_SCALE = 1.3;
 const BAR = 24;
@@ -39,13 +40,13 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
   const selected = picked ?? (page === 0 ? today : days[0]!.start);
   const current = plan.find((day) => day.start.getTime() === selected.getTime()) ?? plan[0]!;
 
-  const tones = useMemo(() => {
-    const ids = new Set([...schedule.members, ...schedule.covers.map((item) => item.person)].map((person) => person.id));
-    return new Map([...ids].map((id, index) => [id, TONES[index % TONES.length]!]));
-  }, [schedule.members, schedule.covers]);
+  // On old data a change could replace what a colleague did meanwhile.
+  const online = useOnline();
+  const stale = query.isError || !online;
+  const toneOf = useMemo(() => personTones(schedule), [schedule]);
   const look = ({ person }: CalendarShift) => {
     if (!person) return { borderWidth: 1, borderStyle: "dashed" as const, borderColor: colors.failure };
-    const tone = colors[tones.get(person.id) ?? "typeSky"];
+    const tone = colors[toneOf(person.id)];
     return { backgroundColor: `${tone}33`, borderLeftWidth: 3, borderLeftColor: tone };
   };
   const over = (shift: CalendarShift) => Date.parse(shift.endsAt) <= now;
@@ -129,11 +130,12 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
         ) : (
           current.all.map((shift) => (
             <View key={shift.startsAt} style={[styles.shift, { borderTopColor: colors.border }]}>
+              {shift.person ? <Avatar person={shift.person} tone={toneOf(shift.person.id)} /> : <View style={[styles.nobody, { borderColor: colors.failure }]} />}
               <View style={styles.words}>
                 <Txt kind="strong" color={shift.person ? "text" : "failureText"}>{shiftText(shift, userId)}</Txt>
-                <Txt kind="small" color="mutedText">{shiftRange(shift)}</Txt>
+                <Txt kind="small" color="mutedText">{dayPart(shift, current)}</Txt>
               </View>
-              {!canCover || over(shift) || current.end.getTime() <= now ? null : shift.coverId ? (
+              {!canCover || stale || over(shift) || current.end.getTime() <= now ? null : shift.coverId ? (
                 <Button
                   label="Remove cover"
                   onPress={() => setRemoving(shift)}
@@ -145,6 +147,7 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
             </View>
           ))
         )}
+        {query.data && stale && canCover ? <Txt kind="small" color="warningText">This may be out of date, so cover cannot be changed now. Pull down to try again.</Txt> : null}
         {current.end.getTime() <= now ? <Txt kind="small" color="mutedText">Past days follow the current rotation, so they can differ from who was alerted.</Txt> : null}
       </View>
       <Txt kind="small" color="mutedText">{`Times are in your time zone, ${zone}.${zone === schedule.timezone ? "" : ` The schedule uses ${schedule.timezone}.`}`}</Txt>
@@ -193,6 +196,7 @@ const styles = StyleSheet.create({
   panel: { paddingTop: 16, paddingBottom: 12, gap: 8 },
   loading: { paddingVertical: 18, alignSelf: "flex-start" },
   shift: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
-  words: { flexGrow: 1, flexShrink: 1, flexBasis: 190 },
-  action: { minHeight: 48, paddingHorizontal: 16 },
+  nobody: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderStyle: "dashed" },
+  words: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
+  action: { minHeight: 48, paddingHorizontal: 14 },
 });

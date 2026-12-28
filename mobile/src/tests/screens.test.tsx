@@ -1024,6 +1024,10 @@ function scheduleData(change: Partial<OnCall["schedules"][number]> = {}): OnCall
   };
 }
 
+/** Where cover is sent: with the shift as it was on screen, so the server can refuse one that changed since. */
+const shownPath = ({ person, startsAt, endsAt, coverId }: { person: string; startsAt: string; endsAt: string; coverId?: string }) =>
+  `/api/on-call/schedules/s1/covers?shownUserId=${person}&shownFrom=${encodeURIComponent(startsAt)}&shownTo=${encodeURIComponent(endsAt)}${coverId === undefined ? "" : `&shownCoverId=${coverId}`}`;
+
 function calendarData(person = { id: "me", name: "Maya" }, coverId: string | null = null) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -1172,7 +1176,7 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: "POST",
-      path: "/api/on-call/schedules/s1/covers",
+      path: shownPath({ person: "me", startsAt: data.onCallNow!.startsAt, endsAt: data.onCallNow!.endsAt }),
       body: { userId: "sam", endsAt: data.onCallNow!.endsAt },
     });
     const body = sent[0]!.body as { startsAt: string };
@@ -1280,7 +1284,7 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: "POST",
-      path: "/api/on-call/schedules/s1/covers",
+      path: shownPath({ ...calendar.shifts[0]!, person: "me", coverId: "" }),
       body: { userId: "sam", startsAt: iso(tomorrow), endsAt: iso(after) },
     });
   });
@@ -1299,7 +1303,7 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: "POST",
-      path: "/api/on-call/schedules/s1/covers",
+      path: shownPath({ ...calendar.shifts[0]!, person: "sam", coverId: "" }),
       body: { userId: "me", endsAt: shiftEnd },
     });
   });
@@ -1424,6 +1428,77 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText("Sam, cover")).toBeNull();
   });
 
+  it("changes no cover while what is on screen could not be read again", async () => {
+    const { schedule, calendar } = calendarData();
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] }, "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    const view = await show(<ScheduleScreen />);
+    await screen.findByRole("button", { name: "Hand over" });
+    expect(screen.queryByText(/so cover cannot be changed/)).toBeNull();
+    delete answers["/api/on-call/schedules/s1/calendar*"];
+    await act(() => client.invalidateQueries({ queryKey: ["on-call"] }));
+    expect(await screen.findByText(/so cover cannot be changed/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull();
+    await view.unmount();
+
+    await show(<OnCallScreen />);
+    expect((await screen.findByRole("button", { name: "Hand over" })).props.accessibilityState.disabled).toBeFalsy();
+    delete answers["/api/mobile/on-call"];
+    await act(() => client.invalidateQueries({ queryKey: ["on-call"] }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Hand over" }).props.accessibilityState.disabled).toBe(true));
+  });
+
+  it("shows on a picked day only the hours of that day", async () => {
+    const { schedule, calendar, after } = calendarData();
+    const change = new Date(after.getTime() + 9 * HOUR);
+    const [first] = calendar.shifts;
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": { ...calendar, shifts: [{ ...first!, endsAt: iso(change) }, { ...first!, person: { id: "sam", name: "Sam" }, startsAt: iso(change) }] } });
+    await show(<ScheduleScreen />);
+    expect(await screen.findByText("All day")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: new RegExp(after.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })) }));
+    expect(screen.getByText(/^Until /)).toBeTruthy();
+    expect(screen.getByText(/^From /)).toBeTruthy();
+  });
+
+  it("shows how much of the shift is left, the steps of the project and the recent pages", async () => {
+    const page = (change: object) => ({ id: "d1", at: now, step: 1, person: { id: "me", name: "Maya" }, channel: null, incident: { id: "i1", number: 142, title: "Checkout fails" }, methods: ["push", "email"], acknowledged: true, ...change });
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] },
+      "/api/on-call/policies": { policies: [
+        { id: "e2", name: "Search only", repeatCount: 0, wholeProject: false, services: [{ id: "v", name: "Search" }], steps: [{ targetType: "channel", targetId: "c", waitMinutes: 5, targetName: "Slack" }] },
+        { id: "e1", name: "Production", repeatCount: 1, wholeProject: true, services: [], steps: [{ targetType: "schedule", targetId: "s1", waitMinutes: 5, targetName: "Payments" }, { targetType: "user", targetId: "sam", waitMinutes: 10, targetName: "Sam" }] },
+      ] },
+      "/api/mobile/on-call/pages": { pages: [page({}), page({ id: "d2", person: { id: "sam", name: "Sam" }, methods: [], acknowledged: false }), page({ id: "d3", person: null, channel: { id: "c", name: "Slack" }, methods: ["chat"], acknowledged: null })] },
+    });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText(/^(2|3) days left$/)).toBeTruthy();
+    expect(await screen.findByLabelText("Step 1, Payments, You are on call now, At once")).toBeTruthy();
+    expect(screen.getByLabelText("Step 2, Sam, 5 min later")).toBeTruthy();
+    expect(screen.getByLabelText("Repeat once, 10 min later")).toBeTruthy();
+    expect(screen.getAllByText("Project admins")).toHaveLength(2);
+    // The whole project's policy comes first.
+    expect(screen.getAllByText(/^(Production|Search only)\. For /).map((node) => node.props.children)).toEqual(["Production. For the whole project", "Search only. For Search"]);
+    expect(await screen.findByRole("button", { name: /^You, #142 Checkout fails, Phone, Email, .*Acknowledged$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Sam, #142 Checkout fails, Not sent, .*Not acknowledged$/ })).toBeTruthy();
+    const channel = screen.getByRole("button", { name: /^Slack, #142 Checkout fails, Channel, / });
+    expect(channel.props.accessibilityLabel).not.toMatch(/cknowledged/);
+    await fireEvent.press(channel);
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/incident/[id]", params: { id: "i1" } });
+  });
+
+  it("leaves the steps and recent pages out on a server that does not know them", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<OnCallScreen />);
+    await screen.findByText("Who is on call");
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/api/mobile/on-call/pages"))).toBe(true));
+    expect(screen.queryByText("Recent pages")).toBeNull();
+    expect(screen.queryByText("Who is paged")).toBeNull();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
   it("asks for on-call once when pulled down", async () => {
     serve(ALL, {});
     await show(<OnCallScreen />);
@@ -1433,7 +1508,7 @@ describe("On-call on the phone", () => {
     await act(async () => list!.props.refreshControl.props.onRefresh());
     const asked = fetchMock.mock.calls.map(([url]) => String(url).replace("https://app.supercheck.io", ""));
     expect(asked.filter((path) => path === "/api/mobile/on-call")).toHaveLength(1);
-    expect(asked).toContain("/api/on-call/schedules");
+    expect(asked).toEqual(expect.arrayContaining(["/api/on-call/schedules", "/api/on-call/policies", "/api/mobile/on-call/pages"]));
   });
 
   it("says there is no project instead of loading runs for ever", async () => {

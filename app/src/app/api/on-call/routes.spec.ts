@@ -11,12 +11,14 @@ jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: jest.fn(async (_org: string, message: string) => NextResponse.json({ error: message }, { status: 403 })),
 }));
 jest.mock("@/lib/on-call/manage", () => Object.fromEntries(
-  ["setUpOnCall", "createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings", "whoIsPagedFor"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
+  ["setUpOnCall", "createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "recentPages", "addCover", "escalateNow", "passTo", "incidentPaging", "saveDefaultSettings", "whoIsPagedFor"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
 ));
 
 import * as manage from "@/lib/on-call/manage";
 
 import { POST as moveOn } from "../sre/incidents/[id]/paging/route";
+import { POST as cover } from "./schedules/[id]/covers/route";
+import { GET as recent } from "../mobile/on-call/pages/route";
 import { GET as log } from "./pages/route";
 import { POST as test } from "./policies/[id]/test/route";
 import { DELETE as uncover } from "./schedules/[id]/covers/[coverId]/route";
@@ -97,4 +99,18 @@ it("saves the default severities, refuses cross-origin requests and passes a 403
   mockAuth.mockResolvedValue({ success: true, context });
   jest.mocked(manage.saveDefaultSettings).mockResolvedValueOnce({ ok: false, code: "forbidden", error: "Only organization owners and admins can change on-call schedules and the default severities" });
   expect((await saveDefaultSettings(request("PUT", { severities: ["sev1"] }), params({}))).status).toBe(403);
+});
+
+it("gives the phone the recent pages of a project only to someone who may see its incidents", async () => {
+  expect((await recent(request("GET"), params({}))).status).toBe(200);
+  expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "view" }]);
+  expect(manage.recentPages).toHaveBeenCalledWith(context);
+  mockAuth.mockResolvedValue({ success: false, response: NextResponse.json({ error: "no" }, { status: 403 }) });
+  expect((await recent(request("GET"), params({}))).status).toBe(403);
+  expect(manage.recentPages).toHaveBeenCalledTimes(1);
+});
+
+it("passes on the shift a cover form showed, apart from the cover itself", async () => {
+  await cover(request("POST", { userId: "u" }, "http://localhost/x?shownUserId=&shownFrom=a"), params({ id: ID }));
+  expect(manage.addCover).toHaveBeenCalledWith(context, ID.toLowerCase(), { userId: "u" }, { shownUserId: "", shownFrom: "a" });
 });

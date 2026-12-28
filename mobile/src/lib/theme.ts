@@ -8,6 +8,7 @@ const light = {
   successWash: "#e0f5e8", failureWash: "#fde9e9", warningWash: "#fdeed6", purpleWash: "#f3e7ff", blueWash: "#e4ecff", cyanWash: "#d9f4f9",
   ai: "#7f22fe", blue: "#1457ee", purple: "#9810fa", cyan: "#007090",
   typeAqua: "#00929f", typeCyan: "#0092b8", typeRose: "#d93382", typeTeal: "#009689", typeSky: "#0084d1", typeFuchsia: "#ce22ad",
+  typeCobalt: "#005aba", typeOrchid: "#b325cf", typeOlive: "#62691b", typeSlate: "#45556c",
 };
 export type Colors = typeof light;
 export type ColorName = keyof Colors;
@@ -19,6 +20,7 @@ const dark: Colors = {
   successWash: "#092520", failureWash: "#311014", warningWash: "#2f200b", purpleWash: "#26183a", blueWash: "#142238", cyanWash: "#0b2a31",
   ai: "#a684ff", blue: "#51a2ff", purple: "#c27aff", cyan: "#51d8f1",
   typeAqua: "#23d2e2", typeCyan: "#00d3f2", typeRose: "#f87baa", typeTeal: "#00d5be", typeSky: "#00bcff", typeFuchsia: "#f378ce",
+  typeCobalt: "#73b0ee", typeOrchid: "#dd77f4", typeOlive: "#abba6f", typeSlate: "#90a1b9",
 };
 
 /** The smallest size of anything to tap: 44 points on iOS, 48 on Android. */

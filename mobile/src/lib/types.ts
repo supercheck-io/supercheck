@@ -167,6 +167,9 @@ export type OnCallSchedule = {
   project: { id: string; name: string };
   canCover: boolean;
   mine: { startsAt: string; endsAt: string | null; then: Person | null }[];
+  /** For their colours. Missing from an older server. */
+  members?: Person[];
+  covers?: { person: Person }[];
 };
 export type OnCall = {
   /** Set by the app, not the server: this server has no on-call. */
@@ -175,6 +178,13 @@ export type OnCall = {
   schedules: OnCallSchedule[];
 };
 export type ScheduleDetail = { canCover: boolean; id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
+/** One person or channel paged at one step. No `methods`: it could not be sent. `acknowledged` is null for an earlier opening of the incident. */
+export type RecentPage = { id: string; at: string; step: number | null; person: Person | null; channel: { id: string; name: string } | null; incident: { id: string; number: number; title: string }; methods: string[]; acknowledged: boolean | null };
+export type Policy = {
+  id: string; name: string; repeatCount: number; wholeProject: boolean; services: { id: string; name: string }[];
+  /** `next`: whoever is next on the schedule, not the person on call. `targetName` is null once the target is gone. */
+  steps: { targetType: "schedule" | "user" | "channel"; targetId: string; next?: boolean; waitMinutes: number; targetName: string | null }[];
+};
 export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {

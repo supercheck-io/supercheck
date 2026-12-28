@@ -4,14 +4,16 @@ import { StyleSheet, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { PhoneCall } from "@/components/icons";
-import { Screen } from "@/components/screen";
+import { Avatar, PolicySteps, RecentPages, ShiftRow, TimeLeft } from "@/components/on-call-parts";
+import { Screen, useOnline } from "@/components/screen";
 import { useToast } from "@/components/toast";
 import { Button, Dot, Empty, Heading, List, Row, Txt } from "@/components/ui";
 import { WaitingList } from "@/components/waiting-list";
-import { shiftRange, shiftTime } from "@/lib/format";
+import { shiftTime } from "@/lib/format";
 import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
+import { personTones } from "@/lib/person-tone";
 import { pageProblem, usePhone } from "@/lib/phone";
-import { useAcknowledgeAll, useOnCall, useProject, useRefreshOnCall, useSchedules } from "@/lib/queries";
+import { useAcknowledgeAll, useOnCall, usePolicies, useProject, useRecentPages, useRefreshOnCall, useSchedules } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { OnCallSchedule } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
@@ -23,33 +25,50 @@ export default function OnCallScreen() {
   const query = useOnCall();
   const acknowledge = useAcknowledgeAll();
   const toast = useToast();
-  const { me, projectId } = useProject();
+  const { me, project, projectId } = useProject();
   // Pulling down reads the first query itself; asking for it here too would start it twice.
-  const refresh = useRefreshOnCall("schedules");
+  const refresh = [useRefreshOnCall("schedules"), useRefreshOnCall("pages"), useRefreshOnCall("policies")];
   const focused = useIsFocused();
   const phone = usePhone();
   const now = useNow(30_000);
   const [handing, setHanding] = useState<Turn | null>(null);
   const data = query.data;
   const all = useSchedules(projectId, Boolean(data && !data.off), focused);
+  const pages = useRecentPages(projectId, Boolean(data && !data.off), focused);
+  const policies = usePolicies(projectId, Boolean(data && !data.off), focused);
+  // The whole project's policy first: a service's own is the exception.
+  const steps = [...(policies.data?.policies ?? [])].sort((a, b) => Number(b.wholeProject) - Number(a.wholeProject));
+  const recent = pages.data?.pages ?? [];
+  const online = useOnline();
+  // On old data a change could replace what a colleague did meanwhile.
+  const stale = query.isError || !online;
   const userId = me.data?.user.id;
   const device = me.data?.device;
   const problem = phone && device ? pageProblem(phone, device) : null;
   const { current, upcoming } = data ? turns(data, now) : { current: [], upcoming: [] };
+  /** Someone's colour on a schedule, or on the first one that knows them. */
+  const toneOn = (schedule?: Pick<OnCallSchedule, "members" | "covers">) => personTones({ members: schedule?.members ?? [], covers: schedule?.covers ?? [] });
   const projects = new Set(data?.schedules.map((schedule) => schedule.project.id)).size;
   const open = (id: string, inProject: string) => router.push({ pathname: "/schedule/[id]", params: { id, projectId: inProject } });
   // Those this person is on first, then the organization's others, which open through the project on screen.
   const mine = new Set(data?.schedules.map((schedule) => schedule.id));
-  const listed: (Pick<OnCallSchedule, "id" | "name" | "onCallNow"> & { project?: OnCallSchedule["project"] })[] = [
+  const listed: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { project?: OnCallSchedule["project"] })[] = [
     ...(data?.schedules ?? []),
     ...(all.data?.schedules.filter((schedule) => !mine.has(schedule.id)) ?? []),
   ];
+  const toneOf = (id: string) => toneOn(listed.find((schedule) => [...(schedule.members ?? []), ...(schedule.covers ?? []).map((cover) => cover.person)].some((person) => person.id === id)))(id);
+  const nowOn = (id: string) => {
+    const schedule = listed.find((item) => item.id === id);
+    return schedule && (schedule.onCallNow?.person ?? null);
+  };
+  // Both are about the project on screen, which only needs a name where there are more.
+  const inProject = project && me.data && me.data.projects.length > 1 ? ` in ${project.name}` : "";
   const none = !listed.length && !data?.waiting.length && (all.data !== undefined || (me.data !== undefined && !projectId));
   /** The shift as the schedule has it: the end of a person's own row can be weeks away, or unknown. */
   const running = (turn: Turn) => turn.schedule.onCallNow;
 
   return (
-    <Screen top title="On-call" query={query} refresh={() => Promise.all([refresh(), me.refetch()])}>
+    <Screen top title="On-call" query={query} refresh={() => Promise.all([...refresh.map((read) => read()), me.refetch()])}>
       {data?.waiting.length ? (
         <View style={styles.waiting}>
           <WaitingList waiting={data.waiting} />
@@ -68,7 +87,8 @@ export default function OnCallScreen() {
           </View>
           <Txt kind="title" accessibilityRole="header">{onCallText(turn)}</Txt>
           <Txt color="mutedText">{thenText(turn)}</Txt>
-          {turn.schedule.canCover && running(turn)?.person.id === userId ? <Button label="Hand over" onPress={() => setHanding(turn)} style={styles.hand} /> : null}
+          {turn.endsAt && userId ? <TimeLeft startsAt={turn.startsAt} endsAt={turn.endsAt} now={now} tone={toneOn(turn.schedule)(userId)} /> : null}
+          {turn.schedule.canCover && running(turn)?.person.id === userId ? <Button label="Hand over" disabled={stale} onPress={() => setHanding(turn)} style={styles.hand} /> : null}
         </View>
       ))}
       {data?.schedules.length && phone && device ? (
@@ -76,7 +96,7 @@ export default function OnCallScreen() {
           <Row
             first
             title={problem?.title ?? "This phone will wake you"}
-            detail={problem?.text ?? "Pages ring every minute, also in quiet hours."}
+            detail={problem?.text ?? "Pages repeat every minute until acknowledged or escalated."}
             lines={3}
             left={<Dot color={problem ? "warning" : "success"} />}
             onPress={problem ? () => router.navigate("/settings") : undefined}
@@ -93,7 +113,7 @@ export default function OnCallScreen() {
                 first={index === 0}
                 title={schedule.name}
                 detail={[schedule.onCallNow ? `${nameOf(schedule.onCallNow.person, userId)} until ${shiftTime(schedule.onCallNow.endsAt)}` : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ")}
-                left={<Dot color={schedule.onCallNow ? "success" : "failure"} />}
+                left={schedule.onCallNow ? <Avatar person={schedule.onCallNow.person} tone={toneOn(schedule)(schedule.onCallNow.person.id)} /> : <Dot color="failure" />}
                 onPress={() => open(schedule.id, schedule.project?.id ?? projectId!)}
               />
             ))}
@@ -105,9 +125,26 @@ export default function OnCallScreen() {
           <Heading>Your next shifts</Heading>
           <List>
             {upcoming.slice(0, 5).map((turn, index) => (
-              <Row key={`${turn.schedule.id}${turn.startsAt}`} first={index === 0} title={turn.endsAt ? shiftRange({ startsAt: turn.startsAt, endsAt: turn.endsAt }) : `From ${shiftTime(turn.startsAt)}`} detail={turn.schedule.name} onPress={() => open(turn.schedule.id, turn.schedule.project.id)} />
+              <ShiftRow key={`${turn.schedule.id}${turn.startsAt}`} first={index === 0} title={turn.schedule.name} shift={turn} onPress={() => open(turn.schedule.id, turn.schedule.project.id)} />
             ))}
           </List>
+        </>
+      ) : null}
+      {steps.length ? (
+        <>
+          <Heading>{`Who is paged${inProject}`}</Heading>
+          <View style={styles.policies}>{steps.map((policy) => (
+            <View key={policy.id} style={styles.policy}>
+              {steps.length > 1 || !policy.wholeProject ? <Txt kind="small" color="mutedText">{`${policy.name}. For ${[...(policy.wholeProject ? ["the whole project"] : []), ...policy.services.map((service) => service.name)].join(", ")}`}</Txt> : null}
+              <PolicySteps policy={policy} nowOn={nowOn} userId={userId} />
+            </View>
+          ))}</View>
+        </>
+      ) : null}
+      {recent.length ? (
+        <>
+          <Heading>{`Recent pages${inProject}`}</Heading>
+          <RecentPages pages={recent.slice(0, 5)} userId={userId} toneOf={toneOf} onOpen={(id) => router.push({ pathname: "/incident/[id]", params: { id } })} />
         </>
       ) : null}
       {data?.off ? <Empty title="On-call is not available" text="This server does not offer on-call." /> : null}
@@ -131,4 +168,6 @@ const styles = StyleSheet.create({
   now: { borderRadius: 14, padding: 16, gap: 4, marginBottom: 14 },
   state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
   hand: { marginTop: 12 },
+  policies: { gap: 16 },
+  policy: { gap: 8 },
 });

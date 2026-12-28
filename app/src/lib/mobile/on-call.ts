@@ -87,7 +87,7 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
     const mine = [...new Set(rows.map((row) => row.id))].flatMap((id) => contexts.get(id) ?? []);
     const result = mine[0] && (await listSchedules(mine[0], { days: 30, after: true }));
     if (!result?.ok) return [];
-    return result.schedules.flatMap(({ id, name, timezone, onCallNow, next, shifts, afterShifts, usedBy }) => {
+    return result.schedules.flatMap(({ id, name, timezone, onCallNow, next, members, covers, shifts, afterShifts, usedBy }) => {
       // The phone opens a schedule through one project: one where they can also change cover, when there is one.
       const through = mine.filter((context) => usedBy.some((project) => project.id === context.project.id));
       const context = through.find((c) => checkPermissionWithContext("sre_incident", "update", c)) ?? through[0];
@@ -95,6 +95,8 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
       const paged = usedBy.some((project) => !project.skipped.some((person) => person.id === userId));
       return [{
         id, name, timezone, onCallNow, next,
+        // For the colours, which depend on everyone on the schedule.
+        members, covers: covers.map(({ person }) => ({ person })),
         project: { id: context.project.id, name: usedBy.find((project) => project.id === context.project.id)!.name },
         canCover: checkPermissionWithContext("sre_incident", "update", context),
         mine: paged ? myShifts(shifts ?? [], userId, afterShifts) : [],
