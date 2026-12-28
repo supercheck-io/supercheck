@@ -1082,6 +1082,15 @@ describe("the number of a person", () => {
     expect(await press(dialled[0]!, key)).toContain("confirmed");
   });
 
+  it("does not call again when the number was confirmed a moment ago", async () => {
+    const first = await start(NUMBER.you);
+    mockCounted = async () => { expect(await press(first.call, first.key)).toContain("confirmed"); };
+    const second = await add(NUMBER.you).finally(() => { mockCounted = undefined; });
+    expect(second.status).toBe(409);
+    expect(dialled).toHaveLength(1);
+    expect(await mine()).toMatchObject({ number: { verified: true } });
+  });
+
   it("does not accept a key after the call ended or the time is up", async () => {
     const first = await start(NUMBER.you);
     await ended(first.call);

@@ -125,8 +125,11 @@ export async function startVerification(userId: string, raw: string): Promise<Ca
           return false;
         }
         await tx.update(onCallCalls).set({ endedAt: sql`now()` }).where(and(eq(onCallCalls.userId, userId), eq(onCallCalls.kind, "verify"), isNull(onCallCalls.endedAt), ne(onCallCalls.id, id)));
-        await tx.insert(onCallPhoneNumbers).values({ userId, ...values }).onConflictDoUpdate({ target: onCallPhoneNumbers.userId, set: values, setWhere: isNull(onCallPhoneNumbers.verifiedAt) });
-        return true;
+        const saved = await tx.insert(onCallPhoneNumbers).values({ userId, ...values }).onConflictDoUpdate({ target: onCallPhoneNumbers.userId, set: values, setWhere: isNull(onCallPhoneNumbers.verifiedAt) }).returning({ userId: onCallPhoneNumbers.userId });
+        if (saved.length) return true;
+        // Confirmed a moment ago with the call before: nothing is left to ask.
+        await tx.update(onCallCalls).set({ endedAt: sql`now()`, refused: true }).where(eq(onCallCalls.id, id));
+        return false;
       });
       if (!newest) throw new Replaced();
     },
