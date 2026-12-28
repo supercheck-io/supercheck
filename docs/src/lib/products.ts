@@ -229,7 +229,7 @@ export const products: Product[] = [
       },
       {
         title: "Escalation until someone acknowledges",
-        body: "Add up to 5 steps, each with its own wait. After the last step they repeat, and then the project admins are paged.",
+        body: "Add up to 5 steps, each with its own wait. After the last step they can repeat, and then the project admins are paged.",
       },
       {
         title: "Fewer pages for one outage",
@@ -284,7 +284,7 @@ export const products: Product[] = [
       {
         question: "How many schedules can I have?",
         answer:
-          "The trial and Plus include one schedule and one escalation policy. Pro has no limit on either.",
+          "The trial and Plus include one schedule and one escalation policy. Pro includes up to 50 schedules, and up to 50 policies in each project.",
       },
       {
         question: "Can I keep my current on-call tool?",
