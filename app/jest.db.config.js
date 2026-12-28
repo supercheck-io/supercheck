@@ -25,7 +25,8 @@ const dbJestConfig = {
   },
   // Migrations and seed verification are I/O bound and spawn a child process.
   testTimeout: 120_000,
-  maxWorkers: 1,
+  // Every spec has its own database, so two can run side by side. Specs that look at locks or connections must filter by database.
+  maxWorkers: 2,
 };
 
 module.exports = async () => {

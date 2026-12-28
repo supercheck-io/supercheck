@@ -523,8 +523,8 @@ const TRIGGER_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ss
 /**
  * True when the triggering alert (its own type, not any alert for the source) was delivered (status `sent`) to some
  * channel. With the triggering row known, only rows of the same outage (monitors) or run (jobs) count, so a delivery
- * from an earlier outage cannot hide a failed page; otherwise only rows sent since that row (one without an outage
- * key) or since the incident's own trigger fired (opened without an alert row), and the last 15 minutes only when
+ * from an earlier outage cannot hide a failed page; without an outage key, rows of the same observed failure. Otherwise
+ * only rows sent since that row (it has no observed time) or since the incident's own trigger fired (opened without an alert row), and the last 15 minutes only when
  * neither time is known.
  */
 async function triggerAlertDelivered(
@@ -541,23 +541,27 @@ async function triggerAlertDelivered(
   const types = TRIGGER_ALERT_TYPES.filter((type) => type === keyType);
   const [trigger] = triggerAlertHistoryId && isUuid(triggerAlertHistoryId)
     ? await db
-        .select({ outageKey: alertHistory.outageKey, runId: alertHistory.runId, sentAt: alertHistory.sentAt })
+        .select({ monitorId: alertHistory.monitorId, jobId: alertHistory.jobId, outageKey: alertHistory.outageKey, runId: alertHistory.runId, observedAt: alertHistory.observedAt, sentAt: alertHistory.sentAt })
         .from(alertHistory)
-        .where(and(eq(alertHistory.id, triggerAlertHistoryId), sourceType === "monitor" ? eq(alertHistory.monitorId, sourceId) : eq(alertHistory.jobId, sourceId)))
+        .where(eq(alertHistory.id, triggerAlertHistoryId))
         .limit(1)
     : [];
+  // An incident can cover several checks: the one that failed now need not be the one that opened it.
+  const monitorId = trigger?.monitorId ?? (trigger?.jobId || sourceType === "job" ? null : sourceId);
   const sameEpisode =
-    sourceType === "monitor" && trigger?.outageKey
+    monitorId && trigger?.outageKey
       ? eq(alertHistory.outageKey, trigger.outageKey)
-      : sourceType === "job" && trigger?.runId
+      : !monitorId && trigger?.runId
         ? eq(alertHistory.runId, trigger.runId)
-        : gte(alertHistory.sentAt, trigger?.sentAt ?? triggerFiredAt ?? new Date(Date.now() - 15 * 60_000));
+        : trigger?.observedAt
+          ? eq(alertHistory.observedAt, trigger.observedAt)
+          : gte(alertHistory.sentAt, trigger?.sentAt ?? triggerFiredAt ?? new Date(Date.now() - 15 * 60_000));
   const rows = await db
     .select({ status: alertHistory.status })
     .from(alertHistory)
     .where(
       and(
-        sourceType === "monitor" ? eq(alertHistory.monitorId, sourceId) : eq(alertHistory.jobId, sourceId),
+        monitorId ? eq(alertHistory.monitorId, monitorId) : eq(alertHistory.jobId, trigger?.jobId ?? sourceId),
         inArray(alertHistory.type, types.length ? types : [...TRIGGER_ALERT_TYPES]),
         sameEpisode,
       ),

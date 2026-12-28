@@ -562,6 +562,20 @@ describe("Incident", () => {
     expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents/p1/updates", body: { status } });
   });
 
+  it("follows a public post that someone else moved on while the sheet was open", async () => {
+    const at = (status: string) => ({ ...incident(), statusPageIncidents: [{ id: "p1", statusPageId: "page", statusPageName: "Shop", status, deliverNotifications: true }] });
+    serve(ALL, { "/api/mobile/incidents/i1": at("investigating") });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+    expect(await screen.findByDisplayValue(/^We are investigating/)).toBeTruthy();
+    answers["/api/mobile/incidents/i1"] = at("monitoring");
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByDisplayValue(/^A fix is in place/)).toBeTruthy();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ body: { status: "monitoring", message: expect.stringMatching(/^A fix is in place/) } });
+  });
+
   it("posts to the status page without emailing anyone unless asked", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/status-pages/page/components": { components: [{ id: "c1", name: "Checkout", status: "operational" }, { id: "c2", name: "Search", status: "operational" }] } });
     await show(<IncidentScreen />);

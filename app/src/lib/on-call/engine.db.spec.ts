@@ -664,7 +664,9 @@ describe("sending", () => {
     let most = 0;
     mockSend.mockImplementation(async () => {
       most = Math.max(most, (now += 1));
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      // The first ones wait for a fifth, however slow the machine, and then long enough for a sixth to show up.
+      for (const until = Date.now() + 10_000; most < 5 && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise((resolve) => setTimeout(resolve, 100));
       now -= 1;
       return "sent";
     });
