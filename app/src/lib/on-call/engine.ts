@@ -576,10 +576,18 @@ async function lockRun(tx: Tx, scope: OnCallScope, incidentId: string, extra?: S
   return state && (!state.held || state.fresh) ? run : undefined;
 }
 
+/** What the person saw when they stepped in: the run and `position` of `incidentPaging`. Either may be left out. */
+export type ShownPaging = { runId?: string; position?: number };
+/** Whether the run is still at the step they saw. Before its first step `incidentPaging` shows 0, also after a restart. */
+const stillShown = ({ runId, position }: ShownPaging) => and(
+  runId ? eq(onCallRuns.id, runId) : undefined,
+  position === undefined ? undefined : sql`CASE WHEN ${onCallRuns.position} > ${onCallRuns.firstPosition} THEN ${onCallRuns.position} ELSE 0 END = ${position}`,
+);
+
 /** Moves on to the next step now. `position` is the one the caller saw, so a second click or the timer cannot skip a step. Not before the first step went out. */
-export async function escalateRun(scope: OnCallScope, incidentId: string, position: number): Promise<boolean> {
+export async function escalateRun(scope: OnCallScope, incidentId: string, position: number, runId?: string): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const run = await lockRun(tx, scope, incidentId, and(eq(onCallRuns.position, position), gt(onCallRuns.position, onCallRuns.firstPosition), sql`${onCallRuns.nextStepAt} > now()`));
+    const run = await lockRun(tx, scope, incidentId, and(stillShown({ runId }), eq(onCallRuns.position, position), gt(onCallRuns.position, onCallRuns.firstPosition), sql`${onCallRuns.nextStepAt} > now()`));
     if (!run) return false;
     // Someone chose not to wait, not for a page on its way either.
     await tx.update(onCallRuns).set({ nextStepAt: sql`now() - ${FIRST_PAGE_WAIT}` }).where(eq(onCallRuns.id, run.id));
@@ -588,11 +596,11 @@ export async function escalateRun(scope: OnCallScope, incidentId: string, positi
   });
 }
 
-/** Pages one more person and starts the current wait again. "already" when this step paged them before. */
-export async function passRun(scope: OnCallScope, incidentId: string, userId: string): Promise<boolean | "already"> {
+/** Pages one more person and starts the current wait again. "already" when this step paged them before. False too when paging is no longer at the step `shown`. */
+export async function passRun(scope: OnCallScope, incidentId: string, userId: string, shown: ShownPaging = {}): Promise<boolean | "already"> {
   if (!isUuid(userId)) return false;
   return db.transaction(async (tx) => {
-    const run = await lockRun(tx, scope, incidentId);
+    const run = await lockRun(tx, scope, incidentId, stillShown(shown));
     if (!run || !(await pageablePerson(scope.organizationId, scope.projectId, userId, tx))) return false;
     // Told without an alarm, and passed on: this page takes the place of the step they were told for, so it rings again and the next step follows.
     const quiet = run.position === 0 && (await tx.update(onCallDeliveries).set({ status: sql`CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END` })

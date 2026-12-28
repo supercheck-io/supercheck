@@ -179,6 +179,8 @@ export type CalendarShift = { person: Person | null; startsAt: string; endsAt: s
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
 export type Paging = {
   status: string;
+  /** Missing from an older server. */
+  runId?: string;
   position: number;
   pagedNow: { person: Person | null; channel: { name: string } | null; /** Told without an alarm. */ quiet?: true } | null;
   /** Asked now whether they are still on it. Without an answer `next` is alerted. */

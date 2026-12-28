@@ -90,7 +90,8 @@ export function SreIncidentDetailView({
     hashTarget ? { target: hashTarget, n: 0 } : FOCUS_FOR_LINK[initialTab] ? { target: FOCUS_FOR_LINK[initialTab]!, n: 0 } : null,
   );
   const [editOpen, setEditOpen] = useState(false);
-  const [resolveOpen, setResolveOpen] = useState(false);
+  /** The opening the resolve form was opened for. Kept while the page refreshes: the form is about that outage only. */
+  const [resolving, setResolving] = useState<string | null>(null);
   const [showCommander, setShowCommander] = useState(false);
 
   // The post-mortem tab exists once the incident is resolved; asking for it earlier shows the overview.
@@ -131,6 +132,7 @@ export function SreIncidentDetailView({
     return () => window.removeEventListener(OPEN_POSTMORTEM_EVENT, onOpenPostmortem);
   }, []);
 
+  const opening = new Date(incident.reopenedAt ?? incident.createdAt).toISOString();
   const needsAck = permissions.canUpdate && open && !incident.acknowledgedAt;
   const needsResolve = permissions.canUpdate && open && Boolean(incident.acknowledgedAt);
   const canAddCommander = permissions.canUpdate && open && !incident.commanderUserId && !showCommander;
@@ -206,9 +208,9 @@ export function SreIncidentDetailView({
             </div>
           </div>
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber, runId: incident.runId ?? undefined, opening: new Date(incident.reopenedAt ?? incident.createdAt).toISOString() }} />}
+            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber, runId: incident.runId ?? undefined, opening }} />}
             {needsResolve && (
-              <Button size="sm" onClick={() => setResolveOpen(true)}>
+              <Button size="sm" onClick={() => setResolving(opening)}>
                 <Check className="h-4 w-4" />
                 Resolve incident
               </Button>
@@ -240,7 +242,7 @@ export function SreIncidentDetailView({
                   {canAddCommander && (
                     <DropdownMenuItem onSelect={() => setShowCommander(true)}>Add commander</DropdownMenuItem>
                   )}
-                  {needsAck && <DropdownMenuItem onSelect={() => setResolveOpen(true)}>Resolve incident</DropdownMenuItem>}
+                  {needsAck && <DropdownMenuItem onSelect={() => setResolving(opening)}>Resolve incident</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -255,7 +257,7 @@ export function SreIncidentDetailView({
             <AlertDescription>
               {publicIncidents.length === 1 ? "The public post is resolved." : "All public posts are resolved."} Resolve this incident too?
             </AlertDescription>
-            <Button size="sm" variant="outline" onClick={() => setResolveOpen(true)}>
+            <Button size="sm" variant="outline" onClick={() => setResolving(opening)}>
               Resolve incident
             </Button>
           </div>
@@ -384,8 +386,9 @@ export function SreIncidentDetailView({
         <ResolveSreIncidentDialog
           incidentId={incident.id}
           defaultSummary={defaultResolutionNote(detail.recoveredAt, incident.rootCauseSummary)}
-          open={resolveOpen}
-          onOpenChange={setResolveOpen}
+          open={resolving !== null}
+          opening={resolving ?? undefined}
+          onOpenChange={(value) => setResolving(value ? opening : null)}
           statusPages={statusPagePosts.map((post) => post.statusPageName)}
         />
       )}

@@ -24,7 +24,7 @@ import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/s
 import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-incident-core";
 import { db } from "@/utils/db";
 
-import { escalateRun, passRun } from "./engine";
+import { escalateRun, passRun, type ShownPaging } from "./engine";
 import { isUpdate, quietUntil } from "./flapping";
 import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
@@ -831,7 +831,8 @@ export type IncidentPaging = {
   /** Open incidents the reader was paged for together with this one. */
   others?: OtherIncident[];
   status: string;
-  /** Send this back to move on: it stops a second click from skipping a step. */
+  /** Send both back to move on or pass it: they stop a second click from skipping a step, and an old screen from acting on a newer one. */
+  runId?: string;
   position: number;
   pagedNow: PageView | null;
   /** The person who acknowledged is asked "Still working on this?" now. Without an answer `next` is paged. */
@@ -880,29 +881,29 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
+  return { ok: true, paging: { status, runId: run.id, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
 
-export async function escalateNow(actor: OnCallActor, incidentId: string, position: unknown): Promise<OnCallResult<object>> {
+export async function escalateNow(actor: OnCallActor, incidentId: string, position: unknown, runId?: string): Promise<OnCallResult<object>> {
   const parsed = z.number().int().min(0).max(32_767).safeParse(position);
   if (!parsed.success) return fail("invalid", "position is required: send the one you read");
   const refused = await gate(actor, "update", { paid: false });
   if (refused) return refused;
-  if (!(await escalateRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data))) return fail("conflict", NOT_PAGING);
+  if (!(await escalateRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data, runId))) return fail("conflict", NOT_PAGING);
   await audit(actor, "on_call_escalated_now", "sre_incident", incidentId);
   return { ok: true };
 }
 
-export async function passTo(actor: OnCallActor, incidentId: string, userId: unknown): Promise<OnCallResult<object>> {
+export async function passTo(actor: OnCallActor, incidentId: string, userId: unknown, shown?: ShownPaging): Promise<OnCallResult<object>> {
   const parsed = uuid.safeParse(userId);
   if (!parsed.success) return fail("invalid", "Pick a person");
   const refused = await gate(actor, "update", { paid: false });
   if (refused) return refused;
   const unknown = await unknownPerson(actor, actor.project.id, [parsed.data], db);
   if (unknown) return unknown;
-  const passed = await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data);
+  const passed = await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data, shown);
   if (!passed) return fail("conflict", NOT_PAGING);
   if (passed === "already") return fail("conflict", "This person was already paged in this step. Pick someone else, or escalate now.");
   await audit(actor, "on_call_passed", "sre_incident", incidentId, { toUserId: parsed.data });

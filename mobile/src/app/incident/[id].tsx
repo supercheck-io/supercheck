@@ -16,6 +16,7 @@ import { Field, Sheet } from "@/components/sheet";
 import { Timeline } from "@/components/timeline";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@/components/ui";
+import { ApiError } from "@/lib/api";
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
@@ -235,7 +236,9 @@ function AssignSheet({ data, userId, onClose }: { data: IncidentDetail; userId: 
 function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boolean; onClose: () => void }) {
   const toast = useToast();
   const { can } = useProject();
-  const resolve = useResolve(data.incident.id);
+  // The outage this form was opened for: the screen behind it may move on to a newer one.
+  const [opening] = useState(data.incident.openingAt);
+  const resolve = useResolve(data.incident.id, opening);
   const [summary, setSummary] = useState("");
   const [publish, setPublish] = useState(false);
   const monitor = data.trigger.monitor;
@@ -251,7 +254,11 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
           else toast.done("Incident resolved");
           onClose();
         },
-        onError: toast.failed,
+        onError: (error) => {
+          toast.failed(error);
+          // It opened again: this form can no longer be sent.
+          if (error instanceof ApiError && error.status === 409) onClose();
+        },
       },
     );
   };

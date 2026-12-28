@@ -73,9 +73,16 @@ it("stops at a missing sign-in, another site, a bad id and a bad body", async ()
 
 it("moves a page on, passes it to a person, and refuses anything else", async () => {
   await moveOn(request("POST", { action: "escalate", position: 2 }), params({ id: ID }));
-  expect(manage.escalateNow).toHaveBeenCalledWith(context, ID.toLowerCase(), 2);
+  expect(manage.escalateNow).toHaveBeenCalledWith(context, ID.toLowerCase(), 2, undefined);
   await moveOn(request("POST", { action: "pass", userId: "u2" }), params({ id: ID }));
-  expect(manage.passTo).toHaveBeenCalledWith(context, ID.toLowerCase(), "u2");
+  expect(manage.passTo).toHaveBeenCalledWith(context, ID.toLowerCase(), "u2", { runId: undefined, position: undefined });
+  const runId = "018f0000-0000-7000-8000-0000000000f1";
+  await moveOn(request("POST", { action: "escalate", position: 2, runId }), params({ id: ID }));
+  expect(manage.escalateNow).toHaveBeenLastCalledWith(context, ID.toLowerCase(), 2, runId);
+  await moveOn(request("POST", { action: "pass", userId: "u2", runId, position: 0 }), params({ id: ID }));
+  expect(manage.passTo).toHaveBeenLastCalledWith(context, ID.toLowerCase(), "u2", { runId, position: 0 });
+  expect((await moveOn(request("POST", { action: "pass", userId: "u2", runId: "nope" }), params({ id: ID }))).status).toBe(400);
+  expect((await moveOn(request("POST", { action: "pass", userId: "u2", position: -1 }), params({ id: ID }))).status).toBe(400);
   expect((await moveOn(request("POST", { action: "escalate" }), params({ id: ID }))).status).toBe(400);
 });
 

@@ -645,6 +645,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: opening
+          in: query
+          description: "When the outage the caller saw began: the time the incident was
+            created, or last opened again. The call is refused when it opened
+            again since."
+          schema:
+            type: string
+            format: date-time
       requestBody:
         required: true
         content:
@@ -686,7 +694,7 @@ paths:
             names, `forbidden`), `statusPageMessage`, and `warning` when
             something was not published.
         "400":
-          description: Invalid ID or missing/oversized resolution summary
+          description: Invalid ID or opening time, or missing/oversized resolution summary
         "401":
           description: Authentication required
           content:
@@ -702,6 +710,8 @@ paths:
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
+        "409":
+          description: The incident opened again since the given opening time
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -13114,6 +13124,11 @@ paths:
                       minimum: 0
                       maximum: 32767
                       description: The position read from GET; must be above 0.
+                    runId:
+                      type: string
+                      format: uuid
+                      description: The `runId` read from GET. The call is refused when another page
+                        run has started since.
                   required:
                     - action
                     - position
@@ -13128,6 +13143,17 @@ paths:
                       type: string
                       format: uuid
                       description: A person from the on-call people list.
+                    runId:
+                      type: string
+                      format: uuid
+                      description: The `runId` read from GET. The call is refused when another page
+                        run has started since.
+                    position:
+                      type: integer
+                      minimum: 0
+                      maximum: 32767
+                      description: The position read from GET. The call is refused when paging has
+                        moved on since.
                   required:
                     - action
                     - userId
@@ -18974,6 +19000,10 @@ components:
             - resolved
             - exhausted
             - stopped
+        runId:
+          type: string
+          format: uuid
+          description: Send it back with `position` to act on this step only.
         position:
           type: integer
         others:

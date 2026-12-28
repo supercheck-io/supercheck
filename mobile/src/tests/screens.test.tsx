@@ -494,6 +494,25 @@ describe("Incident", () => {
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/resolve", body: { resolutionSummary: "This incident is resolved." } }]));
   });
 
+  it("resolves only the outage the form was opened for, also when a newer one shows behind it", async () => {
+    const taken = { displayStatus: "acknowledged", acknowledgedAt: now } as const;
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ ...taken, openingAt: now }, "up") });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    await screen.findByRole("button", { name: "Resolve incident" });
+    answers["/api/mobile/incidents/i1"] = incident({ ...taken, title: "Checkout fails again", openingAt: new Date(Date.now() + 60_000).toISOString() }, "up");
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText("Checkout fails again")).toBeTruthy();
+    const get = fetchMock.getMockImplementation()!;
+    const posted: string[] = [];
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : (posted.push(url), Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This incident opened again. Refresh to see it" }) })));
+    await fireEvent.press(screen.getByRole("button", { name: "Resolve incident" }));
+    expect(await screen.findByText("This incident opened again. Refresh to see it")).toBeTruthy();
+    expect(posted).toEqual([expect.stringMatching(new RegExp(`/api/sre/incidents/i1/resolve\\?opening=${encodeURIComponent(now)}$`))]);
+    // The form is over; the next one is about the new outage.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resolve incident" })).toBeNull());
+  });
+
   it("says that customers read the summary, and when the status page was not updated", async () => {
     const linked = { id: "s1", statusPageId: "page", statusPageName: "Shop status", status: "investigating", deliverNotifications: false };
     serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up"), statusPageIncidents: [linked] } });
@@ -900,7 +919,9 @@ describe("Settings", () => {
     serve(ALL, { "/api/mobile/on-call": undefined });
     const plain = await show(<SettingsScreen />);
     await screen.findByRole("button", { name: /Send a test alert/ });
+    await waitFor(() => expect(client.getQueryData(["on-call"])).toMatchObject({ off: true }));
     expect(screen.queryByRole("button", { name: /Test the on-call alarm/ })).toBeNull();
+    expect(screen.queryByText("On-call pages always ring")).toBeNull();
     await plain.unmount();
 
     // A policy can page a person without a schedule.
@@ -911,27 +932,6 @@ describe("Settings", () => {
     expect(await screen.findByText("Test alarm sent")).toBeTruthy();
   });
 
-  it("explains what holds alerts back", async () => {
-    serve(ALL, {});
-    await show(<SettingsScreen />);
-    await fireEvent.press(await screen.findByRole("button", { name: "Alerts late or missing?" }));
-    expect(await screen.findByText("Focus and Do Not Disturb")).toBeTruthy();
-  });
-});
-
-it("keeps the answer of the sign-in page away from the screens", () => {
-    await waitFor(() => expect(client.getQueryData(["on-call"])).toMatchObject({ off: true }));
-  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: false })).toBeNull();
-    expect(screen.queryByText("On-call pages always ring")).toBeNull();
-  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: true })).toBe("/");
-  expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
-});
-
-describe("Web links", () => {
-  const ID = "11111111-1111-4111-8111-111111111111";
-  const open = (path: string) => redirectSystemPath({ path, initial: false });
-
-  it.each([
   describe("on Android", () => {
     const held = /Its settings hold On-call pages back/;
     /** The channels that get through Do Not Disturb. */
@@ -976,6 +976,25 @@ describe("Web links", () => {
     });
   });
 
+  it("explains what holds alerts back", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Alerts late or missing?" }));
+    expect(await screen.findByText("Focus and Do Not Disturb")).toBeTruthy();
+  });
+});
+
+it("keeps the answer of the sign-in page away from the screens", () => {
+  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: false })).toBeNull();
+  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: true })).toBe("/");
+  expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
+});
+
+describe("Web links", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const open = (path: string) => redirectSystemPath({ path, initial: false });
+
+  it.each([
     [`/incidents/${ID}?tab=investigation`, `/open/incident/${ID}`], [`/notification-run/${ID}`, `/open/run/${ID}`], [`/runs/${ID}`, `/open/run/${ID}`],
     [`/notification-monitor/${ID}`, `/open/monitor/${ID}`], [`/monitors/${ID}`, `/open/monitor/${ID}`], ["/on-call", "/on-call"], ["/on-call?tab=log", "/on-call"],
   ])("opens %s in the app", (path, target) => {
@@ -1581,6 +1600,31 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText(/Alerting you/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Pass to Sam" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("passes on only the step that was on screen when the list was opened", async () => {
+    const at = (position: number, name: string): { paging: Paging } => ({ paging: { status: "paging", runId: "r1", position, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: iso(new Date(Date.now() + 180_000)), type: "schedule", name } } });
+    const path = "/api/sre/incidents/i1/paging";
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), [path]: at(1, "Priya"), "/api/on-call/people": { people: [{ id: "sam", name: "Sam", inProject: true }] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Pass to Priya" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path, body: { action: "escalate", runId: "r1", position: 1 } }]));
+
+    sent = [];
+    await fireEvent.press(screen.getByRole("button", { name: "Someone else" }));
+    await screen.findByRole("button", { name: "Sam" });
+    answers[path] = at(2, "Lee");
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText(/Lee is next/)).toBeTruthy();
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => {
+      const answer = await get(url, options);
+      return options.method === "GET" ? answer : { ok: false, status: 409, text: async () => JSON.stringify({ error: "The page has already moved on." }) };
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Sam" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path, body: { action: "pass", userId: "sam", runId: "r1", position: 1 } }]));
+    expect(await screen.findByText("The page has already moved on.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Pass it to")).toBeNull());
   });
 
   it("asks whoever acknowledged if they are still on it, and tells others who was asked", async () => {
