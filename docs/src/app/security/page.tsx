@@ -82,6 +82,7 @@ export default function SecurityPage() {
                             <li><strong>PlanetScale:</strong> managed PostgreSQL database</li>
                             <li><strong>GitHub and Google:</strong> OAuth sign-in, when you choose it</li>
                             <li><strong>AI model providers:</strong> AI-assisted features you use</li>
+                            <li><strong>Twilio:</strong> phone calls for on-call, if you add your number</li>
                             <li><strong>Payment processor:</strong> subscription billing</li>
                         </ul>
                         <p className="mb-4">

@@ -16,7 +16,7 @@ export default function PrivacyPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Privacy Policy</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-25">December 25, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-28">December 28, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -140,6 +140,9 @@ export default function PrivacyPage() {
                             <li><strong>Mobile notifications:</strong> If you turn on notifications in the mobile app, Expo and
                                 then Apple or Google receive the notification token and the text of each alert so they can
                                 deliver it. You can hide the details of alerts in the app.</li>
+                            <li><strong>Phone calls:</strong> If you add your phone number for on-call, Twilio receives it when we
+                              call you, with what the call says: the title and severity of the incident and the name of the
+                              project. We store the number encrypted until you remove it or delete your account.</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
                             <li><strong>Customer relationship management:</strong> Attio receives your name, email address,
                                 organization name and sign-up date so we can manage our relationship with you</li>
