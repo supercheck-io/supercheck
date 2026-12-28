@@ -13,6 +13,8 @@ it("breaks the line where nothing was measured", () => {
   const path = toPath({ from: 0, to: 30, buckets: [bucket(0, 1, 1), bucket(10, 1, 1), bucket(20, 0, 0, null), bucket(30, 1, 1)] }, 200);
   expect(path.match(/M/g)).toHaveLength(2);
   expect(path.match(/L/g)).toHaveLength(1);
+  // A point alone is still drawn.
+  expect(toPath({ from: 0, to: 30, buckets: [bucket(0, 0, 0, null), bucket(10, 1, 1), bucket(20, 0, 0, null)] }, 200)).toMatch(/^M[\d.]+ [\d.]+h/);
 });
 
 it("puts round numbers on the scale, with room for the highest value", () => {

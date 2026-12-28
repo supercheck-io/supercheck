@@ -77,7 +77,7 @@ function PhoneCell({ row: { original: page }, table }: CellContext<Page, unknown
         <span className="min-w-0 flex-1"><Paged page={page} currentUserId={userOf(table)} /></span>
         <PageStatus page={page} />
       </div>
-      {page.incident && <p aria-hidden className="truncate text-xs">{page.incident.title}</p>}
+      {page.incident && <p aria-hidden className="truncate text-xs" title={page.incident.title}>{page.incident.title}</p>}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><PagedAt page={page} />{page.method && <Method page={page} />}<span className="break-words">{reason(page)}</span></div>
     </div>
   );

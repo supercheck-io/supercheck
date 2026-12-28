@@ -13,6 +13,8 @@ jest.mock("@/lib/rbac/middleware", () => ({
 jest.mock("@/components/monitors/monitor-detail-client", () => ({ MonitorDetailClient: () => null }));
 
 import type { ReactElement, ReactNode } from "react";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { monitorResults } from "@/db/schema";
 import { MonitorDetailClient, type MonitorWithResults } from "@/components/monitors/monitor-detail-client";
 import MonitorPage from "./page";
@@ -37,7 +39,9 @@ function findClient(node: ReactNode): ReactElement<{ monitor: MonitorWithResults
 }
 
 let results: unknown[];
+let asked: unknown[][];
 beforeEach(() => {
+  asked = [];
   results = [result("r1", "cycle-1", "eu-central"), result("r2", "cycle-1", "us-east"), result("r3", null, "eu-central")];
   mockSession.mockResolvedValue({ user: { id: "u" } });
   mockSelect.mockImplementation(() => {
@@ -47,7 +51,8 @@ beforeEach(() => {
       if (table === monitorResults) rows = results;
       return query;
     };
-    for (const method of ["leftJoin", "where", "orderBy"]) query[method] = () => query;
+    for (const method of ["leftJoin", "orderBy"]) query[method] = () => query;
+    query.where = (filter: SQL) => { asked.push(new PgDialect().sqlToQuery(filter).params); return query; };
     query.limit = async () => rows;
     return query;
   });
@@ -67,6 +72,8 @@ it("opens the report named in the address, and brings a signed-out person back t
   const report = "77777777-7777-4777-8777-777777777777";
   const page = (value: string) => MonitorPage({ params: Promise.resolve({ id: MONITOR }), searchParams: Promise.resolve({ report: value }) });
   expect(findClient(await page(report))!.props).toMatchObject({ openReportOf: report });
+  // Only a check of this monitor counts.
+  expect(asked).toContainEqual(expect.arrayContaining([report, MONITOR]));
   expect(findClient(await page("../../other"))!.props).toMatchObject({ openReportOf: null });
   // A report of another monitor: no check of this one has it.
   results = [];

@@ -1,5 +1,5 @@
-import { useIsFocused, useRouter } from "expo-router";
-import { useState } from "react";
+import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
@@ -10,10 +10,12 @@ import { useToast } from "@/components/toast";
 import { Button, Dot, Empty, Heading, List, Row, Txt } from "@/components/ui";
 import { WaitingList } from "@/components/waiting-list";
 import { shiftTime } from "@/lib/format";
+import { keepLink } from "@/lib/links";
 import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
 import { personTones } from "@/lib/person-tone";
 import { pageProblem, usePhone } from "@/lib/phone";
 import { useAcknowledgeAll, useOnCall, usePolicies, useProject, useRecentPages, useRefreshOnCall, useSchedules } from "@/lib/queries";
+import { getSession } from "@/lib/session";
 import { useColors } from "@/lib/theme";
 import type { OnCallSchedule } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
@@ -29,6 +31,8 @@ export default function OnCallScreen() {
   // Pulling down reads the first query itself; asking for it here too would start it twice.
   const refresh = [useRefreshOnCall("schedules"), useRefreshOnCall("pages"), useRefreshOnCall("policies")];
   const focused = useIsFocused();
+  // The session expired while this was on screen, such as after a link to it: it opens again after the sign-in.
+  useFocusEffect(useCallback(() => () => { if (!getSession()) keepLink("/on-call"); }, []));
   const phone = usePhone();
   const now = useNow(30_000);
   const [handing, setHanding] = useState<Turn | null>(null);

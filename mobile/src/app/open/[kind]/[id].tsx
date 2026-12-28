@@ -23,7 +23,11 @@ export default function OpenLinkScreen() {
       try {
         const found = await api<{ projectId: string }>(`/api/mobile/open?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal });
         // Someone who was just added to the project: the next screen needs it in the list.
-        if (me.data && !me.data.projects.some((project) => project.id === found.projectId)) await me.refetch();
+        if (me.data && !me.data.projects.some((project) => project.id === found.projectId)) {
+          const { data } = await me.refetch({ throwOnError: true });
+          // Without it the next screen would ask in another project.
+          if (!data?.projects.some((project) => project.id === found.projectId)) throw new ApiError("Not in your projects", 404);
+        }
         return found;
       } catch (error) {
         // The session had expired, which closes this screen; any request can be the first to find out. The link opens after the sign-in.

@@ -38,7 +38,7 @@ type Meta = { currentUserId?: string; now: number };
 type CellProps = CellContext<Schedule, unknown>;
 const metaOf = ({ table }: CellProps) => table.options.meta as unknown as Meta;
 
-const Name = ({ schedule }: { schedule: Schedule }) => <div className="flex min-w-0 items-center gap-2"><Link href={`/on-call/schedules/${schedule.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={schedule.name}>{schedule.name}</Link>{(schedule.unavailable.length > 0 || schedule.usedBy.some((project) => project.skipped.length > 0)) && <span className="inline-flex shrink-0 items-center gap-1 text-xs text-warning" title="Needs a change"><TriangleAlert className="h-3.5 w-3.5" aria-hidden /><span className="sr-only 2xl:not-sr-only">Needs a change</span></span>}</div>;
+const Name = ({ schedule }: { schedule: Schedule }) => <div className="flex min-w-0 flex-wrap items-center gap-x-2"><Link href={`/on-call/schedules/${schedule.id}`} className="block max-w-full truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={schedule.name}>{schedule.name}</Link>{(schedule.unavailable.length > 0 || schedule.usedBy.some((project) => project.skipped.length > 0)) && <span className="inline-flex shrink-0 items-center gap-1 text-xs text-warning"><TriangleAlert className="h-3.5 w-3.5" aria-hidden />Needs a change</span>}</div>;
 const Covered = ({ schedule }: { schedule: Schedule }) => schedule.onCallNow ? <TableBadge tone="success" compact>On call</TableBadge> : <TableBadge tone="danger" compact>Nobody</TableBadge>;
 
 /** One schedule in the width of a phone: who and until when, who follows, and the days ahead. */
@@ -50,7 +50,7 @@ function PhoneCell(props: CellProps) {
       <div className="flex items-center justify-between gap-2"><Name schedule={schedule} /><Covered schedule={schedule} /></div>
       {schedule.onCallNow && <div className="flex items-center justify-between gap-3"><ShiftPerson shift={schedule.onCallNow} currentUserId={currentUserId} /><span className="shrink-0 tabular-nums text-muted-foreground">until {shiftTime(schedule.onCallNow.endsAt)}</span></div>}
       <ShiftStrip schedule={schedule} now={now} currentUserId={currentUserId} />
-      {schedule.next && <p className="truncate text-muted-foreground">Next: {personName(schedule.next.person, currentUserId)}</p>}
+      {schedule.next && <p className="truncate text-muted-foreground" title={schedule.next.person.name}>Next: {personName(schedule.next.person, currentUserId)}</p>}
     </div>
   );
 }

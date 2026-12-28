@@ -37,7 +37,9 @@ export function toPath({ from, to, buckets }: Pick<History, "from" | "to" | "buc
         pen = "M";
         return "";
       }
-      const point = `${pen}${(share(bucket.t, { from, to }) * WIDTH).toFixed(1)} ${(HEIGHT - (bucket.avgMs / top) * HEIGHT).toFixed(1)}`;
+      // The short line makes a point alone between two gaps a dot instead of nothing.
+      const dot = pen === "M" ? "h0.1" : "";
+      const point = `${pen}${(share(bucket.t, { from, to }) * WIDTH).toFixed(1)} ${(HEIGHT - (bucket.avgMs / top) * HEIGHT).toFixed(1)}${dot}`;
       pen = "L";
       return point;
     })

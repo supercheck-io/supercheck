@@ -51,7 +51,8 @@ export async function getMobileCheck(context: AuthContext, monitorId: string, ch
     ))
     .limit(1);
   if (!check) return null;
-  const { hasReport, ...failure } = await checkFailure(check);
+  // A report is only read for its error: it can be large.
+  const { hasReport, ...failure } = check.isUp ? { hasReport: true } : await checkFailure(check);
   return {
     id: check.id,
     at: check.at,
@@ -59,10 +60,10 @@ export async function getMobileCheck(context: AuthContext, monitorId: string, ch
     isUp: check.isUp,
     responseTimeMs: check.responseTimeMs,
     inMaintenance: check.inMaintenance === true,
-    failure: check.isUp ? null : failure,
+    failure: "message" in failure ? failure : null,
     /** Page of the web app that shows the full report, also one the app could not read. It asks for a sign-in itself. */
     reportPath: check.reportUrl && isUuid(check.executionId) ? `/report/monitor/${monitorId}?report=${check.executionId}` : null,
-    /** A browser check whose report was deleted or could not be read. */
+    /** A failed browser check whose report was deleted or could not be read. */
     reportMissing: Boolean(check.reportUrl) && !hasReport,
   };
 }

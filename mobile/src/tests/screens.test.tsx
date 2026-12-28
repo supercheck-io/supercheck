@@ -25,7 +25,7 @@ import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { takeLink } from "@/lib/links";
 import { alertHealth } from "@/lib/phone";
-import { endSession, getPreferences, setPreferences, startSession } from "@/lib/session";
+import { endSession, getPreferences, getSession, setPreferences, startSession } from "@/lib/session";
 import { sentence } from "../../../app/src/lib/command-center/format";
 import { topLine } from "../../../app/src/lib/command-center/top-line";
 import { failedJob, input, LINES, worst } from "@/tests/top-lines";
@@ -1049,9 +1049,11 @@ describe("Web links", () => {
     expect(takeLink()).toBeNull();
   });
 
+  const both = { user: { id: "me", name: "Maya", email: "" }, projects: ["p1", "p2"].map((id) => ({ id, name: id, organizationName: "Shop", isDefault: id === "p1", can: ALL })) };
+
   it("shows the incident in its own project", async () => {
     Object.assign(mockParams, { kind: "incident", id: ID });
-    serve(ALL, { [`/api/mobile/open?kind=incident&id=${ID}`]: { projectId: "p2" } });
+    serve(ALL, { "/api/mobile/me": both, [`/api/mobile/open?kind=incident&id=${ID}`]: { projectId: "p2" } });
     await show(<OpenLinkScreen />);
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/incident/[id]", params: { id: ID } }));
     expect(getPreferences().projectId).toBe("p2");
@@ -1077,10 +1079,24 @@ describe("Web links", () => {
     await screen.findByText("This link cannot be opened");
     const reads = () => fetchMock.mock.calls.filter(([url]) => (url as string).endsWith("/api/mobile/me")).length;
     const before = reads();
+    // Still without it: opening the incident would ask in the wrong project.
     answers[`/api/mobile/open?kind=incident&id=${ID}`] = { projectId: "p2" };
     await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(await screen.findByText("This link cannot be opened")).toBeTruthy();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    answers["/api/mobile/me"] = both;
+    await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
-    expect(reads()).toBe(before + 1);
+  });
+
+  it("keeps the on-call link when the session turns out to have expired", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "{}" });
+    const { unmount } = await show(<OnCallScreen />);
+    await waitFor(() => expect(getSession()).toBeNull());
+    // The guard closes the screen.
+    await act(async () => unmount());
+    expect(takeLink()).toBe("/on-call");
   });
 
   it("keeps the link when the session turns out to have expired", async () => {
@@ -1480,6 +1496,20 @@ describe("On-call on the phone", () => {
       path: shownPath({ ...calendar.shifts[0]!, person: "sam", coverId: "" }),
       body: { userId: "me", endsAt: shiftEnd },
     });
+  });
+
+  it("closes hand over when the shift changed meanwhile", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" });
+    Object.assign(mockParams, { id: "s1", projectId: "p1" });
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Take over" }));
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This shift has changed" }) }));
+    const buttons = screen.getAllByRole("button", { name: "Take over" });
+    await fireEvent.press(buttons[buttons.length - 1]!);
+    expect(await screen.findByText("This shift has changed")).toBeTruthy();
+    expect(screen.queryByText("Take over from Sam")).toBeNull();
   });
 
   it("removes cover from the calendar", async () => {

@@ -1048,8 +1048,11 @@ describe("screens", () => {
     // Its report could not be read here: the stored error is there, and the web page may still open the report.
     mockReport.mockResolvedValue(null);
     expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
-    const passed = await add({ status: "up", isUp: true, responseTimeMs: 182 });
+    const passed = await add({ status: "up", isUp: true, responseTimeMs: 182, testReportS3Url: "http://storage/reports/b/index.html" });
+    mockReport.mockClear();
     expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
+    // It can be large, and there is nothing to read it for.
+    expect(mockReport).not.toHaveBeenCalled();
   });
 
   it("gives each timeline line an icon and joins repeated paging", async () => {

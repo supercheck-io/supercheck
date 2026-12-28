@@ -401,7 +401,7 @@ describe("policy form", () => {
     const backup: Policy = { ...policy, steps: [{ ...onCall, targetName: "Primary" }, { ...onCall, next: true, targetName: "Primary" }] };
     show(<PolicyForm policy={backup} policies={[backup]} onClose={jest.fn()} />);
     expect(screen.getByRole("combobox", { name: "Who step 2 pages" })).toHaveTextContent("Next person in Primary");
-    expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Send test page/ })).toBeEnabled();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Prod" } });
     save();
     await waitFor(() => expect(sent("PATCH")[0]?.body.steps).toEqual([onCall, { ...onCall, next: true }]));
@@ -442,10 +442,10 @@ describe("policy form", () => {
   it("tests only what is saved, and says who gets it", async () => {
     replies["POST /api/on-call/policies/pol-1/test"] = { people: [sam] };
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Send test page" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Test page on its way to Sam"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Changed" } });
-    expect(screen.getByRole("button", { name: "Send test page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Send test page/ })).toBeDisabled();
   });
 
   it("creates a new policy once it has a name and someone to page", async () => {
@@ -1048,7 +1048,7 @@ describe("setting up on-call", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
     expect(await screen.findByText("Schedule made")).toBeInTheDocument();
     expect(screen.queryByText("Who should we wake?")).toBeNull();
-    expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Send test page/ })).toBeEnabled();
   });
 
   it("keeps the form open when saving fails", async () => {
@@ -1104,7 +1104,7 @@ describe("setting up on-call", () => {
     expect(screen.getByText("Used for all of Storefront.")).toBeInTheDocument();
     expect(screen.getByText("Only email can reach you so far")).toBeInTheDocument();
     expect(sent("POST")).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Send test page" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
     expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();
     expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin"]));
@@ -1157,9 +1157,9 @@ describe("escalation policies panel", () => {
 
     openMenu();
     expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Send test page" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Send test page/ })).toBeNull();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    fireEvent.click(await screen.findByRole("button", { name: "Send test page" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send test page/ }));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Test page on its way to Sam"));
     expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
 

@@ -104,7 +104,7 @@ export function ScheduleCalendar({ schedule, canCover, currentUserId, side }: { 
                   <span className="min-w-0 flex-1">
                     {shift.person ? <UserCell name={personName(shift.person, currentUserId)} userId={shift.person.id} className="font-medium" /> : <span className="font-medium text-destructive">Nobody</span>}
                     {covered && <span className="block truncate text-muted-foreground" title={covered}>{covered[0]!.toUpperCase() + covered.slice(1)}</span>}
-                    <span className="block tabular-nums">{part}</span>
+                    <span className="block tabular-nums" title={shiftRange(shift)}>{part}{part.startsWith("From") && <span className="text-muted-foreground"> to {shiftDay(shift.endsAt)}</span>}</span>
                     {part === "All day" && <span className="block text-xs tabular-nums text-muted-foreground" title={shiftRange(shift)}>{shiftDay(shift.startsAt)} to {shiftDay(shift.endsAt)}</span>}
                   </span>
                   {canCover && !over(shift) && (shift.coverId

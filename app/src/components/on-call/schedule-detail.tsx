@@ -65,7 +65,7 @@ function NextShifts({ schedule, currentUserId }: { schedule: Schedule; currentUs
       {next.length ? (
         <ol tabIndex={0} aria-labelledby="oc-shifts" className="-mx-2 mt-1 rounded-sm px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:h-0 xl:min-h-16 xl:grow xl:overflow-y-auto">
           {next.map((shift) => (
-            <li key={shift.startsAt} title={shiftRange(shift)} className="flex items-center gap-2 py-1.5 text-sm">
+            <li key={shift.startsAt} title={`${shift.person ? personName(shift.person, currentUserId) : "Nobody"}, ${shiftRange(shift)}`} className="flex items-center gap-2 py-1.5 text-sm">
               <PersonDot look={shift.person && look(shift.person.id)} />
               <span className={cn("min-w-0 truncate font-medium", !shift.person && "text-destructive")}>{shift.person ? personName(shift.person, currentUserId) : "Nobody"}</span>
               {"cover" in shift && shift.cover && <TableBadge tone="info" compact>Cover</TableBadge>}
@@ -171,7 +171,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
                       {(allCovers ? schedule.covers : schedule.covers.slice(0, COVERS_SHOWN)).map((cover) => (
                         <li key={cover.id} className="flex items-center gap-2 py-1.5 text-sm">
                           <PersonDot look={personLook(schedule)(cover.person.id)} />
-                          <span className="min-w-0 flex-1" title={shiftRange(cover)}><span className="block truncate font-medium">{personName(cover.person, currentUserId)}</span><span className="block text-xs tabular-nums text-muted-foreground">{shiftRange(cover)}</span></span>
+                          <span className="min-w-0 flex-1" title={`${personName(cover.person, currentUserId)}, ${shiftRange(cover)}`}><span className="block truncate font-medium">{personName(cover.person, currentUserId)}</span><span className="block text-xs tabular-nums text-muted-foreground">{shiftRange(cover)}</span></span>
                           {schedule.canCover && <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={pending} aria-label={`Remove cover by ${cover.person.name}`} onClick={() => setRemoving(cover)}><X className="h-4 w-4" /></Button>}
                         </li>
                       ))}

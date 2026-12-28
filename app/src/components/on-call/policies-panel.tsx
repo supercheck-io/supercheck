@@ -50,7 +50,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                 disabled={!canConfigure || pending}
                 onValueChange={(value) => saveSeverities(value === "default" ? null : severities)}
               >
-                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="default" aria-label={`Organization default: ${severitiesText(defaultSeverities)}`} />Organization default{defaultSeverities.map((severity) => <SeverityBadge key={severity} severity={severity} />)}</label>
+                <label className="flex flex-wrap items-center gap-2 text-sm"><RadioGroupItem value="default" aria-label={`Organization default: ${severitiesText(defaultSeverities)}`} />Organization default{defaultSeverities.map((severity) => <SeverityBadge key={severity} severity={severity} />)}</label>
                 <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
               </RadioGroup>
               {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
@@ -65,7 +65,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                   </div>
                   {canConfigure && (
                     <>
-                      <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" disabled={pending} onClick={() => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText })}><Send className="h-4 w-4" />Send test page</Button>
+                      <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" aria-label={`Send test page for ${policy.name}`} disabled={pending} onClick={() => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText })}><Send className="h-4 w-4" />Send test page</Button>
                       <RowActionsMenu
                         label={`Actions for ${policy.name}`}
                         actions={[

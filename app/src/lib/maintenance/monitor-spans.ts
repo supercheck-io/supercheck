@@ -30,7 +30,9 @@ export async function listMonitorMaintenanceSpans(
   from: number,
   to: number,
 ): Promise<MaintenanceSpan[]> {
-  return (await listMaintenanceSpansOfMonitors({ ...scope, monitorIds: [scope.monitorId] }, from, to)).get(scope.monitorId) ?? [];
+  // As the database writes it: an address can carry the id in capitals.
+  const monitorId = scope.monitorId.toLowerCase();
+  return (await listMaintenanceSpansOfMonitors({ ...scope, monitorIds: [monitorId] }, from, to)).get(monitorId) ?? [];
 }
 
 /**
