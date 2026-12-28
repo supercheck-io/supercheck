@@ -103,7 +103,8 @@ export default function MonitorScreen() {
                     left={<Dot color={result.isUp ? "success" : "failure"} />}
                     badge={<Txt kind="small" color="mutedText">{moment(result.checkedAt)}</Txt>}
                     right={<ChevronRight size={18} color={colors.mutedText} />}
-                    label={[result.isUp ? "Passed" : "Failed", moment(result.checkedAt), heartbeat ? "" : place(result.location)].filter(Boolean).join(", ")}
+                    lines={1}
+                    label={[result.isUp ? "Passed" : "Failed", moment(result.checkedAt), result.isUp ? "" : (result.details?.errorMessage ?? ""), heartbeat ? "" : place(result.location)].filter(Boolean).join(", ")}
                     onPress={() => setOpened(result)}
                   />
                 ))}

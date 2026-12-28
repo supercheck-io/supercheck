@@ -59,7 +59,6 @@ export function useIncidents(status: "open" | "resolved", mine: boolean) {
       return { rows, truncated };
     },
     enabled: Boolean(projectId),
-    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: status === "open" ? LIVE : false,
   });
 }
@@ -120,7 +119,6 @@ export function useRuns(filter: RunFilter) {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.pagination.hasNextPage ? last.pagination.page + 1 : undefined),
     enabled: Boolean(projectId),
-    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: LIVE,
   });
 }

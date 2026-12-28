@@ -23,7 +23,7 @@ type Draft = { id: string; title: string; severity: Severity; projectId: string;
 
 export function pagingText(who: WhoIsPaged, severity: Severity) {
   if (who.paged) return `Pages first: ${who.person ? `${who.person}, on call for ${who.target}` : who.target}.`;
-  if (who.reason === "severity_not_paged") return `Nobody is paged for ${severityName(severity).toLowerCase()} incidents in this project.`;
+  if (who.reason === "severity_not_paged") return `Nobody is paged for ${severityName(severity)} incidents in this project.`;
   if (who.reason === "nobody_reachable") return `No step of ${who.policy.name} reaches anyone, so the project admins are told instead.`;
   if (who.reason === "not_in_plan") return "Nobody is paged. On-call is not in your plan.";
   return "Nobody is paged. No escalation policy covers this.";
@@ -96,7 +96,7 @@ export function ReportIncident() {
       },
     );
 
-  const button = <Button label="Report incident" icon={Siren} onPress={start} />;
+  const button = <Button small label="Declare incident" icon={Siren} onPress={start} />;
   if (!open || !draft) return button;
   const project = allowed.find(({ id }) => id === draft.projectId);
 
@@ -108,8 +108,7 @@ export function ReportIncident() {
       {button}
       {/* Open while it sends: the answer decides what comes next. */}
       <Sheet
-        title={picking === "project" ? "Project" : picking === "service" ? "Service" : "Report an incident"}
-        text={picking ? undefined : "For a problem no alert caught."}
+        title={picking === "project" ? "Project" : picking === "service" ? "Service" : "Declare incident"}
         onClose={() => (picking ? back() : !report.isPending && setOpen(false))}
       >
         {picking ? (
@@ -124,7 +123,7 @@ export function ReportIncident() {
               <Choices options={[{ id: "", name: "No service" }, ...services.data]} selected={draft.service?.id ?? ""} onPick={(id) => change({ service: services.data.find((service) => service.id === id) ?? null })} />
             ) : services.isError ? (
               <>
-                <Txt color="mutedText">The services could not be loaded. You can report without one.</Txt>
+                <Txt color="mutedText">The services could not be loaded. You can declare it without one.</Txt>
                 <Button label="Load again" onPress={() => void services.refetch()} />
               </>
             ) : <ActivityIndicator accessibilityLabel="Loading services" color={colors.mutedText} />}
@@ -141,16 +140,16 @@ export function ReportIncident() {
               <Row first title="Project" detail={project ? (severalOrganizations ? `${project.name}, ${project.organizationName}` : project.name) : "Choose a project"} disabled={locked} onPress={allowed.length > 1 || !project ? () => setPicking("project") : undefined} />
               <Row title="Service (optional)" detail={draft.service?.name ?? "None"} disabled={locked || !project} onPress={() => setPicking("service")} />
             </List>
-            <Field label="Note (optional)" value={draft.note} onChangeText={(note) => change({ note })} multiline maxLength={4000} editable={!locked} />
             <Txt accessibilityLiveRegion="polite">
-              {!project ? "Choose a project to see who is paged." : who.isError ? "Could not check who is paged. You can still send the report." : who.data ? pagingText(who.data.who, draft.severity) : "Checking who is paged"}
+              {!project ? "Choose a project to see who is paged." : who.isError ? "Could not check who is paged. You can still declare it." : who.data ? pagingText(who.data.who, draft.severity) : "Checking who is paged"}
             </Txt>
+            <Field label="Note (optional)" value={draft.note} onChangeText={(note) => change({ note })} multiline maxLength={4000} editable={!locked} />
             {error ? (
               <Txt color="failureText" accessibilityRole="alert" accessibilityLiveRegion="assertive">
                 {errorText(error)}{unclear ? " What you wrote is kept. If the report did arrive, trying again does not open a second incident. You can change it once it is sent." : ""}
               </Txt>
             ) : null}
-            <Button primary label={error ? "Try again" : "Report incident"} busy={report.isPending} disabled={!draft.title.trim() || !project} onPress={() => send(draft)} />
+            <Button primary label={error ? "Try again" : "Declare incident"} busy={report.isPending} disabled={!draft.title.trim() || !project} onPress={() => send(draft)} />
             <Button label="Cancel" disabled={report.isPending} onPress={discard} />
           </>
         )}

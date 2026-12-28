@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { ChevronDown, ChevronRight, CircleCheck, CircleMinus, CircleX, TriangleAlert } from "@/components/icons";
 import { Picture } from "@/components/picture";
-import { Button, List, Row, Txt, type Icon } from "@/components/ui";
+import { Button, ErrorText, List, Row, Txt, type Icon } from "@/components/ui";
 import { plural, shortTime } from "@/lib/format";
 import { useColors, type ColorName } from "@/lib/theme";
 import type { Run, RunTest, TestStatus } from "@/lib/types";
@@ -60,7 +60,7 @@ export function TestList({ report }: { report: NonNullable<Run["report"]> }) {
               />
               {expanded ? (
                 <View style={styles.failure}>
-                  {test.message ? <Txt kind="small" selectable>{test.message}</Txt> : null}
+                  {test.message ? <ErrorText text={test.message} /> : null}
                   {test.screenshotUrl ? <Picture path={test.screenshotUrl} caption="Screenshot at the moment it failed" /> : null}
                 </View>
               ) : null}

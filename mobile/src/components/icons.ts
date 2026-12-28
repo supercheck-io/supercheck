@@ -9,6 +9,7 @@ export { default as Bot } from "lucide-react-native/icons/bot";
 export { default as CalendarClock } from "lucide-react-native/icons/calendar-clock";
 export { default as Check } from "lucide-react-native/icons/check";
 export { default as ChevronDown } from "lucide-react-native/icons/chevron-down";
+export { default as ChevronUp } from "lucide-react-native/icons/chevron-up";
 export { default as ChevronLeft } from "lucide-react-native/icons/chevron-left";
 export { default as ChevronRight } from "lucide-react-native/icons/chevron-right";
 export { default as ChevronsUpDown } from "lucide-react-native/icons/chevrons-up-down";
