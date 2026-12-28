@@ -30,8 +30,8 @@ export function PostStatusSheet({ onClose, ...props }: Props) {
   // What the sheet was opened for: the screen behind it may move on to another incident. Only the step of the same post is followed.
   const [opened] = useState(props);
   const { page, updateOf } = props.updateOf?.id !== opened.updateOf?.id ? opened : props;
-  // Resolved by someone else: an update would open it again for customers.
-  const gone = Boolean(opened.updateOf) && props.updateOf?.id !== opened.updateOf?.id;
+  // Resolved by someone else: an update would open it again for customers. With a newer one in its place it may still be open, and the server decides.
+  const gone = Boolean(opened.updateOf && !props.updateOf);
   const { incident } = opened;
   const colors = useColors();
   const toast = useToast();

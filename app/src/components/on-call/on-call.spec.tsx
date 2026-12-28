@@ -185,6 +185,14 @@ describe("schedules", () => {
     expect(screen.queryByText("No on-call schedule yet")).toBeNull();
   });
 
+  it("offers a first schedule on its own tab also when the policies cannot be read", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    replies["/api/on-call/policies"] = { error: "Down" };
+    mockSearch = "tab=schedules";
+    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
+  });
+
   it("offers a first schedule only once it is known that the introduction does not take its place", async () => {
     replies["/api/on-call/schedules"] = { schedules: [] };
     let answer = () => {};

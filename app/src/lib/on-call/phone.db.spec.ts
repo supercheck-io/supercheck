@@ -781,6 +781,16 @@ describe("one outage pages a person once", () => {
       const result = await incidentPaging(you, id);
       expect(result.ok && (result.paging!.others ?? [])).toEqual([]);
     }
+    // Another one joins the new round, then the first starts once more: the two belong to different rounds.
+    const three = await incident({ title: "Three" });
+    await onCallTick();
+    const [joined] = await client`SELECT f.position FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN on_call_deliveries f ON f.id = d.joined_id JOIN on_call_runs fr ON fr.id = f.run_id WHERE r.incident_id = ${three} AND fr.incident_id = ${one}`;
+    expect(joined).toEqual({ position: 2 });
+    await client`UPDATE on_call_runs SET position = 4, first_position = 4 WHERE incident_id = ${one}`;
+    for (const id of [two, three]) {
+      const result = await incidentPaging(you, id);
+      expect(result.ok && (result.paging!.others ?? [])).toEqual([]);
+    }
   });
 
   it("acknowledges only the outage that was on screen, not one that opened since", async () => {

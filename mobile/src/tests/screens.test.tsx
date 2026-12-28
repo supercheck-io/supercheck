@@ -366,6 +366,18 @@ describe("Home", () => {
     expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents/p1/updates?expectedStatus=monitoring", body: { status: "monitoring" } });
   });
 
+  it("still updates the post it was opened for when a newer one takes its place", async () => {
+    const at = (id: string, name: string) => ({ statusPages: [{ id: "page", name: "Shop status", incident: { id, name, status: "investigating" as const } }] });
+    await show_(at("p1", "Checkout outage"));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Checkout outage/ }));
+    answers["/api/mobile/home"] = home(at("p2", "Search outage"));
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText(/^Search outage/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Post update" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.path).toBe("/api/status-pages/page/incidents/p1/updates?expectedStatus=investigating");
+  });
+
   it("looks up the project of a waiting incident that this phone does not know yet", async () => {
     await show_({}, { "/api/mobile/on-call": { waiting: ["p2", "p1"].map((id) => ({ id: `in-${id}`, number: 9, title: `Failing ${id}`, severity: "sev1", project: { id, name: id } })), schedules: [] } });
     await fireEvent.press(await screen.findByRole("button", { name: /Failing p2/ }));
