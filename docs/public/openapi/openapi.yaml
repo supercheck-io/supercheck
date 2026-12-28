@@ -18600,11 +18600,18 @@ components:
           format: date-time
         cover:
           type: boolean
+        coverId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The cover this shift comes from. Null for the rotation.
       required:
         - person
         - startsAt
         - endsAt
         - cover
+        - coverId
     OnCallSchedule:
       type: object
       properties:
@@ -18686,7 +18693,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OnCallShift"
-          description: Shifts of the next 30 days, or 14 days in the list.
+          description: Shifts of the next 30 days, or 15 days in the list.
         usedBy:
           type: array
           items:
