@@ -39,6 +39,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { InfoPopover } from "@/components/ui/info-popover";
+import { cn } from "@/lib/utils";
 import { validateHeaders } from "@/lib/monitor-validation";
 import { channelsOptional } from "@/lib/incident-settings";
 import { AlertSettings } from "@/components/alerts/alert-settings";
@@ -2607,7 +2608,7 @@ export function MonitorForm({
                   variant="outline"
                   size="sm"
                   aria-label="Change what happens when it fails"
-                  disabled={isSubmitting || creating}
+                  disabled={isSubmitting || creating || !canCreate}
                   onClick={() => void submitTo(onChangeAlerts, form.handleSubmit(onSubmit, () => onChangeAlerts?.({ formData: form.getValues() })))}
                 >
                   Change

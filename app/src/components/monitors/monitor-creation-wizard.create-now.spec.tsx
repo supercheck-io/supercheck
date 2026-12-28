@@ -11,7 +11,9 @@ const PAGED = { paged: true, target: "Shop on-call", person: "Priya Nair", polic
 let mockType = "website";
 let mockSsl = false;
 let mockInvalid = false;
-let mockRole = "project_admin";
+let mockSslSaved = true;
+let mockMayAdd = true;
+let mockSession: { data: unknown; isPending?: boolean };
 let mockLocations = [{ code: "eu" }];
 let mockChannels: { providers: Channel[]; isLoading: boolean; error: Error | null };
 let mockWho: { data?: { who: object }; isError?: boolean };
@@ -25,7 +27,7 @@ jest.mock("./monitor-form", () => ({
     onSave: (data: object) => void; onCreate: (data: object) => void; onChangeAlerts: (data: object) => void; whenItFails: (change: React.ReactNode) => React.ReactNode; createDisabled: boolean; monitorType: string; aiEndpoint: boolean;
   }) => {
     const formData = { type: monitorType, name: "Shop", websiteConfig_enableSslCheck: mockSsl, ...(aiEndpoint && { preset: "ai_endpoint" }) };
-    const data = { formData, apiData: { type: monitorType, name: "Shop", config: {} } };
+    const data = { formData, apiData: { type: monitorType, name: "Shop", config: monitorType === "website" ? { enableSslCheck: mockSsl && mockSslSaved } : {} } };
     return (
       <div>
         {whenItFails(<button type="button" onClick={() => onChangeAlerts(mockInvalid ? { formData } : data)}>Change</button>)}
@@ -44,11 +46,12 @@ jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQ
 jest.mock("@/hooks/use-tags", () => ({ useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
 jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: (severity: unknown) => { mockAsked(severity); return severity ? mockWho : {}; } }));
 jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ ...mockChannels, invalidate: jest.fn() }) }));
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { id: "p1", userRole: mockRole } }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_editor" } }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5, maxJobNotificationChannels: 5 }) }));
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: mockLocations, isLoading: false }) }));
-jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { email: "me@example.com" } } }) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => mockSession }));
 jest.mock("@/components/alerts/notification-provider-form", () => ({ NotificationProviderForm: () => null }));
+jest.mock("@/lib/rbac/client-permissions", () => ({ ...jest.requireActual("@/lib/rbac/client-permissions"), canCreateNotifications: () => mockMayAdd }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 import { toast } from "sonner";
 
@@ -64,7 +67,7 @@ const createNow = async () => { await press("Create now"); await waitFor(() => e
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
-  mockType = "website"; mockSsl = false; mockInvalid = false; mockRole = "project_admin"; apiFails = false;
+  mockType = "website"; mockSsl = false; mockInvalid = false; mockSslSaved = true; mockMayAdd = true; mockSession = { data: { user: { email: "me@example.com" } } }; apiFails = false;
   mockLocations = [{ code: "eu" }];
   mockChannels = { providers: [EMAIL, OFF], isLoading: false, error: null };
   mockWho = { data: { who: PAGED } };
@@ -153,9 +156,8 @@ describe("a project without a channel", () => {
   });
 
   it("gives someone who may not add one the incident only, and says so", async () => {
-    mockRole = "project_editor";
-    const { canCreateNotifications } = jest.requireActual("@/lib/rbac/client-permissions");
-    if (canCreateNotifications("project_editor")) mockRole = "project_viewer";
+    // No role of today may create a monitor but not a channel; this holds if one comes.
+    mockMayAdd = false;
     render(<MonitorCreationWizard />);
     expect(await line()).toHaveTextContent("No channel yet. An admin can add oneOpensSEV2 incident");
     expect((await createNow()).alertConfig).toMatchObject({ enabled: true, notificationProviders: [] });
@@ -199,4 +201,61 @@ it("creates one monitor for two quick clicks, and can try again after a failure"
   apiFails = false;
   fireEvent.click(button);
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/monitors/m1"));
+});
+
+it("waits for the person's address before it saves without a channel", async () => {
+  mockChannels = { providers: [], isLoading: false, error: null };
+  mockSession = { data: null, isPending: true };
+  render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Checking...");
+  expect(screen.getByRole("button", { name: "Create now" })).toBeDisabled();
+});
+
+it("does not save without channels from the last step when the list could not be read", async () => {
+  mockChannels = { providers: [], isLoading: false, error: new Error("x") };
+  render(<MonitorCreationWizard />);
+  await press("Next");
+  expect(await screen.findByText(/Could not load your channels. Reload/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create Monitor" })).toBeDisabled();
+});
+
+it("offers no alert settings to edit before the channels are known", async () => {
+  mockChannels = { providers: [], isLoading: true, error: null };
+  render(<MonitorCreationWizard />);
+  await press("Change");
+  expect(await screen.findByText("Loading your channels...")).toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Enable Alerts" })).toBeNull();
+});
+
+it("starts on although the form before stored its switched-off default, and keeps a choice made since", async () => {
+  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, notificationProviders: [] }));
+  const first = render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Team mail");
+  first.unmount();
+  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, notificationProviders: [], edited: true }));
+  render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Nobody is told");
+  expect((await createNow()).alertConfig).not.toHaveProperty("edited");
+});
+
+it("sets no certificate alert when the target turned the SSL check off", async () => {
+  mockSsl = true; mockSslSaved = false;
+  render(<MonitorCreationWizard />);
+  expect((await createNow()).alertConfig.alertOnSslExpiration).toBe(false);
+});
+
+it("leaves out a location of the draft that is gone", async () => {
+  mockLocations = [{ code: "eu" }, { code: "us" }];
+  sessionStorage.setItem("monitor-draft-location:p1", JSON.stringify({ enabled: true, locations: ["gone", "us"], threshold: 50, strategy: "majority" }));
+  sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "website" }));
+  render(<MonitorCreationWizard />);
+  expect((await createNow()).config.locationConfig.locations).toEqual(["us"]);
+});
+
+it("does not bring the created monitor back as a draft", async () => {
+  render(<MonitorCreationWizard />);
+  await createNow();
+  await waitFor(() => expect(mockPush).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(Object.keys(sessionStorage)).toEqual([]);
 });

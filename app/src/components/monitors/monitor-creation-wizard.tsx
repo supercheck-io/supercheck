@@ -19,7 +19,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { MonitorType, AlertConfig } from "@/db/schema";
 import { FormValues } from "./monitor-form";
-import { DEFAULT_LOCATION_CONFIG } from "@/lib/location-service";
+import { DEFAULT_LOCATION_CONFIG, withoutGoneLocations } from "@/lib/location-service";
 import type { LocationConfig } from "@/lib/location-service";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useAvailableLocations } from "@/hooks/use-locations";
@@ -148,7 +148,9 @@ function MonitorCreationWizardContent() {
       const saved = sessionStorage.getItem(alertDraftKey);
       if (saved) {
         try {
-          return JSON.parse(saved);
+          const { edited, ...draft } = JSON.parse(saved) as AlertConfig & { edited?: boolean };
+          // Before alerts started on, the form stored its switched-off default here without anyone choosing it.
+          return edited || draft.enabled !== false ? draft : null;
         } catch {
           // Start from the defaults
         }
@@ -179,10 +181,11 @@ function MonitorCreationWizardContent() {
   const { providers, isLoading: channelsLoading, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
   const { currentProject } = useProjectContext();
   const mayAddChannel = canCreateNotifications(normalizeRole(currentProject?.userRole));
-  const myEmail = useSession().data?.user?.email;
-  const channelsState = channelsLoading ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
+  const session = useSession();
+  const myEmail = session.data?.user?.email;
+  const channelsState = channelsLoading || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
   const isMcp = searchParams?.get("type") === "mcp_server";
-  const alertConfigFor = (form: FormValues | undefined): AlertConfig => ({
+  const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined): AlertConfig => ({
     ...(alertEdit ?? {
       enabled: true,
       notificationProviders: providers.filter((channel) => channel.isEnabled && !(channel as { configUnavailable?: boolean }).configUnavailable).slice(0, maxMonitorNotificationChannels).map(({ id }) => id),
@@ -195,13 +198,17 @@ function MonitorCreationWizardContent() {
       ...((isHeartbeat || isMcp) && { incidentEnabled: true, incidentSeverity: "sev2" as const }),
       ...(isHeartbeat && { autoResolveIncident: true, warnings: { heartbeat_late: false } }),
     }),
-    // Follows the SSL check of the form, also when the alert step was never opened.
-    ...(form?.type === "website" && { alertOnSslExpiration: Boolean(form.websiteConfig_enableSslCheck) }),
+    // Follows the SSL check that is saved (off for an http:// target), also when the alert step was never opened.
+    ...(form?.type === "website" && { alertOnSslExpiration: Boolean(form.websiteConfig_enableSslCheck) && (payload?.config as { enableSslCheck?: boolean } | undefined)?.enableSslCheck !== false }),
   });
-  const alertConfig = alertConfigFor(monitorData);
+  const alertConfig = alertConfigFor(monitorData, apiData);
   // The first channel of the project is made when the monitor is saved.
   const newEmail = channelsState === "ready" && !providers.length && mayAddChannel && alertConfig.enabled ? myEmail : undefined;
+  // Never save as "nobody is told" only because the list could not be read.
+  const channelsUnknown = channelsState === "loading" || (channelsState === "failed" && alertConfig.enabled && !alertConfig.notificationProviders?.length);
   const [isCreating, setIsCreating] = useState(false);
+  // A draft timer still running must not bring the created monitor back.
+  const isCreatedRef = useRef(false);
   // Cleanup on unmount - only if not creating
   useEffect(() => {
     isMountedRef.current = true;
@@ -215,6 +222,7 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current) return;
 
     const timeoutId = setTimeout(() => {
+      if (isCreatedRef.current) return;
       if (monitorData) {
         sessionStorage.setItem(
           STORAGE_KEYS.MONITOR_DATA,
@@ -230,6 +238,7 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current) return;
 
     const timeoutId = setTimeout(() => {
+      if (isCreatedRef.current) return;
       if (apiData) {
         sessionStorage.setItem(STORAGE_KEYS.API_DATA, JSON.stringify(apiData));
       }
@@ -242,6 +251,7 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current) return;
 
     const timeoutId = setTimeout(() => {
+      if (isCreatedRef.current) return;
       sessionStorage.setItem(
         STORAGE_KEYS.LOCATION,
         JSON.stringify(locationConfig)
@@ -255,7 +265,8 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current || !alertEdit) return;
 
     const timeoutId = setTimeout(() => {
-      sessionStorage.setItem(alertDraftKey, JSON.stringify(alertEdit));
+      if (isCreatedRef.current) return;
+      sessionStorage.setItem(alertDraftKey, JSON.stringify({ ...alertEdit, edited: true }));
     }, 300);
 
     return () => clearTimeout(timeoutId);
@@ -321,7 +332,7 @@ function MonitorCreationWizardContent() {
   const locationsToSave = (): LocationConfig =>
     !locationsLoading && dynamicLocations.length === 1
       ? { enabled: false, locations: [dynamicLocations[0].code], threshold: 50, strategy: "majority" }
-      : locationConfig;
+      : locationsLoading ? locationConfig : withoutGoneLocations(locationConfig, dynamicLocations.map(({ code }) => code));
 
   /** From the first step: straight to the alerts, also when the form is not finished. */
   const handleChangeAlerts = (data: Record<string, unknown>) => {
@@ -384,7 +395,7 @@ function MonitorCreationWizardContent() {
     apiData: Record<string, unknown> | undefined,
     locationConfig: LocationConfig,
   ) => {
-    const alertConfig = alertConfigFor(monitorData);
+    const alertConfig = alertConfigFor(monitorData, apiData);
     // Prevent multiple submissions
     if (isCreatingRef.current) return;
     setIsCreating(true);
@@ -499,6 +510,7 @@ function MonitorCreationWizardContent() {
         }
 
         // Clear draft data
+        isCreatedRef.current = true;
         clearDraft();
 
         // Invalidate Monitors cache to ensure fresh data on monitors page
@@ -539,8 +551,7 @@ function MonitorCreationWizardContent() {
           onCreate={handleCreateNow}
           onChangeAlerts={handleChangeAlerts}
           creating={isCreating}
-          // Without the list, the channels a failure should tell would be left out unnoticed.
-          createDisabled={channelsState === "loading" || (channelsState === "failed" && !alertEdit) || (locationsLoading && !isHeartbeat)}
+          createDisabled={channelsUnknown || (locationsLoading && !isHeartbeat)}
           whenItFails={(change) => (
             <WhenItFails config={alertConfig} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} action={change} />
           )}
@@ -609,6 +620,10 @@ function MonitorCreationWizardContent() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {channelsState === "loading" ? (
+            // An edit made before the channels are known would save none of them.
+            <p role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading your channels...</p>
+          ) : (
           <AlertSettings
             value={alertConfig}
             onChange={(config) =>
@@ -637,11 +652,15 @@ function MonitorCreationWizardContent() {
               !!monitorData?.websiteConfig_enableSslCheck
             }
           />
+          )}
+          {channelsState === "failed" && channelsUnknown && (
+            <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>
+          )}
           <div className="flex justify-end gap-4 pt-4">
             <Button variant="outline" onClick={handleBackFromAlerts} disabled={isCreating}>
               Back
             </Button>
-            <Button onClick={() => void createMonitor(monitorData, apiData, locationConfig)} disabled={isCreating || channelsState === "loading"}>
+            <Button onClick={() => void createMonitor(monitorData, apiData, locationConfig)} disabled={isCreating || channelsUnknown}>
               {isCreating ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
