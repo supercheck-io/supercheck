@@ -49,7 +49,7 @@ export function OnCallTabs({ canConfigure, canManage, paging, projectName }: Omi
       // Only before setup: after that the page itself shows it.
       description={tabs ? undefined : "Who is woken when an incident needs someone"}
       titleAdornment={<PageHelp page="onCall" />}
-      actions={tabs ? <><SectionTabs tabs={TABS} value={tab} onValueChange={select} selectClassName="max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:[&_button]:px-2" />{action}</> : undefined}
+      actions={tabs ? <><SectionTabs tabs={TABS} value={tab} onValueChange={select} selectClassName="max-sm:w-auto max-sm:min-w-0 max-sm:flex-1 max-sm:[&_button]:gap-1 max-sm:[&_button]:px-1.5" />{action}</> : undefined}
     />
   );
   if (!requested && policies && schedules) {
