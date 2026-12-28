@@ -14,6 +14,7 @@ afterEach(() => jest.restoreAllMocks());
 it.each([
   ["a pass", { action: "pass", userId: "u2" }, { paging: { runId: "r1", position: 2 } }, { action: "pass", userId: "u2", runId: "r1", position: 2 }],
   ["an escalation", { action: "escalate", position: 2 }, { paging: { runId: "r1", position: 2 } }, { action: "escalate", position: 2, runId: "r1" }],
+  ["a click on an older step", { action: "escalate", position: 1 }, { paging: { runId: "r1", position: 2 } }, { action: "escalate", position: 1, runId: "r1" }],
   ["any other change", { name: "Nights" }, { schedules: [] }, { name: "Nights" }],
 ])("sends the paging step on screen with %s only when there is one", async (_, body, shown, sent) => {
   const client = new QueryClient();

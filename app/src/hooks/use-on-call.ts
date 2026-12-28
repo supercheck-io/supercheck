@@ -117,7 +117,7 @@ export function useOnCallSave() {
     setPending(true);
     // An incident's paging is moved on from the step on screen: the server refuses it when that has changed.
     const shown = queryClient.getQueryData<{ paging?: Paging | null }>([...ON_CALL_QUERY_KEY, projectId, path])?.paging;
-    const sent = shown?.runId ? { ...(body as object), runId: shown.runId, position: shown.position } : body;
+    const sent = shown?.runId ? { runId: shown.runId, position: shown.position, ...(body as object) } : body;
     try {
       const result = await request<T>(path, {
         method,
