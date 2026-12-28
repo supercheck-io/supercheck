@@ -22,7 +22,7 @@
       "maxStatusPageSubscribers": 1000,
       "maxOnCallSchedules": 1,
       "maxEscalationPolicies": 1,
-      "maxOnCallCalls": 0,
+      "maxOnCallCalls": 10,
       "customDomains": true,
       "dataRetentionDays": 7,
       "aggregatedDataRetentionDays": 30,

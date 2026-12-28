@@ -10,10 +10,10 @@ import { CallNotStarted, LONGEST_CALL_SECONDS, startCall } from "./phone-provide
 import { monthlyCallLimit } from "./plan";
 import { tellCallsUsed } from "./plan-ending";
 
-/** For code and test calls, also the test of a policy, each kind on its own: per person, per organization, and per number over all accounts. */
+/** For confirmation and test calls, also the test of a policy, each kind on its own: per person, per organization, and per number over all accounts. */
 const OWN_LIMITS = { personHour: 3, personDay: 6, organizationDay: 20, numberDay: 3 };
 /** The longest call and some time to connect it and report its end. After this one that never reported its end no longer blocks the next. */
-const BUSY = sql`make_interval(secs => ${LONGEST_CALL_SECONDS + 30})`;
+export const BUSY = sql`make_interval(secs => ${LONGEST_CALL_SECONDS + 30})`;
 /** Counted, but the provider has not said yet whether it takes the call. One that stays unknown counts as made. */
 const RESERVED = sql`(c.ended_at IS NULL AND c.started_at > now() - ${BUSY} AND NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.id = c.delivery_id AND (d.call_id IS NOT NULL OR d.call_result IS NOT NULL)))`;
 
@@ -34,13 +34,13 @@ export type CallRequest = {
   /** Looked at once more in the moment before the call. */
   stillNeeded?: SQL;
   twiml: (callbackUrl: string) => string;
-  /** After the call was counted and before it starts. */
-  before?: () => Promise<void>;
+  /** After the call was counted and before it starts. Gets its id here, not the provider's. */
+  before?: (id: string) => Promise<void>;
 };
 /** `limit`: the calls of the month are used up. `plan`: it has none. `often`: too many calls to one's own number. `busy`: try again soon. The organization is locked, another call to this person is still going on, or one that may not be made after all has the last of the month. */
 export type CallRefusal = "limit" | "plan" | "often" | "busy" | "not_needed";
 
-/** The calls of this month, pages apart from codes and tests, so those never use up the calls that wake someone. */
+/** The calls of this month, pages apart from confirmations and tests, so those never use up the calls that wake someone. */
 const monthOf = (organizationId: string, page: boolean, only = sql`true`) => sql<number>`(SELECT count(*)::int FROM on_call_calls c
   WHERE c.organization_id = ${organizationId}::uuid AND NOT c.refused AND (c.kind = 'page') = ${page} AND c.started_at >= date_trunc('month', now(), 'UTC') AND ${only})`;
 
@@ -88,7 +88,7 @@ export async function placeCall(request: CallRequest): Promise<{ callId: string;
     if (page && counted.refused === "limit") void tellCallsUsed(organizationId);
     return counted;
   }
-  await request.before?.();
+  await request.before?.(counted.id);
   const url = callbackUrl(token);
   try {
     return { callId: await startCall({ to: request.number, twiml: request.twiml(url), callbackUrl: url }), startedAt: counted.startedAt };

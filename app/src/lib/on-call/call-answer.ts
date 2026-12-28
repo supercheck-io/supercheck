@@ -8,6 +8,7 @@ import { createLogger } from "@/lib/logger/index";
 import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
 import { db } from "@/utils/db";
 
+import { confirmByKey } from "./call-number";
 import { askAgain, nothing, sayAndEnd, spoken } from "./call-text";
 import { pageablePerson } from "./people";
 import { callbackUrl, hashToken } from "./start-call";
@@ -32,12 +33,12 @@ const saveResult = ({ deliveryId, startedAt }: { deliveryId: string; startedAt: 
   .where(and(eq(onCallDeliveries.id, deliveryId), eq(onCallDeliveries.method, "call"),
     sql`array_position(ARRAY['failed', 'not_answered', 'answered', 'acknowledged'], ${result}::text) > coalesce(array_position(ARRAY['failed', 'not_answered', 'answered', 'acknowledged'], ${onCallDeliveries.callResult}::text), 0)`));
 
-type Call = Pick<typeof onCallCalls.$inferSelect, "id" | "startedAt" | "deliveryId" | "userId" | "organizationId" | "incidents"> & { projectId: string | null; fresh: boolean };
+type Call = Pick<typeof onCallCalls.$inferSelect, "id" | "startedAt" | "deliveryId" | "userId" | "organizationId" | "incidents" | "kind" | "numberHash"> & { projectId: string | null; fresh: boolean };
 
 /** Returns what the provider does next, as TwiML. */
 export async function handleCallback(token: string, params: URLSearchParams): Promise<string> {
   const [call] = await db.select({
-    id: onCallCalls.id, startedAt: onCallCalls.startedAt, deliveryId: onCallCalls.deliveryId, userId: onCallCalls.userId, organizationId: onCallCalls.organizationId, incidents: onCallCalls.incidents,
+    id: onCallCalls.id, startedAt: onCallCalls.startedAt, deliveryId: onCallCalls.deliveryId, userId: onCallCalls.userId, organizationId: onCallCalls.organizationId, incidents: onCallCalls.incidents, kind: onCallCalls.kind, numberHash: onCallCalls.numberHash,
     projectId: onCallDeliveries.projectId, fresh: sql<boolean>`(${onCallCalls.endedAt} IS NULL AND ${onCallCalls.startedAt} > now() - ${KEY_VALID})`,
   }).from(onCallCalls).leftJoin(onCallDeliveries, eq(onCallDeliveries.id, onCallCalls.deliveryId)).where(eq(onCallCalls.tokenHash, hashToken(token))).limit(1);
   if (!call) return nothing();
@@ -51,7 +52,11 @@ export async function handleCallback(token: string, params: URLSearchParams): Pr
 }
 
 async function pressed(call: Call, key: string, token: string, callId: string | null): Promise<string> {
-  const { userId, projectId, organizationId } = call;
+  const { id, userId, projectId, organizationId, numberHash } = call;
+  if (call.kind === "verify") {
+    if (!call.fresh || !userId || !numberHash) return nothing();
+    return sayAndEnd(await confirmByKey({ id, userId, numberHash }, key) ? "Thank you. This number is confirmed." : "That did not match. Ask for a new call on your screen.");
+  }
   if (!call.fresh || !call.incidents.length || !userId || !projectId || !call.deliveryId) return nothing();
   if (key !== "1") return askAgain(callbackUrl(token), call.incidents.length);
   // They may have lost access since the call began.
