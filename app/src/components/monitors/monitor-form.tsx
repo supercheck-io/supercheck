@@ -2626,14 +2626,13 @@ export function MonitorForm({
                 <Button
                   type="submit"
                   variant={onCreate ? "outline" : "default"}
-                  className={onCreate && "max-sm:grow"}
+                  className={cn("flex items-center", onCreate && "max-sm:grow")}
                   disabled={
                     isSubmitting ||
                     creating ||
                     (editMode && !hasAnyConfigChanged()) ||
                     (!editMode && !canCreate)
                   }
-                  className="flex items-center"
                 >
                   {isSubmitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
