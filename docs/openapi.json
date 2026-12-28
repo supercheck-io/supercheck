@@ -420,7 +420,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Incident details including statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open), lastAlertAt (when the latest alert fired) and confidenceScore (0-1, or null)"
+            "description": "Incident details including statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open), lastAlertAt (when the latest alert fired) and confidenceScore (0-1, or null). reopenedAt is set when it opened again: the current opening is reopenedAt, or else createdAt"
           },
           "400": {
             "description": "Invalid incident ID."

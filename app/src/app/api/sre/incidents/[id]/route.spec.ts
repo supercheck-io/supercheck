@@ -4,12 +4,13 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 let rows: unknown[] = [];
 const where = jest.fn();
+const select = jest.fn();
 const chain: Record<string, jest.Mock> = {};
 for (const name of ["from", "leftJoin", "limit"]) chain[name] = jest.fn(() => chain);
 chain.where = where.mockImplementation(() => chain);
 // limit is the terminal call
 chain.limit = jest.fn(async () => rows);
-jest.mock("@/utils/db", () => ({ db: { select: () => chain } }));
+jest.mock("@/utils/db", () => ({ db: { select: (...args: unknown[]) => { select(...args); return chain; } } }));
 let allowed = true;
 jest.mock("../../_auth", () => ({
   requireSreApiPermissions: jest.fn(async () =>
@@ -49,6 +50,8 @@ describe("GET /api/sre/incidents/[id]", () => {
     // numeric arrives from Postgres as a string; the API returns a number.
     expect(body.incident).toMatchObject({ id, incidentNumber: 4, status: "investigating", confidenceScore: 0 });
     expect(typeof body.incident.statusLabel).toBe("string");
+    // Resolve takes the current opening: reopenedAt, or else createdAt.
+    expect(Object.keys(select.mock.calls[0]![0] as object)).toEqual(expect.arrayContaining(["createdAt", "reopenedAt"]));
   });
 
   it("scopes by organization and project, so another project's incident is a 404", async () => {

@@ -101,7 +101,7 @@ export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeo
   const now = useNow(15_000);
   const [all, setAll] = useState(false);
   /** The step on screen when the list of people was opened: paging may move on behind it. */
-  const [shown, setShown] = useState<{ runId?: string; position: number }>();
+  const [shown, setShown] = useState<{ runId: string; position: number }>();
   if (!paging && !notPaged) return null;
   if (!paging) {
     return (
@@ -129,7 +129,7 @@ export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeo
           ] : undefined}
           action={live && canUpdate ? (
             <div className="flex flex-wrap gap-2">
-              <DropdownMenu onOpenChange={(opens) => opens && setShown({ runId: paging.runId, position: paging.position })}>
+              <DropdownMenu onOpenChange={(opens) => opens && setShown(paging.runId ? { runId: paging.runId, position: paging.position } : undefined)}>
                 <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending || movingOn}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
                   {(people.data?.people ?? []).filter((person) => person.inProject).map((person) => (
