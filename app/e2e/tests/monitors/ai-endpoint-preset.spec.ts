@@ -27,6 +27,8 @@ test.describe('AI endpoint Monitor type @monitors', () => {
     await page.locator('form button[type="submit"]').click();
     // The create wizard continues to the alert settings step before saving.
     await expect(page).toHaveURL(/wizardStep=alerts/);
+    // Alerts start on; off here, so the test adds no channel and sends nothing.
+    await page.getByLabel('Enable Alerts').click();
     await page.getByRole('button', { name: 'Create Monitor', exact: true }).click();
 
     await expect(page).toHaveURL(/\/monitors\/[0-9a-f-]{36}$/);

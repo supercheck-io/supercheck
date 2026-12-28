@@ -65,8 +65,8 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
     await page.getByLabel("Grace period", { exact: true }).fill("10");
     await page.getByRole("button", { name: "Next: Alert Settings" }).click();
 
-    // Alert step: thresholds are hidden; the Warnings group shows once alerts are on.
-    await page.getByLabel("Enable Alerts").click();
+    // Alert step: thresholds are hidden; the Warnings group shows while alerts are on, as they start.
+    await expect(page.getByLabel("Enable Alerts")).toBeChecked();
     await expect(page.getByText("Failure Threshold")).toHaveCount(0);
     await expect(byTestId(page, "alert-warnings-group")).toContainText(
       "Warnings notify your channels. They never open an incident.",

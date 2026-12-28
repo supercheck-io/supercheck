@@ -6,7 +6,7 @@ import { MonitorCreationWizard } from "./monitor-creation-wizard";
 type Alerts = { failureThreshold: number; incidentSeverity?: string };
 let mockType = "website";
 let alerts: { value: Alerts; onChange: (value: Alerts) => void };
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }), useOpenedProjectId: () => "p1" }));
 jest.mock("./monitor-form", () => ({
   MonitorForm: ({ onSave, monitorType, aiEndpoint, initialData }: { onSave: (data: unknown) => void; monitorType: string; aiEndpoint: boolean; initialData?: { type: string } }) => (
     <button type="button" data-initial={initialData?.type ?? ""} onClick={() => onSave({ formData: { type: monitorType, ...(aiEndpoint && { preset: "ai_endpoint" }) }, apiData: {} })}>next</button>
@@ -20,6 +20,8 @@ jest.mock("next/navigation", () => {
 });
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 jest.mock("@/hooks/use-tags", () => ({ useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [], isLoading: false, error: null, invalidate: jest.fn() }) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5 }) }));
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [{ code: "eu" }], isLoading: false }) }));
 

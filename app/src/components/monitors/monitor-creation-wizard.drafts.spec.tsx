@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { MonitorCreationWizard } from "./monitor-creation-wizard";
 
 let mockProjectId = "p1";
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => mockProjectId }));
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }), useOpenedProjectId: () => mockProjectId }));
 jest.mock("./monitor-form", () => ({
   MonitorForm: ({ initialData }: { initialData?: { name?: string } }) => <p data-testid="restored">{initialData?.name ?? ""}</p>,
 }));
@@ -14,6 +14,8 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 jest.mock("@/hooks/use-tags", () => ({ useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [], isLoading: false, error: null, invalidate: jest.fn() }) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5 }) }));
 jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [{ code: "eu" }], isLoading: false }) }));
 

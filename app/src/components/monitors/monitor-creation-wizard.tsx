@@ -29,8 +29,14 @@ import { Loader2, SaveIcon } from "lucide-react";
 import { newMonitorFailureThreshold } from "@/lib/alert-thresholds";
 import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
+import { WhenItFails } from "@/components/alerts/when-it-fails";
+import { emailChannel } from "@/components/first-run/first-monitor";
+import { useNotificationProviders } from "@/hooks/use-alerts";
+import { canCreateNotifications } from "@/lib/rbac/client-permissions";
+import { normalizeRole } from "@/lib/rbac/role-normalizer";
+import { useSession } from "@/utils/auth-client";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useSaveMonitorTags } from "@/hooks/use-tags";
@@ -137,33 +143,19 @@ function MonitorCreationWizardContent() {
     return DEFAULT_LOCATION_CONFIG;
   }, [STORAGE_KEYS]);
 
-  const getInitialAlertConfig = useCallback((): AlertConfig => {
+  const getInitialAlertEdit = useCallback((): AlertConfig | null => {
     if (typeof window !== "undefined") {
       const saved = sessionStorage.getItem(alertDraftKey);
       if (saved) {
         try {
           return JSON.parse(saved);
         } catch {
-          // Return default config on parse error
+          // Start from the defaults
         }
       }
     }
-    return {
-      enabled: false,
-      notificationProviders: [],
-      alertOnFailure: true,
-      alertOnRecovery: true,
-      alertOnSslExpiration: false,
-      failureThreshold: newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
-      recoveryThreshold: 1,
-      ...(isHeartbeat && {
-        incidentEnabled: true,
-        incidentSeverity: "sev2" as const,
-        autoResolveIncident: true,
-        warnings: { heartbeat_late: false },
-      }),
-    };
-  }, [isHeartbeat, alertDraftKey]);
+    return null;
+  }, [alertDraftKey]);
 
   // Restore the monitor draft and its API payload together: when the draft is dropped (another UI type
   // or another hand-off target), its payload goes too and the wizard starts at the monitor step.
@@ -182,14 +174,34 @@ function MonitorCreationWizardContent() {
   const [locationConfig, setLocationConfig] = useState<LocationConfig>(
     getInitialLocationConfig
   );
-  const [alertConfig, setAlertConfig] = useState<AlertConfig>(
-    getInitialAlertConfig
-  );
+  // Null until someone changes the alert step: until then the defaults follow the channels of the project.
+  const [alertEdit, setAlertEdit] = useState<AlertConfig | null>(getInitialAlertEdit);
+  const { providers, isLoading: channelsLoading, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
+  const { currentProject } = useProjectContext();
+  const mayAddChannel = canCreateNotifications(normalizeRole(currentProject?.userRole));
+  const myEmail = useSession().data?.user?.email;
+  const channelsState = channelsLoading ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
+  const isMcp = searchParams?.get("type") === "mcp_server";
+  const alertConfigFor = (form: FormValues | undefined): AlertConfig => ({
+    ...(alertEdit ?? {
+      enabled: true,
+      notificationProviders: providers.filter((channel) => channel.isEnabled && !(channel as { configUnavailable?: boolean }).configUnavailable).slice(0, maxMonitorNotificationChannels).map(({ id }) => id),
+      alertOnFailure: true,
+      alertOnRecovery: true,
+      alertOnSslExpiration: false,
+      failureThreshold: newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
+      recoveryThreshold: 1,
+      // Left out for the other types: switching their alerts off then also stops the incident.
+      ...((isHeartbeat || isMcp) && { incidentEnabled: true, incidentSeverity: "sev2" as const }),
+      ...(isHeartbeat && { autoResolveIncident: true, warnings: { heartbeat_late: false } }),
+    }),
+    // Follows the SSL check of the form, also when the alert step was never opened.
+    ...(form?.type === "website" && { alertOnSslExpiration: Boolean(form.websiteConfig_enableSslCheck) }),
+  });
+  const alertConfig = alertConfigFor(monitorData);
+  // The first channel of the project is made when the monitor is saved.
+  const newEmail = channelsState === "ready" && !providers.length && mayAddChannel && alertConfig.enabled ? myEmail : undefined;
   const [isCreating, setIsCreating] = useState(false);
-  // Restored wizard state (sessionStorage) already carries the preset default, so it is not applied again.
-  // MCP monitors start with sev2 incidents; applied once, later edits are never overwritten.
-  const mcpDefaultsAppliedRef = useRef((monitorData as { type?: string } | undefined)?.type === "mcp_server");
-
   // Cleanup on unmount - only if not creating
   useEffect(() => {
     isMountedRef.current = true;
@@ -240,14 +252,14 @@ function MonitorCreationWizardContent() {
   }, [locationConfig, STORAGE_KEYS]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !isMountedRef.current) return;
+    if (typeof window === "undefined" || !isMountedRef.current || !alertEdit) return;
 
     const timeoutId = setTimeout(() => {
-      sessionStorage.setItem(alertDraftKey, JSON.stringify(alertConfig));
+      sessionStorage.setItem(alertDraftKey, JSON.stringify(alertEdit));
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [alertConfig, alertDraftKey]);
+  }, [alertEdit, alertDraftKey]);
 
   // Sync URL with current step
   useEffect(() => {
@@ -304,6 +316,30 @@ function MonitorCreationWizardContent() {
     monitorTypes.find((monitorType) => monitorType.value === (isAiEndpoint ? "ai_endpoint" : type))?.label ??
     "Monitor";
 
+  // The location step is skipped when there is one location. DEFAULT_LOCATION_CONFIG has an empty locations
+  // array, so the config then names the real one.
+  const locationsToSave = (): LocationConfig =>
+    !locationsLoading && dynamicLocations.length === 1
+      ? { enabled: false, locations: [dynamicLocations[0].code], threshold: 50, strategy: "majority" }
+      : locationConfig;
+
+  /** From the first step: straight to the alerts, also when the form is not finished. */
+  const handleChangeAlerts = (data: Record<string, unknown>) => {
+    setMonitorData(data.formData as FormValues);
+    // Never keep the payload of an earlier, valid version.
+    setApiData(data.apiData as Record<string, unknown> | undefined);
+    if (!data.apiData) sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
+    if (!isHeartbeat) setLocationConfig(locationsToSave());
+    setCurrentStep("alerts");
+  };
+
+  const handleCreateNow = (data: Record<string, unknown>) => {
+    const { formData, apiData: payload } = data as { formData: FormValues; apiData: Record<string, unknown> };
+    setMonitorData(formData);
+    setApiData(payload);
+    void createMonitor(formData, payload, locationsToSave());
+  };
+
   const handleMonitorNext = (data: Record<string, unknown>) => {
     // Extract form data and API data from the passed object
     const { formData, apiData: monitorApiData } = data as {
@@ -315,32 +351,12 @@ function MonitorCreationWizardContent() {
     setMonitorData(formData);
     setApiData(monitorApiData);
 
-    if (formData.type === "mcp_server" && !mcpDefaultsAppliedRef.current) {
-      mcpDefaultsAppliedRef.current = true;
-      setAlertConfig((current) => ({
-        ...current,
-        incidentEnabled: current.incidentEnabled ?? true,
-        incidentSeverity: current.incidentSeverity ?? "sev2",
-      }));
-    }
-
     if (formData.type === "heartbeat") {
       setCurrentStep("alerts");
       return;
     }
 
-    // When skipping the location step (single location), auto-set the
-    // locationConfig to the actual available location. DEFAULT_LOCATION_CONFIG
-    // has an empty locations array; this ensures the DB config contains the
-    // real location code for the single-location case.
-    if (!locationsLoading && !hasMultipleLocations && dynamicLocations.length === 1) {
-      setLocationConfig({
-        enabled: false,
-        locations: [dynamicLocations[0].code],
-        threshold: 50,
-        strategy: "majority",
-      });
-    }
+    setLocationConfig(locationsToSave());
 
     setCurrentStep(
       locationsLoading || hasMultipleLocations ? "location" : "alerts"
@@ -363,9 +379,14 @@ function MonitorCreationWizardContent() {
     router.push("/monitors");
   };
 
-  const handleCreateMonitor = async () => {
+  const createMonitor = async (
+    monitorData: FormValues | undefined,
+    apiData: Record<string, unknown> | undefined,
+    locationConfig: LocationConfig,
+  ) => {
+    const alertConfig = alertConfigFor(monitorData);
     // Prevent multiple submissions
-    if (isCreating) return;
+    if (isCreatingRef.current) return;
     setIsCreating(true);
 
     // Mark that we're creating to prevent premature cleanup
@@ -378,6 +399,7 @@ function MonitorCreationWizardContent() {
       if (
         (!alertConfig.notificationProviders ||
           alertConfig.notificationProviders.length === 0) &&
+        !newEmail &&
         !channelsOptional(alertConfig)
       ) {
         toast.error("Validation Error", {
@@ -431,6 +453,14 @@ function MonitorCreationWizardContent() {
     }
 
     try {
+      if (newEmail && openedProjectId) {
+        const channelId = await emailChannel(openedProjectId, newEmail);
+        alertConfig.notificationProviders = [channelId];
+        // A second try after a failure keeps using it.
+        if (alertEdit) setAlertEdit({ ...alertEdit, notificationProviders: [channelId] });
+        void refreshChannels();
+      }
+
       // Include location config in the monitor config
       const configWithLocation = {
         ...(apiData?.config || {}),
@@ -506,6 +536,14 @@ function MonitorCreationWizardContent() {
       <div className="flex flex-1 flex-col">
         <MonitorForm
           onSave={handleMonitorNext}
+          onCreate={handleCreateNow}
+          onChangeAlerts={handleChangeAlerts}
+          creating={isCreating}
+          // Without the list, the channels a failure should tell would be left out unnoticed.
+          createDisabled={channelsState === "loading" || (channelsState === "failed" && !alertEdit) || (locationsLoading && !isHeartbeat)}
+          whenItFails={(change) => (
+            <WhenItFails config={alertConfig} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} action={change} />
+          )}
           onCancel={handleCancel}
           hideAlerts={true}
           nextStepLabel={hasMultipleLocations && !isHeartbeat ? "Next: Location Settings" : "Next: Alert Settings"}
@@ -574,7 +612,7 @@ function MonitorCreationWizardContent() {
           <AlertSettings
             value={alertConfig}
             onChange={(config) =>
-              setAlertConfig({
+              setAlertEdit({
                 enabled: config.enabled,
                 notificationProviders: config.notificationProviders,
                 alertOnFailure: config.alertOnFailure,
@@ -591,6 +629,7 @@ function MonitorCreationWizardContent() {
               })
             }
             context="monitor"
+            onChannelAdded={refreshChannels}
             monitorType={monitorData?.type || type}
             aiEndpoint={(monitorData as { preset?: string } | undefined)?.preset === "ai_endpoint"}
             sslCheckEnabled={
@@ -602,7 +641,7 @@ function MonitorCreationWizardContent() {
             <Button variant="outline" onClick={handleBackFromAlerts} disabled={isCreating}>
               Back
             </Button>
-            <Button onClick={handleCreateMonitor} disabled={isCreating}>
+            <Button onClick={() => void createMonitor(monitorData, apiData, locationConfig)} disabled={isCreating || channelsState === "loading"}>
               {isCreating ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
