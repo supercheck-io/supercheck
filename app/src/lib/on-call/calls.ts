@@ -59,7 +59,9 @@ const unanswered = () => sql`FROM on_call_deliveries d JOIN on_call_runs r ON r.
   WHERE d.created_at > now() - make_interval(days => ${MAX_AGE_DAYS}) AND r.call_unanswered AND d.kind = 'page' AND d.user_id IS NOT NULL AND d.position IS NOT NULL
     -- Paging began again: only the pages since then are waiting for an answer.
     AND d.position >= r.first_position
-    AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < t.severity)
+    AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < t.severity
+      -- It was quiet for a page whose policy never calls, so no call would come for either.
+      OR NOT (SELECT fr.call_unanswered FROM on_call_runs fr WHERE fr.id = o.run_id))
     -- The phone says whether a page sounded. The email does for people without the app.
     AND (d.method = 'push' OR (d.method = 'email' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = d.run_id AND p.position = d.position AND p.user_id = d.user_id AND p.method = 'push' AND p.status = d.status)))
     AND ${callNeeded(sql`d.run_id`, sql`d.user_id`, sql`d.created_at`)} AND NOT ${calledAbout(sql`d.run_id`, sql`d.user_id`, waitsSince(sql`d`))}

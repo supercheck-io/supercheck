@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 
@@ -9,29 +9,32 @@ import { api, ApiError } from "@/lib/api";
 import { keepLink, type LinkKind } from "@/lib/links";
 import { openProject, useMe } from "@/lib/queries";
 import { getSession } from "@/lib/session";
+import type { Me } from "@/lib/types";
 import { openWebPage } from "@/lib/web-page";
 
-/** A web link opened in the app: finds the project it belongs to, then shows the incident, run or monitor. */
+/** A web link opened in the app, or a notification about a project (`projectId`) this phone does not know yet: finds the project it belongs to, then shows the incident, run or monitor. */
 export default function OpenLinkScreen() {
-  const { kind, id } = useLocalSearchParams<{ kind: LinkKind; id: string }>();
+  const { kind, id, projectId: named } = useLocalSearchParams<{ kind: LinkKind; id: string; projectId?: string }>();
+  const client = useQueryClient();
   const router = useRouter();
   const toast = useToast();
   const me = useMe();
   const query = useQuery({
-    queryKey: ["link", kind, id],
+    queryKey: ["link", kind, id, named],
     queryFn: async ({ signal }) => {
       try {
-        const found = await api<{ projectId: string }>(`/api/mobile/open?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal });
-        // Someone who was just added to the project: the next screen needs it in the list.
-        if (me.data && !me.data.projects.some((project) => project.id === found.projectId)) {
+        const found = named ? { projectId: named } : await api<{ projectId: string }>(`/api/mobile/open?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal });
+        const known = (data: Me | undefined) => data?.projects.some((project) => project.id === found.projectId);
+        // Right after a start, or someone who was just added to the project: the next screen needs it in the list.
+        if (!known(client.getQueryData<Me>(["me"]))) {
           const { data } = await me.refetch({ throwOnError: true });
           // Without it the next screen would ask in another project.
-          if (!data?.projects.some((project) => project.id === found.projectId)) throw new ApiError("Could not find the project of this link. Try again.", 503);
+          if (!known(data)) throw new ApiError("Could not find the project of this link. Try again.", 503);
         }
         return found;
       } catch (error) {
         // The session had expired, which closes this screen; any request can be the first to find out. The link opens after the sign-in.
-        if (!getSession()) keepLink({ pathname: "/open/[kind]/[id]", params: { kind, id } });
+        if (!getSession()) keepLink({ pathname: "/open/[kind]/[id]", params: { kind, id, ...(named ? { projectId: named } : {}) } });
         throw error;
       }
     },

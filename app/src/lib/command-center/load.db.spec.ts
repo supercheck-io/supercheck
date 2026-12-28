@@ -160,6 +160,26 @@ it("shows nothing of another project or organization", async () => {
   expect(data(home.onCall)).toEqual({ kind: "none", canSetUp: true });
 });
 
+it("does not call it a likely cause when the investigation found none", async () => {
+  await addIncident("Checkout is failing", { rootCauseSummary: "No evidence is available for this incident.", confidenceScore: "0" });
+  expect((await load()).line.cause ?? null).toBeNull();
+  await mockDatabase.update(schema.sreIncidents).set({ rootCauseSummary: "The payment service returns errors.", confidenceScore: "0.62" });
+  expect((await load()).line.cause).toBe("The payment service returns errors.");
+});
+
+it("lists a failed job once: as its open incident, or as the job when that is not open", async () => {
+  await addIncident("Checkout is failing", { severity: "sev1" });
+  const nightly = await addIncident("Nightly export: job failed", { severity: "sev3" });
+  const rows = await mockDatabase.insert(schema.jobs).values(["Nightly export", "Smoke tests"].map((name) => ({ ...scope(org), name })) as Array<typeof schema.jobs.$inferInsert>).returning();
+  await mockDatabase.insert(schema.runs).values(rows.map((job) => ({ jobId: job.id, projectId: org.projectId, status: "failed", createdAt: ago(5), completedAt: ago(4) })) as Array<typeof schema.runs.$inferInsert>);
+  await addAlert({ sourceType: "job", sourceId: rows[0]!.id }, nightly);
+  const { alsoOpen } = await load();
+  expect(alsoOpen.incidents.map((incident) => incident.title)).toEqual(["Nightly export: job failed"]);
+  expect(alsoOpen.jobs.map((job) => job.jobName)).toEqual(["Smoke tests"]);
+  await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: ago(1) }).where(eq(schema.sreIncidents.id, nightly));
+  expect((await load()).alsoOpen.jobs.map((job) => job.jobName).sort()).toEqual(["Nightly export", "Smoke tests"]);
+});
+
 it("puts the worst incident first, one that is only watched last, and does not list what is in the top line twice", async () => {
   const checkout = await addMonitor("Checkout API", { status: "down" });
   await addIncident("Being watched", { severity: "sev1", status: "verifying" });

@@ -487,6 +487,24 @@ describe("calling someone who does not answer", () => {
     expect(dialled).toHaveLength(0);
   });
 
+  it("still calls when the page it was quiet for has a policy that never calls", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)], { calls: false });
+    const silent = await incident({ title: "Never calls" });
+    const wanted = await incident({ title: "Calls" });
+    await onCallTick();
+    expect((await client`SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE r.incident_id = ${wanted} AND d.joined_id IS NOT NULL`).length).toBe(2);
+    // As if the second incident belonged to a service whose own policy calls.
+    await client`UPDATE on_call_runs SET call_unanswered = true WHERE incident_id = ${wanted}`;
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    await press(dialled[0]!, "1");
+    for (const id of [silent, wanted]) expect(await state(id)).toEqual({ by: people.you, done: true });
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+  });
+
   it("does not dial when someone acknowledges in the last moment", async () => {
     await phone("you");
     await policy([step(people.you)]);

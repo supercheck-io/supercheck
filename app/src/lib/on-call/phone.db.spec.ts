@@ -751,6 +751,20 @@ describe("one outage pages a person once", () => {
     expect(result.ok && result.paging!.others!.map((row) => row.title)).toEqual(["One"]);
   });
 
+  it("does not list an incident that went together only before paging began again", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const one = await incident({ title: "One" });
+    const two = await incident({ title: "Two" });
+    await onCallTick();
+    const others = async () => { const result = await incidentPaging(you, one); return result.ok && (result.paging!.others ?? []).map((row) => row.title); };
+    expect(await others()).toEqual(["Two"]);
+    // What a restart leaves: the old pages stay, and the new round starts at a later position. By now it pages someone else.
+    await client`UPDATE on_call_deliveries SET ring_at = NULL WHERE run_id IN (SELECT id FROM on_call_runs WHERE incident_id = ${two})`;
+    await client`UPDATE on_call_runs SET position = 3, first_position = 2, restarted_at = now() WHERE incident_id = ${two}`;
+    expect(await others()).toEqual([]);
+  });
+
   it("acknowledges only the outage that was on screen, not one that opened since", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 30)]);

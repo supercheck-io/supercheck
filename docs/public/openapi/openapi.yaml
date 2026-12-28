@@ -376,7 +376,6 @@ paths:
                     - recommendations_ready
                     - user_applying_fix
                     - verifying
-                    - resolved
                 title:
                   type: string
                   minLength: 1
@@ -9438,8 +9437,8 @@ paths:
     post:
       operationId: inviteOrganizationMember
       summary: Invite a member
-      description: Create a pending invitation and send email. Counts accepted
-        invitations per user (`INVITE_RATE_LIMIT_MAX`, default 10/hour).
+      description: Create a pending invitation and send email. Counts invitations
+        created per user (`INVITE_RATE_LIMIT_MAX`, default 10/hour).
         Authorization, invalid or duplicate requests, and rejected inserts do
         not consume quota. Requires org_admin or org_owner. Only org_owner can
         invite org_admin. Requires an interactive browser session.
@@ -9588,8 +9587,9 @@ paths:
         "500":
           description: Internal server error
         "503":
-          description: Another invitation change for this organization is in progress;
-            retry after `Retry-After`
+          description: Invitations are temporarily unavailable, or another invitation
+            change for this organization is in progress; retry after
+            `Retry-After`
           headers:
             Retry-After:
               schema:
@@ -11013,11 +11013,19 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: opening
+          in: query
+          description: "When the outage the caller saw began: the time the incident was
+            created, or last opened again. The call is refused when it opened
+            again since."
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: Incident acknowledged, or already acknowledged
         "400":
-          description: Invalid incident or run ID
+          description: Invalid incident ID, run ID or opening time
         "401":
           description: Authentication required
           content:
@@ -11035,6 +11043,7 @@ paths:
           description: Incident not found in the active project
         "409":
           description: Incident is already resolved, or opened again since the given run
+            or opening time
         "429":
           description: Too many updates to this incident; retry after the Retry-After delay
           content:
@@ -12952,6 +12961,19 @@ paths:
       summary: Post an update to a public status page incident
       tags:
         - Status Pages
+      parameters:
+        - name: expectedStatus
+          in: query
+          description: The status the caller saw the incident at. The update is refused
+            when the incident has another status now.
+          schema:
+            type: string
+            enum:
+              - investigating
+              - identified
+              - monitoring
+              - resolved
+              - scheduled
       description: "Posts a status update with the same behaviour as the dashboard.
         Requires `status_page:update`. Status `resolved` resolves the incident.
         Unless `restoreComponentStatus` is false, the first resolve returns its
@@ -13034,7 +13056,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: A newer automatic incident is already open for this component;
-            update that one instead
+            update that one instead. Or the incident no longer has
+            `expectedStatus`
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -14138,7 +14161,7 @@ paths:
       description: Creates a schedule shared by every project in the organization.
         People take turns in the order of `memberIds`; each must be able to work
         on incidents in at least one project. Weekly rotations need
-        `handoffWeekday` (0 is Sunday); daily rotations ignore it. Once an
+        `handoffWeekday` (0 is Sunday); daily rotations reject it. Once an
         escalation policy uses the schedule, the next person is told when their
         shift starts. Needs an organization owner or admin.
       tags:

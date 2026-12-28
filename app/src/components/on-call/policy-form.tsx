@@ -95,17 +95,19 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     }),
     repeatCount: Number(repeatCount), askAgainMinutes: askAgain === "off" ? null : Number(askAgain), callUnanswered, wholeProject, serviceIds,
   };
-  const saved = policy && { name: policy.name, steps: policy.steps.map(({ targetType, targetId, waitMinutes, next }) => ({ targetType, targetId, waitMinutes, ...(next ? { next } : {}) })), repeatCount: policy.repeatCount, askAgainMinutes: policy.askAgainMinutes, callUnanswered: policy.callUnanswered, wholeProject: policy.wholeProject, serviceIds: policy.services.map((service) => service.id) };
-  const changed = JSON.stringify(values) !== JSON.stringify(saved);
   const [initial] = useState(() => JSON.stringify(values));
-  const { close, dialog } = useDiscardDialog(JSON.stringify(values) !== initial, "This policy", onClose);
+  const changed = JSON.stringify(values) !== initial;
+  const { close, dialog } = useDiscardDialog(changed, "This policy", onClose);
   const blocker = !values.name ? "Add a name." : steps.some((step) => !step.target) ? "Pick who each step pages." : steps.some((step, index) => step.target.startsWith("next:") && !pagedBefore(index, step.target)) ? "Page the schedule itself before the next person in it." : steps.some((step) => !validWait(step.wait)) ? "Waits must be 1 to 1440 minutes." : null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (blocker || pending) return;
-    if (!changed) return onClose();
-    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", values, { success: policy ? "Policy saved" : "Policy created. Send a test page from its menu." })) onClose();
+    // An edit sends only what changed: resending the rest could take a service back that moved to another policy meanwhile.
+    const before: Record<string, unknown> = policy ? JSON.parse(initial) : {};
+    const edits = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+    if (policy && !changed) return onClose();
+    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", edits, { success: policy ? "Policy saved" : "Policy created. Send a test page from its menu." })) onClose();
   };
   const test = () => save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy!.id}/test`, undefined, { success: testPageText });
 

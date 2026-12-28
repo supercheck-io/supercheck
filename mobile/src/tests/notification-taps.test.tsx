@@ -1,6 +1,7 @@
 import { act, render, waitFor } from "@testing-library/react-native";
 
 import RootLayout from "@/app/_layout";
+import { queryClient } from "@/lib/query-client";
 
 const mockRouter = { push: jest.fn(), dismissTo: jest.fn() };
 let mockTap: (response: unknown) => void;
@@ -33,6 +34,7 @@ it("opens the waiting list for a notification about several incidents, and the i
   await waitFor(() => expect(mockTap).toBeDefined());
   await tap("a", { kind: "on_call" });
   expect(mockRouter.dismissTo).toHaveBeenLastCalledWith("/on-call");
+  queryClient.setQueryData(["me"], { projects: [{ id: mockProject }] });
   await tap("b", { kind: "incident", projectId: mockProject, targetId: INCIDENT });
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/incident/[id]", params: { id: INCIDENT } });
   // The "Open incident" button opens it too; "Still on it" answers without opening.

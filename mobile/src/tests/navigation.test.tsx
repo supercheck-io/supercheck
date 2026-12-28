@@ -155,6 +155,32 @@ it("opens a run with a way back for a notification tapped while the app was clos
   expect(view.getPathname()).toBe("/");
 });
 
+it("opens what a notification is about after the sign-in when the session had expired", async () => {
+  const answer = (globalThis.fetch as unknown as jest.Mock).getMockImplementation()!;
+  (globalThis.fetch as unknown as jest.Mock).mockResolvedValue({ ok: false, status: 401, text: async () => "{}" });
+  mockLast = response({ kind: "incident", targetId: ID, projectId: PROJECT }, "expired");
+  const view = await start();
+  await waitFor(() => expect(view.getPathname()).toBe("/sign-in"));
+  (globalThis.fetch as unknown as jest.Mock).mockImplementation(answer);
+  await act(async () => startSession({ cookie: { name: "a", value: "c" }, deviceId: "d2" }));
+  await waitFor(() => expect(view.getPathname()).toBe(`/incident/${ID}`));
+  expect(getPreferences().projectId).toBe(PROJECT);
+  await testRouter.back("/");
+});
+
+it("reads the projects again for a notification about one this phone does not know yet", async () => {
+  const added = "33333333-3333-4333-8333-333333333333";
+  const me = answers["/api/mobile/me"] as { projects: object[] };
+  const view = await start();
+  await screen.findByText("1 thing to look at");
+  answers["/api/mobile/me"] = { ...me, projects: [...me.projects, { ...me.projects[0], id: added, isDefault: false }] };
+  await act(async () => mockTap(response({ kind: "job", targetId: ID, projectId: added }, "added")));
+  await waitFor(() => expect(view.getPathname()).toBe(`/run/${ID}`));
+  expect(getPreferences().projectId).toBe(added);
+  expect(queryClient.getQueryData(["me"])).toMatchObject({ projects: [{ id: PROJECT }, { id: added }] });
+  answers["/api/mobile/me"] = me;
+});
+
 it("goes to the On-call tab that is already there for a notification tapped with something else open", async () => {
   const view = await start();
   await testRouter.push(`/incident/${ID}`);

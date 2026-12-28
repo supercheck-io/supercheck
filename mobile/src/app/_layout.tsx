@@ -10,7 +10,7 @@ import { usePreviewFonts } from "@/lib/fonts";
 import { ACKNOWLEDGE, pushTarget, shownOnce } from "@/lib/notification-actions";
 import { onNewPushToken, registerDevice } from "@/lib/notifications";
 import { takeLink } from "@/lib/links";
-import { openProject } from "@/lib/queries";
+import { useOpenItem } from "@/lib/open-item";
 import { queryClient } from "@/lib/query-client";
 import { useSession } from "@/lib/session";
 import { FONT, useColors } from "@/lib/theme";
@@ -25,6 +25,7 @@ const openedNotifications = new Set<string>();
 /** Opens what a tapped notification is about, in its own project. */
 function useNotificationTaps(signedIn: boolean) {
   const router = useRouter();
+  const openItem = useOpenItem();
   useEffect(() => {
     if (Platform.OS === "web" || !signedIn) return;
     const open = (response: Notifications.NotificationResponse | null) => {
@@ -39,11 +40,7 @@ function useNotificationTaps(signedIn: boolean) {
       Notifications.clearLastNotificationResponse();
       // Back to the tabs that are already there, not a second set of them.
       if (!target) return router.dismissTo("/on-call");
-      openProject(target.projectId);
-      const params = { id: target.targetId };
-      if (target.kind === "incident") router.push({ pathname: "/incident/[id]", params });
-      else if (target.kind === "job") router.push({ pathname: "/run/[id]", params });
-      else router.push({ pathname: "/monitor/[id]", params });
+      openItem(target.kind, target.targetId, target.projectId);
     };
     open(Notifications.getLastNotificationResponse());
     const tapped = Notifications.addNotificationResponseReceivedListener(open);
@@ -53,7 +50,7 @@ function useNotificationTaps(signedIn: boolean) {
       tapped.remove();
       received.remove();
     };
-  }, [router, signedIn]);
+  }, [openItem, router, signedIn]);
 }
 
 /** A link opened while signed out is shown after the sign-in. */

@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Field, Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, List, Segments, SwitchRow, Txt } from "@/components/ui";
+import { ApiError } from "@/lib/api";
 import { usePageComponents, usePostStatus } from "@/lib/queries";
 import { TOUCH, useColors } from "@/lib/theme";
 import type { PageStatus, Severity } from "@/lib/types";
@@ -25,15 +26,20 @@ type Props = {
   onClose: () => void;
 };
 
-export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
+export function PostStatusSheet({ onClose, ...props }: Props) {
+  // What the sheet was opened for: the screen behind it may move on to another incident. Only the step of the same post is followed.
+  const [opened] = useState(props);
+  const { page, updateOf } = opened.updateOf && props.updateOf?.id !== opened.updateOf.id ? opened : props;
+  const { incident } = opened;
   const colors = useColors();
   const toast = useToast();
   const post = usePostStatus();
   const components = usePageComponents(updateOf ? undefined : page.id);
   // An update stays at the step the post is at, also when that changes meanwhile, until someone picks another.
   const start = updateOf?.status ?? "investigating";
-  const [chosen, setChosen] = useState<PageStatus | null>(null);
-  const status = chosen ?? start;
+  /** `from`: the step the post was at when the person chose. */
+  const [chosen, setChosen] = useState<{ status: PageStatus; from: PageStatus } | null>(null);
+  const status = chosen?.status ?? start;
   const [written, setWritten] = useState<string | null>(null);
   const message = written ?? TEMPLATES[status];
   const [name, setName] = useState(incident?.title ?? "");
@@ -46,24 +52,32 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
   const choose = (next: PageStatus) => {
     // Words the person wrote stay.
     if (!message.trim()) setWritten(null);
-    setChosen(next);
+    setChosen({ status: next, from: start });
+  };
+  // An answer that arrives after the sheet is gone would leave the person to post it again.
+  const close = () => {
+    if (!post.isPending) onClose();
   };
   const send = () =>
     post.mutate(
       {
         statusPageId: page.id, status, message: message.trim(), notifySubscribers: notify,
-        ...(updateOf ? { updateOf: updateOf.id } : { name: name.trim(), severity: incident?.severity ?? null, componentIds: affected, sreIncidentId: incident?.id ?? null }),
+        ...(updateOf ? { updateOf: updateOf.id, expectedStatus: chosen?.from ?? start } : { name: name.trim(), severity: incident?.severity ?? null, componentIds: affected, sreIncidentId: incident?.id ?? null }),
       },
       {
         onSuccess: () => {
           toast.done("Posted to your status page");
           onClose();
         },
-        onError: toast.failed,
+        onError: (error) => {
+          toast.failed(error);
+          // A colleague moved the post on: show the step it is at now. The words stay.
+          if (error instanceof ApiError && error.status === 409) setChosen(null);
+        },
       },
     );
   return (
-    <Sheet title="Post to your status page" text={updateOf ? `Adds an update to "${updateOf.name}" on ${page.name}.` : `Customers see this on ${page.name}.`} onClose={onClose}>
+    <Sheet title="Post to your status page" text={updateOf ? `Adds an update to "${updateOf.name}" on ${page.name}.` : `Customers see this on ${page.name}.`} onClose={close}>
       {updateOf ? (
         <Segments label="Status" options={start === "identified" ? [["identified", "Identified"], ...OPTIONS.slice(1)] : OPTIONS} value={status} onChange={choose} />
       ) : (
@@ -104,7 +118,7 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
         <SwitchRow first title="Email subscribers" detail="Off unless you choose it" value={notify} onChange={setNotify} />
       </List>
       <Button primary label="Post update" busy={post.isPending} disabled={!message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
-      <Button label="Cancel" onPress={onClose} />
+      <Button label="Cancel" disabled={post.isPending} onPress={close} />
     </Sheet>
   );
 }

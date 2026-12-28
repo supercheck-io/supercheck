@@ -6,6 +6,7 @@ import { Linking, Platform } from "react-native";
 import config from "../../app.config";
 import { api } from "@/lib/api";
 import { onNewPushToken, openAlertSettings, pageAlertsAllowed, prepareNotifications, registerDevice, urgentAlertsAllowed } from "@/lib/notifications";
+import { queryClient } from "@/lib/query-client";
 import { startSession } from "@/lib/session";
 
 jest.mock("expo-notifications", () => ({
@@ -100,6 +101,18 @@ it("still registers an Android phone whose channels cannot be read", async () =>
   await registerDevice();
   expect(api).toHaveBeenCalledWith("/api/mobile/device", expect.objectContaining({ method: "PATCH" }));
   expect(reported()).toBeUndefined();
+});
+
+it("keeps a setting changed while the phone was being registered", async () => {
+  allow("page");
+  queryClient.setQueryData(["me"], { device: { hideDetails: false, pushEnabled: false, timezone: "UTC" } });
+  (api as unknown as jest.Mock).mockImplementationOnce(async () => {
+    queryClient.setQueryData(["me"], { device: { hideDetails: true, pushEnabled: false, timezone: "UTC" } });
+    return { device: { hideDetails: false, pushEnabled: true, timezone: "Asia/Kolkata" } };
+  });
+  await registerDevice();
+  expect(queryClient.getQueryData(["me"])).toEqual({ device: { hideDetails: true, pushEnabled: true, timezone: "Asia/Kolkata" } });
+  queryClient.clear();
 });
 
 it("still reports Apple's own answer on an iPhone", async () => {
