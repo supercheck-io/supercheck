@@ -996,6 +996,31 @@ describe("Web links", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
     expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
     expect(mockRouter.replace).not.toHaveBeenCalled();
+    // The web may still show it, at an address the app does not claim.
+    await fireEvent.press(screen.getByRole("button", { name: "Open in the browser" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(`https://app.supercheck.io/report/run/${ID}`);
+  });
+
+  it("reads the projects again before it opens one that is new to this phone", async () => {
+    Object.assign(mockParams, { kind: "incident", id: ID });
+    serve(ALL, {});
+    await show(<OpenLinkScreen />);
+    await screen.findByText("This link cannot be opened");
+    const reads = () => fetchMock.mock.calls.filter(([url]) => (url as string).endsWith("/api/mobile/me")).length;
+    const before = reads();
+    answers[`/api/mobile/open?kind=incident&id=${ID}`] = { projectId: "p2" };
+    await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
+    expect(reads()).toBe(before + 1);
+  });
+
+  it("keeps the link when the session turns out to have expired", async () => {
+    Object.assign(mockParams, { kind: "incident", id: ID });
+    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "{}" });
+    await show(<OpenLinkScreen />);
+    let link: unknown;
+    await waitFor(() => expect((link = takeLink())).not.toBeNull());
+    expect(link).toEqual({ pathname: "/open/[kind]/[id]", params: { kind: "incident", id: ID } });
   });
 });
 

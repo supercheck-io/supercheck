@@ -642,7 +642,7 @@ describe("failing again soon after someone acknowledged and resolved it", () => 
     const id = await web.fail();
     await Promise.all([onCallTick(), onCallTick()]);
     expect(rings()).toHaveLength(0);
-    expect(quiet().map((message) => message.body)).toEqual([`Failing again in p. Severity 1, #${number}. The check is unstable: it failed 2 times in the last hour.`]);
+    expect(quiet().map((message) => message.body)).toEqual([`Failing again in p. SEV1, #${number}. The check is unstable: it failed 2 times in the last hour.`]);
     expect(quiet()[0]!.sound).toBeUndefined();
     expect(mockMail.mock.calls.map(([mail]) => mail.subject)).toEqual([`[Supercheck] Incident #${number} is failing again`]);
     expect(mockMail.mock.calls[0]![0].html).toContain("it failed 2 times in the last hour");

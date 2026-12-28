@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Eye, Globe, Megaphone, Siren, Sparkles, TriangleAlert, WifiOff, Wrench } from "@/components/icons";
 import { Button, Txt, type Icon } from "@/components/ui";
 import { initials } from "@/lib/on-call";
-import { useColors, type ColorName } from "@/lib/theme";
+import { TOUCH, useColors, type ColorName } from "@/lib/theme";
 import { sentence, type TopLine, type TopLineKind, type TopLineTone } from "@/lib/top-line";
 
 const TONE: Record<TopLineTone, [wash: ColorName, text: ColorName]> = {
@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   box: { marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 22 },
   fill: { flex: 1, minWidth: 0 },
   state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
-  open: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44 },
+  open: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH },
   title: { flexShrink: 1 },
   pressed: { opacity: 0.6 },
   text: { marginTop: 8 },
