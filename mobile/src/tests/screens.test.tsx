@@ -16,22 +16,24 @@ import AlertsScreen from "@/app/alerts";
 import AllowAlertsScreen from "@/app/allow-alerts";
 import MonitorsScreen from "@/app/(tabs)/monitors";
 import MonitorScreen from "@/app/monitor/[id]";
+import OpenLinkScreen from "@/app/open/[kind]/[id]";
 import RunScreen from "@/app/run/[id]";
 import { ErrorScreen } from "@/components/error-screen";
 import { stepTime } from "@/components/quiet-hours-sheet";
 import { pagingText } from "@/components/report-incident";
 import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
+import { takeLink } from "@/lib/links";
 import { alertHealth } from "@/lib/phone";
-import { getPreferences, setPreferences, startSession } from "@/lib/session";
+import { endSession, getPreferences, setPreferences, startSession } from "@/lib/session";
 import { sentence } from "../../../app/src/lib/command-center/format";
 import { topLine } from "../../../app/src/lib/command-center/top-line";
 import { failedJob, input, LINES, worst } from "@/tests/top-lines";
 import { shiftTime } from "@/lib/format";
 import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
 
-const mockParams: { id: string; projectId?: string } = { id: "i1" };
-const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
+const mockParams: { id: string; projectId?: string; kind?: string } = { id: "i1" };
+const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn() };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
 const mockUseEffect = useEffect;
@@ -785,14 +787,14 @@ describe("Monitor", () => {
   it("opens a check with its error, screenshot and report", async () => {
     serve(ALL, {
       "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] },
-      "/api/mobile/monitors/i1/checks/c1": { id: "c1", failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: "/shot.png" }, reportPath: "/notification-monitor/i1?report=e1", reportMissing: false },
+      "/api/mobile/monitors/i1/checks/c1": { id: "c1", failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: "/shot.png" }, reportPath: "/report/monitor/i1?report=e1", reportMissing: false },
     });
     await openCheck();
     expect(await screen.findByText("Button not found")).toBeTruthy();
     expect(screen.getByText("Place order")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
     // No sign-in and no token in the address.
-    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/notification-monitor/i1?report=e1");
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/report/monitor/i1?report=e1");
   });
 
   it("shows what the list knows on an older server, and says when a report is gone", async () => {
@@ -802,7 +804,7 @@ describe("Monitor", () => {
     await waitFor(() => expect(screen.queryByText("Loading the report")).toBeNull());
     expect(screen.queryByRole("button", { name: /report/i })).toBeNull();
 
-    answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: "/notification-monitor/i1?report=e1", reportMissing: true };
+    answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: "/report/monitor/i1?report=e1", reportMissing: true };
     await act(async () => client.refetchQueries());
     expect(await screen.findByText("The report could not be shown here. It may have been deleted.")).toBeTruthy();
     // The web page may still open it.
@@ -919,6 +921,48 @@ it("keeps the answer of the sign-in page away from the screens", () => {
   expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
 });
 
+describe("Web links", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const open = (path: string) => redirectSystemPath({ path, initial: false });
+
+  it.each([
+    [`/incidents/${ID}?tab=investigation`, `/open/incident/${ID}`], [`/notification-run/${ID}`, `/open/run/${ID}`], [`/runs/${ID}`, `/open/run/${ID}`],
+    [`/notification-monitor/${ID}`, `/open/monitor/${ID}`], [`/monitors/${ID}`, `/open/monitor/${ID}`], ["/on-call", "/on-call"], ["/on-call?tab=log", "/on-call"],
+  ])("opens %s in the app", (path, target) => {
+    expect(open(`https://app.supercheck.io${path}`)).toBe(target);
+    expect(open(path)).toBe(target);
+  });
+
+  it.each(["/monitors/create", `/monitors/${ID}/edit`, "/incidents?tab=alerts", "/incidents/analytics", `/report/run/${ID}`, "/on-call/schedules/new"])("has no screen for %s", (path) => {
+    expect(open(path)).toBe(path);
+  });
+
+  it("keeps a link for after the sign-in, once", async () => {
+    await endSession();
+    expect(open(`/incidents/${ID}`)).toBe("/");
+    expect(takeLink()).toBe(`/open/incident/${ID}`);
+    expect(takeLink()).toBeNull();
+  });
+
+  it("shows the incident in its own project", async () => {
+    Object.assign(mockParams, { kind: "incident", id: ID });
+    serve(ALL, { [`/api/mobile/open?kind=incident&id=${ID}`]: { projectId: "p2" } });
+    await show(<OpenLinkScreen />);
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/incident/[id]", params: { id: ID } }));
+    expect(getPreferences().projectId).toBe("p2");
+  });
+
+  it("says so when it is gone or not for this account", async () => {
+    Object.assign(mockParams, { kind: "run", id: ID });
+    serve(ALL, {});
+    await show(<OpenLinkScreen />);
+    expect(await screen.findByText("This run cannot be opened")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+});
+
 it("offers to try again when a screen fails", async () => {
   const retry = jest.fn(async () => undefined);
   await render(<ErrorScreen error={new Error("boom")} retry={retry} />);
@@ -949,7 +993,7 @@ describe("Run", () => {
     mockParams.id = "r1";
     // The run counts its own 2 tests; the report has 4 cases. Only one of the two is shown.
     const report = { counts: { failed: 1, flaky: 1, passed: 1, skipped: 1 }, tests: [test("Place order", "failed", { message: "Button not found" }), test("Discount", "flaky"), test("Sign in", "passed"), test("Gift card", "skipped"), test("New kind", "interrupted" as never)] };
-    serve(ALL, { "/api/mobile/runs/r1": { ...run, report, reportPath: "/notification-run/r1" } });
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, report, reportPath: "/report/run/r1" } });
     await show(<RunScreen />);
     expect(await screen.findByText("1 passed, 1 failed, 1 flaky, 1 skipped")).toBeTruthy();
     // The icon alone does not say it to a screen reader.
@@ -964,7 +1008,7 @@ describe("Run", () => {
     // A newer server may name a status this build does not know.
     expect(screen.getByText("New kind")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
-    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/notification-run/r1");
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/report/run/r1");
   });
 
   it("shortens a long list, but never hides a failed test, and says when the report has more", async () => {

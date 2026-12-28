@@ -6,6 +6,7 @@ jest.mock("@/lib/mcp/discovery", () => ({
   discoveryPreflight: () => new Response(null, { status: 204 }),
 }));
 
+import * as assetlinks from "./assetlinks.json/route";
 import * as authorizationServer from "./oauth-authorization-server/api/auth/route";
 import * as protectedResource from "./oauth-protected-resource/api/mcp/route";
 import * as openaiChallenge from "./openai-apps-challenge/route";
@@ -17,6 +18,13 @@ describe("well-known discovery routes", () => {
     expect(mockHandler).toHaveBeenLastCalledWith("as", expect.any(Request));
     expect(protectedResource.GET(new Request("https://x/"))).toBe("ok");
     expect(mockHandler).toHaveBeenLastCalledWith("prm", expect.any(Request));
+  });
+
+  it("names the Android app that may open links to this host", async () => {
+    const [entry] = await assetlinks.GET().json();
+    expect(entry.relation).toEqual(["delegate_permission/common.handle_all_urls"]);
+    expect(entry.target).toMatchObject({ namespace: "android_app", package_name: "io.supercheck.app" });
+    for (const print of entry.target.sha256_cert_fingerprints) expect(print).toMatch(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
   });
 
   it("answer the CORS preflight", () => {

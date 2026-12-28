@@ -44,6 +44,7 @@ import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./
 import { getMobileCheck } from "./check";
 import { getMobileHome } from "./home-screen";
 import { getMobileIncident } from "./incident";
+import { projectOfLink } from "./open";
 import type { PushMessage } from "./push-client";
 import { pushTokenHash } from "./push-client";
 import { checkReceipts, deliverIncidentPush, sendTestPush } from "./push-deliver";
@@ -942,7 +943,7 @@ describe("screens", () => {
     await addReport(failed.id);
     mockReport.mockResolvedValue(report);
     expect(await getMobileRun(contextFor(org), failed.id)).toMatchObject({
-      reportPath: `/notification-run/${failed.id}`,
+      reportPath: `/report/run/${failed.id}`,
       report: {
         counts: report.counts,
         tests: [
@@ -968,6 +969,25 @@ describe("screens", () => {
     expect(mockReport).not.toHaveBeenCalled();
   });
 
+  it("finds the project of a link only among the given projects", async () => {
+    const incident = await addIncident();
+    const run = await addRun((await addJob()).id, "failed", 1);
+    const monitor = await addMonitor("API");
+    const mine = [org.projectId];
+    expect(await projectOfLink(mine, "incident", incident.id)).toBe(org.projectId);
+    expect(await projectOfLink(mine, "run", run.id)).toBe(org.projectId);
+    expect(await projectOfLink([other.projectId, ...mine], "monitor", monitor.id)).toBe(org.projectId);
+    for (const [kind, id] of [["incident", incident.id], ["run", run.id], ["monitor", monitor.id]] as const) {
+      expect(await projectOfLink([other.projectId], kind, id)).toBeNull();
+      expect(await projectOfLink([], kind, id)).toBeNull();
+    }
+    expect(await projectOfLink(mine, "run", incident.id)).toBeNull();
+    await mockDatabase.update(schema.monitors).set({ deletingAt: new Date() }).where(eq(schema.monitors.id, monitor.id));
+    await mockDatabase.update(schema.jobs).set({ deletingAt: new Date() }).where(eq(schema.jobs.id, run.jobId!));
+    expect(await projectOfLink(mine, "monitor", monitor.id)).toBeNull();
+    expect(await projectOfLink(mine, "run", run.id)).toBeNull();
+  });
+
   it("shows one check with its evidence, to its own project and monitor only", async () => {
     const monitor = await addMonitor("Checkout", { type: "synthetic_test" });
     const second = await addMonitor("Second");
@@ -980,14 +1000,14 @@ describe("screens", () => {
     expect(await read()).toEqual({
       id: browser.id, at: browser.checkedAt, location: "eu-central", isUp: false, responseTimeMs: null, inMaintenance: false,
       failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: `/api/test-results/${executionId}/report/${shot}` },
-      reportPath: `/notification-monitor/${monitor.id}?report=${executionId}`, reportMissing: false,
+      reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: false,
     });
     expect(await read(browser.id, second.id)).toBeNull();
     expect(await read(browser.id, monitor.id, contextFor(other, outsider))).toBeNull();
 
     // Its report could not be read here: the stored error is there, and the web page may still open the report.
     mockReport.mockResolvedValue(null);
-    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/notification-monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
+    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
     const passed = await add({ status: "up", isUp: true, responseTimeMs: 182 });
     expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
   });

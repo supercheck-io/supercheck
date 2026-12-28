@@ -6,10 +6,12 @@ import HomeScreen from "@/app/(tabs)/index";
 import MonitorsScreen from "@/app/(tabs)/monitors";
 import OnCallScreen from "@/app/(tabs)/on-call";
 import RootLayout, { unstable_settings } from "@/app/_layout";
+import OpenLinkScreen from "@/app/open/[kind]/[id]";
 import RunsScreen from "@/app/runs";
 import SettingsScreen from "@/app/settings";
+import { keepLink } from "@/lib/links";
 import { queryClient } from "@/lib/query-client";
-import { getPreferences, setPreferences, startSession } from "@/lib/session";
+import { endSession, getPreferences, setPreferences, startSession } from "@/lib/session";
 import { LINES } from "@/tests/top-lines";
 
 let mockLast: unknown;
@@ -56,6 +58,7 @@ const routes = {
   "incident/[id]": Blank,
   "monitor/[id]": Blank,
   "schedule/[id]": Blank,
+  "open/[kind]/[id]": OpenLinkScreen,
   alerts: Blank,
   "allow-alerts": Blank,
   "sign-in": Blank,
@@ -104,6 +107,18 @@ it("opens Runs from Monitors, a run from there, and goes back the same way", asy
 it.each([`/run/${ID}`, "/runs"])("has a way back after a link to %s starts the app", async (url) => {
   const view = await start(url);
   expect(view.getPathname()).toBe(url);
+  await testRouter.back();
+  expect(view.getPathname()).toBe("/");
+});
+
+it("shows a link opened while signed out after the sign-in, with a way back", async () => {
+  answers[`/api/mobile/open?kind=incident&id=${ID}`] = { projectId: PROJECT };
+  await endSession();
+  const view = await start();
+  expect(view.getPathname()).toBe("/sign-in");
+  keepLink(`/open/incident/${ID}`);
+  await act(async () => startSession({ cookie: { name: "a", value: "b" }, deviceId: "d" }));
+  await waitFor(() => expect(view.getPathname()).toBe(`/incident/${ID}`));
   await testRouter.back();
   expect(view.getPathname()).toBe("/");
 });
