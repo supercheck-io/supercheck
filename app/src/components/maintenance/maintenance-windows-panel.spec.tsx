@@ -186,12 +186,12 @@ describe("monitor and service actions", () => {
 
   it("shows the end date, time and the window's timezone", () => {
     const end = new Date(Date.UTC(2026, 10, 22, 13, 30));
-    const options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" } as const;
-    expect(maintenanceEndLabel(end, "Europe/Berlin")).toBe(end.toLocaleString(undefined, { ...options, timeZone: "Europe/Berlin" }));
+    const options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
+    expect(maintenanceEndLabel(end, "Europe/Berlin")).toBe(end.toLocaleString("en-US", { ...options, timeZone: "Europe/Berlin" }));
     expect(maintenanceEndLabel(end, "Europe/Berlin")).not.toBe(maintenanceEndLabel(end, "UTC"));
     expect(maintenanceEndLabel(end, "UTC")).toMatch(/22/);
     // A bad zone name never throws; it falls back to the viewer's zone.
-    expect(maintenanceEndLabel(end, "Not/AZone")).toBe(`${end.toLocaleString(undefined, options)} (your time)`);
+    expect(maintenanceEndLabel(end, "Not/AZone")).toBe(`${end.toLocaleString("en-US", options)} (your time)`);
   });
 
   it("renders nothing for a viewer when no window is active", () => {

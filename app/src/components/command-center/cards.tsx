@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { CalendarClock, CircleCheck, CircleX, Megaphone, PhoneCall, PhoneOff, Siren, TriangleAlert, type LucideIcon } from "lucide-react";
 
@@ -67,11 +68,22 @@ export function FailedCard({ id, title, note, retry }: { id: string; title: stri
   );
 }
 
+/** Rows a card shows before it folds or links on. */
+const SHOWN = 5;
+
 export function AlsoOpenCard({ alsoOpen, userId, now }: { alsoOpen: CommandCenter["alsoOpen"]; userId: string; now: number }) {
+  const [all, setAll] = useState(false);
+  const total = alsoOpen.incidents.length + alsoOpen.monitors.length + alsoOpen.jobs.length;
+  // One row more takes no more room than the button would.
+  const folds = total > SHOWN + 1;
+  const limit = folds && !all ? SHOWN : total;
+  const incidents = alsoOpen.incidents.slice(0, limit);
+  const monitors = alsoOpen.monitors.slice(0, limit - incidents.length);
+  const jobs = alsoOpen.jobs.slice(0, limit - incidents.length - monitors.length);
   return (
     <Card id="also-open" title="Also open">
       <List>
-        {alsoOpen.incidents.map((incident) => {
+        {incidents.map((incident) => {
           const status = INCIDENT_DISPLAY_STATUSES.find((entry) => entry.value === incident.displayStatus);
           const who = !incident.assignee ? "Nobody has it" : incident.assignee.id === userId ? "You have it" : `${incident.assignee.name} has it`;
           return (
@@ -81,19 +93,20 @@ export function AlsoOpenCard({ alsoOpen, userId, now }: { alsoOpen: CommandCente
             </Row>
           );
         })}
-        {alsoOpen.monitors.map((monitor) => (
+        {monitors.map((monitor) => (
           <Row key={monitor.id} icon={CircleX} iconClass="text-failure" href={`/monitors/${monitor.id}`} title={`${monitor.name} is down`}
             note={[monitor.since && `For ${moment({ at: monitor.since, as: "for" }, now)}`, alsoOpen.incidentsKnown && "No incident is open for it"].filter(Boolean).join(". ")}>
             <TableBadge tone="danger">Down</TableBadge>
           </Row>
         ))}
-        {alsoOpen.jobs.map((job) => (
+        {jobs.map((job) => (
           <Row key={job.jobId} icon={CalendarClock} iconClass="text-warning" title={`${job.jobName} failed`} note={`Last run, ${moment({ at: job.at, as: "ago" }, now)}`}>
             <Button size="sm" variant="outline" asChild><Link href={`/runs/${job.runId}`}>Open run<span className="sr-only"> of {job.jobName}</span></Link></Button>
           </Row>
         ))}
         {alsoOpen.jobsFailed && <Row icon={TriangleAlert} iconClass="text-warning" title="Failed jobs could not be loaded" note="We keep trying." />}
       </List>
+      {folds && <Button size="sm" variant="outline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${total}`}</Button>}
       {alsoOpen.more && <More href="/incidents">All open incidents</More>}
       {alsoOpen.moreJobs && <More href="/jobs">All jobs</More>}
     </Card>
@@ -116,7 +129,7 @@ function watchNote({ counts, stopped, lastCheckAt }: Data<"monitors">, now: numb
 
 /** A day under this shows in the warning colour. */
 const GOOD_DAY = 99;
-const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
 
 function UptimeBars() {
   const { data, isError, isLoading } = useProjectUptime(true);
@@ -144,20 +157,20 @@ export function WatchCard({ monitors, services, now }: { monitors: Data<"monitor
       {monitors && <UptimeBars />}
       <List>
         {services?.total
-          ? services.list.map((service) => (
+          ? services.list.slice(0, SHOWN).map((service) => (
               <Row key={service.id} href={`/services/${service.id}`} title={service.name} note={plural(service.monitors, "monitor")}>
                 <TableBadge tone={HEALTH[service.state][1]}>{HEALTH[service.state][0]}</TableBadge>
               </Row>
             ))
-          : monitors?.list.map((monitor) => (
+          : monitors?.list.slice(0, SHOWN).map((monitor) => (
               <Row key={monitor.id} href={`/monitors/${monitor.id}`} title={monitor.name} note={monitorTypes.find((type) => type.value === monitor.type)?.label}>
                 <TableBadge tone={MONITOR[monitor.state][1]}>{MONITOR[monitor.state][0]}</TableBadge>
               </Row>
             ))}
       </List>
       {services?.total
-        ? services.total > services.list.length && <More href="/services">All {services.total} services</More>
-        : monitors && total > monitors.list.length && <More href="/monitors">All {total} monitors</More>}
+        ? services.total > SHOWN && <More href="/services">All {services.total} services</More>
+        : monitors && total > SHOWN && <More href="/monitors">All {total} monitors</More>}
     </Card>
   );
 }

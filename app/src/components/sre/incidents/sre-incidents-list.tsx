@@ -115,7 +115,7 @@ const columns: ColumnDef<SreIncidentListItem>[] = [
   },
   {
     accessorKey: "title",
-    meta: { fill: true, fillMinClass: "min-w-44" },
+    meta: { fill: true, fillShare: 32, fillMinClass: "min-w-44" },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Title" />,
     cell: ({ row }) => (
       <div className="flex min-w-0">
@@ -169,7 +169,7 @@ const columns: ColumnDef<SreIncidentListItem>[] = [
   },
   {
     id: "primaryServiceName",
-    meta: { fill: true },
+    meta: { fill: true, fillShare: 14 },
     accessorFn: (incident) => incident.primaryServiceName ?? "No service linked",
     header: ({ column }) => <DataTableColumnHeader column={column} title="Service" />,
     cell: ({ getValue }) => (

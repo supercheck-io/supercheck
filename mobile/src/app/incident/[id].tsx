@@ -98,9 +98,13 @@ export default function IncidentScreen() {
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
-          {data.runbooks?.filter((link) => /^https:/i.test(link.url)).map((link, _, links) => (
-            <Button key={link.url} label={links.length > 1 ? `Open runbook: ${link.name}` : "Open runbook"} icon={ExternalLink} onPress={() => void WebBrowser.openBrowserAsync(link.url).catch(() => toast.failed(new Error("Could not open the runbook")))} />
-          ))}
+          {data.runbooks?.length ? (
+            <View style={styles.runbooks}>
+              {data.runbooks?.filter((link) => /^https:/i.test(link.url)).map((link, _, links) => (
+                <Button key={link.url} label={links.length > 1 ? `Open runbook: ${link.name}` : "Open runbook"} icon={ExternalLink} onPress={() => void WebBrowser.openBrowserAsync(link.url).catch(() => toast.failed(new Error("Could not open the runbook")))} />
+              ))}
+            </View>
+          ) : null}
           {/* The key closes "Someone else" when the incident is handled, so it does not come back by itself after a reopen. */}
           <PagingCard key={open && !incident.acknowledgedAt ? "live" : "handled"} id={id} runId={incident.runId} open={open} needsSomeone={open && !incident.acknowledgedAt} userId={me.data?.user.id} canUpdate={can.updateIncidents} />
 
@@ -291,6 +295,7 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
 
 const styles = StyleSheet.create({
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 12 },
+  runbooks: { gap: 10, marginTop: 14 },
   evidence: { gap: 12 },
   message: { borderRadius: 14, padding: 14, gap: 4 },
 });

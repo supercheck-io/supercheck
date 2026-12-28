@@ -18,7 +18,7 @@ describe("monitor detail time text", () => {
   });
 
   it("gives the clock time for today and adds the date for an earlier day", () => {
-    expect(formatSince(new Date(2026, 11, 10, 10, 42), NOW)).toBe("10:42");
-    expect(formatSince(new Date(2026, 11, 8, 9, 5), NOW)).toBe("Dec 8, 09:05");
+    expect(formatSince(new Date(2026, 11, 10, 10, 42), NOW)).toBe("10:42 AM");
+    expect(formatSince(new Date(2026, 11, 8, 9, 5), NOW)).toBe("Dec 8, 9:05 AM");
   });
 });

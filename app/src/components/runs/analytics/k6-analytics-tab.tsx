@@ -781,7 +781,7 @@ export function K6AnalyticsTab({
                                                     <SelectItem key={run.runId} value={run.runId}>
                                                         <span className="flex items-center gap-2">
                                                             {run.status === "passed" ? <CheckCircle className="h-3 w-3 text-success" /> : <XCircle className="h-3 w-3 text-failure" />}
-                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, HH:mm") : "Unknown"}
+                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, h:mm a") : "Unknown"}
                                                             <span className="text-muted-foreground text-xs">p95: {run.metrics?.p95ResponseTimeMs ?? "-"}ms</span>
                                                             <span className="text-muted-foreground text-xs">Run ID: {run.runId}</span>
                                                         </span>
@@ -803,7 +803,7 @@ export function K6AnalyticsTab({
                                                     <SelectItem key={run.runId} value={run.runId}>
                                                         <span className="flex items-center gap-2">
                                                             {run.status === "passed" ? <CheckCircle className="h-3 w-3 text-success" /> : <XCircle className="h-3 w-3 text-failure" />}
-                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, HH:mm") : "Unknown"}
+                                                            {run.startedAt ? format(parseISO(run.startedAt), "MMM d, h:mm a") : "Unknown"}
                                                             <span className="text-muted-foreground text-xs">p95: {run.metrics?.p95ResponseTimeMs ?? "-"}ms</span>
                                                             <span className="text-muted-foreground text-xs">Run ID: {run.runId}</span>
                                                         </span>

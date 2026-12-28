@@ -10,17 +10,17 @@ const DATE_TIME = { ...TIME, day: "numeric", month: "short" } as const;
 /** "Mon 9:00 AM" within the next six days, else with the date: a bare weekday further away would be ambiguous. In the viewer's time zone. */
 export function shiftTime(value: string, now = Date.now()): string {
   const at = new Date(value);
-  return at.toLocaleString(undefined, Math.abs(at.getTime() - now) < 6 * 86_400_000 ? TIME : DATE_TIME);
+  return at.toLocaleString("en-US", Math.abs(at.getTime() - now) < 6 * 86_400_000 ? TIME : DATE_TIME);
 }
 
 const DAY = { weekday: "short", day: "numeric", month: "short" } as const;
 /** "Mon, Jan 4". */
-export const shiftDay = (value: string) => new Date(value).toLocaleDateString(undefined, DAY);
-const clock = (value: string) => new Date(value).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+export const shiftDay = (value: string) => new Date(value).toLocaleDateString("en-US", DAY);
+const clock = (value: string) => new Date(value).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 /** Always with a date, since a weekly shift starts and ends on the same weekday; only once when it ends on the day it starts. */
 export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: string }) =>
-  `${new Date(startsAt).toLocaleString(undefined, DATE_TIME)} to ${new Date(startsAt).toDateString() === new Date(endsAt).toDateString() ? clock(endsAt) : new Date(endsAt).toLocaleString(undefined, DATE_TIME)}`;
+  `${new Date(startsAt).toLocaleString("en-US", DATE_TIME)} to ${new Date(startsAt).toDateString() === new Date(endsAt).toDateString() ? clock(endsAt) : new Date(endsAt).toLocaleString("en-US", DATE_TIME)}`;
 
 /** Only what falls on this day: "All day", "Until 9:00 AM", "From 9:00 AM" or both times. */
 export function dayPart({ startsAt, endsAt }: { startsAt: string; endsAt: string }, day: { start: Date; end: Date }): string {
@@ -48,13 +48,13 @@ export function logTime(value: string, now = new Date()): string {
   const at = new Date(value);
   const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86_400_000);
   if (days === 0) return clock(value);
-  const date = days === 1 ? "Yesterday" : at.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  const date = days === 1 ? "Yesterday" : at.toLocaleDateString("en-US", { day: "numeric", month: "short", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
   return `${date}, ${clock(value)}`;
 }
 
-/** "Changes weekly, Monday 09:00 (Europe/Berlin)". */
+/** "Changes weekly, Monday 9:00 AM (Europe/Berlin)". */
 export const rotationText = (schedule: Pick<Schedule, "rotation" | "handoffTime" | "handoffWeekday" | "timezone">) =>
-  `Changes ${schedule.rotation}, ${schedule.handoffWeekday === null ? "" : `${WEEKDAYS[schedule.handoffWeekday]} `}${schedule.handoffTime} (${schedule.timezone})`;
+  `Changes ${schedule.rotation}, ${schedule.handoffWeekday === null ? "" : `${WEEKDAYS[schedule.handoffWeekday]} `}${clock(`1970-01-01T${schedule.handoffTime}`)} (${schedule.timezone})`;
 
 export const personName = (person: { id: string; name: string } | null | undefined, currentUserId: string | undefined) =>
   person ? (person.id === currentUserId ? "You" : person.name) : null;

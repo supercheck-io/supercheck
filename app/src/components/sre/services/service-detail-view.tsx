@@ -193,7 +193,7 @@ const DEPLOYMENT_STATUS_LABELS: Record<SreDeploymentStatus, string> = {
 };
 
 function formatDate(value: Date | string) {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));

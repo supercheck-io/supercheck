@@ -1612,7 +1612,7 @@ describe("On-call on the phone", () => {
       "/api/on-call/people": { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }] },
     });
     await show(<ScheduleScreen />);
-    const dayLabel = new RegExp(tomorrow.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }));
+    const dayLabel = new RegExp(tomorrow.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" }));
     await fireEvent.press(await screen.findByRole("button", { name: dayLabel }));
     expect(await screen.findByRole("button", { name: "Hand over" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Hand over" }));
@@ -1810,7 +1810,7 @@ describe("On-call on the phone", () => {
     serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": { ...calendar, shifts: [{ ...first!, endsAt: iso(change) }, { ...first!, person: { id: "sam", name: "Sam" }, startsAt: iso(change) }] } });
     await show(<ScheduleScreen />);
     expect(await screen.findByText("All day")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: new RegExp(after.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })) }));
+    await fireEvent.press(screen.getByRole("button", { name: new RegExp(after.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" })) }));
     expect(screen.getByText(/^Until /)).toBeTruthy();
     expect(screen.getByText(/^From /)).toBeTruthy();
   });

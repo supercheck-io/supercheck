@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import { FolderOpen, Link2, RefreshCw, ShieldAlert, ShieldCheck, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
@@ -52,7 +53,7 @@ function parseDate(value: string | null): Date | null {
 function When({ value, fallback }: { value: string | null; fallback: string }) {
   const date = parseDate(value);
   if (!date) return <>{fallback}</>;
-  return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{formatDistanceToNow(date, { addSuffix: true })}</time>;
+  return <time dateTime={date.toISOString()} title={formatTimestamp(date)}>{formatDistanceToNow(date, { addSuffix: true })}</time>;
 }
 
 // App tiles (a DESIGN.md exception): no status hues, and not orchid (this page) or sky (Command Center).

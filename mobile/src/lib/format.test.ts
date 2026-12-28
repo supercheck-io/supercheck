@@ -39,5 +39,5 @@ it("names the day of a shift once when it ends on the same day", () => {
   const [start, end] = shiftRange({ startsAt: at(28, 11), endsAt: at(28, 12) }).split(" to ");
   expect(start).toMatch(/28/);
   expect(end).not.toMatch(/Dec|Mon/);
-  expect(shiftRange({ startsAt: at(28, 11), endsAt: at(29, 11) }).split(new Date(2026, 11, 28).toLocaleDateString(undefined, { month: "short" }))).toHaveLength(3);
+  expect(shiftRange({ startsAt: at(28, 11), endsAt: at(29, 11) }).split(new Date(2026, 11, 28).toLocaleDateString("en-US", { month: "short" }))).toHaveLength(3);
 });

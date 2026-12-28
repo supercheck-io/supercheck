@@ -742,17 +742,19 @@ describe("detail header and results table", () => {
   });
   const row = (id: string) => ({ id, monitorId: "m1", checkedAt: new Date().toISOString(), isUp: true, responseTimeMs: 40, location: null, details: null });
 
-  it("truncates a long name and target with the full text in the title instead of cutting at 40 characters", () => {
+  it("wraps a long name and truncates a long target, with the full text in the title instead of cutting at 40 characters", () => {
     const name = "Checkout API production health check for the EU fulfillment region and partner integrations";
     const target = "https://checkout-api.example.test/v2/health/deep?include=db,cache,queue,partners";
     render(<MonitorDetailClient monitor={{ ...(monitor as object), name, target, url: target } as never} />);
     const title = screen.getByTestId("monitor-detail-name");
     expect(title).toHaveTextContent(name);
-    expect(title).toHaveClass("truncate");
+    expect(title).toHaveClass("line-clamp-2");
     expect(title).toHaveAttribute("title", name);
     expect(screen.getByTestId("monitor-detail-target")).toHaveClass("truncate");
     expect(screen.getByTestId("monitor-detail-target")).toHaveAttribute("title", target);
     expect(screen.getByTestId("monitor-detail-actions")).toHaveClass("lg:flex-nowrap");
+    // A name that does not fit beside the actions gets its own line.
+    expect(screen.getByTestId("monitor-detail-header").firstElementChild).not.toHaveClass("lg:flex-nowrap");
   });
 
   it("never queries maintenance windows in the notification view, which has no project context", () => {
@@ -985,7 +987,7 @@ describe("time range", () => {
     expect(screen.getByTestId("monitor-stat-last-checked")).toHaveTextContent(/\d+s ago/);
     unmount();
     render(<MonitorDetailClient monitor={{ ...base, status: "down", lastStatusChangeAt: new Date().toISOString() } as never} />);
-    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent(/^since \d{2}:\d{2}$/);
+    expect(screen.getByTestId("monitor-stat-status-hint")).toHaveTextContent(/^since \d{1,2}:\d{2} [AP]M$/);
   });
 
   it("titles the response chart by what the monitor type measures", () => {

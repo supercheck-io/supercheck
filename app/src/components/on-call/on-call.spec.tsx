@@ -909,7 +909,7 @@ describe("a schedule's side panel", () => {
     expect(next[0]).toMatch(/^Nobody/);
     expect(next[1]).toMatch(/^SamCover/);
     expect(screen.getByRole("progressbar", { name: "Time left in this shift" })).toHaveAttribute("aria-valuetext", "5 days left");
-    expect(screen.getByRole("heading", { level: 2, name: new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: new Date().toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" }) })).toBeInTheDocument();
   });
   it("keeps every cover one press away when there are many", async () => {
     const covers = [1, 2, 3, 4, 5].map((day) => ({ id: `c-${day}`, person: { id: `p-${day}`, name: `Person ${day}` }, startsAt: ahead(day), endsAt: ahead(day + 1) }));

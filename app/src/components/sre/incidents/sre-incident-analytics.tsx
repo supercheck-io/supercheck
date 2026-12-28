@@ -168,7 +168,7 @@ export function SreIncidentAnalytics({ analytics }: { analytics: Analytics }) {
         title="Trends"
         icon={ChartLine}
         tone="respond"
-        description={`Incident volume and resolution over the last ${windowDays} days.`}
+        description={`Incident volume and resolution over the last ${windowDays} days`}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

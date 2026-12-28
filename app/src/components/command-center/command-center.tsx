@@ -52,7 +52,7 @@ function Loading() {
     <Frame>
       <div role="status" className="space-y-4">
         <span className="sr-only">Loading</span>
-        <Skeleton className="h-32 w-full rounded-xl" />
+        <Skeleton className="h-28 w-full rounded-xl" />
         <div className="grid gap-4 lg:grid-cols-[1.75fr_1fr]">
           <Skeleton className="h-64 w-full rounded-xl" />
           <Skeleton className="h-40 w-full rounded-xl" />
@@ -188,14 +188,16 @@ function Parts({ data, now, retry, steps, progress, small, projectId, canCreate 
   const watching = has(monitors);
   const watched = watching ? Object.values(watching.counts).some(Boolean) : false;
 
-  // Phones show one column in the order of `order-*`; from lg on the two columns stand side by side.
-  const left = [
-    (alsoOpen.incidents.length > 0 || alsoOpen.monitors.length > 0 || alsoOpen.jobs.length > 0 || alsoOpen.jobsFailed) &&
-      <div key="also" className="max-lg:order-1"><AlsoOpenCard alsoOpen={alsoOpen} userId={data.userId} now={now} /></div>,
-    monitors === "failed" || services === "failed"
+  const also = (alsoOpen.incidents.length > 0 || alsoOpen.monitors.length > 0 || alsoOpen.jobs.length > 0 || alsoOpen.jobsFailed) &&
+    <div key="also" className="max-lg:order-1"><AlsoOpenCard alsoOpen={alsoOpen} userId={data.userId} now={now} /></div>;
+  const watch = monitors === "failed" || services === "failed"
       ? <div key="watch" className="max-lg:order-4"><FailedCard id="what-we-watch" title={monitors === "failed" ? "Monitors could not be loaded" : "Services could not be loaded"} retry={retry} /></div>
-      : (watched || Boolean(has(services)?.total)) && <div key="watch" className="max-lg:order-4"><WatchCard monitors={watching} services={has(services)} now={now} /></div>,
-  ].filter(Boolean);
+      : (watched || Boolean(has(services)?.total)) && <div key="watch" className="max-lg:order-4"><WatchCard monitors={watching} services={has(services)} now={now} /></div>;
+  const recent = fixed === "failed"
+    ? <div key="fixed" className="max-lg:order-5"><FailedCard id="recently-fixed" title="Fixed incidents could not be loaded" retry={retry} /></div>
+    : Boolean(fixed?.data.length) && <div key="fixed" className="max-lg:order-5"><FixedCard fixed={fixed!.data} now={now} /></div>;
+  // Phones show one column in the order of `order-*`; from lg on two columns of about the same height stand side by side.
+  const left = (also ? [also, recent] : [watch]).filter(Boolean);
   const right = [
     statusPages === "failed"
       ? <div key="status" className="max-lg:order-2"><FailedCard id="status-page" title="Status pages could not be loaded" retry={retry} /></div>
@@ -203,9 +205,7 @@ function Parts({ data, now, retry, steps, progress, small, projectId, canCreate 
     onCall === "failed" || data.elsewhere === "failed"
       ? <div key="call" className="max-lg:order-3"><FailedCard id="on-call" title="On-call could not be loaded" note="Someone may be waiting for you." retry={retry} /></div>
       : onCall && <div key="call" className="max-lg:order-3"><OnCallCard onCall={onCall.data} userId={data.userId} now={now} /></div>,
-    fixed === "failed"
-      ? <div key="fixed" className="max-lg:order-5"><FailedCard id="recently-fixed" title="Fixed incidents could not be loaded" retry={retry} /></div>
-      : Boolean(fixed?.data.length) && <div key="fixed" className="max-lg:order-5"><FixedCard fixed={fixed!.data} now={now} /></div>,
+    also ? watch : recent,
   ].filter(Boolean);
 
   return (

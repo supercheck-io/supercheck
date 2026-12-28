@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimestamp } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
@@ -76,7 +77,7 @@ export function PendingDeletionBanner({ organizationId, pending, isOwner }: { or
         <Trash2 className="h-4 w-4 shrink-0" aria-hidden />
         <span>
           This organization is scheduled for deletion {deletionCountdown(data?.purgeAfter ?? null, now)}
-          {data?.purgeAfter ? ` (${new Date(data.purgeAfter).toLocaleDateString()})` : ""}. It is read-only until then.
+          {data?.purgeAfter ? ` (${formatTimestamp(data.purgeAfter)})` : ""}. It is read-only until then.
           {!isOwner && " Only an owner can cancel the deletion."}
         </span>
       </span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTimestamp } from "@/lib/date-utils";
 import { useEffect, useState } from "react";
 import {
   Dialog,
@@ -150,7 +151,7 @@ export function DeleteOrganizationButton({ organizationId, organizationName, ope
               <AlertDescription>
                 {graceDays === 0
                   ? "Everything is being deleted now."
-                  : `${requested.purgeAfter ? `Everything is deleted permanently on ${new Date(requested.purgeAfter).toLocaleDateString()} unless you cancel. ` : ""}${
+                  : `${requested.purgeAfter ? `Everything is deleted permanently on ${formatTimestamp(requested.purgeAfter)} unless you cancel. ` : ""}${
                       emailed ? "Reminders follow before the deletion; keep this date in case an email does not arrive. " : "This server cannot send email, so keep this date. "
                     }Cancel any time before then from the banner at the top of the app.`}
               </AlertDescription>

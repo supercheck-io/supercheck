@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { formatDistanceToNow } from "date-fns";
+import { formatTimestamp } from "@/lib/date-utils";
 import {
   Cable,
   ChevronDown,
@@ -195,13 +196,13 @@ function formatJobSummary(
   }
 
   return job.completedAt
-    ? `Completed ${job.completedAt.toLocaleString()}`
-    : `Queued ${job.createdAt.toLocaleString()}`;
+    ? `Completed ${formatTimestamp(job.completedAt)}`
+    : `Queued ${formatTimestamp(job.createdAt)}`;
 }
 
 function formatDateTime(value: string | Date | null) {
   if (!value) return "Not recorded";
-  return new Date(value).toLocaleString();
+  return formatTimestamp(value);
 }
 
 function EvidenceRow({
@@ -224,7 +225,7 @@ function EvidenceRow({
       >
         <span
           className="w-24 shrink-0 pt-0.5 text-xs text-muted-foreground"
-          title={validTime ? observed.toLocaleString() : undefined}
+          title={validTime ? formatTimestamp(observed) : undefined}
         >
           {validTime
             ? formatDistanceToNow(observed, { addSuffix: true })
