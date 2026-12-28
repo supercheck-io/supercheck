@@ -96,15 +96,17 @@ export const useMonitorCheck = (id: string, checkId: string) =>
 /** The most monitors the server answers for at once. */
 export const DAY_LIMIT = 100;
 
-/** The 24-hour bars of these monitors by id. The list shows without them while they load, or when they cannot. */
-export function useMonitorDays(ids: string[]) {
+/** The 24-hour bars of these monitors (ids with commas between) by id. The list shows without them while they load, or when they cannot. */
+export function useMonitorDays(ids: string) {
   const { projectId } = useProject();
   // Sorted, so another order of the same list is the same question.
-  const wanted = [...ids].sort().join(",");
+  const wanted = ids.split(",").sort().join(",");
   return useQuery({
     queryKey: ["project", projectId, "monitor-days", wanted],
     queryFn: async ({ signal }) => new Map((await api<{ monitors: MonitorDay[] }>(`/api/mobile/monitors/day?ids=${wanted}`, { projectId, signal })).monitors.map((day) => [day.id, day])),
     enabled: Boolean(projectId && wanted),
+    // With more monitors than one question holds, a search asks again. The rows keep their bars meanwhile.
+    placeholderData: (data, previous) => (previous?.queryKey[1] === projectId ? data : undefined),
     refetchInterval: (query) => (query.state.data ? 60_000 : false),
   });
 }

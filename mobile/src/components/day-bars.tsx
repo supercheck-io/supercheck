@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { Txt } from "@/components/ui";
-import { milliseconds, percent, plural } from "@/lib/format";
+import { percent, plural, shortTime } from "@/lib/format";
 import { useColors, type ColorName } from "@/lib/theme";
 import type { DayBar, MonitorDay } from "@/lib/types";
 
@@ -28,7 +28,7 @@ export function barPaths(bars: DayBar[]): Partial<Record<DayBar, string>> {
 export const dayText = (day: MonitorDay) =>
   day.uptime === null
     ? "no checks in the last 24 hours"
-    : [`${percent(day.uptime)} up in 24 hours`, day.failed ? plural(day.failed, "failed check") : "", day.avgResponseMs === null ? "" : `${milliseconds(day.avgResponseMs)} on average`].filter(Boolean).join(", ");
+    : [`${percent(day.uptime)} up in 24 hours`, day.failed ? plural(day.failed, "failed check") : "", day.avgResponseMs === null ? "" : `${shortTime(day.avgResponseMs)} on average`].filter(Boolean).join(", ");
 
 /** The last 24 hours of a monitor in a list, one bar per hour. Null while it loads: the room is kept, so the list does not jump. */
 export function DayBars({ day }: { day: MonitorDay | null }) {
@@ -42,7 +42,7 @@ export function DayBars({ day }: { day: MonitorDay | null }) {
           {(Object.keys(paths) as DayBar[]).map((state) => <Path key={state} d={paths[state]} fill={colors[LOOK[state][0]]} />)}
         </Svg>
       ) : null}
-      {day?.avgResponseMs != null ? <Txt kind="small" color="mutedText" numberOfLines={1}>{milliseconds(day.avgResponseMs)}</Txt> : null}
+      {day?.avgResponseMs != null ? <Txt kind="small" color="mutedText" numberOfLines={1}>{shortTime(day.avgResponseMs)}</Txt> : null}
     </View>
   );
 }

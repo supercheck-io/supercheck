@@ -4,7 +4,7 @@ import Svg, { Line, Path } from "react-native-svg";
 
 import { X } from "@/components/icons";
 import { Heading, Txt } from "@/components/ui";
-import { clock, milliseconds, moment, plural } from "@/lib/format";
+import { clock, moment, plural, shortTime } from "@/lib/format";
 import { useColors } from "@/lib/theme";
 import type { HistoryRange, MonitorHistory } from "@/lib/types";
 
@@ -63,7 +63,7 @@ function describe(bucket: Bucket, range: HistoryRange) {
   const failed = bucket.total - bucket.up;
   return [
     range === "24h" ? clock(bucket.t) : moment(bucket.t),
-    bucket.avgMs === null ? "" : milliseconds(bucket.avgMs),
+    bucket.avgMs === null ? "" : shortTime(bucket.avgMs),
     failed ? (failed === bucket.total ? `${plural(failed, "check")} failed` : `${failed} of ${plural(bucket.total, "check")} failed`) : "",
   ].filter(Boolean).join(", ");
 }
@@ -113,7 +113,7 @@ export function ResponseChart({ title, history, range, ago }: { title: string; h
   const index = points.findIndex((bucket) => bucket.t === cursor);
   const chosen = points[index];
   const step = (by: number) => setCursor(points[Math.min(points.length - 1, Math.max(0, index < 0 ? points.length - 1 : index + by))]!.t);
-  const summary = `${milliseconds(average)} on average`;
+  const summary = `${shortTime(average)} on average`;
   const labels = [top, top / 2, 0];
   return (
     <>

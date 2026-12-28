@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import { ClipboardList } from "@/components/icons";
@@ -39,7 +39,9 @@ export default function MonitorsScreen() {
   }, [monitors.data, filter, search]);
   // All of them when they fit in one question, so a filter or a search asks nothing new.
   const listed = monitors.data && monitors.data.length <= DAY_LIMIT ? monitors.data : shown.slice(0, SHOWN).map((item) => item.monitor);
-  const days = useMonitorDays(listed.map((monitor) => monitor.id));
+  const days = useMonitorDays(useDeferredValue(listed.map((monitor) => monitor.id).join(",")));
+  // Null keeps the room of the bars while they load; undefined shows the row without them.
+  const missing = days.isPending || days.isPlaceholderData ? null : undefined;
   return (
     <Screen
       top
@@ -70,7 +72,7 @@ export default function MonitorsScreen() {
       {shown.length ? (
         <List>
           {shown.slice(0, SHOWN).map(({ monitor, state: current }, index) => (
-            <MonitorRow key={monitor.id} id={monitor.id} name={monitor.name} type={monitor.type} state={current} changedAt={monitor.lastStatusChangeAt} day={days.data ? days.data.get(monitor.id) : days.isPending ? null : undefined} first={index === 0} />
+            <MonitorRow key={monitor.id} id={monitor.id} name={monitor.name} type={monitor.type} state={current} changedAt={monitor.lastStatusChangeAt} day={days.data?.get(monitor.id) ?? missing} first={index === 0} />
           ))}
         </List>
       ) : null}

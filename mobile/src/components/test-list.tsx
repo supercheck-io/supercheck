@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { ChevronDown, ChevronRight, CircleCheck, CircleMinus, CircleX, TriangleAlert } from "@/components/icons";
 import { Picture } from "@/components/picture";
 import { Button, List, Row, Txt, type Icon } from "@/components/ui";
-import { milliseconds, plural } from "@/lib/format";
+import { plural, shortTime } from "@/lib/format";
 import { useColors, type ColorName } from "@/lib/theme";
 import type { Run, RunTest, TestStatus } from "@/lib/types";
 
@@ -14,6 +14,8 @@ const STATUS: Record<TestStatus, { icon: Icon; icons: ColorName; label: string; 
   passed: { icon: CircleCheck, icons: "success", label: "Passed", count: "passed" },
   skipped: { icon: CircleMinus, icons: "mutedText", label: "Skipped", count: "skipped" },
 };
+/** A newer server may name one that this build does not know. */
+const UNKNOWN = { icon: CircleMinus, icons: "mutedText" as ColorName, label: "" };
 const BAR: [TestStatus, ColorName][] = [["passed", "success"], ["flaky", "warning"], ["failed", "failure"]];
 /** Rows shown before "Show all". Failed tests come first and are always among them. */
 const SHOWN = 12;
@@ -40,10 +42,10 @@ export function TestList({ report }: { report: NonNullable<Run["report"]> }) {
       </View>
       <List>
         {shown.map((test, index) => {
-          const { icon: StatusIcon, icons, label } = STATUS[test.status];
+          const { icon: StatusIcon, icons, label } = STATUS[test.status] ?? UNKNOWN;
           const expanded = open === index;
           const Chevron = expanded ? ChevronDown : ChevronRight;
-          const time = test.status !== "skipped" && test.durationMs != null ? milliseconds(test.durationMs) : "";
+          const time = test.status !== "skipped" && test.durationMs != null ? shortTime(test.durationMs) : "";
           return (
             <View key={index}>
               <Row

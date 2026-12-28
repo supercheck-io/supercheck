@@ -941,17 +941,19 @@ describe("Run", () => {
   it("lists every test of the report, with the bar counted from the same report", async () => {
     mockParams.id = "r1";
     // The run counts its own 2 tests; the report has 4 cases. Only one of the two is shown.
-    const report = { counts: { failed: 1, flaky: 1, passed: 1, skipped: 1 }, tests: [test("Place order", "failed", { message: "Button not found" }), test("Discount", "flaky"), test("Sign in", "passed"), test("Gift card", "skipped")] };
+    const report = { counts: { failed: 1, flaky: 1, passed: 1, skipped: 1 }, tests: [test("Place order", "failed", { message: "Button not found" }), test("Discount", "flaky"), test("Sign in", "passed"), test("Gift card", "skipped"), test("New kind", "interrupted" as never)] };
     serve(ALL, { "/api/mobile/runs/r1": { ...run, report, reportPath: "/notification-run/r1" } });
     await show(<RunScreen />);
     expect(await screen.findByText("1 passed, 1 failed, 1 flaky, 1 skipped")).toBeTruthy();
     expect(screen.queryByText("Why it failed")).toBeNull();
     // The first failure is open, and closes with a tap.
     expect(screen.getByText("Button not found")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Place order, Failed, 1,200 ms" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Place order, Failed, 1.2 s" }));
     expect(screen.queryByText("Button not found")).toBeNull();
-    expect(screen.getByText("Passed on another try, 1,200 ms")).toBeTruthy();
+    expect(screen.getByText("Passed on another try, 1.2 s")).toBeTruthy();
     expect(screen.getByText("Skipped")).toBeTruthy();
+    // A newer server may name a status this build does not know.
+    expect(screen.getByText("New kind")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/notification-run/r1");
   });

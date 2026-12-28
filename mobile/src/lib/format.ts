@@ -49,6 +49,9 @@ export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: str
 
 export const milliseconds = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value).toLocaleString()} ms`);
 
+/** As `milliseconds`, but in seconds from one second on: for tests and charts, where most values are that long. */
+export const shortTime = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(1)} s` : milliseconds(value));
+
 export const percent = (value: number) => `${value === 100 ? "100" : (Math.floor(value * 100) / 100).toFixed(2)}%`;
 
 /** Minutes after midnight as "22:00". */
