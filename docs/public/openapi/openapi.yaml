@@ -18659,7 +18659,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OnCallShift"
-          description: Next 30 days of shifts. On a single schedule only.
+          description: Shifts of the next 30 days, or 14 days in the list.
         usedBy:
           type: array
           items:
