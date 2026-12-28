@@ -89,7 +89,7 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
   const now = useNow();
   const [creating, setCreating] = useState(false);
   // Without policies too, the introduction takes the place of this panel, and would drop an open form.
-  const settled = Boolean(schedules.data?.schedules.length || policies.data || policies.isError);
+  const settled = Boolean(schedules.data?.schedules.length || policies.data);
   const create = canManage && settled ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
 
   return (

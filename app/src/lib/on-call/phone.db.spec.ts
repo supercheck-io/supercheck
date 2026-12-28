@@ -765,6 +765,24 @@ describe("one outage pages a person once", () => {
     expect(await others()).toEqual([]);
   });
 
+  it("does not list an incident from before the first one of the group paged again on its own", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const one = await incident({ title: "One" });
+    const two = await incident({ title: "Two" });
+    await onCallTick();
+    // The first one starts again, much later, and pages the same person.
+    await tickAfter(10);
+    await client`UPDATE on_call_deliveries SET ring_at = NULL WHERE run_id IN (SELECT id FROM on_call_runs WHERE incident_id = ${one})`;
+    await client`UPDATE on_call_runs SET position = 2, first_position = 2, next_step_at = now(), restarted_at = now() WHERE incident_id = ${one}`;
+    await onCallTick();
+    expect((await deliveries(one)).some((row) => row.position === 2 && row.status === "sent")).toBe(true);
+    for (const id of [one, two]) {
+      const result = await incidentPaging(you, id);
+      expect(result.ok && (result.paging!.others ?? [])).toEqual([]);
+    }
+  });
+
   it("acknowledges only the outage that was on screen, not one that opened since", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 30)]);

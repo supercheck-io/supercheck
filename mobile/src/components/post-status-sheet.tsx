@@ -29,7 +29,9 @@ type Props = {
 export function PostStatusSheet({ onClose, ...props }: Props) {
   // What the sheet was opened for: the screen behind it may move on to another incident. Only the step of the same post is followed.
   const [opened] = useState(props);
-  const { page, updateOf } = opened.updateOf && props.updateOf?.id !== opened.updateOf.id ? opened : props;
+  const { page, updateOf } = props.updateOf?.id !== opened.updateOf?.id ? opened : props;
+  // Resolved by someone else: an update would open it again for customers.
+  const gone = Boolean(opened.updateOf) && props.updateOf?.id !== opened.updateOf?.id;
   const { incident } = opened;
   const colors = useColors();
   const toast = useToast();
@@ -117,7 +119,8 @@ export function PostStatusSheet({ onClose, ...props }: Props) {
       <List>
         <SwitchRow first title="Email subscribers" detail="Off unless you choose it" value={notify} onChange={setNotify} />
       </List>
-      <Button primary label="Post update" busy={post.isPending} disabled={!message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
+      {gone && !post.isPending ? <Txt kind="small" color="warningText" accessibilityRole="alert">Someone else resolved this post. Your text was not sent.</Txt> : null}
+      <Button primary label="Post update" busy={post.isPending} disabled={gone || !message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
       <Button label="Cancel" disabled={post.isPending} onPress={close} />
     </Sheet>
   );

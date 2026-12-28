@@ -180,6 +180,17 @@ it("lists a failed job once: as its open incident, or as the job when that is no
   expect((await load()).alsoOpen.jobs.map((job) => job.jobName).sort()).toEqual(["Nightly export", "Smoke tests"]);
 });
 
+it("lists a job once also when its incident is the last of a full list", async () => {
+  for (let i = 1; i <= 10; i += 1) await addIncident(`Incident ${i}`, { severity: "sev2" });
+  const last = await addIncident("Nightly export: job failed", { severity: "sev4" });
+  const [job] = await mockDatabase.insert(schema.jobs).values({ ...scope(org), name: "Nightly export" } as typeof schema.jobs.$inferInsert).returning();
+  await mockDatabase.insert(schema.runs).values({ jobId: job!.id, projectId: org.projectId, status: "failed", createdAt: ago(5), completedAt: ago(4) } as typeof schema.runs.$inferInsert);
+  await addAlert({ sourceType: "job", sourceId: job!.id }, last);
+  const { alsoOpen } = await load();
+  expect(alsoOpen.incidents.at(-1)!.title).toBe("Nightly export: job failed");
+  expect(alsoOpen.jobs).toEqual([]);
+});
+
 it("puts the worst incident first, one that is only watched last, and does not list what is in the top line twice", async () => {
   const checkout = await addMonitor("Checkout API", { status: "down" });
   await addIncident("Being watched", { severity: "sev1", status: "verifying" });

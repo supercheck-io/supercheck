@@ -192,10 +192,17 @@ describe("schedules", () => {
     const reply = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url, init) => { if (url === "/api/on-call/policies") await waiting; return reply(url, init); });
     try {
-      show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={queries}><SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} /></QueryClientProvider>);
       expect(await screen.findByText("No on-call schedule yet")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
+      // A failed read is tried again, and can still bring the introduction.
+      replies["/api/on-call/policies"] = { error: "Down" };
       answer();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
+      replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"], defaultSeverities: ["sev1"], usesDefault: false };
+      await act(() => queries.invalidateQueries());
       expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
     } finally { fetchMock.mockImplementation(reply); }
   });

@@ -101,11 +101,10 @@ async function loadIncidents(context: AuthContext) {
     .limit(MAX_INCIDENTS + 2);
 }
 
-/** The jobs these incidents are about. */
+/** Which jobs these incidents are about. */
 async function loadIncidentJobs(incidentIds: string[]) {
-  const rows = await db.selectDistinct({ id: sreAlertEvents.sourceId }).from(sreIncidentAlerts).innerJoin(sreAlertEvents, eq(sreAlertEvents.id, sreIncidentAlerts.alertEventId))
+  return db.selectDistinct({ incidentId: sreIncidentAlerts.incidentId, jobId: sreAlertEvents.sourceId }).from(sreIncidentAlerts).innerJoin(sreAlertEvents, eq(sreAlertEvents.id, sreIncidentAlerts.alertEventId))
     .where(and(inArray(sreIncidentAlerts.incidentId, incidentIds), eq(sreAlertEvents.sourceType, "job"), ne(sreIncidentAlerts.role, "red_herring")));
-  return new Set(rows.map((row) => row.id));
 }
 
 /** The first row is the one the top line is about. */
@@ -222,8 +221,8 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     part("services", can("sre_service"), () => loadServices(context, monitorsRead)),
     part("fixed incidents", fixed && can("sre_incident"), () => loadFixed(context, now)),
     incidentsRead.then((found) => {
-      const shown = read(found)?.open.slice(0, MAX_INCIDENTS).map((incident) => incident.id) ?? [];
-      return part("incident jobs", shown.length > 0, () => loadIncidentJobs(shown), SECOND_DEADLINE_MS);
+      const open = read(found)?.open.map((incident) => incident.id) ?? [];
+      return part("incident jobs", open.length > 0, () => loadIncidentJobs(open), SECOND_DEADLINE_MS);
     }),
   ]);
 
@@ -281,8 +280,9 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
   const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || Boolean(watched?.counts.down);
   const stopped = line.kind === "checks_stopped";
   // A job whose incident is open shows once, as that incident.
-  const inIncidents = read(incidentJobsPart);
-  const otherJobs = line.kind === "job_failed" && jobs.length === 1 ? [] : jobs.filter((job) => !inIncidents?.has(job.jobId));
+  const listed = new Set([...(others.length < (incidents?.open.length ?? 0) ? [worst!.id] : []), ...others.slice(0, MAX_INCIDENTS).map((incident) => incident.id)]);
+  const inIncidents = new Set(read(incidentJobsPart)?.flatMap((row) => (listed.has(row.incidentId) ? [row.jobId] : [])));
+  const otherJobs = line.kind === "job_failed" && jobs.length === 1 ? [] : jobs.filter((job) => !inIncidents.has(job.jobId));
   // Every monitor has a fresh result and is up, so a status page that still shows a problem is behind.
   const works = Boolean(watched?.counts.up && incidents) && servicePart !== "failed" && !hurts && !worst && !unwell.length && !stopped && !unchecked.length && !watched!.counts.planned && !watched!.counts.pending;
   const list = (watched?.rows ?? []).map((row) => ({ id: row.id, name: row.name, type: row.type, state: row.state !== "paused" && watched!.staleIds.has(row.id) ? "unchecked" as const : row.state, lastCheckAt: iso(row.lastCheckAt) }));

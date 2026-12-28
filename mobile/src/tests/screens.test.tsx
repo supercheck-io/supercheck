@@ -708,10 +708,25 @@ describe("Incident", () => {
     answers["/api/mobile/incidents/i1"] = at();
     await act(() => client.invalidateQueries());
     expect(screen.queryByLabelText("Title")).toBeNull();
+    // Not sent either: a server from before the check would open it again.
     conflict = false;
+    expect(await screen.findByText("Someone else resolved this post. Your text was not sent.")).toBeTruthy();
+    expect(screen.getByDisplayValue("Rolling out the fix")).toBeTruthy();
     await post();
-    await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]!.path).toMatch(/incidents\/p1\/updates\?expectedStatus=/);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not turn a new public incident into an update of one that someone else posted meanwhile", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/status-pages/page/components": { components: [{ id: "c1", name: "Checkout", status: "operational" }] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+    expect(await screen.findByLabelText("Title")).toBeTruthy();
+    answers["/api/mobile/incidents/i1"] = { ...incident(), statusPageIncidents: [{ id: "p9", statusPageId: "page", statusPageName: "Shop", status: "identified", deliverNotifications: true }] };
+    await act(() => client.invalidateQueries());
+    expect(screen.getByLabelText("Title")).toBeTruthy();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.path).toBe("/api/status-pages/page/incidents");
   });
 
   it("stays open while a public update is being posted, so it is not posted twice", async () => {
@@ -726,6 +741,7 @@ describe("Incident", () => {
       return others(url, options);
     });
     await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled());
     for (const name of ["Close", "Cancel"]) {
       await fireEvent.press(screen.getByRole("button", { name, includeHiddenElements: true }));
       expect(screen.getByLabelText("Message")).toBeTruthy();
@@ -1206,6 +1222,17 @@ describe("Web links", () => {
     await waitFor(() => expect(getSession()).toBeNull());
     await act(async () => unmount());
     expect(takeLink()).toEqual({ pathname: "/open/[kind]/[id]", params: { kind, id: ID, projectId: "p2" } });
+  });
+
+  it("keeps an open item with the project on screen when the preferred one is gone", async () => {
+    mockParams.id = ID;
+    setPreferences({ projectId: "removed" });
+    const me = { projects: [{ id: "p2", name: "Shop", isDefault: true, can: NONE }] };
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith("/api/mobile/me") ? { ok: true, status: 200, text: async () => JSON.stringify(me) } : { ok: false, status: 401, text: async () => "{}" }));
+    const { unmount } = await show(<MonitorScreen />);
+    await waitFor(() => expect(getSession()).toBeNull());
+    await act(async () => unmount());
+    expect(takeLink()).toEqual({ pathname: "/open/[kind]/[id]", params: { kind: "monitor", id: ID, projectId: "p2" } });
   });
 
   it("keeps the link when the session turns out to have expired", async () => {

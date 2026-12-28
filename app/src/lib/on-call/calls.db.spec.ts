@@ -505,6 +505,26 @@ describe("calling someone who does not answer", () => {
     expect(dialled).toHaveLength(1);
   });
 
+  it("looks at the page that rang last, not at the first of the group, for whether a call comes", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)]);
+    const first = await incident({ severity: "sev2", title: "Calls" });
+    await onCallTick();
+    const louder = await incident({ severity: "sev1", title: "Never calls" });
+    await tickAfter(10);
+    await client`UPDATE on_call_runs SET call_unanswered = false WHERE incident_id = ${louder}`;
+    const last = await incident({ severity: "sev1", title: "Calls too" });
+    await tickAfter(40);
+    await tickAfter(5);
+    const joined = await client`SELECT f.incident_id FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN on_call_deliveries t ON t.id = d.joined_id JOIN on_call_runs f ON f.id = t.run_id WHERE r.incident_id = ${last} AND d.method = 'push'`;
+    expect(joined).toEqual([{ incident_id: louder }]);
+    await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${first}`;
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("2 incidents need you now.");
+  });
+
   it("does not dial when someone acknowledges in the last moment", async () => {
     await phone("you");
     await policy([step(people.you)]);

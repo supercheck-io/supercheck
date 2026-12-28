@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 
 import { keepLink, type LinkKind } from "@/lib/links";
 import type { PushTarget } from "@/lib/notification-actions";
-import { openProject } from "@/lib/queries";
+import { openProject, useProject } from "@/lib/queries";
 import { getPreferences, getSession } from "@/lib/session";
 import type { Me } from "@/lib/types";
 
@@ -27,8 +27,10 @@ export function useOpenItem() {
 
 /** The session expired while this was on screen, such as after a tap on a notification: it opens again after the sign-in. */
 export function useKeptItem(kind: LinkKind, id: string) {
-  // Ending the session forgets the project.
-  const [projectId] = useState(() => getPreferences().projectId);
+  const { project } = useProject();
+  // Ending the session forgets the project. The one on screen counts: the preferred one may be gone.
+  const [projectId, setProjectId] = useState(() => getPreferences().projectId);
+  if (getSession() && project && project.id !== projectId) setProjectId(project.id);
   useFocusEffect(
     useCallback(
       () => () => {
