@@ -8,7 +8,7 @@ import { Screen } from "@/components/screen";
 import { Sheet } from "@/components/sheet";
 import { TestList } from "@/components/test-list";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Facts, Heading, Txt } from "@/components/ui";
+import { Badge, Button, ErrorText, Facts, Heading, Txt } from "@/components/ui";
 import { duration, milliseconds, moment, plural, since } from "@/lib/format";
 import { RUN_STATUS, TRIGGER } from "@/lib/labels";
 import { isRunning, useCancelRun, useProject, useRun, useRunJob } from "@/lib/queries";
@@ -73,7 +73,7 @@ export default function RunScreen() {
                 <View key={index} style={styles.failure}>
                   <View style={[styles.reason, { backgroundColor: colors.card }]}>
                     <Txt kind="strong">{failure.title}</Txt>
-                    {failure.message ? <Txt kind="small" color="mutedText" selectable>{failure.message}</Txt> : null}
+                    {failure.message ? <ErrorText text={failure.message} muted /> : null}
                   </View>
                   {failure.screenshotUrl ? <Picture path={failure.screenshotUrl} caption="Screenshot at the moment it failed" /> : null}
                 </View>

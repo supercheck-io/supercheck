@@ -160,7 +160,7 @@ it("goes from Settings to the On-call tab without a second set of tabs", async (
   answers["/api/mobile/on-call"] = { waiting: [], schedules: [{ id: "s1", name: "Primary", timezone: "UTC", onCallNow: null, next: null, project: { id: PROJECT, name: "Storefront" }, canCover: false, mine: [] }] };
   const view = await start();
   await testRouter.push("/settings");
-  await fireEvent.press(await screen.findByRole("button", { name: /On-call pages always ring/ }));
+  await fireEvent.press(await screen.findByRole("button", { name: /Pages always ring/ }));
   expect(view.getPathname()).toBe("/on-call");
   expect(stack(view)).toEqual(["(tabs)"]);
   answers["/api/mobile/on-call"] = { waiting: [], schedules: [] };

@@ -47,7 +47,7 @@ export default function AlertsScreen() {
                   key={alert.id}
                   first={index === 0}
                   title={alert.title}
-                  detail={[alert.body, `${clock(alert.createdAt)}${alert.projectId === projectId ? "" : `, ${alert.projectName}`}`].filter(Boolean).join("\n")}
+                  detail={[alert.body, `${clock(alert.createdAt)}${alert.projectId === projectId || alert.body?.includes(alert.projectName) ? "" : `, ${alert.projectName}`}`].filter(Boolean).join("\n")}
                   lines={4}
                   left={icon(alert)}
                   onPress={open(alert)}
@@ -59,7 +59,7 @@ export default function AlertsScreen() {
       ) : (
         <Empty title="No alerts" text="Incidents and failures in your projects appear here." />
       )}
-      {days.size ? <Txt kind="small" color="mutedText" style={{ marginTop: 18 }}>Your latest 100 alerts from the past 7 days, including those you swiped away.</Txt> : null}
+      {days.size ? <Txt kind="small" color="mutedText" style={{ marginTop: 18 }}>The last 7 days, up to 100 alerts.</Txt> : null}
     </Screen>
   );
 }

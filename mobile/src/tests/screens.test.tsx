@@ -32,7 +32,7 @@ import { failedJob, input, LINES, worst } from "@/tests/top-lines";
 import { shiftTime } from "@/lib/format";
 import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
 
-const mockParams: { id: string; projectId?: string; kind?: string } = { id: "i1" };
+const mockParams: { id: string; projectId?: string; kind?: string; state?: string; tap?: string } = { id: "i1" };
 const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn() };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
@@ -100,6 +100,8 @@ beforeEach(() => {
   mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   mockParams.id = "i1";
   delete mockParams.projectId;
+  delete mockParams.state;
+  delete mockParams.tap;
   sent = [];
   mockResult = { success: true, runId: "r2" };
   mockHeaderRight = undefined;
@@ -137,20 +139,37 @@ it.each([IncidentsScreen, RunsScreen])("hides previous project rows while switch
   expect(screen.queryByText(/500 most recently updated/)).toBeNull();
 });
 
+// Old rows under a newly chosen filter say something that is not true.
+it("shows no rows of the last filter while the next one loads", async () => {
+  serve(ALL, {
+    "/api/runs?page=1&limit=30": { data: [{ id: "r", jobName: "Nightly", status: "passed", startedAt: now }], pagination: { hasNextPage: false } },
+    "/api/runs?page=1&limit=30&status=failed": { data: [], pagination: { hasNextPage: false } },
+  });
+  await show(<RunsScreen />);
+  expect(await screen.findByText("Nightly")).toBeTruthy();
+  const answer = fetchMock.getMockImplementation()!;
+  let respond!: () => void;
+  const pending = new Promise<void>((resolve) => { respond = resolve; });
+  fetchMock.mockImplementation(async (...args: unknown[]) => { await pending; return answer(...args); });
+  await fireEvent.press(screen.getByRole("radio", { name: "Failed" }));
+  expect(screen.queryByText("Nightly")).toBeNull();
+  await act(async () => respond());
+});
+
 it("explains the incident limit only when truncated", async () => {
   serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true } });
   await show(<IncidentsScreen />);
   expect(await screen.findByText(/500 most recently updated/)).toBeTruthy();
 });
 
-describe("Report incident", () => {
+describe("Declare incident", () => {
   const projects = (first: Permissions, second: Permissions) => ({ user: { id: "me", name: "Maya", email: "" }, device: {}, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can: first }, { id: "p2", name: "Billing", organizationName: "Shop", isDefault: false, can: second }] });
   const list = { "/api/sre/incidents?status=open": { incidents: [] } };
   const whoIs = "/api/on-call/who-is-paged?severity=";
   const nobody = { who: { paged: false, reason: "no_policy" } };
-  const openForm = async () => fireEvent.press(await screen.findByRole("button", { name: "Report incident" }));
+  const openForm = async () => fireEvent.press(await screen.findByRole("button", { name: "Declare incident" }));
   /** The one in the sheet; the other opens the sheet. */
-  const sendForm = async () => fireEvent.press(screen.getAllByRole("button", { name: "Report incident" }).at(-1)!);
+  const sendForm = async () => fireEvent.press(screen.getAllByRole("button", { name: "Declare incident" }).at(-1)!);
   const answerPosts = (answer: () => Promise<unknown>) => {
     const others = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, options: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -168,7 +187,7 @@ describe("Report incident", () => {
       serve(can, list);
       const view = await show(<IncidentsScreen />);
       expect(await screen.findByText("No open incidents")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Report incident" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Declare incident" })).toBeNull();
       await view.unmount();
     }
   });
@@ -198,7 +217,7 @@ describe("Report incident", () => {
     answerPosts(opened("i7"));
     await show(<IncidentsScreen />);
     await openForm();
-    expect(await screen.findByText("Nobody is paged for severity 3 incidents in this project.")).toBeTruthy();
+    expect(await screen.findByText("Nobody is paged for SEV3 incidents in this project.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
     expect(await screen.findByText("Pages first: Sam, on call for Payments.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
@@ -281,9 +300,9 @@ describe("Report incident", () => {
     answerPosts(opened("i7"));
     await show(<IncidentsScreen />);
     await openForm();
-    expect(await screen.findByText("Could not check who is paged. You can still send the report.")).toBeTruthy();
+    expect(await screen.findByText("Could not check who is paged. You can still declare it.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
-    expect(await screen.findByText("The services could not be loaded. You can report without one.")).toBeTruthy();
+    expect(await screen.findByText("The services could not be loaded. You can declare it without one.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Back" }));
     await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
     await sendForm();
@@ -314,7 +333,9 @@ describe("Home", () => {
   it.each(Object.entries(LINES))("says the web's sentence for %s", async (_kind, line) => {
     await show_({ line });
     const words = (text: typeof line.title) => sentence(text, Date.parse(now));
-    expect(await screen.findByRole("header", { name: words(line.title) })).toBeTruthy();
+    // With a next step to take as well, the title is what opens the incident.
+    const opens = line.actions.length > 1 && line.actions.some(({ type }) => type === "open_incident");
+    expect(await screen.findByRole(opens ? "button" : "header", { name: opens ? `Open ${words(line.title)}` : words(line.title) })).toBeTruthy();
     expect(screen.getByText(words(line.state))).toBeTruthy();
     expect(screen.getByText(words(line.text))).toBeTruthy();
   });
@@ -327,7 +348,7 @@ describe("Home", () => {
     });
     expect(await screen.findByLabelText("You, Paged just now")).toBeTruthy();
     expect(screen.getByLabelText("Sam, Next, in 1 minute")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Open / })).toBeTruthy();
     expect(screen.queryByText("Also open")).toBeNull();
     expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
     // The answer after it no longer offers the button, and the confirmation still comes.
@@ -363,7 +384,7 @@ describe("Home", () => {
 
   it("offers a viewer no Acknowledge", async () => {
     await show_({ line: topLine(input({ ...worst(), can: { acknowledge: false, declare: false, createMonitor: false, runJobs: false } })) }, {}, NONE);
-    expect(await screen.findByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Open / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
@@ -569,7 +590,7 @@ describe("Incident", () => {
     await show(<IncidentScreen />);
     await screen.findByText("Checkout fails");
     await openMenu();
-    await fireEvent.press(await screen.findByRole("button", { name: /Change who handles it/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Assign/ }));
     expect(await screen.findByRole("button", { name: "Me" })).toBeTruthy();
     expect(screen.queryByText("They are alerted now.")).toBeNull();
   });
@@ -579,7 +600,7 @@ describe("Incident", () => {
     await show(<IncidentScreen />);
     await screen.findByText("Checkout fails");
     await openMenu();
-    await fireEvent.press(await screen.findByRole("button", { name: /Hand over/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Reassign/ }));
     expect(await screen.findByText("Nobody else in this project can handle incidents.")).toBeTruthy();
     expect(screen.queryByText("They are alerted now.")).toBeNull();
   });
@@ -876,6 +897,21 @@ describe("Monitors", () => {
     expect(fetchMock.mock.calls.filter(([url]) => (url as string).includes("/day?"))).toHaveLength(1);
   });
 
+  it("applies the number tapped on Home every time, without an old search", async () => {
+    serve(ALL, { "/api/monitors?page=1&limit=100": { data: [monitor("m1", "API"), { ...monitor("m2", "Shop"), status: "down" }], pagination: { hasNextPage: false } } });
+    Object.assign(mockParams, { state: "down", tap: "1" });
+    const view = await show(<MonitorsScreen />);
+    expect(await screen.findByRole("button", { name: /^Shop, HTTP, Down/ })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: /^All/ }));
+    await fireEvent.changeText(screen.getByLabelText(/search/i), "API");
+    expect(await screen.findByRole("button", { name: /^API/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Shop/ })).toBeNull();
+    mockParams.tap = "2";
+    await view.rerender(<QueryClientProvider client={client}><ToastProvider><MonitorsScreen /></ToastProvider></QueryClientProvider>);
+    expect(await screen.findByRole("button", { name: /^Shop, HTTP, Down/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^API/ })).toBeNull();
+  });
+
   it("lists the monitors without bars on an older server", async () => {
     serve(ALL, list);
     await show(<MonitorsScreen />);
@@ -921,7 +957,7 @@ describe("Settings", () => {
     await screen.findByRole("button", { name: /Send a test alert/ });
     await waitFor(() => expect(client.getQueryData(["on-call"])).toMatchObject({ off: true }));
     expect(screen.queryByRole("button", { name: /Test the on-call alarm/ })).toBeNull();
-    expect(screen.queryByText("On-call pages always ring")).toBeNull();
+    expect(screen.queryByText("Pages always ring")).toBeNull();
     await plain.unmount();
 
     // A policy can page a person without a schedule.
@@ -1025,7 +1061,7 @@ describe("Web links", () => {
     Object.assign(mockParams, { kind: "run", id: ID });
     serve(ALL, {});
     await show(<OpenLinkScreen />);
-    expect(await screen.findByText("This run cannot be opened")).toBeTruthy();
+    expect(await screen.findByText("This link cannot be opened")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
     expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
     expect(mockRouter.replace).not.toHaveBeenCalled();
@@ -1786,7 +1822,7 @@ it("Alerts opens what an alert is about, and nothing for a kind this version doe
     ] },
   });
   await show(<AlertsScreen />);
-  expect(await screen.findByText(/latest 100 alerts.*7 days/i)).toBeTruthy();
+  expect(await screen.findByText(/last 7 days, up to 100 alerts/i)).toBeTruthy();
   for (const [name, pathname, id] of [[/Checkout fails/, "/incident/[id]", "i1"], [/Nightly tests/, "/run/[id]", "r1"], [/Orders API/, "/monitor/[id]", "m1"]] as const) {
     await fireEvent.press(await screen.findByRole("button", { name }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname, params: { id } });

@@ -9,8 +9,8 @@ import { setPreferences } from "@/lib/session";
 import { useColors } from "@/lib/theme";
 
 const REASONS: [Icon, string, string][] = [
-  [Siren, "Severity 1 and 2 are loud", "You choose if they may break through silent mode."],
-  [Moon, "Everything else is a normal alert", "Quiet hours keep the night free."],
+  [Siren, "SEV1 and SEV2 are loud", "You choose if they may break through silent mode."],
+  [Moon, "Everything else is a normal alert", "Quiet hours hold these back. On-call pages still ring."],
   [SlidersHorizontal, "You decide per project", "Change it at any time in Settings."],
 ];
 

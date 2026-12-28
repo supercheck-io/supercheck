@@ -69,7 +69,7 @@ export function InvestigationCard({ query, data, canStart }: { query: Pick<UseQu
       ) : null}
       {failed ? <Txt color="failureText" accessibilityLiveRegion="polite">{`The last investigation failed. ${investigation.errorCode === "daily_limit" ? DAILY_LIMIT : offer ? "You can try again." : ""}`.trim()}</Txt> : null}
       {ended ? <Txt color="mutedText" accessibilityLiveRegion="polite">{ended}</Txt> : null}
-      {offer && !unsure && !investigation && !incident.rootCause ? <Txt color="mutedText">AI looks for the cause in what Supercheck recorded. It never changes your systems.</Txt> : null}
+      {offer && !unsure && !investigation && !incident.rootCause ? <Txt color="mutedText">Looks for the likely cause. Read-only.</Txt> : null}
       {offer && unsure ? <Txt color="mutedText" accessibilityLiveRegion="polite">This shows whether the investigation started as soon as you are back online.</Txt> : null}
       {offer ? <Button label={investigation ? "Investigate again" : "Investigate"} icon={Sparkles} busy={start.isPending} disabled={unsure} onPress={investigate} /> : null}
     </View>

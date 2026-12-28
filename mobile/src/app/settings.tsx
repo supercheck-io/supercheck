@@ -83,16 +83,24 @@ export default function SettingsScreen() {
             {health ? <Row first title={health.title} detail={health.text} lines={4} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
             {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} detail={phone.permission === "granted" && !phone.page ? pageProblem(phone, device)?.text : undefined} lines={3} onPress={() => void fix()} /> : null}
             <Row first={!health} title="Send a test alert" detail={test.isPending && !test.variables ? "Sending…" : "Arrives in a few seconds"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(false)} />
-            {onCall && !onCall.off ? <Row title="Test the on-call alarm" detail={test.isPending && test.variables ? "Sending…" : "Plays the long alarm of a real page"} left={<PhoneCall size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(true)} /> : null}
             <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
           </List>
 
+          {onCall && !onCall.off ? (
+            <>
+              <Heading>On-call</Heading>
+              <List>
+                <Row first title="Test the on-call alarm" detail={test.isPending && test.variables ? "Sending…" : "Plays the long alarm of a real page"} left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate(true)} />
+                <Row title="Pages always ring" detail="Also in quiet hours and for projects that are off" left={<PhoneCall size={20} color={colors.text} />} onPress={() => router.dismissTo("/on-call")} />
+              </List>
+            </>
+          ) : null}
+
           <Heading>Alerts on this phone</Heading>
           <List>
-            <SwitchRow first title="Break through silent mode" detail="Severity 1 and 2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
+            <SwitchRow first title="Break through silent mode" detail="SEV1 and SEV2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
             <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
-            <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
-            {onCall && !onCall.off ? <Row title="On-call pages always ring" detail="Also in quiet hours and for projects that are off" left={<PhoneCall size={20} color={colors.text} />} onPress={() => router.dismissTo("/on-call")} /> : null}
+            <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only SEV1 and SEV2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
             {device.quietHours ? <Row title="Change quiet hours" onPress={() => setSheet("quiet")} /> : null}
             <SwitchRow title="Hide details on the lock screen" detail="Alerts do not say what is down" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
           </List>

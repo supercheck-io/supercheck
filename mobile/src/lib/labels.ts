@@ -53,4 +53,4 @@ export const RUN_STATUS: Record<RunStatus, Label> = {
 };
 export const TRIGGER = { manual: "Started by hand", remote: "Started through the API", schedule: "Started on schedule" } as const;
 export const PAGE_STATUS: Record<PageStatus, string> = { investigating: "Investigating", identified: "Identified", monitoring: "Monitoring", resolved: "Resolved" };
-export const ALERT_LEVEL: Record<AlertLevel, string> = { all: "All incidents", high: "Severity 1 and 2", off: "Off" };
+export const ALERT_LEVEL: Record<AlertLevel, string> = { all: "All incidents", high: "SEV1 and SEV2", off: "Off" };

@@ -59,7 +59,7 @@ export function prepareNotifications(): Promise<void> {
       await Promise.all([
         // Android keeps a channel's first sound for as long as the app is installed: a new sound needs a new id.
         Notifications.setNotificationChannelAsync("page", { ...loud, name: "On-call pages", sound: "page_alarm.wav", vibrationPattern: [0, ...Array.from({ length: 20 }, () => [800, 600]).flat()] }),
-        Notifications.setNotificationChannelAsync("urgent", { ...loud, name: "Urgent: severity 1 and 2", sound: "default", vibrationPattern: [0, 400, 200, 400, 200, 400] }),
+        Notifications.setNotificationChannelAsync("urgent", { ...loud, name: "Urgent: SEV1 and SEV2", sound: "default", vibrationPattern: [0, 400, 200, 400, 200, 400] }),
         Notifications.setNotificationChannelAsync("alerts", { name: "Alerts", importance: AndroidImportance.HIGH, sound: "default", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC }),
         Notifications.setNotificationChannelAsync("quiet", { name: "Quiet hours", importance: AndroidImportance.LOW, sound: null, enableVibrate: false }),
       ]);

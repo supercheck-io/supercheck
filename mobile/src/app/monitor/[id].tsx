@@ -75,7 +75,7 @@ export default function MonitorScreen() {
           {monitor.target && !heartbeat && monitor.type !== "synthetic_test" ? <Txt color="mutedText" numberOfLines={2} selectable>{monitor.target}</Txt> : null}
           <View style={styles.badges}>
             <Badge {...MONITOR_STATE[state]} />
-            <Txt kind="small" color="mutedText">{[type.label, state === "down" && monitor.lastStatusChangeAt ? `down for ${since(monitor.lastStatusChangeAt)}` : ""].filter(Boolean).join(", ")}</Txt>
+            <Txt kind="small" color="mutedText">{[type.label, state === "down" && monitor.lastStatusChangeAt ? since(monitor.lastStatusChangeAt) : ""].filter(Boolean).join(", ")}</Txt>
           </View>
           <Segments label="Period" options={RANGES} value={range} onChange={setRange} />
           {history.data ? (
@@ -103,7 +103,8 @@ export default function MonitorScreen() {
                     left={<Dot color={result.isUp ? "success" : "failure"} />}
                     badge={<Txt kind="small" color="mutedText">{moment(result.checkedAt)}</Txt>}
                     right={<ChevronRight size={18} color={colors.mutedText} />}
-                    label={[result.isUp ? "Passed" : "Failed", moment(result.checkedAt), heartbeat ? "" : place(result.location)].filter(Boolean).join(", ")}
+                    lines={1}
+                    label={[result.isUp ? "Passed" : "Failed", moment(result.checkedAt), result.isUp ? "" : (result.details?.errorMessage ?? ""), heartbeat ? "" : place(result.location)].filter(Boolean).join(", ")}
                     onPress={() => setOpened(result)}
                   />
                 ))}

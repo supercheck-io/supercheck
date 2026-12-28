@@ -14,7 +14,7 @@ export default function OpenLinkScreen() {
   const router = useRouter();
   const query = useQuery({
     queryKey: ["link", kind, id],
-    queryFn: ({ signal }) => api<{ projectId: string }>(`/api/mobile/open?kind=${kind}&id=${id}`, { signal }),
+    queryFn: ({ signal }) => api<{ projectId: string }>(`/api/mobile/open?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`, { signal }),
     retry: (count, error) => !(error instanceof ApiError) && count < 2,
   });
   const projectId = query.data?.projectId;
@@ -26,7 +26,7 @@ export default function OpenLinkScreen() {
   if (query.error instanceof ApiError && query.error.status === 404) {
     return (
       <Screen>
-        <Empty title={`This ${kind} cannot be opened`} text="It was deleted, or your account has no access to it.">
+        <Empty title="This link cannot be opened" text="What it shows was deleted, or your account has no access to it.">
           <Button label="Go to Home" onPress={() => router.dismissTo("/")} style={{ marginTop: 14, minWidth: 160 }} />
         </Empty>
       </Screen>
