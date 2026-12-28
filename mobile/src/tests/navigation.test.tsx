@@ -9,7 +9,7 @@ import RootLayout, { unstable_settings } from "@/app/_layout";
 import OpenLinkScreen from "@/app/open/[kind]/[id]";
 import RunsScreen from "@/app/runs";
 import SettingsScreen from "@/app/settings";
-import { keepLink } from "@/lib/links";
+import { keepLink, takeLink } from "@/lib/links";
 import { queryClient } from "@/lib/query-client";
 import { endSession, getPreferences, setPreferences, startSession } from "@/lib/session";
 import { LINES } from "@/tests/top-lines";
@@ -109,6 +109,16 @@ it.each([`/run/${ID}`, "/runs"])("has a way back after a link to %s starts the a
   expect(view.getPathname()).toBe(url);
   await testRouter.back();
   expect(view.getPathname()).toBe("/");
+});
+
+it("keeps a link when another request finds out first that the session expired", async () => {
+  (globalThis.fetch as unknown as jest.Mock).mockImplementation((url: string, { signal }: { signal: AbortSignal }) =>
+    url.includes("/api/mobile/open")
+      ? new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))
+      : Promise.resolve({ ok: false, status: 401, text: async () => "{}" }));
+  const view = await start(`/open/incident/${ID}`);
+  await waitFor(() => expect(view.getPathname()).toBe("/sign-in"));
+  await waitFor(() => expect(takeLink()).toEqual({ pathname: "/open/[kind]/[id]", params: { kind: "incident", id: ID } }));
 });
 
 it("shows a link opened while signed out after the sign-in, with a way back", async () => {

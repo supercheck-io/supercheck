@@ -8,6 +8,7 @@ import { Button, Empty } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { keepLink, type LinkKind } from "@/lib/links";
 import { openProject, useMe } from "@/lib/queries";
+import { getSession } from "@/lib/session";
 import { openWebPage } from "@/lib/web-page";
 
 /** A web link opened in the app: finds the project it belongs to, then shows the incident, run or monitor. */
@@ -25,8 +26,8 @@ export default function OpenLinkScreen() {
         if (me.data && !me.data.projects.some((project) => project.id === found.projectId)) await me.refetch();
         return found;
       } catch (error) {
-        // The session had expired, which closes this screen. The link opens after the sign-in.
-        if (error instanceof ApiError && error.status === 401) keepLink({ pathname: "/open/[kind]/[id]", params: { kind, id } });
+        // The session had expired, which closes this screen; any request can be the first to find out. The link opens after the sign-in.
+        if (!getSession()) keepLink({ pathname: "/open/[kind]/[id]", params: { kind, id } });
         throw error;
       }
     },
