@@ -57,8 +57,11 @@ function NowOnCall({ schedule, currentUserId }: { schedule: Schedule; currentUse
 function NextShifts({ schedule, currentUserId }: { schedule: Schedule; currentUserId: string | undefined }) {
   const now = useNow();
   const look = personLook(schedule);
-  // A day less than the server sends, so that time passing on an open page is not shown as "Nobody".
-  const next = withGaps<Schedule["members"][number], NonNullable<Schedule["shifts"]>[number]>(schedule.shifts ?? [], now, now + 29 * 86_400_000).filter((shift) => Date.parse(shift.startsAt) > now);
+  // Gaps a day less than the server sends, so that time passing on an open page is not shown as "Nobody".
+  const until = now + 29 * 86_400_000;
+  const shifts = schedule.shifts ?? [];
+  type Listed = NonNullable<Schedule["shifts"]>[number];
+  const next = withGaps<Schedule["members"][number], Listed>(shifts, now, until).concat(shifts.filter((shift) => Date.parse(shift.startsAt) >= until)).filter((shift) => Date.parse(shift.startsAt) > now);
   return (
     <>
       <SectionTitle id="oc-shifts" as="h2" icon={RefreshCw} tone="slate">Next shifts</SectionTitle>

@@ -71,7 +71,7 @@ const userOf = (table: Table<Page>) => (table.options.meta as { currentUserId?: 
 /** One page in the width of a phone: incident, who and the result first, then when, how and why. */
 function PhoneCell({ row: { original: page }, table }: CellContext<Page, unknown>) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5 whitespace-normal">
       <div className="flex items-center gap-2">
         {page.incident && <Link href={`/incidents/${page.incident.id}`} aria-label={`#${page.incident.number} ${page.incident.title}`} className="shrink-0 rounded-sm font-medium tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">#{page.incident.number}</Link>}
         <span className="min-w-0 flex-1"><Paged page={page} currentUserId={userOf(table)} /></span>

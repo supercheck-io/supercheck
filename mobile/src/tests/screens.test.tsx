@@ -1083,7 +1083,7 @@ describe("Web links", () => {
     answers[`/api/mobile/open?kind=incident&id=${ID}`] = { projectId: "p2" };
     await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });
     await waitFor(() => expect(reads()).toBe(before + 1));
-    expect(await screen.findByText("This link cannot be opened")).toBeTruthy();
+    expect(await screen.findByText("Could not find the project of this link. Try again.")).toBeTruthy();
     expect(mockRouter.replace).not.toHaveBeenCalled();
     answers["/api/mobile/me"] = both;
     await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });

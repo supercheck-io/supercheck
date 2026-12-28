@@ -39,7 +39,7 @@ function findClient(node: ReactNode): ReactElement<{ monitor: MonitorWithResults
 }
 
 let results: unknown[];
-let asked: unknown[][];
+let asked: { sql: string; params: unknown[] }[];
 beforeEach(() => {
   asked = [];
   results = [result("r1", "cycle-1", "eu-central"), result("r2", "cycle-1", "us-east"), result("r3", null, "eu-central")];
@@ -52,7 +52,7 @@ beforeEach(() => {
       return query;
     };
     for (const method of ["leftJoin", "orderBy"]) query[method] = () => query;
-    query.where = (filter: SQL) => { asked.push(new PgDialect().sqlToQuery(filter).params); return query; };
+    query.where = (filter: SQL) => { asked.push(new PgDialect().sqlToQuery(filter)); return query; };
     query.limit = async () => rows;
     return query;
   });
@@ -73,7 +73,10 @@ it("opens the report named in the address, and brings a signed-out person back t
   const page = (value: string) => MonitorPage({ params: Promise.resolve({ id: MONITOR }), searchParams: Promise.resolve({ report: value }) });
   expect(findClient(await page(report))!.props).toMatchObject({ openReportOf: report });
   // Only a check of this monitor counts.
-  expect(asked).toContainEqual(expect.arrayContaining([report, MONITOR]));
+  const filter = asked.find(({ params }) => params.includes(report))!;
+  expect(filter.params).toContain(MONITOR);
+  expect(filter.sql).toMatch(/^\(.* = \$\d and .* = \$\d.*\)$/);
+  expect(filter.sql).not.toContain(" or ");
   expect(findClient(await page("../../other"))!.props).toMatchObject({ openReportOf: null });
   // A report of another monitor: no check of this one has it.
   results = [];

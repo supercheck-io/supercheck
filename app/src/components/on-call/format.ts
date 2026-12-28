@@ -29,9 +29,9 @@ export function dayPart({ startsAt, endsAt }: { startsAt: string; endsAt: string
   return starts && ends ? `${clock(startsAt)} to ${clock(endsAt)}` : starts ? `From ${clock(startsAt)}` : ends ? `Until ${clock(endsAt)}` : "All day";
 }
 
-/** When a shift begins: only the day where it changes at the usual time, which the page says once. */
+/** When a shift begins: only the day where it changes at the usual time, which the page says once, in the schedule's zone. With the time where the viewer's clock differs. */
 export function shiftStart(startsAt: string, schedule: Pick<Schedule, "handoffTime" | "timezone">): string {
-  const usual = new Date(startsAt).toLocaleTimeString("en-GB", { timeZone: schedule.timezone, hour: "2-digit", minute: "2-digit" }) === schedule.handoffTime;
+  const usual = [schedule.timezone, undefined].every((timeZone) => new Date(startsAt).toLocaleTimeString("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }) === schedule.handoffTime);
   return usual ? shiftDay(startsAt) : `${shiftDay(startsAt)}, ${clock(startsAt)}`;
 }
 

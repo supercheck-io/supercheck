@@ -26,7 +26,7 @@ export default function OpenLinkScreen() {
         if (me.data && !me.data.projects.some((project) => project.id === found.projectId)) {
           const { data } = await me.refetch({ throwOnError: true });
           // Without it the next screen would ask in another project.
-          if (!data?.projects.some((project) => project.id === found.projectId)) throw new ApiError("Not in your projects", 404);
+          if (!data?.projects.some((project) => project.id === found.projectId)) throw new ApiError("Could not find the project of this link. Try again.", 503);
         }
         return found;
       } catch (error) {

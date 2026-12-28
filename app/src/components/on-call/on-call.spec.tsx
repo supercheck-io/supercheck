@@ -136,6 +136,13 @@ describe("schedules", () => {
     for (const name of ["Add cover", "Edit", "Delete"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
+  it("lists a shift that starts on the last of the 30 days", async () => {
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, onCallNow: null, shifts: [{ person: sam, startsAt: at(29.5), endsAt: at(31), cover: true }] } };
+    show(<ScheduleDetail id="sch-1" canManage={false} />);
+    expect(within(await screen.findByRole("list", { name: "Next shifts" })).getByText("Sam")).toBeInTheDocument();
+  });
+
   it("says nobody in the rotation can work on a project's incidents when every member is skipped", async () => {
     const blocked = { ...schedule, usedBy: [{ id: "p-2", name: "Website", skipped: [me, sam] }] };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...blocked, shifts: [] } };
@@ -299,6 +306,7 @@ describe("cover", () => {
     await pick("Who covers", "Sam");
     fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Cover added"));
+    expect(sent("POST")[0]!.url).toContain("?shownUserId=me&shownCoverId=&shownFrom=2099-01-05T08%3A00%3A00.000Z&shownTo=2099-01-12T08%3A00%3A00.000Z");
   });
 
   it("keeps the exact end of the shift in the hour that comes twice when clocks go back", async () => {
@@ -818,9 +826,11 @@ describe("shift times", () => {
     expect([left(7 * 1440 - 1), left(47 * 60), left(90), left(59.9), left(0.2), left(-5)]).toEqual(["6 days left", "47 h left", "1 h left", "59 min left", "1 min left", "1 min left"]);
   });
   it("shows the time of a shift only when it is not the usual handoff", () => {
-    const usual = { handoffTime: "09:00", timezone: "Europe/Berlin" };
-    expect(shiftStart("2027-01-04T08:00:00.000Z", usual)).not.toMatch(/:/);
-    expect(shiftStart("2027-01-04T10:30:00.000Z", usual)).toMatch(/:/);
+    const usual = { handoffTime: "09:00", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+    expect(shiftStart(new Date(2027, 0, 4, 9).toISOString(), usual)).not.toMatch(/:/);
+    expect(shiftStart(new Date(2027, 0, 4, 11, 30).toISOString(), usual)).toMatch(/:/);
+    // Usual there, but another time, and maybe another day, on the viewer's clock.
+    expect(shiftStart("2027-01-03T10:00:00.000Z", { handoffTime: "00:00", timezone: "Pacific/Kiritimati" })).toMatch(/:/);
   });
   it("names the day of an entry only as far as needed", () => {
     const now = new Date(2027, 0, 5, 12);
