@@ -167,6 +167,8 @@ export type MonitorWithResults = Monitor & {
 interface MonitorDetailClientProps {
   monitor: MonitorWithResults;
   isNotificationView?: boolean;
+  /** Execution id of a check whose report is open from the start. */
+  openReportOf?: string | null;
 }
 
 /** string, Date or epoch ms to a Date; null when it is none of those or not a valid date. */
@@ -376,9 +378,12 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
   );
 }
 
+const reportViewUrl = (executionId: string) => `/api/test-results/${executionId}/report/index.html?forceIframe=true`;
+
 export function MonitorDetailClient({
   monitor: initialMonitor,
   isNotificationView = false,
+  openReportOf = null,
 }: MonitorDetailClientProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -392,10 +397,10 @@ export function MonitorDetailClient({
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [failuresOnly, setFailuresOnly] = useState(false);
-  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(Boolean(openReportOf));
   const [hasHydrated, setHasHydrated] = useState(false);
   const [selectedReportUrl, setSelectedReportUrl] = useState<string | null>(
-    null
+    openReportOf && reportViewUrl(openReportOf)
   );
   const [selectedLocation, setSelectedLocation] = useState<"all" | string>(
     "all"
@@ -2028,7 +2033,7 @@ export function MonitorDetailClient({
                                         const runTestId = result.testExecutionId;
                                         if (runTestId) {
                                           // Use API proxy route like playground does
-                                          setSelectedReportUrl(`/api/test-results/${runTestId}/report/index.html?forceIframe=true`);
+                                          setSelectedReportUrl(reportViewUrl(runTestId));
                                           setReportModalOpen(true);
                                         } else {
                                           console.error("[Monitor Report] No testExecutionId in monitor result:", result.id);
@@ -2205,7 +2210,7 @@ export function MonitorDetailClient({
         {/* Playwright Report Modal - Full Screen Overlay */}
         {reportModalOpen && selectedReportUrl && (
           <div className="fixed inset-0 z-50 bg-card/80 backdrop-blur-sm">
-            <div className="fixed inset-8 bg-card rounded-lg shadow-lg flex flex-col overflow-hidden border">
+            <div className="fixed inset-2 bg-card rounded-lg sm:inset-8 shadow-lg flex flex-col overflow-hidden border">
               <div className="p-4 border-b flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <PlaywrightLogo width={36} height={36} />

@@ -21,6 +21,8 @@ jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: async () => undefined }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: async () => undefined }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
+const mockReport = jest.fn();
+jest.mock("@/lib/mobile/report-failure", () => ({ loadReport: async (url: string | null) => (url ? mockReport(url) : null) }));
 const mockSession = jest.fn();
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
 const mockSend = jest.fn();
@@ -39,6 +41,7 @@ import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
 import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
+import { getMobileCheck } from "./check";
 import { getMobileHome } from "./home-screen";
 import { getMobileIncident } from "./incident";
 import type { PushMessage } from "./push-client";
@@ -127,6 +130,7 @@ beforeEach(async () => {
   mockSend.mockReset().mockImplementation(async (messages: PushMessage[]) => messages.map(() => ({ ok: true, id: `t${++ticket}` })));
   mockReceipts.mockReset();
   mockSession.mockReset();
+  mockReport.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -918,6 +922,87 @@ describe("screens", () => {
     expect(detail).toMatchObject({ incident: { title: "Checkout is down", suggestedFix: null }, trigger: { monitor: { name: "Checkout" }, failure: { message: "HTTP 503", screenshotUrl: null }, run: null } });
     expect(detail?.people.map((person) => person.id)).toContain(owner);
     expect(await getMobileIncident(contextFor(other, outsider), incident.id)).toBeNull();
+  });
+
+  const shot = `data/${"a".repeat(40)}.png`;
+  const report = {
+    counts: { failed: 1, flaky: 0, passed: 1, skipped: 1 },
+    tests: [
+      { title: "Place order", group: "Checkout", status: "failed", durationMs: 6166, failure: 0 },
+      { title: "Sign in", group: null, status: "passed", durationMs: 1215, failure: null },
+      { title: "Gift card", group: null, status: "skipped", durationMs: 0, failure: null },
+    ],
+    failures: [{ title: "Place order", message: "Button not found", screenshot: shot }],
+  };
+
+  it("lists a finished run's tests from its report, and names the report only when there is one", async () => {
+    const job = await addJob();
+    const addReport = (runId: string) => mockDatabase.insert(schema.reports).values({ entityType: "job", entityId: runId, status: "failed", reportPath: "x", s3Url: `http://storage/reports/${runId}/index.html` });
+    const failed = await addRun(job.id, "failed", 5);
+    await addReport(failed.id);
+    mockReport.mockResolvedValue(report);
+    expect(await getMobileRun(contextFor(org), failed.id)).toMatchObject({
+      reportPath: `/notification-run/${failed.id}`,
+      report: {
+        counts: report.counts,
+        tests: [
+          { title: "Place order", status: "failed", message: "Button not found", screenshotUrl: `/api/test-results/${failed.id}/report/${shot}` },
+          { title: "Sign in", status: "passed", message: null, screenshotUrl: null },
+          { title: "Gift card", status: "skipped" },
+        ],
+      },
+      failures: [{ title: "Place order", message: "Button not found" }],
+    });
+
+    const passed = await addRun(job.id, "passed", 4);
+    await addReport(passed.id);
+    expect(await getMobileRun(contextFor(org), passed.id)).toMatchObject({ failures: [], report: { counts: report.counts } });
+    mockReport.mockClear();
+    for (const status of ["running", "passed"] as const) {
+      expect(await getMobileRun(contextFor(org), (await addRun(job.id, status, 1)).id)).toMatchObject({ report: null, reportPath: null });
+    }
+    // The report of a run that has not ended is not read.
+    const running = await addRun(job.id, "running", 1);
+    await addReport(running.id);
+    expect(await getMobileRun(contextFor(org), running.id)).toMatchObject({ report: null, reportPath: null });
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("shows one check with its evidence, to its own project and monitor only", async () => {
+    const monitor = await addMonitor("Checkout", { type: "synthetic_test" });
+    const second = await addMonitor("Second");
+    const executionId = randomUUID();
+    const add = async (values: Partial<typeof schema.monitorResults.$inferInsert>) =>
+      (await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: new Date(), status: "down", isUp: false, isStatusChange: false, location: "eu-central", ...values }).returning())[0]!;
+    const browser = await add({ details: { errorMessage: "Test failed" }, testExecutionId: executionId, testReportS3Url: "http://storage/reports/a/index.html" });
+    mockReport.mockResolvedValue(report);
+    const read = (id = browser.id, monitorId = monitor.id, context = contextFor(org)) => getMobileCheck(context, monitorId, id);
+    expect(await read()).toEqual({
+      id: browser.id, at: browser.checkedAt, location: "eu-central", isUp: false, responseTimeMs: null, inMaintenance: false,
+      failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: `/api/test-results/${executionId}/report/${shot}` },
+      reportPath: `/notification-monitor/${monitor.id}?report=${executionId}`, reportMissing: false,
+    });
+    expect(await read(browser.id, second.id)).toBeNull();
+    expect(await read(browser.id, monitor.id, contextFor(other, outsider))).toBeNull();
+
+    // Its report was deleted: the stored error is still there, without a link that leads nowhere.
+    mockReport.mockResolvedValue(null);
+    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: null, reportMissing: true });
+    const passed = await add({ status: "up", isUp: true, responseTimeMs: 182 });
+    expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
+  });
+
+  it("gives each timeline line an icon and joins repeated paging", async () => {
+    const incident = await addIncident();
+    const states = ["paged", "failed", "paged"];
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values([
+      ...states.map((state, n) => ({ incidentId: incident.id, eventType: "notification" as const, actorType: "system" as const, eventData: { kind: "on_call", state, assigneeUserId: owner, step: 1 }, createdAt: new Date(Date.now() - (9 - n) * 60_000) })),
+      { incidentId: incident.id, eventType: "state_change" as const, actorType: "user" as const, actorUserId: owner, eventData: { state: "acknowledged" }, createdAt: new Date() },
+    ]);
+    const timeline = (await getMobileIncident(contextFor(org), incident.id))!.timeline;
+    expect(timeline[0]).toMatchObject({ title: "Acknowledged", icon: "user-check", tone: "amber", group: null });
+    expect(timeline.slice(1).map((event) => event.icon)).toEqual(["bell", "warning", "bell"]);
+    expect(new Set(timeline.slice(1).map((event) => JSON.stringify(event.group)))).toEqual(new Set([JSON.stringify({ id: timeline[3]!.id, title: "Paged 1 person, 1 message or call could not be sent" })]));
   });
 });
 

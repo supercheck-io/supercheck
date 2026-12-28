@@ -12,12 +12,17 @@ const MAX_REPORT_BYTES = 24 * 1024 * 1024;
 const MAX_INFLATED_BYTES = 32 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 1000;
 const MAX_FAILURES = 5;
+const MAX_TESTS = 100;
 const MAX_MESSAGE_LENGTH = 1200;
 // A stored screenshot name: a content hash. Anything else in the report is not linked.
 const SCREENSHOT_PATH = /^data\/[a-f0-9]{40,64}\.png$/;
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
 export type ReportFailure = { title: string; message: string | null; /** Path below the report, or null. */ screenshot: string | null };
+export type ReportTestStatus = "failed" | "flaky" | "passed" | "skipped";
+/** `failure` is an index in `failures`; null when the test passed or its error was not read. */
+export type ReportTestRow = { title: string; group: string | null; status: ReportTestStatus; durationMs: number | null; failure: number | null };
+export type RunReport = { counts: Record<ReportTestStatus, number>; tests: ReportTestRow[]; failures: ReportFailure[] };
 
 /** Reads one file of the zip at a time: a report lists every test, and only the failed ones are wanted. */
 function openZip(zip: Buffer): (name: string) => string | null {
@@ -52,7 +57,7 @@ function openZip(zip: Buffer): (name: string) => string | null {
   };
 }
 
-type ReportTest = { testId?: string; title?: string; path?: string[]; outcome?: string; results?: ReportResult[] };
+type ReportTest = { testId?: string; title?: string; path?: string[]; projectName?: string; duration?: number; outcome?: string; results?: ReportResult[] };
 type ReportResult = { errors?: Array<string | { message?: string }>; attachments?: Array<{ name?: string; contentType?: string; path?: string }> };
 
 /** Playwright's error text for a small screen: no terminal colours, and without the code excerpt and call stack. */
@@ -67,67 +72,82 @@ export function readableError(raw: string): string | null {
   return text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}…` : text;
 }
 
-/** The failed tests of a Playwright HTML report, first ones first. Empty when none failed. */
-export function parseReportFailures(html: string): ReportFailure[] {
+const STATUS: Record<string, ReportTestStatus> = { unexpected: "failed", flaky: "flaky", expected: "passed", skipped: "skipped" };
+const ORDER: ReportTestStatus[] = ["failed", "flaky", "passed", "skipped"];
+
+/** The tests of a Playwright HTML report, failed ones first, with the error and screenshot of the first few failures. Null when the page holds no results. */
+export function parseReport(html: string): RunReport | null {
   const embedded = EMBEDDED_REPORT.exec(html)?.[1];
-  if (!embedded) return [];
+  if (!embedded) return null;
   const read = openZip(Buffer.from(embedded, "base64"));
   const summary = JSON.parse(read("report.json") ?? "{}") as { files?: Array<{ fileId?: string; tests?: ReportTest[] }> };
+  const counts = { failed: 0, flaky: 0, passed: 0, skipped: 0 };
   const failures: ReportFailure[] = [];
+  const tests: ReportTestRow[] = [];
   for (const file of summary.files ?? []) {
-    const failed = (file.tests ?? []).filter((test) => test.outcome === "unexpected");
-    if (!failed.length) continue;
-    const detail = JSON.parse(read(`${file.fileId}.json`) ?? "{}") as { tests?: ReportTest[] };
-    for (const test of failed) {
-      // The last attempt is the one that decided the outcome.
-      const result = (detail.tests?.find((candidate) => candidate.testId === test.testId) ?? test).results?.at(-1);
-      const error = result?.errors?.[0];
-      const message = typeof error === "string" ? error : error?.message;
-      const screenshot = result?.attachments?.findLast(
-        (item) => item.contentType === "image/png" && item.name === "screenshot" && SCREENSHOT_PATH.test(item.path ?? ""),
-      )?.path;
-      failures.push({ title: (test.title || "Test").slice(0, 300), message: message ? readableError(message) : null, screenshot: screenshot ?? null });
-      if (failures.length === MAX_FAILURES) return failures;
+    let detail: { tests?: ReportTest[] } | undefined;
+    for (const test of file.tests ?? []) {
+      const status = Object.hasOwn(STATUS, test.outcome ?? "") ? STATUS[test.outcome!]! : null;
+      if (!status) continue;
+      counts[status]++;
+      const title = (test.title || "Test").slice(0, 300);
+      let failure: number | null = null;
+      if (status === "failed" && failures.length < MAX_FAILURES) {
+        detail ??= JSON.parse(read(`${file.fileId}.json`) ?? "{}") as { tests?: ReportTest[] };
+        // The last attempt is the one that decided the outcome.
+        const result = (detail.tests?.find((candidate) => candidate.testId === test.testId) ?? test).results?.at(-1);
+        const error = result?.errors?.[0];
+        const message = typeof error === "string" ? error : error?.message;
+        const screenshot = result?.attachments?.findLast(
+          (item) => item.contentType === "image/png" && item.name === "screenshot" && SCREENSHOT_PATH.test(item.path ?? ""),
+        )?.path;
+        failure = failures.push({ title, message: message ? readableError(message) : null, screenshot: screenshot ?? null }) - 1;
+      }
+      const group = [test.projectName, ...(test.path ?? [])].filter(Boolean).join(" › ").slice(0, 200) || null;
+      tests.push({ title, group, status, durationMs: typeof test.duration === "number" ? Math.round(test.duration) : null, failure });
     }
   }
-  return failures;
+  tests.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
+  return { counts, tests: tests.slice(0, MAX_TESTS), failures };
 }
 
+type Stored = { report: RunReport | null };
+
 /** The app asks again and again while an incident is open. A finished report never changes, so each is read once. */
-const known = new Map<string, Promise<ReportFailure[] | null>>();
+const known = new Map<string, Promise<Stored | null>>();
 const MAX_KNOWN = 200;
 
 /**
- * Failed tests from a stored report. `storedUrl` is the report's own location in storage.
- * Never throws: without the report the app still shows that the run failed, and why in general.
+ * What a stored report says. `storedUrl` is the report's own location in storage. Never throws: null when there is no
+ * report, it was deleted, or it could not be read, and the app still shows that the run failed, and why in general.
  */
-export async function loadReportFailures(storedUrl: string | null | undefined): Promise<ReportFailure[]> {
-  if (!storedUrl) return [];
-  let failures = known.get(storedUrl);
-  if (!failures) {
-    failures = readStoredReport(storedUrl);
-    known.set(storedUrl, failures);
+export async function loadReport(storedUrl: string | null | undefined): Promise<RunReport | null> {
+  if (!storedUrl) return null;
+  let stored = known.get(storedUrl);
+  if (!stored) {
+    stored = readStoredReport(storedUrl);
+    known.set(storedUrl, stored);
     if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
   }
-  const found = await failures;
+  const found = await stored;
   if (!found) known.delete(storedUrl);
-  return found ?? [];
+  return found?.report ?? null;
 }
 
 /** Null when it could not be read this time. */
-async function readStoredReport(storedUrl: string): Promise<ReportFailure[] | null> {
+async function readStoredReport(storedUrl: string): Promise<Stored | null> {
   try {
     const [bucket, ...key] = new URL(storedUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent);
-    if (!bucket || key.at(-1) !== "index.html") return [];
+    if (!bucket || key.at(-1) !== "index.html") return { report: null };
     const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key.join("/") }));
     if (!object.Body) return null;
     if ((object.ContentLength ?? Infinity) > MAX_REPORT_BYTES) {
       (object.Body as { destroy?: () => void }).destroy?.();
-      return [];
+      return { report: null };
     }
-    return parseReportFailures(await object.Body.transformToString());
+    return { report: parseReport(await object.Body.transformToString()) };
   } catch (error) {
-    console.warn("Could not read failures from a report:", error instanceof Error ? error.name : "Unknown error");
+    console.warn("Could not read a stored report:", error instanceof Error ? error.name : "Unknown error");
     return null;
   }
 }

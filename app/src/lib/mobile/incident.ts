@@ -18,9 +18,9 @@ import {
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { currentRunId } from "@/lib/on-call/still-needed";
+import { checkColumns, checkFailure } from "@/lib/mobile/check";
 import { withoutMarkdown } from "@/lib/mobile/plain";
-import { loadReportFailures } from "@/lib/mobile/report-failure";
-import { getMobileRun, screenshotUrl } from "@/lib/mobile/run";
+import { getMobileRun } from "@/lib/mobile/run";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { runCancelledSql } from "@/lib/run-status-filter";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
@@ -30,6 +30,7 @@ import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { describeTimelineEvent } from "@/lib/sre/incident-timeline-format";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
+import { pagingGroups, timelineVisual } from "@/lib/sre/incident-timeline-visual";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { listOpenLinkedStatusPageIncidents } from "@/lib/status-page-incident-core";
 import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
@@ -70,22 +71,16 @@ async function monitorEvidence(context: AuthContext, monitorId: string, openedAt
   if (!monitor) return null;
   // The first failures come before the incident opens (the alert threshold), so look back a little, but not at an older outage.
   const [failed] = await db
-    .select({ at: monitorResults.checkedAt, location: monitorResults.location, error: sql<string | null>`${monitorResults.details}->>'errorMessage'`, executionId: monitorResults.testExecutionId, reportUrl: monitorResults.testReportS3Url })
+    .select(checkColumns)
     .from(monitorResults)
     .where(and(eq(monitorResults.monitorId, monitorId), eq(monitorResults.isUp, false), lte(monitorResults.checkedAt, openedAt), gte(monitorResults.checkedAt, new Date(openedAt.getTime() - 60 * 60_000))))
     .orderBy(desc(monitorResults.checkedAt))
     .limit(1);
   if (!failed) return { monitor, failure: null };
-  const [failure] = await loadReportFailures(failed.reportUrl);
+  const { message, testTitle, screenshotUrl } = await checkFailure(failed);
   return {
     monitor,
-    failure: {
-      at: failed.at,
-      location: failed.location,
-      message: failure?.message ?? failed.error,
-      testTitle: failure?.title ?? null,
-      screenshotUrl: screenshotUrl(failed.executionId, failure?.screenshot),
-    },
+    failure: { at: failed.at, location: failed.location, message, testTitle, screenshotUrl },
   };
 }
 
@@ -106,7 +101,9 @@ async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date, 
     ))
     .orderBy(desc(runs.completedAt))
     .limit(1);
-  return failed ? getMobileRun(context, failed.id) : null;
+  const run = failed && (await getMobileRun(context, failed.id));
+  // The incident shows why the run failed; its list of tests is on the run's own screen.
+  return run ? { ...run, report: null } : null;
 }
 
 /** The newest AI investigation, so the app can wait for it or say that it failed. */
@@ -178,6 +175,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     canUpdate ? listAssignableUsers(scope.organizationId, scope.projectId) : [],
   ]);
   const recent = events.slice(-TIMELINE_LIMIT).reverse();
+  const groups = pagingGroups(recent);
   const canViewMonitors = checkPermissionWithContext("monitor", "view", context);
   const sourceId = trigger?.sourceId;
   const [refs, monitor, run] = await Promise.all([
@@ -217,6 +215,9 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       at: event.createdAt,
       actor: event.actorUserId ? (actorIds?.[event.actorUserId] ?? null) : null,
       ...describeTimelineEvent(event, refs),
+      ...timelineVisual(event),
+      /** Paging lines that belong together: shown as one line that opens. */
+      group: groups.get(event.id) ?? null,
     })),
     statusPageIncidents,
     people: people.map(({ id, name }) => ({ id, name })),

@@ -1,6 +1,10 @@
 /** @jest-environment node */
 const mockSelect = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: (...args: unknown[]) => mockSelect(...args) } }));
+const mockSession = jest.fn();
+const mockRedirect = jest.fn((path: string) => { throw new Error(path); });
+jest.mock("next/navigation", () => ({ redirect: (path: string) => mockRedirect(path) }));
+jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
 jest.mock("@/lib/monitor-result-retention", () => ({ getRawResultRetention: jest.fn(async () => null) }));
 jest.mock("@/lib/rbac/middleware", () => ({
   hasPermissionForUser: jest.fn(async () => true),
@@ -34,6 +38,7 @@ function findClient(node: ReactNode): ReactElement<{ monitor: MonitorWithResults
 
 // The client averages the latest check cycle across locations, which it finds by this id.
 it("passes each result's check cycle to the client", async () => {
+  mockSession.mockResolvedValue({ user: { id: "u" } });
   mockSelect.mockImplementation(() => {
     let rows: unknown[] = [monitor];
     const query: Record<string, unknown> = {};
@@ -45,10 +50,19 @@ it("passes each result's check cycle to the client", async () => {
     query.limit = async () => rows;
     return query;
   });
-  const client = findClient(await MonitorPage({ params: Promise.resolve({ id: MONITOR }) }));
+  const client = findClient(await MonitorPage({ params: Promise.resolve({ id: MONITOR }), searchParams: Promise.resolve({}) }));
   expect(client?.props.monitor.recentResults?.map((r) => [r.id, r.executionGroupId, r.location])).toEqual([
     ["r1", "cycle-1", "eu-central"],
     ["r2", "cycle-1", "us-east"],
     ["r3", undefined, "eu-central"],
   ]);
+});
+
+it("opens the report named in the address, and brings a signed-out person back to it", async () => {
+  const report = "77777777-7777-4777-8777-777777777777";
+  const page = (value: string) => MonitorPage({ params: Promise.resolve({ id: MONITOR }), searchParams: Promise.resolve({ report: value }) });
+  expect(findClient(await page(report))!.props).toMatchObject({ openReportOf: report });
+  expect(findClient(await page("../../other"))!.props).toMatchObject({ openReportOf: null });
+  mockSession.mockResolvedValue(null);
+  await expect(page(report)).rejects.toThrow(`/sign-in?from=notification&next=${encodeURIComponent(`/notification-monitor/${MONITOR}?report=${report}`)}`);
 });
