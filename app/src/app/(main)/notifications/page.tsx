@@ -22,13 +22,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { NotificationProviderForm } from "@/components/alerts/notification-provider-form";
-import { Plus, BellRing, History, Users } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Plus, BellRing, History, Smartphone } from "lucide-react";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { DeliveryHistory } from "@/components/alerts/delivery-history";
-import { InfoPopover } from "@/components/ui/info-popover";
+import { CallNumber } from "@/components/alerts/call-number";
+import { Phones } from "@/components/alerts/phones";
 
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { toast } from "sonner";
 import { NotificationChannelsComponent } from "@/components/alerts/notification-channels-component";
 import { NotificationChannel } from "@/components/alerts/notification-channels-schema";
@@ -46,8 +48,15 @@ import {
   type NotificationProvider,
 } from "@/hooks/use-alerts";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { SectionTabs } from "@/components/shared/section-tabs";
 import { ListErrorState } from "@/components/shared/list-states";
 import { NAV } from "@/lib/nav-areas";
+
+const TABS = [
+  { value: "channels", label: "Channels", icon: BellRing },
+  { value: "history", label: "Delivery history", icon: History },
+  { value: "phones", label: "My phones", icon: Smartphone },
+];
 
 function NotificationsPage() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -67,11 +76,12 @@ function NotificationsPage() {
   const [deletingProvider, setDeletingProvider] =
     useState<NotificationProvider | null>(null);
   const searchParams = useSearchParams();
-  const tab = searchParams.get("tab") === "history" ? "history" : "channels";
+  const requestedTab = searchParams.get("tab");
+  const tab = requestedTab === "history" || requestedTab === "phones" ? requestedTab : "channels";
   const onTabChange = (next: string) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (next === "history") params.set("tab", "history");
-    else params.delete("tab");
+    if (next === "channels") params.delete("tab");
+    else params.set("tab", next);
     const qs = params.toString();
     router.replace(qs ? `/notifications?${qs}` : "/notifications", { scroll: false });
   };
@@ -246,30 +256,10 @@ function NotificationsPage() {
                   icon={NAV.notifications.icon}
                   tone={NAV.notifications.tone}
                   description="Choose where Supercheck sends alerts and incident updates, and see what was sent"
-                  titleAdornment={
-                    <InfoPopover
-                      label="About notifications"
-                      title="Notifications"
-                      icon={NAV.notifications.icon}
-                      items={[
-                        { icon: BellRing, title: "Channels", description: "Where Supercheck sends alerts and incident updates." },
-                        { icon: History, title: "Delivery history", description: "The alert notifications sent for your monitors and jobs." },
-                        { icon: Users, title: "Status page subscribers", description: "Managed on each status page." },
-                      ]}
-                    />
-                  }
+                  titleAdornment={<PageHelp page="notifications" />}
                   actions={
                     <div className="flex flex-wrap items-center gap-2">
-                      <TabsList>
-                        <TabsTrigger value="channels" className="gap-2">
-                          <BellRing className="h-4 w-4" />
-                          Channels
-                        </TabsTrigger>
-                        <TabsTrigger value="history" className="gap-2">
-                          <History className="h-4 w-4" />
-                          Delivery history
-                        </TabsTrigger>
-                      </TabsList>
+                      <SectionTabs tabs={TABS} value={tab} onValueChange={onTabChange} />
                       {tab === "channels" && (providers.length > 0 || providersLoading) ? (
                         <Button onClick={() => openCreateDialog()} disabled={!canCreate}>
                           <Plus className="h-4 w-4" />
@@ -322,6 +312,10 @@ function NotificationsPage() {
                 </TabsContent>
                 <TabsContent value="history" className="mt-0 pt-4">
                   <DeliveryHistory />
+                </TabsContent>
+                <TabsContent value="phones" className="mt-0 space-y-6 pt-4">
+                  <CallNumber />
+                  <Phones />
                 </TabsContent>
               </Tabs>
             </div>

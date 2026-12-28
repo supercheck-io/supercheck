@@ -42,7 +42,7 @@ import {
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { findServiceForSource } from "@/lib/sre/source-service";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { incidentsEnabled, jobIncidentsEnabled } from "@/lib/incident-settings";
 import { isAttemptedAlertStatus } from "@/lib/alert-escalation";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
 import { alertSeverity, isMoreSevere, type SreSeverity } from "@/lib/sre/alert-severity";
@@ -62,19 +62,20 @@ const logger = createLogger({ module: "sre-background-alert-triage" }) as {
   error: (data: unknown, message?: string) => void;
 };
 
+const failureFields = z.object({
+  sourceId: z.string().guid(),
+  message: z.string().max(2000),
+  firedAt: z.string().datetime(),
+});
+const sourceFailureSchema = z.discriminatedUnion("sourceType", [
+  failureFields.extend({ sourceType: z.literal("monitor"), type: z.literal("monitor_failure") }),
+  failureFields.extend({ sourceType: z.literal("job"), type: z.enum(["job_failed", "job_timeout"]) }),
+]);
+
 // Keep in sync with SreAlertTriageQueueJob in worker/src/monitor/services/sre-alert-triage-queue.service.ts.
 const backgroundTriageJobSchema = z.union([
   z.object({ alertHistoryId: z.string().guid() }),
-  z.object({
-    // A failure with no alert row: the monitor has no channel, or alerts are off.
-    sourceFailure: z.object({
-      sourceType: z.literal("monitor"),
-      sourceId: z.string().guid(),
-      type: z.literal("monitor_failure"),
-      message: z.string().max(2000),
-      firedAt: z.string().datetime(),
-    }),
-  }),
+  z.object({ sourceFailure: sourceFailureSchema }),
   z.object({
     sourceRecovery: z.object({
       sourceType: z.enum(["monitor", "job"]),
@@ -203,7 +204,19 @@ export async function handleSourceRecovery(input: SourceRecoveryInput) {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${source.organizationId}))`,
     );
-    return applySourceRecovery(tx, source);
+    const applied = await applySourceRecovery(tx, source);
+    // As when the failure is read last: a new outage lets the severity rise again. One not read yet raises it itself.
+    for (const { id, failedAt } of applied.reopened ?? []) {
+      const [failure] = await tx
+        .select({ severity: sreAlertEvents.severity })
+        .from(sreAlertEvents)
+        .innerJoin(sreIncidentAlerts, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
+        .where(and(eq(sreIncidentAlerts.incidentId, id), eq(sreAlertEvents.sourceType, source.sourceType), eq(sreAlertEvents.sourceId, source.sourceId), eq(sreAlertEvents.status, "firing"), gte(sreAlertEvents.firedAt, failedAt)))
+        .orderBy(sreAlertEvents.severity)
+        .limit(1);
+      if (failure) await escalateSeverity(tx, id, failure.severity, failedAt);
+    }
+    return applied;
   });
   for (const { id } of recovery.resolved) {
     await announceSystemTransition(source.organizationId, source.projectId, id, "resolved", {
@@ -212,6 +225,12 @@ export async function handleSourceRecovery(input: SourceRecoveryInput) {
   }
   for (const { id, assigneeUserId } of recovery.recovered) {
     await announceSystemTransition(source.organizationId, source.projectId, id, "recovered", {
+      assigneeUserId,
+      discriminator,
+    });
+  }
+  for (const { id, assigneeUserId } of recovery.reopened ?? []) {
+    await announceSystemTransition(source.organizationId, source.projectId, id, "reopened", {
       assigneeUserId,
       discriminator,
     });
@@ -253,30 +272,30 @@ async function processSourceRecovery(recovery: {
   return { skipped: true as const, reason: "recovery_handled" as const };
 }
 
-type SourceFailureInput = { sourceId: string; type: string; message: string; firedAt: string };
+type SourceFailureInput = z.infer<typeof sourceFailureSchema>;
 
 /** Shapes a source failure like the alert_history row the incident logic reads (id is null: there is none). */
 async function syntheticFailureAlert(failure: SourceFailureInput) {
-  const [monitor] = await db
+  const isJob = failure.sourceType === "job";
+  const table = isJob ? jobs : monitors;
+  const [source] = await db
     .select({
-      name: monitors.name,
-      organizationId: monitors.organizationId,
-      projectId: monitors.projectId,
-      alertConfig: monitors.alertConfig,
-      status: monitors.status,
-      enabled: monitors.enabled,
+      name: table.name,
+      organizationId: table.organizationId,
+      projectId: table.projectId,
+      alertConfig: table.alertConfig,
+      ...(!isJob && { status: monitors.status, enabled: monitors.enabled }),
     })
-    .from(monitors)
-    .where(and(eq(monitors.id, failure.sourceId), liveMonitor()))
+    .from(table)
+    .where(and(eq(table.id, failure.sourceId), isJob ? liveJob() : liveMonitor()))
     .limit(1);
-  // Only a monitor that opted in to incidents without alerts, or one that alerts with incidents on, opens one here.
-  if (!monitor || !incidentsEnabled(monitor.alertConfig)) return undefined;
+  if (!source || !(isJob ? jobIncidentsEnabled(source.alertConfig) : incidentsEnabled(source.alertConfig))) return undefined;
   return {
     id: null as string | null,
-    targetType: "monitor" as string | null,
-    target: monitor.name,
-    monitorId: failure.sourceId as string | null,
-    jobId: null as string | null,
+    targetType: failure.sourceType,
+    target: source.name,
+    monitorId: isJob ? null : failure.sourceId,
+    jobId: isJob ? failure.sourceId : null,
     type: failure.type,
     message: failure.message,
     status: "sent" as string,
@@ -284,16 +303,16 @@ async function syntheticFailureAlert(failure: SourceFailureInput) {
     sentAt: new Date(failure.firedAt) as Date | null,
     observedAt: null as Date | null,
     deliveryMetadata: null as AlertDeliveryMetadata | null,
-    monitorName: monitor.name as string | null,
-    monitorOrganizationId: monitor.organizationId as string | null,
-    monitorProjectId: monitor.projectId as string | null,
-    monitorAlertConfig: monitor.alertConfig,
-    monitorStatus: monitor.status as string | null,
-    monitorEnabled: monitor.enabled as boolean | null,
-    jobName: null as string | null,
-    jobAlertConfig: null,
-    jobOrganizationId: null as string | null,
-    jobProjectId: null as string | null,
+    monitorName: isJob ? null : source.name,
+    monitorOrganizationId: isJob ? null : source.organizationId,
+    monitorProjectId: isJob ? null : source.projectId,
+    monitorAlertConfig: isJob ? null : source.alertConfig,
+    monitorStatus: source.status ?? null,
+    monitorEnabled: source.enabled ?? null,
+    jobName: isJob ? source.name : null,
+    jobAlertConfig: isJob ? source.alertConfig : null,
+    jobOrganizationId: isJob ? source.organizationId : null,
+    jobProjectId: isJob ? source.projectId : null,
   };
 }
 
@@ -517,10 +536,9 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
       if (existingIncident.status === "resolved") return { skipped: true as const, reason: "resolved_incident" as const };
       // A job deferred for the AI run limit was counted before it first waited; newer alerts may have joined since.
       if (!deferredReplay) await recordRepeatAlert(tx, existingIncident.id, firedAt);
+      // First, as a new outage lets the severity rise again.
+      const newOutage = RECOVERABLE_FAILURE_TYPES.has(alert.type) ? await noteFailureReturned(tx, existingIncident.id, firedAt, { sourceType, sourceId }) : null;
       await escalateSeverity(tx, existingIncident.id, severity, firedAt);
-      if (RECOVERABLE_FAILURE_TYPES.has(alert.type)) {
-        await noteFailureReturned(tx, existingIncident.id, firedAt);
-      }
       return {
         skipped: false as const,
         organizationId,
@@ -528,6 +546,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         alertEventId: alertEvent.id,
         incidentId: existingIncident.id,
         alreadyTriaged: Boolean(existingIncident.triageInvestigationRunId),
+        ...(newOutage ? { reopenedAssigneeUserId: newOutage.assigneeUserId } : {}),
       };
     }
 
@@ -576,7 +595,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     }
 
     // A recoverable failure joins the source's open incident even under a different identity.
-    type Joined = { skipped: false; organizationId: string; projectId: string; alertEventId: string; incidentId: string; alreadyTriaged: boolean; correlation?: undefined };
+    type Joined = { skipped: false; organizationId: string; projectId: string; alertEventId: string; incidentId: string; alreadyTriaged: boolean; correlation?: undefined; reopenedAssigneeUserId?: string | null };
     const joinSourceOpen = async (openForSource: NonNullable<typeof sourceOpen>): Promise<Joined> => {
       await tx
         .insert(sreIncidentAlerts)
@@ -593,8 +612,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         .onConflictDoNothing();
       // Counted before it first waited, as above. The job that reopened an incident is replayed through here: a reopen does not link its alert.
       if (!deferredReplay) await recordRepeatAlert(tx, openForSource.id, firedAt);
+      const newOutage = await noteFailureReturned(tx, openForSource.id, firedAt, { sourceType, sourceId });
       await escalateSeverity(tx, openForSource.id, severity, firedAt);
-      await noteFailureReturned(tx, openForSource.id, firedAt);
       return {
         skipped: false as const,
         organizationId,
@@ -602,6 +621,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         alertEventId: alertEvent.id,
         incidentId: openForSource.id,
         alreadyTriaged: Boolean(openForSource.triageInvestigationRunId),
+        ...(newOutage ? { reopenedAssigneeUserId: newOutage.assigneeUserId } : {}),
       };
     };
 
@@ -929,11 +949,12 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     });
   }
   if (!result.skipped && "reopenedAssigneeUserId" in result) {
-    // Carries the alert row, so a reopen whose page reached nobody still falls back to the policy channels.
+    // Carries the alert's row and type, so a reopen whose page reached nobody still falls back to the policy channels.
     await announceSystemTransition(organizationId, projectId, result.incidentId, "reopened", {
       assigneeUserId: result.reopenedAssigneeUserId,
       discriminator: alertKey,
       triggerAlertHistoryId: alert.id ?? undefined,
+      triggerAlertType: alert.type,
       report,
     });
   }

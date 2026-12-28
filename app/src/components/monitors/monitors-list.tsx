@@ -10,6 +10,7 @@ import { Row } from "@tanstack/react-table";
 import { useMonitors } from "@/hooks/use-monitors";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -29,7 +30,8 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   const router = useRouter();
   const { currentProject } = useProjectContext();
   const accessPaused = useAccessPaused();
-  const canCreate = !accessPaused && !!currentProject?.userRole && canCreateMonitors(normalizeRole(currentProject.userRole));
+  const canCreateRole = !!currentProject?.userRole && canCreateMonitors(normalizeRole(currentProject.userRole));
+  const canCreate = !accessPaused && canCreateRole;
   const [tableKey, setTableKey] = useState(0);
   const isMounted = useSyncExternalStore(
     () => () => {},
@@ -71,7 +73,8 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
         title="Monitors"
         icon={NAV.monitors.icon}
         tone={NAV.monitors.tone}
-        description="Manage uptime monitors and their configurations"
+        description="Checks that run around the clock and tell you when something is down"
+        titleAdornment={<PageHelp page="monitors" />}
         actions={
           <>
             {tabs}
@@ -87,9 +90,13 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
         <DashboardEmptyState
           className="min-h-[420px]"
           title="No monitors yet"
-          description="Create a monitor to check an endpoint, host or scheduled job and get alerted when it fails."
+          description={
+            canCreateRole
+              ? "Create a monitor to check an endpoint, host or scheduled job and get alerted when it fails."
+              : "Monitors check an endpoint, host or scheduled job and alert you when one fails. Ask a project editor or administrator to create one."
+          }
           icon={<NAV.monitors.icon className="h-10 w-10" />}
-          action={createButton}
+          action={canCreateRole ? createButton : undefined}
         />
       ) : (
         <>

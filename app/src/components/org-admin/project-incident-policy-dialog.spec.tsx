@@ -8,6 +8,9 @@ jest.mock("@/actions/notification-policy", () => ({
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
+const switchProject = jest.fn();
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ switchProject }) }));
+
 import { ProjectIncidentPolicyDialog } from "./project-incident-policy-dialog";
 
 const loaded = {
@@ -167,4 +170,14 @@ it("shows paging channels as not selectable for incident messages", async () => 
   expect(screen.getByText("Ops Slack").closest("label")).toHaveTextContent("Slack");
   expect(row.querySelector("button[role=checkbox]")).toBeDisabled();
   expect(screen.getByText("Reminders stop when someone acknowledges, resolves or lowers the severity.")).toBeInTheDocument();
+});
+
+it("points to the on-call policy that covers the project instead of the older escalation, and keeps its saved values", async () => {
+  getPolicy.mockResolvedValue({ ...loaded, data: { ...loaded.data, policy: { ...loaded.data.policy, escalateAfterMinutes: 45, escalateUserId: "u1" }, onCallPolicy: { id: "pol-1", name: "Production" } } });
+  render(<ProjectIncidentPolicyDialog open onOpenChange={jest.fn()} projectId="p1" projectName="Prod" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Production" }));
+  expect(switchProject).toHaveBeenCalledWith("p1", "/on-call?tab=policies");
+  expect(screen.queryByLabelText("Escalate if still unacknowledged")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(savePolicy).toHaveBeenCalledWith("p1", expect.objectContaining({ escalateAfterMinutes: 45, escalateUserId: "u1" })));
 });

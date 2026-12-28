@@ -31,6 +31,7 @@ import { renderIncidentUpdateEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { safeText } from "@/lib/mcp/redact";
+import { enqueueIncidentPush } from "@/lib/mobile/push-queue";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { createLogger } from "@/lib/logger/index";
 import {
@@ -46,6 +47,8 @@ import { isUuid } from "@/lib/uuid";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { teamsRejection } from "@/lib/notification-providers/teams-delivery";
 import { db } from "@/utils/db";
+import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
+import { encodeForChatLink, runbookLabel, type RunbookLink } from "@/lib/runbook-url";
 
 const logger = createLogger({ module: "sre-incident-notifier" }) as {
   warn: (data: unknown, message?: string) => void;
@@ -63,7 +66,9 @@ export type IncidentNotifyEvent =
   | "severity_changed"
   | "commander_set"
   | "unacknowledged"
-  | "escalated";
+  | "escalated"
+  /** On-call only (lib/on-call/page-send): never sent through notifyIncidentEvent. */
+  | "paged";
 
 /** Where a `created` message went because the worker's own alert did not reach anyone. */
 export type IncidentFallback = "policy_channels" | "admins" | "none";
@@ -86,6 +91,8 @@ type IncidentNotifyInput = {
   emailDetail?: string;
   /** Distinguishes repeats of one event, such as the investigation run id. */
   dedupeDiscriminator?: string;
+  /** `unacknowledged` and `escalated`: the same for every attempt to send one page, so a retry does not ring a phone again. */
+  pageId?: string;
   /** `resolved` or `reopened` by the alert flow rather than a person (channels already got the alert). */
   automatic?: boolean;
   /** `escalated`: the policy's one target, replacing the policy channel lookup. */
@@ -94,6 +101,8 @@ type IncidentNotifyInput = {
   reminder?: { n: number; of: number };
   /** `created`, or an automatic `reopened`: the alert_history row behind it, so delivery is judged for this outage or run only. */
   triggerAlertHistoryId?: string;
+  /** An automatic `reopened` raised by a new failure: that failure's alert type. It may have no alert_history row. */
+  triggerAlertType?: string;
   /** Filled in: `fallback` for `created`/reopen (where the message went when the trigger alert was not delivered);
    * `skipped` when nothing was sent on purpose (already announced, acknowledged, resolved or stopped). */
   report?: { fallback?: IncidentFallback; skipped?: boolean };
@@ -112,6 +121,7 @@ const EVENT_LABEL: Record<IncidentNotifyEvent, string> = {
   commander_set: "has a new commander",
   unacknowledged: "is still unacknowledged",
   escalated: "was escalated (still unacknowledged)",
+  paged: "needs someone now",
 };
 
 /** Emailed to the owner, commander and watchers only: the text can be internal, so channels never get it. */
@@ -174,7 +184,7 @@ async function claimEvent(input: IncidentNotifyInput): Promise<string | null> {
   }
 }
 
-type Message = {
+export type Message = {
   title: string;
   text: string;
   url: string;
@@ -187,6 +197,7 @@ type Message = {
   fields: DetailField[];
   /** When the event happened (the trigger alert's time for `created`). */
   occurredAt: Date;
+  runbooks?: RunbookLink[];
   email: {
     title: string;
     statusLabel: string;
@@ -249,7 +260,12 @@ function clip(value: string, max: number) {
 
 function plainText(message: Message) {
   const facts = message.fields.map((field) => `${field.title}: ${field.value}`).join("\n");
-  return `${message.text}\n\n${facts}\n\n${message.url}`;
+  return `${message.text}\n\n${facts}\n\n${message.url}${runbookLines(message)}`;
+}
+
+function runbookLines(message: Message) {
+  const links = message.runbooks ?? [];
+  return links.map((link) => `\n${runbookLabel(link, links.length)}: ${link.url}`).join("");
 }
 
 /** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. Resolves how many addresses were accepted (skipped undeliverable ones are not) and which ones failed. */
@@ -298,6 +314,7 @@ async function sendEmailBatch(unique: string[], message: Message): Promise<{ fai
       actorName: message.email.actorName,
       assigneeName: message.email.assigneeName,
       occurredAt: message.occurredAt,
+      runbooks: message.runbooks,
     });
   } catch (error) {
     // Never drop the email because a template failed; send the plain version with the same facts.
@@ -315,7 +332,7 @@ async function sendEmailBatch(unique: string[], message: Message): Promise<{ fai
         assigneeName: message.email.assigneeName,
       }),
       text: plainText(message),
-      html: `<p><b>${escapeHtml(message.headline)}</b></p><p>${escapeHtml(message.text)}</p><table>${rows}</table><p><a href="${escapeHtml(message.url)}">Open incident #${message.incident.number}</a></p>`,
+      html: `<p><b>${escapeHtml(message.headline)}</b></p><p>${escapeHtml(message.text)}</p><table>${rows}</table><p><a href="${escapeHtml(message.url)}">Open incident #${message.incident.number}</a></p>${(message.runbooks ?? []).map((link) => `<p><a href="${escapeHtml(link.url)}">${escapeHtml(runbookLabel(link, message.runbooks!.length))}</a></p>`).join("")}`,
     };
   }
   const result = await EmailService.getInstance().sendEmailToMultiple({ recipients: unique, ...rendered });
@@ -330,13 +347,14 @@ const TEAMS_COLOR: Partial<Record<IncidentNotifyEvent, string>> = {
 };
 
 /** Resolves true when a message went out, false when this provider type deliberately sends nothing. */
-async function sendToProvider(
+export async function sendToProvider(
   provider: { type: string; config: PlainNotificationProviderConfig },
   message: Message,
 ): Promise<boolean> {
   const config = provider.config as Record<string, unknown>;
   const color = INCIDENT_EVENT_COLOR[message.event] ?? "#1f2937";
   const heading = `#${message.incident.number} ${message.email.title}`;
+  const runbooks = (message.runbooks ?? []).map((link, _, all) => ({ label: runbookLabel(link, all.length), url: link.url }));
   switch (provider.type) {
     case "email":
       // All addresses skipped as undeliverable: nothing went out, so not delivered.
@@ -354,6 +372,8 @@ async function sendToProvider(
             footer: "Supercheck",
             ts: Math.floor(Date.now() / 1000),
           },
+          // On its own, so that link markup is on here and stays off for text people typed.
+          ...(runbooks.length ? [{ color, text: runbooks.map((link) => `<${escapeSlack(encodeForChatLink(link.url))}|${escapeSlack(link.label).replace(/\|/g, "/")}>`).join("\n"), mrkdwn_in: ["text"] }] : []),
         ],
       });
       return true;
@@ -374,7 +394,10 @@ async function sendToProvider(
                 { type: "TextBlock", text: escapeMarkdown(message.body), wrap: true, spacing: "small" },
                 { type: "FactSet", facts: message.fields.map((field) => ({ title: escapeMarkdown(field.title), value: escapeMarkdown(field.value) })), spacing: "medium" },
               ],
-              actions: [{ type: "Action.OpenUrl", title: `Open incident #${message.incident.number}`, url: message.url }],
+              actions: [
+                { type: "Action.OpenUrl", title: `Open incident #${message.incident.number}`, url: message.url },
+                ...runbooks.map((link) => ({ type: "Action.OpenUrl", title: link.label, url: link.url })),
+              ],
             },
           },
         ],
@@ -389,7 +412,10 @@ async function sendToProvider(
             url: message.url,
             description: clip(escapeDiscordDescription(message.body), 4096),
             color: parseInt(color.slice(1), 16),
-            fields: message.fields.map((field) => ({ name: clip(escapeMarkdown(field.title), 256), value: clip(escapeMarkdown(field.value), 1024), inline: true })),
+            fields: [
+              ...message.fields.map((field) => ({ name: clip(escapeMarkdown(field.title), 256), value: clip(escapeMarkdown(field.value), 1024), inline: true })),
+              ...runbooks.map((link) => ({ name: "Runbook", value: `[${clip(escapeMarkdown(link.label), 256)}](${encodeForChatLink(link.url)})`, inline: false })),
+            ],
             footer: { text: "Supercheck" },
             timestamp: new Date().toISOString(),
           },
@@ -398,15 +424,17 @@ async function sendToProvider(
         allowed_mentions: { parse: [] },
       });
       return true;
-    case "telegram":
+    case "telegram": {
       // Plain text: no parse_mode, so incident titles cannot inject markup.
+      const links = `${message.url}${runbookLines(message)}`;
       await post(`https://api.telegram.org/bot${String(config.botToken).trim()}/sendMessage`, {
         chat_id: String(config.chatId).trim(),
-        // Clip the body, never the trailing link (Telegram's limit is 4096 characters).
-        text: `${clip(`${message.headline}\n${plainText({ ...message, url: "" }).trimEnd()}`, 4000)}\n\n${message.url}`,
+        // Clip the body, never the trailing links (Telegram's limit is 4096 characters).
+        text: `${clip(`${message.headline}\n${plainText({ ...message, url: "", runbooks: [] }).trimEnd()}`, 4000 - links.length)}\n\n${links}`,
         disable_web_page_preview: true,
       });
       return true;
+    }
     case "webhook":
       // Presets and body templates shape payloads for one specific receiver; the fixed incident
       // JSON would be wrong for them, so only plain webhooks receive incident messages.
@@ -414,7 +442,7 @@ async function sendToProvider(
       if (isPagingWebhook("webhook", config)) return false;
       await post(
         String(config.url),
-        { event: `incident.${message.event}`, ...message.incident, title: message.title, text: message.text, url: message.url },
+        { event: `incident.${message.event}`, ...message.incident, title: message.title, text: message.text, url: message.url, ...(message.runbooks?.length ? { runbooks: message.runbooks } : {}) },
         normalizeWebhookHeaders(config.headers),
         fetchChannelWebhookEndpoint,
       );
@@ -495,8 +523,8 @@ const TRIGGER_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ss
 /**
  * True when the triggering alert (its own type, not any alert for the source) was delivered (status `sent`) to some
  * channel. With the triggering row known, only rows of the same outage (monitors) or run (jobs) count, so a delivery
- * from an earlier outage cannot hide a failed page; otherwise only rows sent since that row (one without an outage
- * key) or since the incident's own trigger fired (opened without an alert row), and the last 15 minutes only when
+ * from an earlier outage cannot hide a failed page; without an outage key, rows of the same observed failure. Otherwise
+ * only rows sent since that row (it has no observed time) or since the incident's own trigger fired (opened without an alert row), and the last 15 minutes only when
  * neither time is known.
  */
 async function triggerAlertDelivered(
@@ -505,29 +533,35 @@ async function triggerAlertDelivered(
   dedupKey: string | null,
   triggerAlertHistoryId: string | undefined,
   triggerFiredAt: Date | null,
+  triggerAlertType?: string,
 ) {
+  // A reopening failure can differ from the type that opened the incident.
   // Alert event dedup keys end with the alert type (see background-alert-triage).
-  const keyType = dedupKey?.split(":").pop();
+  const keyType = triggerAlertType ?? dedupKey?.split(":").pop();
   const types = TRIGGER_ALERT_TYPES.filter((type) => type === keyType);
   const [trigger] = triggerAlertHistoryId && isUuid(triggerAlertHistoryId)
     ? await db
-        .select({ outageKey: alertHistory.outageKey, runId: alertHistory.runId, sentAt: alertHistory.sentAt })
+        .select({ monitorId: alertHistory.monitorId, jobId: alertHistory.jobId, outageKey: alertHistory.outageKey, runId: alertHistory.runId, observedAt: alertHistory.observedAt, sentAt: alertHistory.sentAt })
         .from(alertHistory)
-        .where(and(eq(alertHistory.id, triggerAlertHistoryId), sourceType === "monitor" ? eq(alertHistory.monitorId, sourceId) : eq(alertHistory.jobId, sourceId)))
+        .where(eq(alertHistory.id, triggerAlertHistoryId))
         .limit(1)
     : [];
+  // An incident can cover several checks: the one that failed now need not be the one that opened it.
+  const monitorId = trigger?.monitorId ?? (trigger?.jobId || sourceType === "job" ? null : sourceId);
   const sameEpisode =
-    sourceType === "monitor" && trigger?.outageKey
+    monitorId && trigger?.outageKey
       ? eq(alertHistory.outageKey, trigger.outageKey)
-      : sourceType === "job" && trigger?.runId
+      : !monitorId && trigger?.runId
         ? eq(alertHistory.runId, trigger.runId)
-        : gte(alertHistory.sentAt, trigger?.sentAt ?? triggerFiredAt ?? new Date(Date.now() - 15 * 60_000));
+        : trigger?.observedAt
+          ? eq(alertHistory.observedAt, trigger.observedAt)
+          : gte(alertHistory.sentAt, trigger?.sentAt ?? triggerFiredAt ?? new Date(Date.now() - 15 * 60_000));
   const rows = await db
     .select({ status: alertHistory.status })
     .from(alertHistory)
     .where(
       and(
-        sourceType === "monitor" ? eq(alertHistory.monitorId, sourceId) : eq(alertHistory.jobId, sourceId),
+        monitorId ? eq(alertHistory.monitorId, monitorId) : eq(alertHistory.jobId, trigger?.jobId ?? sourceId),
         inArray(alertHistory.type, types.length ? types : [...TRIGGER_ALERT_TYPES]),
         sameEpisode,
       ),
@@ -639,6 +673,21 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
       return true;
     }
 
+    // Phones have their own queue and settings; what happens there never changes who gets email and chat below.
+    await enqueueIncidentPush({
+      incidentId: incident.id,
+      organizationId: input.organizationId,
+      projectId: input.projectId,
+      event: input.event,
+      actorUserId: input.actorUserId,
+      assigneeUserId: input.assigneeUserId,
+      commanderUserId: input.commanderUserId,
+      escalatedToUserIds: input.targets?.userIds,
+      reopenedAt: incident.reopenedAt?.toISOString() ?? null,
+    }, input.pageId);
+
+    // Nothing left to fix once it is over.
+    const runbooks = ["resolved", "recovered"].includes(input.event) ? [] : await listIncidentRunbooks(input, incident.id);
     const url = buildIncidentUrl(incident.id);
     // A new incident is explained by the alert that opened it: what failed, when, and on which service.
     const created = input.event === "created";
@@ -722,6 +771,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         occurredAt,
       }),
       occurredAt,
+      runbooks,
       email: {
         title,
         statusLabel,
@@ -785,7 +835,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // `created` is skipped only when the worker's alert was actually delivered; if every
     // delivery failed, the channels have not heard about it yet.
     // An automatic reopen from a new failure whose page reached nobody falls through to the fallback below.
-    const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId);
+    const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId || input.triggerAlertType);
     // An automatic resolve of a monitor or job: the worker posts the recovery itself only when recovery alerts are on,
     // so with them off the resolve goes to the source's channels. Channels that got the opening page as a fallback
     // (recorded on the timeline when it was sent) hear the resolve either way. Maintenance mutes it, like the worker's.
@@ -807,7 +857,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // `created` for a monitor or job whose own alert reached nobody: add the policy channels as a fallback.
     let addPolicyFallback = false;
     if (fromMonitorOrJob && (input.event === "created" || reopenedByAlert)) {
-      if (await triggerAlertDelivered(source.sourceType as "monitor" | "job", source.sourceId as string, source.dedupKey, input.triggerAlertHistoryId, reopenedByAlert ? incident.lastAlertAt : source.firedAt)) {
+      if (await triggerAlertDelivered(source.sourceType as "monitor" | "job", source.sourceId as string, source.dedupKey, input.triggerAlertHistoryId, reopenedByAlert ? incident.lastAlertAt : source.firedAt, input.triggerAlertType)) {
         return attempted === 0 || sent > 0;
       }
       addPolicyFallback = true;

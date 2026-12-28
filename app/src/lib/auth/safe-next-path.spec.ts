@@ -13,6 +13,7 @@ describe("sanitizeNextPath", () => {
     ["/device", "/device"],
     ["/org-admin", "/org-admin"],
     ["/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
+    [encodeURIComponent("/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&tab=members"), "/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&tab=members"],
     ["/device?code=BCDF-GHJK", "/device?code=BCDF-GHJK"],
     ["/setup", "/setup"],
     ["/setup/welcome", "/setup/welcome"],
@@ -108,6 +109,15 @@ describe("sanitizeNextPath: pre-filled monitor form from the free tools", () => 
     ["the whole path doubly encoded", encodeURIComponent("/monitors/create?type=website&url=x.com")],
   ])("rejects %s", (_name, input) => {
     expect(sanitizeNextPath(input)).toBeNull();
+  });
+
+  it("resumes the mobile app's sign-in only with a well-formed challenge and state", () => {
+    const path = `/mobile/authorize?code_challenge=${"a".repeat(43)}&state=${"b".repeat(22)}`;
+    expect(sanitizeNextPath(path)).toBe(path);
+    expect(sanitizeNextPath("/account/delete")).toBe("/account/delete");
+    for (const bad of [`${path}&redirect_uri=https://evil.example`, path.replace("a".repeat(43), "short"), "/mobile/authorize", "/account/delete?x=1"]) {
+      expect(sanitizeNextPath(bad)).toBeNull();
+    }
   });
 
   it("keeps the 128 cap for every other path", () => {

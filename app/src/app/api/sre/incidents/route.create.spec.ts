@@ -85,6 +85,14 @@ describe("POST /api/sre/incidents", () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it("answers a repeated send with 200 and the incident it had opened", async () => {
+    mockRequireAuthContext.mockResolvedValue(context("project_editor"));
+    mockCreate.mockResolvedValueOnce({ ok: true, incident: { id: "i-1", incidentNumber: 3, title: "Down" }, existing: true });
+    const res = await POST(post({ title: "Down" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, incident: { id: "i-1", incidentNumber: 3, title: "Down" }, existing: true });
+  });
+
   it("maps core results to status codes", async () => {
     mockRequireAuthContext.mockResolvedValue(context("project_editor"));
     expect((await POST(post("{not json"))).status).toBe(400);

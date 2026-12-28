@@ -185,6 +185,26 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
     expect(updates).toEqual([reminderSent]);
   });
 
+  it("a retry keeps the page's id, so a phone that already rang does not ring again; the next page has another", async () => {
+    const pageIds = async (claims: Array<Record<string, unknown>>, queue: unknown[][], row: (over: Record<string, unknown>) => unknown) => {
+      notifyIncidentEvent.mockClear();
+      for (const over of claims) {
+        queue.push([row(over)]);
+        await renotifyUnacknowledgedIncidents(now);
+      }
+      return notifyIncidentEvent.mock.calls.map(([input]) => input.pageId);
+    };
+    const reopened = "2026-11-14 09:00:00.123456+00";
+    const [first, retry, next, afterReopen] = await pageIds([{ n: 1 }, { n: 1, attempt: 2 }, { n: 2 }, { n: 1, period: reopened }], reminderClaims, reminder);
+    expect(first).toEqual(expect.any(String));
+    expect(retry).toBe(first);
+    expect(new Set([first, next, afterReopen]).size).toBe(3);
+    const [escalated, again, escalatedAfterReopen] = await pageIds([{}, { attempt: 2 }, { period: reopened }], escalationClaims, escalation);
+    expect(escalated).toEqual(expect.any(String));
+    expect(again).toBe(escalated);
+    expect(escalatedAfterReopen).not.toBe(escalated);
+  });
+
   it("clears the failure count after a successful retry", async () => {
     reminderClaims.push([reminder({ attempt: 3 })]);
     await renotifyUnacknowledgedIncidents(now);

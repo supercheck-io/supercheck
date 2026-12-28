@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn() }));
 jest.mock("@/lib/session-cache", () => ({ clearRequestCache: jest.fn() }));
 jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -75,6 +76,20 @@ it("commits the real audit row and clears all affected sessions while preserving
   ]));
   expect(sessions.find(s => s.token === "other")?.activeOrganizationId).toBe(otherOrganizationId);
   expect(await mockDatabase.select().from(schema.auditLogs)).toEqual(expect.arrayContaining([expect.objectContaining({ action: "member_left", userId, organizationId })]));
+});
+it("tells whoever takes over their shift for a project, and not the person who leaves", async () => {
+  const [stays, takes] = await mockDatabase.insert(schema.user).values(["Stays", "Takes"].map((name) => ({ name, email: `${randomUUID()}@example.com` }))).returning();
+  const [second] = await mockDatabase.insert(schema.projects).values({ organizationId, name: "Second" }).returning();
+  await mockDatabase.insert(schema.member).values([stays, takes].map((user) => ({ userId: user.id, organizationId, role: "project_editor" as const, createdAt: new Date() })));
+  await mockDatabase.insert(schema.projectMembers).values([{ userId: stays.id, projectId: second.id, role: "project_editor" }, { userId: takes.id, projectId, role: "project_editor" }]);
+  const [schedule] = await mockDatabase.insert(schema.onCallSchedules).values({
+    organizationId, name: "Primary", timezone: "UTC", rotation: "weekly", handoffTime: "00:00", anchorDate: new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10), announcedUserId: stays.id,
+  }).returning();
+  // The first one has the shift, the others only where that person cannot be paged.
+  await mockDatabase.insert(schema.onCallScheduleMembers).values([stays.id, userId, takes.id].map((id, position) => ({ scheduleId: schedule.id, userId: id, position })));
+  await mockDatabase.insert(schema.escalationPolicies).values([projectId, second.id].map((id) => ({ organizationId, projectId: id, name: "Policy", steps: [{ targetType: "schedule" as const, targetId: schedule.id, waitMinutes: 5 }] })));
+  await leaveOrganization(organizationId);
+  expect(await mockDatabase.select().from(schema.onCallDeliveries)).toMatchObject([{ kind: "shift", userId: takes.id, projectId, status: "pending" }]);
 });
 it("rolls back membership, assignments and session context when the real audit insert fails", async () => {
   await client.unsafe(`CREATE FUNCTION reject_leave_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit unavailable'; END $$`);

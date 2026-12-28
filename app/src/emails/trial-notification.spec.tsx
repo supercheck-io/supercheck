@@ -5,6 +5,14 @@ import {
   trialNotificationSubject,
   type TrialNotificationKind,
 } from "./trial-notification";
+import { renderTrialNotificationEmail } from "@/lib/email-renderer";
+
+// Real @react-email/render needs a dynamic import Jest cannot run; its text conversion does not.
+jest.mock("@react-email/render", () => {
+  const { toPlainText } = jest.requireActual("@react-email/render");
+  const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+  return { plainTextSelectors: [], render: async (el: React.ReactElement, options?: { plainText?: boolean }) => (options?.plainText ? toPlainText(renderToStaticMarkup(el)) : renderToStaticMarkup(el)) };
+});
 
 const base = {
   organizationName: "Acme",
@@ -72,6 +80,18 @@ describe("TrialNotificationEmail", () => {
     [2, 2, "your 2 monitors will be paused and your 2 status pages will be archived."],
   ])("names only what the end will change (%i monitors, %i status pages)", (monitors, pages, sentence) => {
     expect(account("ending", monitors, pages)).toContain(`If the trial ends first, ${sentence}`);
+  });
+
+  it.each([
+    ["monitors", { monitorCount: 2, statusPageCount: 0, isEmpty: false }],
+    ["nothing to pause", { monitorCount: 0, statusPageCount: 0, isEmpty: false }],
+    ["nothing set up", { monitorCount: 0, statusPageCount: 0, isEmpty: true }],
+  ])("says that paging stops too, in HTML and text, only when on-call is in use (%s)", async (_, account) => {
+    const sentence = "on-call paging stops too: new incidents page nobody unless you choose Plus or Pro.";
+    for (const pagingStops of [true, false]) {
+      const email = await renderTrialNotificationEmail({ ...base, ...account, kind: "ending", daysRemaining: 3, pagingStops });
+      for (const body of [email.html, email.text.replace(/\s+/g, " ")]) expect(body.includes(sentence)).toBe(pagingStops);
+    }
   });
 
   it("does not tell an account with nothing set up that anything will be paused", () => {

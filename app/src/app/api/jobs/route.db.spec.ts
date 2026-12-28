@@ -7,6 +7,7 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -18,7 +19,16 @@ jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn(async () => mockContext),
   isAuthError: jest.fn(() => false),
 }));
+const mockOwnership = jest.fn(async ({ providerIds }: { providerIds: string[] }) => providerIds);
+jest.mock("@/lib/notification-providers/ownership", () => ({ validateNotificationProviderOwnership: (input: never) => mockOwnership(input) }));
+jest.mock("@/lib/job-scheduler", () => ({ scheduleJob: jest.fn(), deleteScheduledJob: jest.fn() }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/services/subscription-service", () => ({
+  SubscriptionAccessDeniedError: class extends Error {},
+  subscriptionService: { blockUntilSubscribed: jest.fn(), requireValidPolarCustomer: jest.fn() },
+}));
 import { GET } from "./route";
+import { JOB_CONFLICT_ERROR, updateJob } from "@/lib/server-actions/update-job";
 
 const execFileAsync = promisify(execFile);
 const name = `jobs_list_${randomUUID().replaceAll("-", "")}`;
@@ -127,4 +137,28 @@ it("reads a few runs per job from the index, however many runs the jobs have", a
   // The newest 20 started runs and the newest run of each of the 20 jobs, of the 20,000 they have.
   expect(runReads.map((node) => node["Actual Rows"] * node["Actual Loops"])).toEqual([400, 20]);
   expect(reportReads.map((node) => node["Index Name"])).toEqual(["reports_entity_type_id_idx"]);
+});
+
+it("a partial alert update never undoes a channel change made at the same time", async () => {
+  const { id: projectId, organizationId } = await project("Race");
+  const [first, second] = await mockDatabase.insert(schema.notificationProviders).values(
+    ["First", "Second"].map((name) => ({ organizationId, projectId, name, type: "slack" as const, config: {} as never }))).returning();
+  const alertConfig = { enabled: true, notificationProviders: [first.id], alertOnFailure: true, failureThreshold: 1, recoveryThreshold: 1 };
+  const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId, projectId, name: "Race", alertConfig }).returning();
+  const [test] = await mockDatabase.insert(schema.tests).values({ organizationId, projectId, title: "T", script: "", type: "browser" }).returning();
+  const save = () => updateJob(
+    { jobId: job.id, name: "Race", description: "", tests: [{ id: test.id }], alertConfig: { failureThreshold: 3 } },
+    { userId: "user", organizationId, orgPendingDeletion: false, project: { id: projectId, name: "Race", userRole: "admin" } });
+  const stored = async () => (await mockDatabase.select({ alertConfig: schema.jobs.alertConfig }).from(schema.jobs).where(eq(schema.jobs.id, job.id)))[0].alertConfig;
+
+  // Between this update's read and its write, someone else picks another channel.
+  mockOwnership.mockImplementationOnce(async ({ providerIds }) => {
+    await mockDatabase.update(schema.jobs).set({ alertConfig: { ...alertConfig, notificationProviders: [second.id] } }).where(eq(schema.jobs.id, job.id));
+    return providerIds;
+  });
+  expect(await save()).toMatchObject({ success: false, message: JOB_CONFLICT_ERROR });
+  expect(await stored()).toMatchObject({ notificationProviders: [second.id], failureThreshold: 1 });
+
+  expect(await save()).toMatchObject({ success: true });
+  expect(await stored()).toMatchObject({ notificationProviders: [second.id], failureThreshold: 3 });
 });

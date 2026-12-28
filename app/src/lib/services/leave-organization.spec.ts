@@ -11,6 +11,9 @@ jest.mock("@/utils/db", () => ({ db: { transaction: jest.fn() } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn() }));
 jest.mock("@/lib/session-cache", () => ({ clearRequestCache: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+const mockTellOnCall = jest.fn();
+const mockWatchAccess = jest.fn(async (..._args: unknown[]) => mockTellOnCall);
+jest.mock("@/lib/on-call/off-call", () => ({ watchAccess: (...args: unknown[]) => mockWatchAccess(...args) }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn() }));
 const lock = jest.fn();
 const deleteWhere = jest.fn();
@@ -37,6 +40,8 @@ it.each(["project_viewer", "project_editor", "project_admin", "org_admin"])("let
   expect(tx.delete).toHaveBeenNthCalledWith(1, projectMembers);
   expect(sql(deleteWhere.mock.calls[0][0]).params).toEqual(["user-1", "project-1", "project-2"]);
   expect(tx.delete).toHaveBeenNthCalledWith(2, member);
+  expect(mockWatchAccess).toHaveBeenCalledWith(tx, { organizationId: "org-1", userId: "user-1" }, "user-1");
+  expect(mockTellOnCall.mock.invocationCallOrder[0]).toBeGreaterThan(deleteWhere.mock.invocationCallOrder[1]);
   expect(sql(deleteWhere.mock.calls[1][0]).params).toEqual(["membership-1"]);
   expect(tx.update).toHaveBeenCalledWith(session);
   expect(set).toHaveBeenCalledWith({ activeOrganizationId: null, activeProjectId: null, updatedAt: expect.any(Date) });

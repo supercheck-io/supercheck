@@ -8,9 +8,10 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { captureFailure, captureScreenshot, SCREENSHOT_SEED } from '../../utils/screenshot';
 import { waitForHydration } from '../../utils/hydration';
+import { showSetupForm } from '../../utils/setup-test-data';
 
 type Seed = { test: string; job: string; monitor: string; statusPage: string; requirement: string; incident: string };
 const seed = (): Seed => JSON.parse(readFileSync(SCREENSHOT_SEED, 'utf8')) as Seed;
@@ -29,14 +30,14 @@ test.describe('public pages', () => {
 });
 
 /**
- * One frame per app route, keyed by its folder under app/src/app/(main) or (preview). `dark` adds a
+ * One frame per app route, keyed by its folder under app/src/app/(main), (preview) or (first-run). `dark` adds a
  * dark-theme frame for the pages people look at most. Every route must appear here or in
  * SKIPPED, so a new page cannot silently miss the review gallery.
  */
 // `path` can look an id up through the API for records the seed SQL created.
-const PAGES: Array<{ route: string; name: string; path?: (s: Seed, api: APIRequestContext) => string | Promise<string>; dark?: boolean }> = [
-  { route: '/setup', name: 'project-setup', dark: true },
-  { route: '/setup/welcome', name: 'project-setup-welcome', dark: true },
+const PAGES: Array<{ route: string; name: string; path?: (s: Seed, api: APIRequestContext) => string | Promise<string>; dark?: boolean; before?: (page: Page) => Promise<void> }> = [
+  // The seeded project is in use, and setup only opens on an empty one.
+  { route: '/setup', name: 'project-setup', dark: true, before: showSetupForm },
   // Old URLs that redirect to a tab are toured at the tab itself.
   { route: '/', name: 'dashboard', dark: true },
   { route: '/connected-apps', name: 'connected-apps' },
@@ -57,7 +58,11 @@ const PAGES: Array<{ route: string; name: string; path?: (s: Seed, api: APIReque
   { route: '/monitors/[id]/edit', name: 'monitor-edit', path: (s) => `/monitors/${s.monitor}/edit` },
   { route: '/notifications', name: 'notifications' },
   { route: '/alerts', name: 'notifications-history', path: () => '/notifications?tab=history' },
+  { route: '/on-call', name: 'on-call', dark: true },
+  { route: '/on-call', name: 'on-call-policies', path: () => '/on-call?tab=policies' },
+  { route: '/on-call/schedules/[id]', name: 'on-call-schedule', path: async (_, api) => `/on-call/schedules/${await firstId(api, '/api/on-call/schedules', 'schedules')}` },
   { route: '/org-admin', name: 'org-admin' },
+  { route: '/org-admin', name: 'org-admin-on-call', path: () => '/org-admin?tab=on-call' },
   { route: '/org-admin/integrations', name: 'org-admin-integrations', path: () => '/org-admin?tab=integrations' },
   { route: '/org-admin/private-agents', name: 'org-admin-private-agents', path: () => '/org-admin?tab=private-agents' },
   { route: '/org-admin/runbooks', name: 'org-admin-saved-queries', path: () => '/org-admin?tab=integrations&section=saved-queries' },
@@ -84,6 +89,7 @@ const SKIPPED: Record<string, string> = {
   '/billing': 'cloud billing only; the self-hosted tour app has no billing',
   '/billing/success': 'cloud billing only; the self-hosted tour app has no billing',
   '/copilot/investigations': 'redirects to /incidents, which is toured',
+  '/setup/welcome': 'shown once, only to someone who has just joined',
   '/status-pages/[id]/public/incidents/[incidentId]': 'needs a status page incident, which the seed does not create',
 };
 
@@ -95,8 +101,8 @@ async function firstId(api: APIRequestContext, url: string, key: string): Promis
   return id as string;
 }
 
-// Signed-in app pages: the app shell, and the status page preview shown without it.
-const APP_ROUTE_GROUPS = ['(main)', '(preview)'].map((group) => path.resolve(__dirname, '../../../src/app', group));
+// Signed-in app pages: the app shell, and the status page preview and setup shown without it.
+const APP_ROUTE_GROUPS = ['(main)', '(preview)', '(first-run)'].map((group) => path.resolve(__dirname, '../../../src/app', group));
 function appRoutes(dir: string, prefix = ''): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (!entry.isDirectory()) return /^page\.(tsx?|jsx?|mdx)$/.test(entry.name) ? [prefix || '/'] : [];
@@ -124,6 +130,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const shot = colorScheme === 'dark' ? `${entry.name}-dark` : entry.name;
       test(shot, async ({ page }, testInfo) => {
         const target = entry.path ? await entry.path(seed(), page.request) : entry.route;
+        await entry.before?.(page);
         const response = await page.goto(target);
         expect(response?.status() ?? 0).toBeLessThan(400);
         // Any redirect (to sign-in, or a list page after a failed lookup) would publish the

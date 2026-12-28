@@ -37,7 +37,9 @@ flowchart LR
 - An authenticator code is accepted once: `claimTotpCode` in `app/src/lib/auth/two-factor.ts` records the last accepted step on `two_factor.last_totp_step`. Any new check of an authenticator code must go through it, and a used code gets the same answer and attempt count as a wrong one.
 - End a person's sessions with `sessionsHeldBy(userId)` (`app/src/lib/security/user-sessions.ts`), never by `session.userId` alone: a session that is impersonating carries the other user's id.
 - Session cookies retain secure, HTTP-only, same-site, domain, expiration, revocation, and proxy-aware behavior.
-- OAuth redirect URLs must exactly match provider configuration. GitHub applications require access to user email; Google requires configured consent and callback URLs.
+- Mobile app sign-in (`app/src/lib/mobile/sign-in.ts`): the browser signs the person in, `/mobile/authorize` asks for consent and hands the app a single-use, two-minute code bound to a PKCE challenge; the app trades it for its own session, sent as a normal session cookie. Refused under impersonation. The phone (`mobile_devices`) cascades from that session, so every way of ending a session also stops its alerts. The session keeps the `created_at` of the browser session that approved it, so adding a phone never counts as a recent sign-in. The app's API routes are `app/src/app/api/mobile/` plus the routes the web uses, with the project in `x-project-id`.
+- Deleting a user, by an administrator or by the person, goes through `deleteUserAccount` in `app/src/lib/deletion/user-account.ts`. A new column that references a user without a cascade must be handled there.
+- OAuth redirect URLs must exactly match provider configuration. GitHub applications require access to user email; Google requires configured consent and callback URLs. Apple needs all four `APPLE_*` settings (`app/src/lib/auth/apple-sign-in.ts`), an HTTPS domain, and answers with a cross-site form post.
 
 ## Roles, membership, and scope
 

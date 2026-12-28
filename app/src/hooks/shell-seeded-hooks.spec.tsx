@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ShellBootstrapProvider, type ShellBootstrap } from "@/components/shell-bootstrap";
 import { ADMIN_STATUS_QUERY_KEY, useAdminStatus } from "./use-admin-status";
 import { IMPERSONATION_STATUS_QUERY_KEY, useImpersonationStatus } from "./use-impersonation-status";
-import { useProjectSetupSummary, useUserPreferences } from "./use-project-setup";
+import { useUserPreferences } from "./use-project-setup";
 
 let mockSessionUserId: string | undefined = "u1";
 jest.mock("@/utils/auth-client", () => ({
@@ -19,7 +19,6 @@ const fullBootstrap = (): ShellBootstrap => ({
   adminStatus: { isAdmin: false, isOrgAdmin: true },
   impersonation: { isImpersonating: true, impersonatedUser: { id: "u2", name: "Pat", email: "p@x" }, originalAdmin: null },
   preferences: { persona: "sre", seen: true },
-  setupSummary: { projectId: "p1", summary: { status: "in_progress", done: 1, total: 4, projectEmpty: false } },
 });
 
 function setup(bootstrap?: ShellBootstrap) {
@@ -44,14 +43,12 @@ describe("shell hooks seeded by the server layout", () => {
         admin: useAdminStatus(),
         impersonation: useImpersonationStatus(),
         prefs: useUserPreferences(),
-        summary: useProjectSetupSummary("p1"),
       }),
       { wrapper },
     );
     expect(result.current.admin).toMatchObject({ isAdmin: false, isOrgAdmin: true, isLoading: false });
     expect(result.current.impersonation).toMatchObject({ isImpersonating: true, isKnown: true, impersonatedUser: { name: "Pat" } });
     expect(result.current.prefs.data).toEqual({ persona: "sre", seen: true });
-    expect(result.current.summary.data).toMatchObject({ done: 1, total: 4 });
     await new Promise((r) => setTimeout(r, 20));
     expect(global.fetch).not.toHaveBeenCalled();
   });
@@ -62,14 +59,6 @@ describe("shell hooks seeded by the server layout", () => {
     for (const queryKey of [ADMIN_STATUS_QUERY_KEY, IMPERSONATION_STATUS_QUERY_KEY]) {
       expect(client.getQueryCache().find({ queryKey })?.meta).toEqual({ persist: false });
     }
-  });
-
-  it("requests the setup summary for a project the layout did not render", async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "completed", done: 4, total: 4, projectEmpty: false }) });
-    const { wrapper } = setup(fullBootstrap());
-    const { result } = renderHook(() => useProjectSetupSummary("p2"), { wrapper });
-    await waitFor(() => expect(result.current.data?.status).toBe("completed"));
-    expect(global.fetch).toHaveBeenCalledWith("/api/projects/p2/setup?summary=1", { cache: "no-store" });
   });
 
   it("request their values when there is no layout seed", async () => {

@@ -4,16 +4,11 @@ description: Record deploys from CI so incidents and investigations line up with
 icon: Rocket
 ---
 
+import { deploymentsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Most incidents start with a change. Record each deploy from your pipeline. Supercheck shows it on the service page and gives it to AI SRE as evidence when an incident opens.
 
-```text
- deploy job ──► supercheck deployments record ──► POST /api/sre/deployments
-                                                         │
-                         ┌───────────────────────────────┼──────────────────────────────┐
-                         ▼                               ▼                              ▼
-              Service page: Recent deployments   AI SRE evidence (from a       MCP: list_deployments
-                                                 day before the incident)
-```
+<Walkthrough {...deploymentsWalkthrough} />
 
 ## Record a deploy
 

@@ -6,6 +6,7 @@ import { logger } from './logger.js'
 import { unknownLocationsMessage } from './locations.js'
 import { alertThresholdProblems, keptByUpdate, mayBeStored, monitorDefinitionProblems, TARGET_REQUIRED } from './monitor-definition.js'
 import { routingKeyFromEnv } from './pagerduty.js'
+import { stepLinks } from './escalation-steps.js'
 import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 import { tagNameError } from './tag-validation.js'
 
@@ -29,9 +30,11 @@ function alertProblems(type: 'monitor' | 'job', stored: Definition | undefined, 
   const alert = merged(stored?.alertConfig, definition.alertConfig)
   // Deploy switches a monitor's alerts off when the config does not switch them on.
   if ((type === 'monitor' && isRecord(definition.alertConfig) ? definition.alertConfig : alert).enabled !== true) return []
-  // A monitor can alert through incidents alone, which only its failure alerts open. Deploy sends those as on when the config omits them.
-  const failureAlertsOff = isRecord(definition.alertConfig) && definition.alertConfig.alertOnFailure === false
-  if (isBlank(alert.notificationProviders) && (type === 'job' || alert.incidentEnabled === false || failureAlertsOff)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
+  // Deploy defaults monitor failure alerts to on, but jobs keep omitted fields.
+  const failureAlertsOff = type === 'job'
+    ? alert.alertOnFailure === false && alert.alertOnTimeout !== true
+    : isRecord(definition.alertConfig) && definition.alertConfig.alertOnFailure === false
+  if (isBlank(alert.notificationProviders) && (alert.incidentEnabled === false || failureAlertsOff)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
   // Omitted, alertOnFailure and alertOnRecovery are on. The stored warnings are not known here, so an update is left to the server.
   if (type === 'monitor' && !stored && alert.alertOnFailure === false && alert.alertOnRecovery === false && !alert.alertOnSslExpiration && !Object.values(isRecord(alert.warnings) ? alert.warnings : {}).includes(true)) return ['alertConfig needs alertOnFailure, alertOnRecovery, alertOnSslExpiration or a warning when alerts are on']
   if (type === 'job' && alert.alertOnFailure === false && !alert.alertOnSuccess && !alert.alertOnTimeout) return ['alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout when alerts are on']
@@ -184,10 +187,11 @@ export function selectedLocations(definition: Definition | undefined): string[] 
   return selection && (selection.locations as unknown[]).map(String)
 }
 
-export type RefType = 'test' | 'monitor' | 'notificationProvider'
+export type RefType = 'test' | 'monitor' | 'notificationProvider' | 'onCallSchedule'
 
-/** The notification providers a monitor or job alerts, and the test a synthetic monitor runs. */
+/** The notification providers a monitor or job alerts, the test a synthetic monitor runs, and what an escalation policy pages. */
 export function linksOf(type: string, definition: Definition = {}): Array<[RefType, string]> {
+  if (type === 'escalationPolicy') return stepLinks(definition)
   if (type !== 'monitor' && type !== 'job') return []
   const { notificationProviders } = (definition.alertConfig ?? {}) as { notificationProviders?: unknown }
   const { testId } = (definition.config ?? {}) as { testId?: unknown }

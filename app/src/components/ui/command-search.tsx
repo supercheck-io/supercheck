@@ -41,7 +41,7 @@ export function openCommandMenu(): void {
   window.dispatchEvent(new Event(OPEN_COMMAND_MENU_EVENT));
 }
 
-/** Destinations in sidebar order: Dashboard (no heading), then Check, Respond, Communicate, More, Settings. */
+/** Destinations in sidebar order: Command Center (no heading), then Check, Respond, Communicate, More, Settings. */
 export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: NavId; url: string; gate?: Gate }> }> = [
   { heading: "", items: [{ id: "dashboard", url: "/" }] },
   {
@@ -57,6 +57,7 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
     heading: "Respond",
     items: [
       { id: "incidents", url: "/incidents" },
+      { id: "onCall", url: "/on-call" },
       { id: "copilot", url: "/copilot" },
     ],
   },
@@ -79,8 +80,6 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
   {
     heading: "Settings",
     items: [
-      // Every member can open setup (view access shows the checklist), so it is not gated.
-      { id: "projectSetup", url: "/setup" },
       { id: "connectedApps", url: "/connected-apps", gate: "mcp" },
       { id: "organization", url: "/org-admin", gate: "orgAdmin" },
       { id: "superAdmin", url: "/super-admin", gate: "superAdmin" },

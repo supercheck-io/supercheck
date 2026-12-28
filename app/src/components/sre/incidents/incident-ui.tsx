@@ -54,8 +54,8 @@ export function SectionTitle({
   icon: LucideIcon;
   tone: IconTone;
   count?: number | null;
-  /** One or two sentences shown from a small info button beside the heading, outside it. */
-  hint?: string;
+  /** One or two sentences, or a few bullets, shown from a small info button beside the heading, outside it. */
+  hint?: string | string[];
   action?: React.ReactNode;
   as?: "h2" | "h3";
   children: React.ReactNode;
@@ -75,7 +75,7 @@ export function SectionTitle({
           <InfoPopover
             label={`About ${typeof children === "string" ? children.toLowerCase() : "this section"}`}
             title={typeof children === "string" ? children : "About this section"}
-            description={hint}
+            {...(Array.isArray(hint) ? { bullets: hint } : { description: hint })}
             className="size-5"
           />
         )}

@@ -25,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TableBadge } from "@/components/ui/table-badge";
+import { useProjectContext } from "@/hooks/use-project-context";
 import { getNotificationProviderConfig } from "@/components/alerts/data";
 
 const MAX_POLICY_CHANNELS = 10;
@@ -42,6 +43,7 @@ interface ProjectIncidentPolicyDialogProps {
 }
 
 export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, projectName }: ProjectIncidentPolicyDialogProps) {
+  const { switchProject } = useProjectContext();
   const [channels, setChannels] = React.useState<PolicyChannel[]>([]);
   const [channelIds, setChannelIds] = React.useState<Set<string>>(new Set());
   const [emailOwners, setEmailOwners] = React.useState(false);
@@ -57,6 +59,7 @@ export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, pro
   const [staleTarget, setStaleTarget] = React.useState("");
   const [members, setMembers] = React.useState<PolicyMember[]>([]);
   const [autoInvestigate, setAutoInvestigate] = React.useState(false);
+  const [onCallPolicy, setOnCallPolicy] = React.useState<{ id: string; name: string } | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [loadError, setLoadError] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -100,6 +103,7 @@ export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, pro
       setStaleTarget(storedTarget !== "" && !usable ? storedTarget : "");
       setTargetRemoved(policy.escalateAfterMinutes != null && !usable);
       setAutoInvestigate(policy.autoInvestigateOnOpen);
+      setOnCallPolicy(result.data.onCallPolicy ?? null);
       setLoaded(true);
     });
   }, [open, projectId]);
@@ -277,6 +281,13 @@ export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, pro
             </div>
 
             <div className="space-y-2">
+              {onCallPolicy ? (
+                <p className="text-sm">
+                  If nobody acknowledges, on-call pages the next person, following the policy{" "}
+                  {/* The On-call page shows the open project, so open this one first. */}
+                  <button type="button" onClick={() => void switchProject(projectId, "/on-call?tab=policies")} className="rounded-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{onCallPolicy.name}</button>.
+                </p>
+              ) : (<>
               <div className="flex items-center justify-between gap-4">
                 <Label htmlFor="policy-escalate" className="font-normal">Escalate if still unacknowledged</Label>
                 <Switch id="policy-escalate" checked={escalate} onCheckedChange={setEscalate} />
@@ -332,6 +343,7 @@ export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, pro
                   )}
                 </div>
               )}
+              </>)}
               <p className="text-xs text-muted-foreground">Reminders stop when someone acknowledges, resolves or lowers the severity.</p>
             </div>
 

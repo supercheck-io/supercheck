@@ -32,6 +32,11 @@ describe("plan feature kinds", () => {
   });
 });
 
+it("does not offer on-call yet, although the plans carry its limits", () => {
+  const offered = JSON.stringify([planFeatureList("plus", catalog.plus.limits), planFeatureList("pro", catalog.pro.limits), PRICING_FAQS, SHARED_PRICING_FAQS, ENTERPRISE_PLAN]);
+  expect(offered).not.toMatch(/on.?call|escalation/i);
+});
+
 describe("PRICING_FAQS", () => {
   it("has unique, non-empty questions and answers", () => {
     const questions = PRICING_FAQS.map((faq) => faq.question);

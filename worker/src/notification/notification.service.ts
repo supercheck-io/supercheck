@@ -35,6 +35,7 @@ import {
   redactTargetUrl,
   redactUrlsInText,
 } from '../common/validation/data-sanitizer';
+import { encodeForChatLink, safeRunbookUrl } from '../common/runbook-url';
 
 // Utility function to safely get error message
 function getErrorMessage(error: unknown): string {
@@ -154,6 +155,8 @@ export interface FormattedNotification {
   color: string;
   footer: string;
   timestamp: number;
+  /** "Open runbook": https only, shown by every channel in its own way. */
+  runbookUrl?: string;
 }
 
 const DISCORD_HOSTS = [
@@ -261,7 +264,13 @@ export function buildDiscordEmbedContent(formatted: FormattedNotification) {
     footer.length -
     Math.min(rawDescription.length, 2000);
   const fields: { name: string; value: string; inline: boolean }[] = [];
-  for (const field of formatted.fields.slice(0, 25)) {
+  // First, so a long message or error never pushes it out.
+  if (formatted.runbookUrl) {
+    const value = `[Open runbook](${encodeForChatLink(formatted.runbookUrl)})`;
+    remaining -= 'Runbook'.length + value.length;
+    fields.push({ name: 'Runbook', value, inline: false });
+  }
+  for (const field of formatted.fields.slice(0, 24)) {
     const name = clip(escapeMarkdown(field.title), 256);
     const value = clip(
       field.raw ? field.value || '-' : escapeMarkdown(field.value || '-'),
@@ -830,6 +839,7 @@ export class NotificationService implements OnApplicationShutdown {
       color: this.getColorForSeverity(payload.severity),
       footer: '',
       timestamp: Math.floor(payload.timestamp.getTime() / 1000),
+      runbookUrl: safeRunbookUrl(payload.metadata?.runbookUrl),
     };
   }
 
@@ -1048,6 +1058,7 @@ export class NotificationService implements OnApplicationShutdown {
         message: payload.message,
         fields: buildEmailFields(formatted.fields, payload),
         footer: formatted.footer,
+        runbookUrl: formatted.runbookUrl,
         type: this.emailAlertType(payload),
         appUrl,
         // No configured app URL: the dashboard link would point at localhost, so no button.
@@ -1217,6 +1228,16 @@ export class NotificationService implements OnApplicationShutdown {
                 footer: escapeSlack(formatted.footer),
                 ts: formatted.timestamp,
               },
+              // On its own, so that link markup is on here and stays off for text people typed.
+              ...(formatted.runbookUrl
+                ? [
+                    {
+                      color: formatted.color,
+                      text: `<${escapeSlack(encodeForChatLink(formatted.runbookUrl))}|Open runbook>`,
+                      mrkdwn_in: ['text'],
+                    },
+                  ]
+                : []),
             ],
           }),
         },
@@ -1538,6 +1559,7 @@ export class NotificationService implements OnApplicationShutdown {
       ),
       monitorType: payload.metadata?.monitorType || '',
       dashboardUrl: payload.metadata?.dashboardUrl || '',
+      runbookUrl: formatted.runbookUrl ?? '',
       alertAction,
       eventAction: alertAction,
       pagerDutyEventAction: alertAction,
@@ -1963,6 +1985,17 @@ export class NotificationService implements OnApplicationShutdown {
                   spacing: 'medium',
                 },
               ],
+              ...(formatted.runbookUrl
+                ? {
+                    actions: [
+                      {
+                        type: 'Action.OpenUrl',
+                        title: 'Open runbook',
+                        url: formatted.runbookUrl,
+                      },
+                    ],
+                  }
+                : {}),
             },
           },
         ],
@@ -2060,11 +2093,14 @@ export class NotificationService implements OnApplicationShutdown {
     const fieldsText = formatted.fields
       .map((field) => `${field.title}: ${field.value}`)
       .join('\n');
-    // Telegram rejects messages over 4096 characters.
-    return clip(
+    // Telegram rejects messages over 4096 characters; the runbook link is never the part cut off.
+    const runbook = formatted.runbookUrl
+      ? `\n\nOpen runbook: ${formatted.runbookUrl}`
+      : '';
+    return `${clip(
       `${formatted.title}\n\n${formatted.message}\n\n${fieldsText}`,
-      4096,
-    );
+      4096 - runbook.length,
+    )}${runbook}`;
   }
 
   private getColorForSeverity(severity: string): string {

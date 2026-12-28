@@ -114,6 +114,7 @@ export default defineConfig({
 `diff` and `deploy --dry-run` show the plan without changing anything. Before any sync, the CLI checks that the configured organization, project, and `api.baseUrl` match the API you are authenticated against, and prints the target.
 
 - **Nothing is deleted by default.** Resources absent from your config are left alone. Use `diff --delete` to preview and `deploy --delete` to prune. This also removes resources created outside the config, except ones this CLI version cannot represent (`pull` skips those and `--delete` keeps them).
+- **On-call schedules are shared across the organization.** `deploy --delete` and `destroy` preserve them. An organization owner or admin can change them.
 - **Ownership is explicit.** Names alone never establish ownership. If a same-named resource exists remotely but is not tracked, deploy stops and shows the `id` to add.
 - **State.** Deploy records server-assigned IDs in `supercheck.state.json`, scoped to API origin, organization, and project. Commit it and share it with CI so later deploys manage the same resources. The transient `supercheck.state.json.lock` guards concurrent deploys on one filesystem; do not commit it.
 - **Checked before writing.** Test and monitor references, tags, server limits, and server support for each resource type are checked before the first write, so most mistakes stop the deploy before anything changes.
@@ -126,6 +127,7 @@ export default defineConfig({
 `pull` copies remote resources into local files and preserves local-only test scripts. Check `pull --dry-run` first.
 
 - Changed test scripts, renamed or migrated test files, and `supercheck.config.ts` are backed up to `<path>.supercheck-backup.<uuid>` (mode `0600`) before being overwritten. Backups are kept until you remove them.
+- For on-call, `pull` imports schedules referenced by the project's escalation policies and keeps schedules already in the config.
 - Use `--config-only` to skip scripts or `--tests-only` to leave config untouched.
 - Confirmation defaults to no; pass `--force` for unattended runs.
 - Pulled files stay inside your project, and server text is written as literal data, never as code or environment reads.
@@ -141,6 +143,7 @@ export default defineConfig({
 | Follow a run | `run wait <id>`, `run stream <id>`, `run status <id>`, `run cancel <id>`, `run delete <id> [--force]`, `dashboard`, `analytics playwright/k6` |
 | Inspect resources | `test list`, `monitor list`, `job list`, `run list`, `monitor results <id>` |
 | Manage resources | `test` (incl. `--priority`, `tag add/remove`), `monitor`, `job`, `requirement` (`list`, `get`, `create`, `update`, `delete`, `link`, `unlink`, `coverage`, `export`), `var` (incl. `upload`/`download` for file variables), `tag`, `token` (`list`, `create`, `enable`, `disable`, `revoke`), `project list`, `project members [projectId]`, `notification` (`create`, `update`, `delete`) |
+| On-call | `on-call people`, `on-call schedule list/get`, `on-call severities`, `on-call severities --default`, `on-call severities sev1,sev2`, `incident paging/escalate/pass` |
 | AI SRE | `incident list/get/timeline/assign/unassign/ack/resolve`, `sre triage/investigate/ask/brief/status`, `service list/get` |
 
 Run `supercheck <command> --help` for options, or see the [command reference](https://supercheck.io/docs/cli/commands).

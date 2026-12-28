@@ -9,6 +9,7 @@ import { projectRoleExceedsOrgRole } from '@/lib/rbac/effective-project-role';
 import { logAuditEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { watchAccess } from "@/lib/on-call/off-call";
 import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 
 const MAX_MEMBER_BODY_BYTES = 16 * 1024;
@@ -294,6 +295,7 @@ export async function PUT(
     
     // Lock the org membership like POST, so a concurrent org-role change cannot slip in between check and write.
     const outcome = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
       const [targetOrganizationMember] = await tx.select({ role: member.role }).from(member)
         .where(and(eq(member.userId, targetUserId), eq(member.organizationId, organizationId)))
         .for("update");
@@ -309,6 +311,7 @@ export async function PUT(
         .returning();
       // A downgrade (editor -> viewer) removes the right to act on incidents: clear them after the membership lock above, the order assignIncident uses.
       if (updated && !(await isAssignableUser(organizationId, projectId, targetUserId, tx))) await unassignRevokedUser(tx, { organizationId, projectIds: [projectId], userId: targetUserId });
+      await tellOnCall();
       return { updated } as const;
     });
     if ("error" in outcome) {
@@ -404,6 +407,7 @@ export async function DELETE(
     
     // Remove member
     const removed = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
       const rows = await tx
         .delete(projectMembers)
         .where(and(
@@ -413,6 +417,7 @@ export async function DELETE(
         .returning({ id: projectMembers.id });
       // An incident must not stay assigned to someone who can no longer act on it; org owners and admins keep access through their role.
       if (rows.length && !(await isAssignableUser(organizationId, projectId, targetUserId, tx))) await unassignRevokedUser(tx, { organizationId, projectIds: [projectId], userId: targetUserId });
+      await tellOnCall();
       return rows;
     });
     if (removed.length) {

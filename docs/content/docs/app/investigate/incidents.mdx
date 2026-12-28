@@ -4,7 +4,11 @@ description: Open incidents, run read-only AI investigations and write post-mort
 icon: Siren
 ---
 
+import { incidentsExplainer } from "../../../../src/lib/page-explainers";
+
 Incidents are the responder queue: open one, investigate, confirm recovery, then write it up.
+
+<Explainer {...incidentsExplainer} />
 
 ## First response
 
@@ -40,7 +44,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | From | How |
 |---|---|
 | **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#notifications)) |
-| **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
+| **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). In the mobile app: **Report incident** on the **Incidents** tab. Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
 
 If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period. The **Summary** card also shows the reason until an AI run starts or the incident is resolved.
 
@@ -92,7 +96,7 @@ Alert-opened incidents are titled `<target>: <alert type>`, for example *Checkou
 
 ## Incident workspace
 
-The header shows the number, title, status and severity. One primary button follows the incident: **Acknowledge**, then **Resolve incident**. **Ask Copilot** opens [Copilot](/docs/app/investigate/copilot) with this incident in scope. The **...** menu holds **Edit incident**, **Add commander** and **Resolve incident** (before acknowledging).
+The header shows the number, title, status and severity, and **Open runbook** when the failing monitor or job has a [runbook link](/docs/app/communicate/alerts#runbook-link). One primary button follows the incident: **Acknowledge**, then **Resolve incident**. **Ask Copilot** opens [Copilot](/docs/app/investigate/copilot) with this incident in scope. The **...** menu holds **Edit incident**, **Add commander** and **Resolve incident** (before acknowledging).
 
 An edit saved from a stale page is refused with **This incident was changed by someone else. Refresh and try again.**
 
@@ -188,9 +192,9 @@ Drafts are generated in the dashboard only; the CLI reads and saves sections. Th
 
 <Accordion title="How alerts become incidents" id="how-alerts-become-incidents">
 
-When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI and happens even if alert delivery fails. It opens once the alert fires: after the failure threshold you set is reached, and once the check cycle has decided the monitor is down, which can take a short while when several regions run the check.
+When a monitor or job alert fires outside a maintenance window, Supercheck opens an incident. This needs no AI and happens even if alert delivery fails. It opens once the alert fires: after the failure threshold you set is reached, and once the check cycle has decided the monitor is down, which can take a short while when several regions run the check.
 
-**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. It also works with alerts off if you switch it on (off by default then). Jobs need a notification channel.
+**Monitors and jobs can open incidents without a notification channel.** Turn on **Open an incident when this alerts**. For jobs, enable alerts and select **Job failures** or **Job timeouts**. Monitors can also open incidents with alerts off.
 
 API, CLI and config-as-code details:
 

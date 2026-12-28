@@ -66,8 +66,8 @@ describe("McpConsent", () => {
 
   it("lists the tools each permission unlocks, grouped by permission", () => {
     setup();
-    expect(screen.getByText("27 tools")).toBeInTheDocument();
-    expect(screen.getByText("14 tools")).toBeInTheDocument();
+    expect(screen.getByText("29 tools")).toBeInTheDocument();
+    expect(screen.getByText("17 tools")).toBeInTheDocument();
     fireEvent.click(screen.getByText("3 tools"));
     const sre = screen.getByRole("list", { name: "AI SRE tools" });
     expect(sre).toHaveTextContent(/triage_incident.*investigate_incident.*generate_incident_brief/);

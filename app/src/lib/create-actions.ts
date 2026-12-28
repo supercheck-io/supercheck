@@ -112,9 +112,9 @@ export const CREATE_ACTIONS: CreateAction[] = [
   { id: "job-playwright", group: "jobs", title: "Playwright Job", url: "/jobs/create/playwright", icon: PlaywrightLogo, text: "", force: "", gate: "jobs" },
   { id: "job-k6", group: "jobs", title: "k6 Performance Job", url: "/jobs/create/k6", icon: K6Logo, text: "", force: "", gate: "jobs" },
 
-  { id: "sre-service", group: "sre", title: "Service", url: "/services?create=true", icon: NAV.services.icon, ...typed(typeTone("sre", "service")), gate: "sreServices" },
-  { id: "sre-integration", group: "sre", title: "Integration", url: "/org-admin?tab=integrations", icon: NAV.integrations.icon, ...typed(typeTone("sre", "integration")), gate: "sreConnectors" },
-  { id: "sre-private-agent", group: "sre", title: "Private Agent", url: "/org-admin?tab=private-agents", icon: NAV.privateAgents.icon, ...typed(typeTone("sre", "privateAgent")), gate: "sreConnectors" },
+  { id: "sre-service", group: "sre", title: "Service", url: "/services?create=true", icon: NAV.services.icon, text: AREA_TEXT[NAV.services.tone], force: "", gate: "sreServices" },
+  { id: "sre-integration", group: "sre", title: "Integration", url: "/org-admin?tab=integrations", icon: NAV.integrations.icon, text: AREA_TEXT[NAV.integrations.tone], force: "", gate: "sreConnectors" },
+  { id: "sre-private-agent", group: "sre", title: "Private Agent", url: "/org-admin?tab=private-agents", icon: NAV.privateAgents.icon, text: AREA_TEXT[NAV.privateAgents.tone], force: "", gate: "sreConnectors" },
 
   { id: "admin-project", group: "admin", title: "Project", url: "/org-admin?tab=projects", icon: ADMIN_TYPES.project.icon, ...typed(typeTone("admin", "project")), gate: "projects" },
   { id: "admin-member", group: "admin", title: "Member", url: "/org-admin?tab=members", icon: ADMIN_TYPES.member.icon, ...typed(typeTone("admin", "member")), gate: "members" },

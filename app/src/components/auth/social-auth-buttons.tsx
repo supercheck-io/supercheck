@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { authClient, signIn } from "@/utils/auth-client";
 import { useState, useEffect } from "react";
 import { Loader2 } from "lucide-react";
-import { GitHubIcon, GoogleIcon } from "./social-icons";
+import { AppleIcon, GitHubIcon, GoogleIcon } from "./social-icons";
 import { Badge } from "@/components/ui/badge";
 import { AuthCallout } from "./auth-shell";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -23,8 +23,9 @@ export function SocialAuthButtons({
 }: SocialAuthButtonsProps) {
   const [isGithubLoading, setIsGithubLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isAppleLoading, setIsAppleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { isGithubEnabled, isGoogleEnabled, isLoading: isConfigLoading } = useAppConfig();
+  const { isGithubEnabled, isGoogleEnabled, isAppleEnabled, isLoading: isConfigLoading } = useAppConfig();
   
   // HYDRATION FIX: Initialize with null on server and client, then update in effect
   const [lastMethod, setLastMethod] = useState<string | null>(null);
@@ -79,11 +80,29 @@ export function SocialAuthButtons({
     }
   };
 
-  const isLoading = isGithubLoading || isGoogleLoading;
+  const handleAppleSignIn = async () => {
+    try {
+      setError(null);
+      setIsAppleLoading(true);
+
+      await signIn.social({
+        provider: "apple",
+        callbackURL: callbackUrl,
+        newUserCallbackURL: newUserCallbackUrl,
+        errorCallbackURL: "/sign-in",
+      });
+    } catch (err) {
+      console.error("Apple sign in error:", err);
+      setError("Failed to sign in with Apple. Please try again.");
+      setIsAppleLoading(false);
+    }
+  };
+
+  const isLoading = isGithubLoading || isGoogleLoading || isAppleLoading;
   const isDisabled = disabled || isLoading;
 
   // Don't render anything if no providers are configured (but wait for config to load first)
-  if (!isConfigLoading && !isGoogleEnabled && !isGithubEnabled) {
+  if (!isConfigLoading && !isGoogleEnabled && !isGithubEnabled && !isAppleEnabled) {
     return null;
   }
 
@@ -150,6 +169,36 @@ export function SocialAuthButtons({
                 <GitHubIcon className="h-5 w-5" />
               )}
               <span>Continue with GitHub</span>
+            </Button>
+          </div>
+        )}
+
+        {isAppleEnabled && (
+          <div className="relative w-full">
+            {lastMethod === "apple" && (
+              <Badge
+                variant="secondary"
+                className="absolute -top-1 -right-1 text-[10px] uppercase tracking-wide py-0 px-1.5 font-medium"
+                data-testid="last-used-badge"
+              >
+                Last used
+              </Badge>
+            )}
+            <Button
+              type="button"
+              variant={lastMethod === "apple" ? "default" : "outline"}
+              size="lg"
+              className="w-full justify-center gap-3"
+              onClick={handleAppleSignIn}
+              disabled={isDisabled}
+              data-testid="login-apple-button"
+            >
+              {isAppleLoading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <AppleIcon className="h-5 w-5" />
+              )}
+              <span>Continue with Apple</span>
             </Button>
           </div>
         )}

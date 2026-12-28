@@ -13,7 +13,7 @@ it("renders a small decorative chip by default with the tone's token classes", (
 });
 
 it("renders the page-title size", () => {
-  const { container } = render(<IconChip icon={Sparkles} tone="monitor" size="md" />);
+  const { container } = render(<IconChip icon={Sparkles} tone="automate" size="md" />);
 
-  expect(container.firstElementChild).toHaveClass("size-8", "rounded-lg", "text-monitor");
+  expect(container.firstElementChild).toHaveClass("size-8", "rounded-lg", "text-automate");
 });

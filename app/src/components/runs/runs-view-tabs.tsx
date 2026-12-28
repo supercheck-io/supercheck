@@ -7,6 +7,7 @@ import { ClipboardList } from "lucide-react";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Runs } from "@/components/runs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -51,7 +52,8 @@ export function RunsViewTabs() {
         title="Runs"
         icon={NAV.runs.icon}
         tone={NAV.runs.tone}
-        description="Job run history, with k6 and Playwright analytics."
+        description="The result of every job run"
+        titleAdornment={<PageHelp page="runs" />}
         actions={
           // The header's actions wrapper is a flex item without min-w-0, so this wrapper needs a
           // zero-minimum grid track: it takes the full width below lg, where the tabs share it

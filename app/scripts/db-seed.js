@@ -75,6 +75,9 @@ const PLAN_LIMITS_SEED = [
     maxProjects: 999,
     maxStatusPages: 999,
     maxStatusPageSubscribers: 999999,
+    maxOnCallSchedules: null,
+    maxEscalationPolicies: null,
+    maxOnCallCalls: null,
     customDomains: true,
     dataRetentionDays: 7, // Raw monitor data: 7 days (high frequency, keep lean)
     aggregatedDataRetentionDays: 90, // Aggregated metrics: 3 months max
@@ -155,6 +158,14 @@ async function seedPlanLimits(client, { preserveExisting = true } = {}) {
     );
   `.then((result) => result[0]?.exists);
 
+  const hasOnCallLimits = await client`
+    SELECT EXISTS (
+      SELECT FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'plan_limits'
+      AND column_name = 'max_on_call_calls'
+    );
+  `.then((result) => result[0]?.exists);
+
   // Upsert each plan
   for (const plan of PLAN_LIMITS_SEED) {
     try {
@@ -163,7 +174,7 @@ async function seedPlanLimits(client, { preserveExisting = true } = {}) {
           id, plan, max_monitors, min_check_interval_minutes,
           playwright_minutes_included, k6_vu_minutes_included, ai_credits_included, sre_investigation_units_included${hasDefaultCap ? client`, default_spending_limit_cents` : client``},
           running_capacity, queued_capacity, max_team_members,
-          max_organizations, max_projects, max_status_pages, max_status_page_subscribers,
+          max_organizations, max_projects, max_status_pages, max_status_page_subscribers,${hasOnCallLimits ? client` max_on_call_schedules, max_escalation_policies, max_on_call_calls,` : client``}
           custom_domains, data_retention_days, aggregated_data_retention_days, job_data_retention_days,
           created_at, updated_at
         )
@@ -171,7 +182,7 @@ async function seedPlanLimits(client, { preserveExisting = true } = {}) {
           gen_random_uuid(), ${plan.plan}, ${plan.maxMonitors}, ${plan.minCheckIntervalMinutes},
           ${plan.playwrightMinutesIncluded}, ${plan.k6VuMinutesIncluded}, ${plan.aiCreditsIncluded}, ${plan.sreInvestigationUnitsIncluded}${hasDefaultCap ? client`, ${plan.defaultSpendingLimitCents ?? null}` : client``},
           ${plan.runningCapacity}, ${plan.queuedCapacity}, ${plan.maxTeamMembers},
-          ${plan.maxOrganizations}, ${plan.maxProjects}, ${plan.maxStatusPages}, ${plan.maxStatusPageSubscribers},
+          ${plan.maxOrganizations}, ${plan.maxProjects}, ${plan.maxStatusPages}, ${plan.maxStatusPageSubscribers},${hasOnCallLimits ? client` ${plan.maxOnCallSchedules}, ${plan.maxEscalationPolicies}, ${plan.maxOnCallCalls},` : client``}
           ${plan.customDomains}, ${plan.dataRetentionDays}, ${plan.aggregatedDataRetentionDays}, ${plan.jobDataRetentionDays},
           NOW(), NOW()
         )
@@ -190,6 +201,7 @@ async function seedPlanLimits(client, { preserveExisting = true } = {}) {
           max_projects = EXCLUDED.max_projects,
           max_status_pages = EXCLUDED.max_status_pages,
           max_status_page_subscribers = EXCLUDED.max_status_page_subscribers,
+          ${hasOnCallLimits ? client`max_on_call_schedules = EXCLUDED.max_on_call_schedules, max_escalation_policies = EXCLUDED.max_escalation_policies, max_on_call_calls = EXCLUDED.max_on_call_calls,` : client``}
           custom_domains = EXCLUDED.custom_domains,
           data_retention_days = EXCLUDED.data_retention_days,
           aggregated_data_retention_days = EXCLUDED.aggregated_data_retention_days,

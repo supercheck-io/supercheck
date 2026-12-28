@@ -54,6 +54,10 @@ export function safeJson(value: unknown, max = MAX_FIELD_CHARS): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
 }
 
+/** A view as plain JSON: text people typed is redacted, dates become ISO strings (safeJson alone would drop them). */
+export const redactedJson = (value: Record<string, unknown>) =>
+  JSON.parse(safeJson(JSON.parse(JSON.stringify(value)), Infinity)) as Record<string, unknown>;
+
 /** A link to an external tracker (Jira, GitHub): origin and path only. Credentials, query and fragment are dropped. */
 export function safeExternalUrl(value: string): string | null {
   try {

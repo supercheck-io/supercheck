@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, CircleCheck, FileText, LayoutDashboard, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, CircleCheck, ExternalLink, FileText, LayoutDashboard, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
 
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 import type { SreServiceListItem } from "@/actions/sre-services";
+import { IncidentPagingCard } from "@/components/on-call/incident-paging-card";
 import { AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { EditSreIncidentDialog } from "@/components/sre/incidents/edit-sre-incident-dialog";
 import { IncidentAiSummaryCard, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
@@ -32,6 +33,7 @@ import { TableBadge } from "@/components/ui/table-badge";
 import { isNoEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { COLUMN_SCROLL, TAB_TRIGGER } from "@/components/sre/incidents/incident-ui";
+import { runbookLabel } from "@/lib/runbook-url";
 
 type IncidentTab = "overview" | "investigation" | "postmortem";
 /** The `?tab=` values the page accepts: the three tabs plus the legacy `evidence` and `brief` links. */
@@ -204,13 +206,21 @@ export function SreIncidentDetailView({
             </div>
           </div>
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-            {needsAck && <AcknowledgeSreIncidentButton incidentId={incident.id} />}
+            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber, runId: incident.runId ?? undefined, opening: new Date(incident.reopenedAt ?? incident.createdAt).toISOString() }} />}
             {needsResolve && (
               <Button size="sm" onClick={() => setResolveOpen(true)}>
                 <Check className="h-4 w-4" />
                 Resolve incident
               </Button>
             )}
+            {detail.runbooks?.map((link) => (
+              <Button key={link.url} asChild variant="outline" size="sm" className="max-w-full">
+                <a href={link.url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <span className="max-w-64 truncate">{runbookLabel(link, detail.runbooks!.length)}</span>
+                </a>
+              </Button>
+            ))}
             {/* Always offered: every project role may ask Copilot (read-only chat). */}
             <Button asChild variant="outline" size="sm">
               <Link href={`/copilot?incident=${incident.id}`}>
@@ -284,6 +294,7 @@ export function SreIncidentDetailView({
               hidden={activeTab !== "overview"}
               className="mt-0 flex min-w-0 flex-col gap-4 focus-visible:ring-inset focus-visible:ring-offset-0 data-[state=inactive]:hidden"
             >
+              <IncidentPagingCard incidentId={incident.id} number={incident.incidentNumber} runId={incident.runId ?? undefined} open={open} needsSomeone={open && !incident.acknowledgedAt} canUpdate={permissions.canUpdate} canConfigure={permissions.canConfigureOnCall} />
               {/* The resolution is in the Resolved activity row and the post-mortem; the Summary card is the one paragraph here. */}
               <IncidentAiSummaryCard
                 rootCauseSummary={incident.rootCauseSummary ?? detail.triageSummary ?? null}

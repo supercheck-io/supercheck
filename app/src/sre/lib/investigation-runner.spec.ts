@@ -50,7 +50,7 @@ import {
   completeSreIncidentInvestigation,
 } from "./investigation-runner";
 import { runSreAgent, SreAgentIncompleteResponseError } from "./agent-runner";
-import { consumeSreInvestigationCredit } from "@/lib/sre/investigation-billing";
+import { consumeSreInvestigationCredit, SreInvestigationBillingError, withSreInvestigationAdmission } from "@/lib/sre/investigation-billing";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { logAuditEvent } from "@/lib/audit-logger";
 
@@ -152,6 +152,12 @@ describe("startSreIncidentInvestigation", () => {
       status: 409,
       error: "An investigation is already running for this incident",
     });
+  });
+
+  it("names the billing reason when the allowance is used up between the check and the start", async () => {
+    jest.mocked(withSreInvestigationAdmission).mockRejectedValueOnce(Object.assign(new SreInvestigationBillingError("used", "trial_limit"), { code: "trial_limit" }));
+
+    await expect(startSreIncidentInvestigation(input)).resolves.toMatchObject({ success: false, status: 402, reason: "trial_limit" });
   });
 
   it("does not disguise unrelated unique violations as active-run conflicts", async () => {

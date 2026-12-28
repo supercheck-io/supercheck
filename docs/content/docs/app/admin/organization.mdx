@@ -4,7 +4,11 @@ description: "Manage your Supercheck organization from the sidebar: projects, me
 icon: UserCog
 ---
 
+import { organizationWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Use **Organization** in the sidebar to manage projects, members, CLI tokens, AI SRE setup and the audit log.
+
+<Walkthrough {...organizationWalkthrough} />
 
 | Tab | Use it to |
 |---|---|
@@ -54,13 +58,15 @@ Invite teammates and assign [roles](/docs/app/admin/roles-and-permissions).
 <Steps>
 <Step>
 ### Invite
-Open **Organization → Members**, select **Invite Member**, enter the email, choose a role and send.
+Open **Organization → Members**, select **Invite Member**, enter one or more email addresses, choose a role and send. Paste several addresses with commas, spaces or new lines. They all get the same role and projects, so send people who need another role separately.
+
+On Supercheck Cloud the form shows how many member seats are used. Viewers and pending invitations use a seat. After sending, you see the result for each address, and the ones that failed stay in the box for you to fix.
 
 ![Invite Member Dialog](/screenshots/org-admin-member-invite-dialog.webp)
 </Step>
 <Step>
 ### The member gets an email
-The email links to your organization.
+The email names you, the organization, the role and its projects, and shows when the invitation expires. An invitation is open for 7 days. Someone who has not answered gets one reminder about 2 days before it expires.
 
 <div style={{maxWidth: '560px'}}>
 ![Email Invitation](/screenshots/org-admin-member-email-invitation.webp)
@@ -72,13 +78,13 @@ The email links to your organization.
 </Step>
 <Step>
 ### The member signs up or signs in
-Sign up or sign in with the invited email address, then accept the invitation to reach the assigned projects. Verify your email from the link we send before joining.
+Sign up or sign in with the invited email address, then accept the invitation to reach the assigned projects. Verify your email from the link we send before joining. Supercheck then emails the person who sent the invitation; several people joining close together are in one email. The first screen says what your role can do and where to start.
 
 ![Invitation Signup](/screenshots/org-admin-member-invite-signup.webp)
 </Step>
 </Steps>
 
-Limit: 10 invitations per user per hour; if the limiter is unavailable, invites are refused with a retry message. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. If some of its projects are deleted, accepting it gives the ones that are left; if none is left, cancel it and invite the person again. Platform administrator accounts can't accept invitations.
+Limit: 10 invitations per user per hour, counted for each address; if the limiter is unavailable, invites are refused with a retry message. A pending invitation stops working when its sender is removed, demoted from administrator or leaves. If the person declines, the invitation ends, its seat is free at once and **Members** shows it as **Declined**; you can invite the same address again. If some of its projects are deleted, accepting it gives the ones that are left; if none is left, cancel it and invite the person again. Platform administrator accounts can't accept invitations.
 
 <Accordions>
 <Accordion title="Leave an organization" id="leave-an-organization">
@@ -99,6 +105,14 @@ Owner only. The new owner must already be a member. Open **Organization actions*
 - Both people are emailed, and the change is recorded in the audit log.
 - The new owner can't already own another organization. They transfer or delete theirs first.
 - Suspended members can't become the owner, and nothing can be transferred during a pending deletion.
+</Accordion>
+<Accordion title="Delete your account" id="delete-account">
+Supercheck Cloud only. Open the profile menu → **Account** → **Delete account**, check what goes with it and confirm. If you signed in a while ago, sign in again first.
+
+- Your sign-in, memberships, CLI tokens and signed-in phones are removed at once. This can't be undone.
+- Tests, jobs, monitors and incidents you created stay with their organization.
+- An organization with no other members is deleted too, after the same 14-day window as [any other](#delete-organization).
+- If you are the only owner of an organization with other members, [transfer ownership](#transfer-ownership) or delete that organization first.
 </Accordion>
 <Accordion title="Delete the organization" id="delete-organization">
 Owner only. Select the trash button (**Delete organization**), type the organization name and select **Request deletion**. If you signed in a while ago, sign in again, reopen the dialog and confirm within a few minutes.

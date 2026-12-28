@@ -30,15 +30,18 @@ dependency on the app being up.
 | Template | Audience | Rendered by |
 |---|---|---|
 | `password-reset`, `email-verification`, `organization-invitation`, `test-email` | user | app |
+| `members-joined` | the person who sent the invitations | app |
 | `usage-notification`, `trial-notification` | org owners | app |
 | `setup-nudge` (setup reminder) | owners of a trial with nothing set up | app |
 | `status-page-verification`, `status-page-welcome` (sent once a subscriber verifies), `incident-notification` | public status-page subscribers | app |
 | `incident-update` | team (incident created/assigned/acknowledged/AI finding/resolved/recovered/reopened) | app (`renderIncidentUpdateEmail`) |
+| `on-call-ending` (a cancelled plan ends within 7 days, or a plan or trial has ended, and on-call is set up) | organization owners, also admins once it has ended | app (`renderOnCallEndingEmail`) |
+| `on-call-notice` (shift starts or is coming up, test page) | person on call | app (`renderOnCallNoticeEmail`) |
 | `monitor-alert` (also used for job failure/success/timeout) | alert recipients | worker |
 
 Subjects: account and alert emails are `[Supercheck] <What happened>: <name>` in sentence case
 (`alertEmailSubject` keeps acronyms such as SSL); team incident emails are `[SEV2] #15 <title>: <event>`, cut to
-about 70 characters (`incidentUpdateSubject`); status-page emails use the page's language and `[STATUS] ...`.
+about 70 characters (`incidentUpdateSubject`); invitations name the inviter first (`organizationInvitationSubject`); status-page emails use the page's language and `[STATUS] ...`.
 Job and monitor alerts share one field builder in the worker (`buildEmailFields`).
 
 Every email follows the same rules (`transactional-checklist.spec.tsx` checks them):
@@ -55,6 +58,25 @@ Every email follows the same rules (`transactional-checklist.spec.tsx` checks th
 `monitor-alert` takes `resourceUrl`/`resourceLabel` (the monitor or run, the main button) and an optional
 `incidentsUrl` (failure and warning emails link "View incidents" as text); every alert shows a status badge
 (recovery: "Resolved").
+
+Names that users type go through `userText` (`user-text.ts`) in invitation emails, subject included: one line, a limited
+length and nothing a mail app would turn into a link. Use it in any email that shows one person's text to another.
+
+## Invitation emails
+
+Every install with mail settings sends them; without mail settings nothing is claimed or sent. The `invitation_emails`
+job (`InvitationEmailsStrategy` in `lib/data-lifecycle-service.ts`, every 15 minutes) runs `lib/invitation-emails.ts`.
+
+| Email | When | To |
+|---|---|---|
+| Invitation | at once, and when sent again | the invited address |
+| Reminder (`reminder`) | 24 to 48 hours before it expires, once per expiry date | the invited address |
+| Joined (`members-joined`) | 30 minutes after the first person joined, for everyone who joined by then | the inviter |
+
+A reminder is sent only for an invitation that could be accepted at that moment. Plan and seats are checked by
+`canAddMember` (`lib/billing/join-seat.ts`), which accepting uses too. Both are claimed in `lifecycle_emails` on
+the inviter's account; the `kind` holds the invitation id, which is also its link, so never log it. Failed sends follow
+the rules under **Send record** below. What each role can do is worded in `ROLE_ACCESS` (`organization-invitation.tsx`).
 
 ## Onboarding and trial emails
 
@@ -107,9 +129,9 @@ If delivery is uncertain or the process stops before recording the outcome, the 
 Each run logs counts by outcome, without addresses (`[SETUP_NUDGES]`).
 
 **Choice** (`setup_email_choices`). UK and EU rules ask for a chance to say no both when someone signs up and in every
-email. So the first setup page of a new Cloud account (`components/setup/welcome.tsx`) has an unticked "Don't email me
-setup reminders or tips" box, for everyone because we do not store where people are. The answer is saved with either
-button. New GitHub and Google accounts are sent to that page (`components/auth/login-form.tsx`), unless their link
+email. So the first setup page of a new Cloud account (`components/first-run/address-form.tsx`) has an "Email me setup
+tips during my trial" box, ticked at first, for everyone because we do not store where people are. The answer is saved with
+either button. New GitHub and Google accounts are sent to that page (`components/auth/login-form.tsx`), unless their link
 continues somewhere else, such as a device approval. No row means the person was never asked (an invited member, an
 account from before the box, or someone who did not reach or finish that page), and they get neither the setup reminder nor the Playwright tip. An admin impersonating them cannot answer.
 

@@ -110,7 +110,7 @@ export async function lookupBounded(hostname: string, signal?: AbortSignal | nul
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     if (code === "ENOTFOUND" || code === "EAI_AGAIN") {
-      throw new HostResolutionError(`Could not resolve host ${hostname}`);
+      throw new HostResolutionError(`Could not resolve host ${hostname}`, { cause: error });
     }
     throw error;
   } finally {

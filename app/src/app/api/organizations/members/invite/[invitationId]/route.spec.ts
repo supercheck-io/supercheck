@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.mock("@/lib/deletion/org-state");
 import { NextRequest } from "next/server";
-jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), update: jest.fn() } }));
+jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), update: jest.fn(), query: { user: { findFirst: jest.fn(async () => ({ name: "Priya", email: "priya@acme.io" })) } } } }));
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn(async () => "org_owner") }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
@@ -9,11 +9,14 @@ jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn() }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkTeamMemberLimit: jest.fn() }));
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: jest.fn() }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn() } }));
+const mockHasOnCall = jest.fn(async () => false);
+jest.mock("@/lib/on-call/plan", () => ({ hasOnCall: () => mockHasOnCall() }));
 jest.mock("@/lib/email-renderer", () => ({ renderOrganizationInvitationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/email-recipient-policy", () => ({ isUndeliverableRecipient: jest.fn(() => false) }));
 import { DELETE, POST } from "./route";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { getRedisConnection } from "@/lib/queue";
@@ -23,7 +26,7 @@ import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
 const ID = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
 const ctx = { params: Promise.resolve({ invitationId: ID }) };
 const req = (method: string) => new NextRequest(`http://localhost/api/organizations/members/invite/${ID}`, { method });
-const invite = { id: ID, email: "i@example.com", role: "project_editor", status: "pending", expiresAt: new Date(Date.now() + 86400000), organizationId: "org-1", orgName: "Org", selectedProjects: ["11111111-1111-4111-8111-111111111111"] };
+const invite = { id: ID, email: "i@example.com", role: "project_editor", status: "pending", expiresAt: new Date(Date.now() + 86400000), organizationId: "org-1", orgName: "Org", inviterId: "inviter-1", selectedProjects: ["11111111-1111-4111-8111-111111111111"] };
 
 const evalMock = jest.fn();
 const zremMock = jest.fn();
@@ -45,10 +48,37 @@ it("does not report a cancel as successful when the invitation was accepted mean
   expect((await DELETE(req("DELETE"), ctx)).status).toBe(409);
 });
 
+it.each([["rejected", 200], ["accepted", 400]])("clearing a %s invitation from the list answers %s", async (status, code) => {
+  (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ ...invite, status }] }) }) });
+  (db.update as jest.Mock).mockReset().mockReturnValue({ set: () => ({ where: () => ({ returning: async () => [{ id: ID }] }) }) });
+  expect((await DELETE(req("DELETE"), ctx)).status).toBe(code);
+  expect(db.update).toHaveBeenCalledTimes(code === 200 ? 1 : 0);
+});
+
+it("does not resend a declined invitation", async () => {
+  (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, status: "rejected" }] }) }) }) });
+  expect((await POST(req("POST"), ctx)).status).toBe(400);
+  expect(evalMock).not.toHaveBeenCalled();
+});
+
 it("keeps the project assignment text in a resent invitation email", async () => {
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   await POST(req("POST"), ctx);
-  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectInfo: expect.stringContaining("Alpha") }));
+  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectNames: ["Alpha"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: invite.expiresAt, onCall: false }));
+});
+
+it("names the person who invited them, and the new date once an expired invitation is extended", async () => {
+  (db.select as jest.Mock).mockReset()
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 1000) }] }) }) }) })
+    .mockReturnValue({ from: () => ({ where: async () => [{ name: "Alpha" }] }) });
+  (insertWithinPlanLimit as jest.Mock).mockResolvedValueOnce({ ok: true, row: true });
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
+  expect((await POST(req("POST"), ctx)).status).toBe(200);
+  const { inviterName, expiresAt } = (renderOrganizationInvitationEmail as jest.Mock).mock.calls.at(-1)[0];
+  expect(inviterName).toBe("Priya");
+  expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 6 * 86400000);
+  const { where } = (db.query.user.findFirst as jest.Mock).mock.calls.at(-1)[0];
+  expect(new PgDialect().sqlToQuery(where).params).toEqual(["inviter-1"]);
 });
 
 it("does not resend an invitation whose projects were all deleted, and says what to do", async () => {
@@ -71,7 +101,7 @@ it("reads the projects of an older invitation that stores them as JSON text", as
     .mockReturnValue({ from: () => ({ where: async () => [{ name: "Alpha" }] }) });
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   expect((await POST(req("POST"), ctx)).status).toBe(200);
-  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectInfo: expect.stringContaining("Alpha") }));
+  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectNames: ["Alpha"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: invite.expiresAt }));
 });
 
 it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never 'undefined/invite/...')", async () => {

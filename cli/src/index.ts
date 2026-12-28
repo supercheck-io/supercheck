@@ -19,6 +19,8 @@ export type {
   MonitorDefinition,
   JobDefinition,
   RequirementDefinition,
+  OnCallScheduleDefinition,
+  EscalationPolicyDefinition,
   StatusPageDefinition,
   StatusPageComponentDefinition,
   NotificationProviderDefinition,

@@ -44,19 +44,19 @@ describe("invite accept page", () => {
   async function accept() {
     render(<InvitePage params={Promise.resolve({ token: TOKEN })} />);
     fireEvent.click(await screen.findByRole("button", { name: /accept invitation/i }));
-    await screen.findByRole("button", { name: /continue to setup/i });
+    await screen.findByRole("button", { name: "Continue" });
   }
 
-  it("lands on persona selection after the automatic redirect", async () => {
+  it("lands on the first screen after the automatic redirect", async () => {
     await accept();
     expect(mockReload).not.toHaveBeenCalled();
     act(() => { jest.advanceTimersByTime(3000); });
     expect(mockReload).toHaveBeenCalledWith(expect.any(Function), "/setup/welcome");
   });
 
-  it("lands on persona selection from the button", async () => {
+  it("lands on the first screen from the button", async () => {
     await accept();
-    fireEvent.click(screen.getByRole("button", { name: /continue to setup/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(mockReload).toHaveBeenCalledWith(expect.any(Function), "/setup/welcome");
   });
 
@@ -166,10 +166,88 @@ describe("invite accept page", () => {
     expect(await screen.findByRole("heading", { name: /couldn.t load invitation/i })).toBeInTheDocument();
   });
 
+  async function open(data: Record<string, unknown>, email: string | null = "sam@harborgoods.example") {
+    mockSession = email ? { user: { email } } : null;
+    global.fetch = jest.fn(async () => ({ status: 200, json: async () => ({ success: true, data: { organizationName: "Harbor Goods", expiresAt: "2099-01-01T00:00:00Z", onCall: true, ...data } }) })) as unknown as typeof fetch;
+    render(<InvitePage params={Promise.resolve({ token: TOKEN })} />);
+    await screen.findByRole("button", { name: /accept invitation/i });
+    return screen.getByTestId("invite-access").textContent;
+  }
+
+  it("tells the invited editor who invited them, what they can do and where", async () => {
+    const access = await open({ role: "project_editor", inviterName: "Priya Nair", projectNames: ["Checkout", "Storefront"] });
+    expect(screen.getByRole("heading", { name: "Priya Nair invited you to Harbor Goods" })).toBeInTheDocument();
+    expect(screen.getByText("You are signed in as sam@harborgoods.example.")).toBeInTheDocument();
+    expect(access).toBe("Your role: EditorCreate and edit in Checkout and Storefront. You can be put on call for them.ProjectsCheckout, Storefront");
+  });
+
+  it.each([
+    ["project_viewer", true, "Your role: ViewerSee everything and change nothing. Viewers are never on call.ProjectsAll projects, read only"],
+    ["project_viewer", false, "Your role: ViewerSee everything and change nothing.ProjectsAll projects, read only"],
+    ["org_admin", true, "Your role: Organization adminManage every project, all members and the settings. You can be put on call.ProjectsAll projects"],
+    ["org_admin", false, "Your role: Organization adminManage every project, all members and the settings.ProjectsAll projects"],
+  ])("describes a %s with on-call %s", async (role, onCall, text) => {
+    expect(await open({ role, onCall })).toBe(text);
+  });
+
+  it("names no person and no project to a visitor who is signed out", async () => {
+    const access = await open({ role: "project_editor" }, null);
+    expect(screen.getByRole("heading", { name: "You're invited to Harbor Goods" })).toBeInTheDocument();
+    expect(access).toBe("Your role: EditorCreate and edit in the projects you are invited to. You can be put on call for them.");
+  });
+
   it("does not redirect after the page is left during the 3 second wait", async () => {
     await accept();
     cleanup();
     act(() => { jest.advanceTimersByTime(4000); });
     expect(mockReload).not.toHaveBeenCalled();
+  });
+
+  function mockDecline(status: number, body: Record<string, unknown>) {
+    global.fetch = jest.fn(async (_url: string, init?: { method?: string }) =>
+      init?.method === "DELETE"
+        ? { status, json: async () => body }
+        : { status: 200, json: async () => ({ success: true, data: { organizationName: "Acme", role: "project_editor", expiresAt: "2099-01-01T00:00:00Z" } }) },
+    ) as unknown as typeof fetch;
+  }
+  const declineCalls = () => (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method === "DELETE");
+  async function openDecline() {
+    render(<InvitePage params={Promise.resolve({ token: TOKEN })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    expect(await screen.findByRole("alertdialog", { name: "Decline this invitation?" })).toBeInTheDocument();
+  }
+
+  it("asks once before declining, and keeps the invitation when the answer is no", async () => {
+    mockDecline(200, { success: true });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Keep invitation" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(declineCalls()).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /accept invitation/i })).toBeEnabled();
+  });
+
+  it("says the invitation was declined and how to get a new one", async () => {
+    mockDecline(200, { success: true });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
+    expect(await screen.findByRole("heading", { name: "Invitation declined" })).toBeInTheDocument();
+    expect(screen.getByText(/an organization admin can send you a new invitation/)).toBeInTheDocument();
+    expect(declineCalls()).toEqual([[`/api/invite/${TOKEN}`, { method: "DELETE" }]]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("says when the invitation was already over", async () => {
+    mockDecline(400, { error: "Invitation has already been used or cancelled", code: "INVITE_UNAVAILABLE" });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
+    expect(await screen.findByRole("heading", { name: "Invitation is no longer open" })).toBeInTheDocument();
+  });
+
+  it("keeps the invitation on screen when declining fails", async () => {
+    mockDecline(500, { error: "Failed to decline invitation" });
+    await openDecline();
+    fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
+    expect(await screen.findByText("Failed to decline invitation")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /accept invitation/i })).toBeEnabled();
   });
 });

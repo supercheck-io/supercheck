@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { authClient, useSession } from "@/utils/auth-client";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -46,6 +47,7 @@ function refreshSession() {
 
 function ProfileTab({ onClose }: { onClose: () => void }) {
   const { data: session } = useSession();
+  const { isCloudHosted, isFetched } = useAppConfig();
   const user = session?.user;
   // The server blocks photo changes while impersonating; keep the whole form read-only for consistency.
   const impersonating = !!(session?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy;
@@ -199,6 +201,17 @@ function ProfileTab({ onClose }: { onClose: () => void }) {
         </div>
       </form>
       <LeaveOrganizationDialog />
+      {!impersonating && isFetched && isCloudHosted && (
+        <div className="flex items-center justify-between gap-4 rounded-md border p-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Delete account</p>
+            <p className="text-sm text-muted-foreground">Removes your profile and sign-ins for good.</p>
+          </div>
+          <Button asChild variant="outline" size="sm" className="shrink-0 text-destructive">
+            <Link href="/account/delete">Delete</Link>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

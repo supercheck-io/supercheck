@@ -35,7 +35,7 @@ const cases: Array<[string, React.ReactElement, string[]]> = [
   ["ownership-new", <OwnershipTransferEmail key="on" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://x.io/org-admin" />, ["Ada transferred this organization to you", "Ada is now an Org Admin", "https://x.io/org-admin"]],
   ["ownership-previous", <OwnershipTransferEmail key="op" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://x.io/org-admin" />, ["You transferred this organization to Grace", "Only Grace can transfer it back", "https://x.io/org-admin"]],
   ["email-verification", <EmailVerificationEmail key="b" verificationUrl="https://x.io/v" userEmail="u@x.io" />, ["https://x.io/v"]],
-  ["org-invitation", <OrganizationInvitationEmail key="c" inviteUrl="https://x.io/i" organizationName="Acme" role="admin" />, ["Acme", "https://x.io/i"]],
+  ["org-invitation", <OrganizationInvitationEmail key="c" inviteUrl="https://x.io/i" organizationName="Acme" role="admin" expiresAt={new Date("2027-01-03T10:15:00Z")} />, ["Acme", "https://x.io/i"]],
   ["status-page-verification", <StatusPageVerificationEmail key="d" verificationUrl="https://x.io/sv" statusPageName="Acme Status" />, ["https://x.io/sv", "Acme Status"]],
   ["status-page-welcome", <StatusPageWelcomeEmail key="e" statusPageName="Acme Status" statusPageUrl="https://s.io" unsubscribeUrl="https://s.io/unsub" />, ["https://s.io/unsub", "Acme Status"]],
   ["incident-notification", <IncidentNotificationEmail key="f" statusPageName="Acme Status" statusPageUrl="https://s.io" incidentName="DB down" incidentStatus="investigating" incidentImpact="major" incidentDescription="Looking" affectedComponents={["API"]} updateTimestamp="now" unsubscribeUrl="https://s.io/unsub" />, ["DB down", "https://s.io/unsub", "API"]],
@@ -145,13 +145,13 @@ describe("email consistency", () => {
     expect(render(<PasswordResetEmail resetUrl="https://x.io/r" userEmail="u@x.io" />)).toContain("Hi,");
   });
 
-  it("invitation shows a human role label and renders project info as escaped text", () => {
+  it("invitation shows a human role label and never renders project names as markup", () => {
     const html = render(
-      <OrganizationInvitationEmail inviteUrl="https://x.io/i" organizationName="Acme" role="PROJECT_EDITOR" projectInfo={"Access to <img src=x onerror=1>"} />,
+      <OrganizationInvitationEmail inviteUrl="https://x.io/i" organizationName="Acme" role="PROJECT_EDITOR" projectNames={["<img src=x onerror=1>"]} expiresAt={new Date("2027-01-03T10:15:00Z")} />,
     );
     expect(html).toContain("Project editor");
     expect(html).not.toContain("PROJECT_EDITOR");
-    expect(html).toContain("&lt;img src=x onerror=1&gt;");
+    expect(html).toContain("img src=x onerror=1");
     expect(html).not.toContain("<img src=x");
   });
 
@@ -182,7 +182,7 @@ describe("email shell rules", () => {
 
   it("escapes names exactly once (no double-escaped apostrophes)", () => {
     const html = render(
-      <OrganizationInvitationEmail inviteUrl="https://x.io/i" organizationName={org} role="admin" />,
+      <OrganizationInvitationEmail inviteUrl="https://x.io/i" organizationName={org} role="admin" expiresAt={new Date("2027-01-03T10:15:00Z")} />,
     );
     expect(html).toContain("Acme&#x27;s &quot;Org&quot; &amp; Co");
     expect(html).not.toMatch(/&amp;(#|quot;|amp;)/);
@@ -282,6 +282,9 @@ describe("email shell rules", () => {
   });
 
   it("incident email links to notification settings on the incident's origin", () => {
+    const paged = <IncidentUpdateEmail event="paged" incidentNumber={1} title="t" severity="sev1" statusLabel="Open" incidentUrl="https://app.io/incidents/7" runbooks={[{ name: "Orders", url: "https://wiki.example.com/o" }]} />;
+    expect(render(paged)).toContain('href="https://wiki.example.com/o"');
+    expect(render(paged)).toContain("Open runbook");
     const ok = render(<IncidentUpdateEmail event="created" incidentNumber={1} title="t" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/7" />);
     expect(ok).toContain('href="https://app.io/notifications"');
     expect(render(<IncidentUpdateEmail event="created" incidentNumber={1} title="t" severity="sev2" statusLabel="Open" incidentUrl="not a url" />)).not.toContain("Manage notifications");

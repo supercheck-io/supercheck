@@ -76,5 +76,18 @@ suite('DbService.getNotificationProviders (PostgreSQL)', () => {
         config: { url: 'https://hooks.example.com/own' },
       },
     ]);
+
+    const disabled = rows.find((row) => row.name === 'disabled')!;
+    const lookup = () =>
+      service.getNotificationProviders(
+        [disabled.id],
+        organizationId,
+        project.id,
+      );
+    await expect(lookup()).resolves.toEqual([]);
+    await db
+      .delete(schema.notificationProviders)
+      .where(eq(schema.notificationProviders.id, disabled.id));
+    await expect(lookup()).resolves.toEqual([]);
   });
 });

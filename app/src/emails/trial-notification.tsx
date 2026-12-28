@@ -27,6 +27,8 @@ interface TrialNotificationEmailProps {
   manageBillingUrl?: string;
   /** Tip only. */
   unsubscribeUrl?: string;
+  /** Ending only: on-call is in use, so paging stops with the trial. */
+  pagingStops?: boolean;
 }
 
 interface Account {
@@ -151,6 +153,7 @@ export const TrialNotificationEmail = ({
   ctaUrl,
   manageBillingUrl,
   unsubscribeUrl,
+  pagingStops = false,
 }: TrialNotificationEmailProps) => {
   const copy = COPY[kind](daysRemaining, browserMinutes, { monitorCount, statusPageCount, isEmpty });
   return (
@@ -167,6 +170,7 @@ export const TrialNotificationEmail = ({
           <strong>{organizationName}</strong>
         </Text>
         <Text style={paragraph}>{copy.body}</Text>
+        {pagingStops && <Text style={paragraph}>When the trial ends, on-call paging stops too: new incidents page nobody unless you choose Plus or Pro.</Text>}
         <Section style={buttonContainer}>
           <EmailButton href={ctaUrl ?? subscribeUrl}>{copy.cta}</EmailButton>
         </Section>

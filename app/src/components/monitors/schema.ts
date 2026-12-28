@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseRunbookUrl, RUNBOOK_URL_ERROR } from "@/lib/runbook-url";
 
 // Schema for monitors matching the database schema
 export const monitorSchema = z.object({
@@ -37,6 +38,7 @@ export const monitorSchema = z.object({
     incidentEnabled: z.boolean().optional(),
     incidentSeverity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(),
     autoResolveIncident: z.boolean().optional(),
+    runbookUrl: z.string().optional().refine((value) => parseRunbookUrl(value) !== null, { message: RUNBOOK_URL_ERROR }),
     warnings: z.record(z.string(), z.boolean()).optional(),
   }).optional(),
   /** Read-only heartbeat summary from the API (heartbeat monitors only). Never contains the ping URL. */

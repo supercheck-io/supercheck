@@ -13,6 +13,7 @@ import {
 } from "@/hooks/use-super-admin";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { SectionTabs, type SectionTab } from "@/components/shared/section-tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -194,6 +195,7 @@ export default function AdminDashboard() {
           }
           icon={NAV.superAdmin.icon}
           tone={NAV.superAdmin.tone}
+          titleAdornment={<PageHelp page="superAdmin" />}
           actions={
             <SectionTabs
               tabs={TABS}

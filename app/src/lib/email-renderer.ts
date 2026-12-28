@@ -15,12 +15,22 @@ import {
   twoFactorChangeSubject,
   type TwoFactorChange,
   OrganizationInvitationEmail,
+  organizationInvitationSubject,
+  type OrganizationInvitationEmailProps,
+  MembersJoinedEmail,
+  membersJoinedSubject,
+  type MembersJoinedEmailProps,
   StatusPageVerificationEmail,
   StatusPageWelcomeEmail,
   IncidentNotificationEmail,
   IncidentUpdateEmail,
   incidentUpdateSubject,
   type IncidentUpdateEmailProps,
+  OnCallEndingEmail,
+  onCallEndingSubject,
+  type OnCallEndingEmailProps,
+  OnCallNoticeEmail,
+  type OnCallNoticeEmailProps,
   TestEmail,
   UsageNotificationEmail,
   usageNotificationTitle,
@@ -119,18 +129,24 @@ export async function renderEmailVerificationEmail(params: {
 }
 
 /**
- * Organization Invitation Email
+ * Organization Invitation Email, and its reminder
  */
-export async function renderOrganizationInvitationEmail(params: {
-  inviteUrl: string;
-  organizationName: string;
-  role: string;
-  projectInfo?: string;
-}): Promise<RenderedEmail> {
+export async function renderOrganizationInvitationEmail(params: OrganizationInvitationEmailProps): Promise<RenderedEmail> {
   const component = OrganizationInvitationEmail(params);
 
   return {
-    subject: `[Supercheck] You're invited: ${params.organizationName}`,
+    subject: organizationInvitationSubject(params),
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+/** Tells the inviter who accepted. */
+export async function renderMembersJoinedEmail(params: MembersJoinedEmailProps): Promise<RenderedEmail> {
+  const component = MembersJoinedEmail(params);
+
+  return {
+    subject: membersJoinedSubject(params),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };
@@ -268,6 +284,7 @@ export async function renderTrialNotificationEmail(params: {
   ctaUrl?: string;
   manageBillingUrl?: string;
   unsubscribeUrl?: string;
+  pagingStops?: boolean;
 }): Promise<RenderedEmail> {
   const component = TrialNotificationEmail(params);
 
@@ -340,6 +357,24 @@ export async function renderOwnershipTransferEmail(params: {
   const component = OwnershipTransferEmail(params);
   return {
     subject: ownershipTransferSubject(params),
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+export async function renderOnCallNoticeEmail(params: OnCallNoticeEmailProps): Promise<RenderedEmail> {
+  const component = OnCallNoticeEmail(params);
+  return {
+    subject: `[Supercheck] ${params.title}`,
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+export async function renderOnCallEndingEmail(params: OnCallEndingEmailProps): Promise<RenderedEmail> {
+  const component = OnCallEndingEmail(params);
+  return {
+    subject: onCallEndingSubject(params.endsAt),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

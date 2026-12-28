@@ -10,13 +10,30 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
-- **Setup emails.** When you sign up for a Supercheck Cloud trial, you can opt out of setup reminders and tips.
-- **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
+- **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. An escalation policy can also call people who don't answer a SEV1 or SEV2 page, and pressing 1 acknowledges it. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. On-call is available in the app, the `supercheck on-call` commands and MCP.
+- **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. You can use that step in your own escalation policies too.
+- **See who will be paged.** The alert settings of a monitor or job now say who its incidents page first, or why nobody is paged. **Severity** shows which level **Auto** gives.
+- **See why nobody was paged.** When an incident pages nobody, its **Paging** card now says why, for example because its severity is not paged or no escalation policy covers it. The mobile app, `supercheck incident paging`, the API and MCP say the same.
+- **Runbook link.** Add the address of your fix-it steps to a monitor or job, under **Incidents** in its alert settings. **Open runbook** then appears in alerts, on-call pages and on the incident, on the web and on your phone.
+- **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
+- **Next steps for a new project.** The home page of a new project now shows four steps: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
+- **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.
+- **Check now on a monitor's page.** Run a check without waiting for the schedule, for example after a fix. When an incident is already open for the monitor, the page shows it, with who has it, in place of **Declare incident**.
+- **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule. With an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run.
+- **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
+- **Inviting several people.** **Invite Member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 - **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 
 ### Changed
 
+- **New monitors alert after 2 failures.** Monitors you create in the app now start with a failure threshold of 2, so a short blip does not alert or page anyone. The alert comes one check later. You can still pick 1. Heartbeat monitors still alert after the first missed ping. Existing monitors, and monitors created through the API, CLI or config-as-code, stay as they are.
+- **Command Center.** The home page now answers one question first: does something need you right now? Its top line shows the worst open incident with who was paged and who is next, and you can acknowledge it there. Below are other open problems, your services with 30-day uptime, who is on call, status page reminders and what was fixed recently. It refreshes every 30 seconds and says so when it is not live. It replaces the dashboard and its charts: job trends are on **Runs**, minutes on **Subscription**, and requirements coverage is now on **Requirements**.
+- **Your first website in one form.** After sign-up you enter a website address and an alert email, and see the first result with its response time. If the check fails, the page says what it means and what you can do. This replaces the longer project setup, its **Setup guide** and the focus question. Setup you did not finish opens the new form with your address filled in, and finished projects stay as they are.
+- **Joining a team.** An invitation page now names who invited you, what your role can do and which projects you get. After you accept, one short screen says what you can do, whether you can be on call and where to start.
+- **Invitation emails.** An invitation now says who invited you, what your role can do, including whether you can be put on call, which projects you get and the date it expires. If you have not answered, you get one reminder about 2 days before that date. When people join, the person who invited them gets an email.
+- **Declining an invitation.** **Decline** now ends the invitation and frees its seat at once. The Members page shows it as **Declined**, and you can invite the same address again.
+- **Help on every main page.** Monitors, Tests, Jobs, Runs, Incidents, Services, Status Pages, Variables and On-call now say in one sentence what they are for. An info icon beside the title explains what the page leads to and what to do first. If you can't create something, the empty page says who can.
 - **Trial emails match your account.** The emails near the end of a trial now name the monitors and status pages affected, and no longer say anything is paused when you have not set any up.
 - **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.
 - **When AI does not start.** An incident now says on its **Summary** card why AI did not start automatically, for example because too many runs were in progress. Incidents you declare yourself record the reason too.
@@ -39,11 +56,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
 - **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
 - **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
 - **Jobs without a description.** You can now edit the schedule, tests and alerts of a job that the CLI or API created without a description.
-- **Publish now in project setup.** The status page is published on the first try. It used to end as **Failed**.
 - **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
 - **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
 - **Heartbeat pings.** During a short problem on our side a ping is now answered within seconds. It could wait until your job gave up.

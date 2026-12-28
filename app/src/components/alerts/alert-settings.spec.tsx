@@ -1,13 +1,24 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { userRole: "project_admin" } }) }));
+let mockRole = "project_admin";
+type Answer = { data?: { who: unknown }; isError?: boolean };
+let mockWho: Record<string, Answer> = {};
+const mockAsked = jest.fn();
+jest.mock("@/hooks/use-on-call", () => ({
+  useWhoIsPaged: (severity: string | undefined, source: unknown) => {
+    if (severity) mockAsked(severity, source);
+    return (severity && mockWho[severity]) || { isError: false };
+  },
+}));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxJobNotificationChannels: 5, maxMonitorNotificationChannels: 5 }) }));
-jest.mock("@/components/ui/info-popover", () => ({ InfoPopover: ({ label }: { label: string }) => <button aria-label={label} type="button" /> }));
+jest.mock("@/components/ui/info-popover", () => ({ InfoPopover: ({ label, description }: { label: string; description?: string }) => <button aria-label={label} title={description} type="button" /> }));
 jest.mock("@/components/alerts/notification-provider-form", () => ({ NotificationProviderForm: () => null }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
 import { AlertSettings } from "./alert-settings";
+import { incidentTriggers } from "./paging-line";
 
 const base = {
   enabled: true,
@@ -19,6 +30,9 @@ const base = {
 };
 
 beforeEach(() => {
+  mockRole = "project_admin";
+  mockWho = {};
+  mockAsked.mockClear();
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => [] }) as never;
 });
 
@@ -51,6 +65,18 @@ describe("AlertSettings incidents block", () => {
     expect(autoResolve).toBeChecked();
     fireEvent.click(autoResolve);
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ autoResolveIncident: false }));
+  });
+
+  it("takes a runbook link and says why an address is refused", () => {
+    const onChange = jest.fn();
+    render(<AlertSettings value={base} onChange={onChange} />);
+    const field = screen.getByLabelText("Runbook link");
+    fireEvent.change(field, { target: { value: "http://wiki.example.com" } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ runbookUrl: "http://wiki.example.com" }));
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/must be an https/)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "https://wiki.example.com" } });
+    expect(field).toHaveAttribute("aria-invalid", "false");
   });
 
   it("shows a stored severity", () => {
@@ -87,7 +113,7 @@ describe("AlertSettings incidents block (extended)", () => {
     const again = jest.fn();
     render(<AlertSettings value={{ ...base, incidentSeverity: "sev1" }} onChange={again} />);
     fireEvent.keyDown(screen.getByLabelText("Severity"), { key: "Enter" });
-    fireEvent.click(screen.getByRole("option", { name: "Auto" }));
+    fireEvent.click(screen.getByRole("option", { name: "Auto (SEV2)" }));
     expect(again).toHaveBeenCalledWith(expect.objectContaining({ incidentSeverity: undefined }));
   });
 
@@ -119,6 +145,14 @@ describe("AlertSettings incidents block (extended)", () => {
 
 describe("AlertSettings job incident toggle", () => {
   const toggle = () => screen.queryByLabelText("Open an incident when this alerts");
+
+  it("requires a channel only when the selected alerts cannot open incidents", () => {
+    const value = { ...base, notificationProviders: [], alertOnFailure: false, alertOnTimeout: true };
+    render(<AlertSettings value={value} context="job" />);
+    expect(screen.queryByText(/Select a notification channel or/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Open an incident when this alerts"));
+    expect(screen.getByText(/Select a notification channel or/)).toBeInTheDocument();
+  });
 
   it("hides the toggle for a job with no failure or timeout alert", () => {
     render(<AlertSettings value={{ ...base, alertOnFailure: false, alertOnTimeout: false }} context="job" />);
@@ -308,4 +342,218 @@ describe("AlertSettings warnings group (B24)", () => {
     rerender(<AlertSettings value={warningOnly} monitorType="http_request" />);
     expect(screen.getByText("At least one alert type must be selected when alerts are enabled")).toBeInTheDocument();
   });
+});
+
+describe("AlertSettings paging line", () => {
+  const policy = { id: "e1", name: "Payments" };
+  const pages = (target: string): Answer => ({ data: { who: { paged: true, policy, target } } });
+  const no = (reason: string): Answer => ({ data: { who: { paged: false, reason, policy } } });
+  const line = () => screen.getByTestId("paging-line");
+  const on = { id: "p1", name: "Ops", type: "slack", config: {}, isEnabled: true };
+  const channels = (...rows: unknown[]) => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => rows }) as never;
+  };
+  const show = async (ui: React.ReactElement) => {
+    const view = render(ui);
+    await act(async () => {});
+    return view;
+  };
+  beforeEach(() => channels(on));
+
+  it("names who is paged first and links to the policy, for the severity Auto gives", async () => {
+    mockWho = { sev2: pages("Primary on-call") };
+    await show(<AlertSettings value={base} sourceId="m1" />);
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\.$/);
+    expect(screen.getByRole("link", { name: "Primary on-call" })).toHaveAttribute("href", "/on-call?tab=policies");
+    // The server finds the service's own policy from the saved monitor.
+    expect(mockAsked).toHaveBeenLastCalledWith("sev2", { monitorId: "m1" });
+  });
+
+  it("asks for the chosen severity and says when it pages nobody", async () => {
+    mockWho = { sev2: pages("Primary on-call"), sev3: no("severity_not_paged") };
+    await show(<AlertSettings value={{ ...base, incidentSeverity: "sev3" }} />);
+    expect(line()).toHaveTextContent("SEV3 incidents don't page anyone.");
+    expect(line()).not.toHaveTextContent("Pages:");
+  });
+
+  it("says that nobody is paged without a policy, with a link only for people who can add one", async () => {
+    mockWho = { sev2: no("no_policy") };
+    const view = await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent("Nobody will be paged. No escalation policy covers this monitor.");
+    expect(screen.getByRole("link", { name: "Set up on-call" })).toBeInTheDocument();
+    view.unmount();
+    mockRole = "project_editor";
+    await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent("Nobody will be paged.");
+    expect(screen.queryByRole("link", { name: "Set up on-call" })).toBeNull();
+  });
+
+  it("says that the plan has no on-call, without offering to set it up", async () => {
+    mockWho = { sev2: no("not_in_plan") };
+    await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent(/^Nobody will be paged\. On-call is not in your plan\.$/);
+    expect(screen.queryByRole("link", { name: "Set up on-call" })).toBeNull();
+  });
+
+  it("says that a policy reaches nobody", async () => {
+    mockWho = { sev2: no("nobody_reachable") };
+    await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent("No step of Payments reaches anyone, so only project admins are told.");
+  });
+
+  it("says that nobody is paged without an incident, and asks nothing", async () => {
+    mockWho = { sev2: pages("Primary on-call") };
+    await show(<AlertSettings value={{ ...base, incidentEnabled: false }} />);
+    expect(line()).toHaveTextContent("Nobody is paged without an incident.");
+    expect(mockAsked).not.toHaveBeenCalled();
+  });
+
+  it("says that nobody is paged while no alert opens an incident, whatever severity is chosen", async () => {
+    mockWho = { sev1: pages("Primary on-call"), sev2: pages("Primary on-call") };
+    await show(<AlertSettings value={{ ...base, alertOnFailure: false, incidentSeverity: "sev1" }} />);
+    expect(line()).toHaveTextContent("Nobody is paged: failure alerts are off, so no incident opens.");
+  });
+
+  it("claims nothing while it loads or after an error", async () => {
+    const view = await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent("Checking who would be paged...");
+    view.unmount();
+    // The last answer may still be there; it may be about another project.
+    mockWho = { sev2: { ...pages("Primary on-call"), isError: true } };
+    await show(<AlertSettings value={base} />);
+    expect(line()).toHaveTextContent("Could not check who would be paged.");
+    expect(line()).not.toHaveTextContent("Primary on-call");
+  });
+
+  it("claims nothing for a job with alerts off, which opens no incident", async () => {
+    await show(<AlertSettings value={{ ...base, enabled: false }} context="job" />);
+    expect(screen.queryByTestId("paging-line")).toBeNull();
+    expect(mockAsked).not.toHaveBeenCalled();
+  });
+
+  it("counts an SSL certificate only while its alert is on and a channel gets it", () => {
+    const config = { ...base, alertOnFailure: false, alertOnSslExpiration: true };
+    const open = (over: object, rows: Parameters<typeof incidentTriggers>[3]) =>
+      incidentTriggers({ ...config, ...over }, "monitor", true, rows).filter(({ blocked }) => !blocked).map(({ type }) => type);
+    expect(open({}, [{ isEnabled: true }])).toEqual(["ssl_expiring"]);
+    expect(open({ alertOnSslExpiration: false }, [{ isEnabled: true }])).toEqual([]);
+    expect(open({}, [])).toEqual([]);
+    expect(open({}, [{ isEnabled: false }])).toEqual([]);
+    expect(open({}, [{ isEnabled: true, configUnavailable: true }])).toEqual([]);
+  });
+
+  it("pages for a job without a working channel, but not when one cannot be read", async () => {
+    mockWho = { sev2: pages("Primary on-call") };
+    const none = await show(<AlertSettings value={{ ...base, notificationProviders: [] }} context="job" />);
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\.$/);
+    none.unmount();
+    channels({ ...on, isEnabled: false });
+    const off = await show(<AlertSettings value={base} context="job" />);
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\.$/);
+    off.unmount();
+    mockAsked.mockClear();
+    channels(on, { ...on, id: "p2", configUnavailable: true });
+    await show(<AlertSettings value={{ ...base, notificationProviders: ["p1", "p2"] }} context="job" />);
+    expect(line()).toHaveTextContent("Nobody is paged: a selected channel cannot be read, so no incident opens. Remove it, or save it again.");
+    expect(mockAsked).not.toHaveBeenCalled();
+  });
+
+  it("says that a website with only SSL alerts pages nobody while its channel is off", async () => {
+    mockWho = { sev3: pages("Primary on-call") };
+    channels({ ...on, isEnabled: false });
+    await show(<AlertSettings value={{ ...base, alertOnFailure: false }} monitorType="website" sslCheckEnabled />);
+    expect(line()).toHaveTextContent("Nobody is paged: every selected channel is switched off, and an SSL certificate alert opens no incident without one.");
+    expect(mockAsked).not.toHaveBeenCalled();
+  });
+
+  it("still pages for monitor failures without a channel, and says that SSL alerts do not", async () => {
+    mockWho = { sev2: pages("Primary on-call"), sev3: pages("Primary on-call") };
+    channels({ ...on, isEnabled: false });
+    await show(<AlertSettings value={base} monitorType="website" sslCheckEnabled />);
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\. An SSL certificate alert opens no incident without a working channel\.$/);
+  });
+
+  it("claims nothing when the channels could not be loaded", async () => {
+    mockWho = { sev2: pages("Primary on-call") };
+    global.fetch = jest.fn().mockResolvedValue({ ok: false }) as never;
+    await show(<AlertSettings value={base} context="job" />);
+    expect(line()).toHaveTextContent("Could not check who would be paged.");
+  });
+
+  it("answers for both levels of a job on Auto", async () => {
+    const job = { ...base, alertOnTimeout: true };
+    mockWho = { sev1: pages("Primary on-call"), sev2: pages("Primary on-call") };
+    const view = await show(<AlertSettings value={job} context="job" sourceId="j1" />);
+    expect(line()).toHaveTextContent(/^Pages: Primary on-call\.$/);
+    expect(mockAsked).toHaveBeenCalledWith("sev1", { jobId: "j1" });
+    view.unmount();
+    mockWho = { sev1: pages("Primary on-call"), sev2: no("severity_not_paged") };
+    const mixed = await show(<AlertSettings value={job} context="job" />);
+    expect(line()).toHaveTextContent("Pages: Primary on-call for SEV1. SEV2 incidents don't page anyone.");
+    mixed.unmount();
+    mockWho = { sev1: no("severity_not_paged"), sev2: no("severity_not_paged") };
+    await show(<AlertSettings value={job} context="job" />);
+    expect(line()).toHaveTextContent("SEV1 and SEV2 incidents don't page anyone.");
+  });
+
+  it("keeps apart what each severity of a job does", async () => {
+    mockWho = { sev1: no("nobody_reachable"), sev2: no("severity_not_paged") };
+    await show(<AlertSettings value={{ ...base, alertOnTimeout: true }} context="job" />);
+    expect(line()).toHaveTextContent("No step of Payments reaches anyone for SEV1, so only project admins are told. Edit the policy SEV2 incidents don't page anyone. Change severities");
+  });
+});
+
+describe("AlertSettings Auto severity", () => {
+  it.each([
+    ["a monitor", { value: base }, "Auto (SEV2)", "SEV2 for failures."],
+    ["a monitor with alerts off", { value: { ...base, enabled: false, alertOnFailure: false, incidentEnabled: true } }, "Auto (SEV2)", "SEV2 for failures."],
+    ["a website with SSL checks", { value: base, monitorType: "website" as const, sslCheckEnabled: true }, "Auto (SEV2 or SEV3)", "SEV2 for failures and SEV3 for an SSL certificate"],
+    ["a website with SSL checks but no channel", { value: { ...base, notificationProviders: [] }, monitorType: "website" as const, sslCheckEnabled: true }, "Auto (SEV2 or SEV3)", "SEV3 for an SSL certificate"],
+    ["a job with both alerts", { value: { ...base, alertOnTimeout: true }, context: "job" as const }, "Auto (SEV2 or SEV1)", "SEV2 for failures and SEV1 for timeouts."],
+    ["a job with timeouts only", { value: { ...base, alertOnFailure: false, alertOnTimeout: true }, context: "job" as const }, "Auto (SEV1)", "Auto uses SEV1 for timeouts."],
+    ["a job with failures only", { value: base, context: "job" as const }, "Auto (SEV2)", "Auto uses SEV2 for failures, timeouts included."],
+  ])("shows what it gives for %s", (_, props, label, help) => {
+    render(<AlertSettings {...props} />);
+    expect(screen.getByLabelText("Severity").textContent).toBe(label);
+    expect(screen.getByLabelText("About incident severity").title).toContain(help);
+  });
+});
+
+describe("AlertSettings texts for monitors", () => {
+  it("explains the failure threshold for monitors only", () => {
+    const view = render(<AlertSettings value={base} />);
+    expect(screen.getByLabelText("Failure Threshold")).toHaveAccessibleDescription("2 avoids alerts for short blips, but alerts one check later than 1.");
+    view.unmount();
+    render(<AlertSettings value={base} context="job" />);
+    expect(screen.queryByText(/avoids alerts for short blips/)).toBeNull();
+  });
+
+  it("says that incidents and paging need no channel, only where that is true", async () => {
+    const view = render(<AlertSettings value={{ ...base, notificationProviders: [] }} />);
+    expect(await screen.findByText(/Incidents and paging work without a channel/)).toBeInTheDocument();
+    view.unmount();
+    const off = render(<AlertSettings value={{ ...base, incidentEnabled: false }} />);
+    expect(await screen.findByText("Create a notification channel first to receive alerts")).toBeInTheDocument();
+    off.unmount();
+    render(<AlertSettings value={base} context="job" />);
+    expect(await screen.findByText("Create a notification channel first to receive alerts")).toBeInTheDocument();
+  });
+});
+
+// [failure alerts, timeout alerts, selected channels, incident of a failed run, incident of a timed-out run]
+// The worker decides this; the same table is in worker/src/execution/services/job-notification.service.spec.ts.
+const JOB_INCIDENT_CONTRACT: Array<[boolean, boolean, "on" | "off" | "unreadable", string | null, string | null]> = [
+  [true, true, "on", "job_failed", "job_timeout"],
+  [true, false, "on", "job_failed", "job_failed"],
+  [false, true, "on", null, "job_timeout"],
+  [false, false, "on", null, null],
+  // Without a working channel the incident opens all the same.
+  [true, true, "off", "job_failed", "job_timeout"],
+  [true, true, "unreadable", null, null],
+];
+
+it.each(JOB_INCIDENT_CONTRACT)("opens job incidents like the worker: failures %s, timeouts %s, channel %s", (alertOnFailure, alertOnTimeout, channel, failed, timedOut) => {
+  const channels = [{ isEnabled: channel !== "off", configUnavailable: channel === "unreadable" }];
+  const opens = incidentTriggers({ ...base, alertOnFailure, alertOnTimeout }, "job", false, channels).filter(({ blocked }) => !blocked);
+  expect(new Set(opens.map(({ type }) => type))).toEqual(new Set([failed, timedOut].filter(Boolean)));
 });

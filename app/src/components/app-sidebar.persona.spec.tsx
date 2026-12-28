@@ -1,17 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockPersona: string | null = null;
-let mockSetup: unknown = undefined;
-let mockSetupOn = true;
 let mockBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => ({ isAdmin: false, isOrgAdmin: false, isLoading: false }) }));
-jest.mock("@/hooks/use-project-setup", () => ({
-  useUserPreferences: () => ({ data: mockPersona ? { persona: mockPersona, seen: true } : undefined }),
-  useProjectSetupSummary: (id: string | null) => ({ data: id ? mockSetup : undefined }),
-}));
-jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ setupFeatures: { setup: mockSetupOn } }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContextSafe: () => ({ currentProject: { id: "p1" } }) }));
 jest.mock("@/hooks/use-sidebar-badges", () => ({ useSidebarBadges: () => mockBadges }));
 jest.mock("@/components/project-switcher", () => ({ ProjectSwitcher: () => null }));
@@ -43,14 +35,12 @@ jest.mock("@/components/nav-main", () => ({
 
 import { AppSidebar } from "./app-sidebar";
 
-const setupData = (status: string, projectEmpty = false) => ({ status, done: 2, total: 8, projectEmpty });
 const renderSidebar = () =>
   render(<QueryClientProvider client={new QueryClient()}><AppSidebar /></QueryClientProvider>);
 const labels = () => screen.getAllByTestId(/^group-(?!ungrouped|More|Settings)/).map((g) => g.getAttribute("data-testid")!.slice(6));
 const open = (label: string) => screen.getByTestId(`group-${label}`).getAttribute("data-open");
 
 beforeEach(() => {
-  mockPersona = null; mockSetup = undefined; mockSetupOn = true;
   mockBadges = { monitorsDown: 0, openIncidents: 0, activeRuns: 0 };
 });
 
@@ -65,14 +55,7 @@ describe("AppSidebar layout", () => {
     expect(open("Check")).toBe("true");
     expect(open("Respond")).toBe("true");
     expect(open("More")).toBe("false");
-    expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Dashboard");
-  });
-  it("keeps the same order and open groups whatever the focus or project state", () => {
-    mockPersona = "sre";
-    mockSetup = setupData("not_started", true);
-    renderSidebar();
-    expect(labels()).toEqual(["Check", "Respond", "Communicate"]);
-    for (const g of ["Check", "Respond", "Communicate"]) expect(open(g)).toBe("true");
+    expect(screen.getAllByTestId("group-ungrouped")[0]).toHaveTextContent("Command Center");
   });
 });
 
@@ -91,36 +74,5 @@ describe("AppSidebar counts", () => {
     expect(screen.getByText("Monitors[alert:1:1 monitor down]")).toBeInTheDocument();
     expect(screen.getByText("Incidents[alert:2:2 open incidents]")).toBeInTheDocument();
     expect(screen.getByText("Runs[active:1:1 job run running or queued]")).toBeInTheDocument();
-  });
-});
-
-describe("AppSidebar project setup entry", () => {
-  it("shows a progress badge while setup is open", () => {
-    mockSetup = setupData("in_progress");
-    renderSidebar();
-    expect(screen.getByText("Project setup2/8")).toBeInTheDocument();
-  });
-
-  it.each(["completed", "dismissed"])("hides the entry when %s", (status) => {
-    mockSetup = setupData(status);
-    renderSidebar();
-    expect(screen.queryByText(/Project setup/)).toBeNull();
-  });
-
-  it("shows not_started only on an empty project", () => {
-    mockSetup = setupData("not_started", false);
-    const { unmount } = renderSidebar();
-    expect(screen.queryByText(/Project setup/)).toBeNull();
-    unmount();
-    mockSetup = setupData("not_started", true);
-    renderSidebar();
-    expect(screen.getByText("Project setup2/8")).toBeInTheDocument();
-  });
-
-  it("hides the entry when the setup feature is off", () => {
-    mockSetupOn = false;
-    mockSetup = setupData("in_progress");
-    renderSidebar();
-    expect(screen.queryByText(/Project setup/)).toBeNull();
   });
 });

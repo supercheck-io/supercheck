@@ -38,21 +38,15 @@ Select **Templates**. Each lists the variables to add first and marks lines to c
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Agent test workflow diagram" tabIndex={0}>
-<div className="min-w-[50rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    A[Agent test script] --> B[Run in the cloud sandbox]
-    B --> C[agent.connect and send call your agent]
-    C --> D[expect and repeat decide pass or fail]
-    D --> E[Agent results and report]
-    E --> F[Save, add to a job or monitor]
-
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class A,B,C,D,E action
-    class F complete
+    A[Agent test<br/>script] --> B[Run in cloud<br/>sandbox]
+    B --> C[Connect<br/>and send]
+    C --> D[Expect<br/>and decide]
+    D --> E[Results<br/>and report]
+    E --> F[Save, add to job<br/>or monitor]
 ```
 
 </div>

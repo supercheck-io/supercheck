@@ -12,36 +12,6 @@ The Playground is where you write, run and debug test scripts before adding them
 
 The editor has TypeScript and JavaScript highlighting, Playwright IntelliSense and live syntax checks. **Run** executes, **Cancel run** stops. You can save a failing draft.
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Playground workflow diagram" tabIndex={0}>
-<div className="min-w-[36rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Playground workflow
-    accDescr: Run a script, review its report, verify changes, and save the test.
-    autonumber
-    participant You as You
-    participant App as Playground
-
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Write script or choose template
-        You->>App: Select Run
-        App-->>You: Status, logs, and report
-    end
-    opt Run failed
-        You->>App: Review edits or AI Fix
-        You->>App: Run again to verify
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Save the test
-    end
-```
-
-</div>
-</div>
-
 ## AI Create
 
 AI Create suggests a script from a description. Check URLs, selectors, credentials and assertions before relying on it.

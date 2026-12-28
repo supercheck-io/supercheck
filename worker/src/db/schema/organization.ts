@@ -63,6 +63,15 @@ export const organization = pgTable('organization', {
     scale: 4,
     mode: 'number',
   }).default(0),
+  onCallEndingNotifiedFor: timestamp('on_call_ending_notified_for', {
+    withTimezone: true,
+  }),
+  onCallEndedNotifiedAt: timestamp('on_call_ended_notified_at', {
+    withTimezone: true,
+  }),
+  onCallCallsUsedNotifiedAt: timestamp('on_call_calls_used_notified_at', {
+    withTimezone: true,
+  }),
   k6VuMinutesUsed: integer('k6_vu_minutes_used').default(0), // Changed from hours to minutes for consistency with Playwright
   aiCreditsUsed: integer('ai_credits_used').default(0), // AI credits used for AI fix and AI create features
   sreInvestigationUnitsUsed: numeric('sre_investigation_units_used', {
@@ -77,6 +86,10 @@ export const organization = pgTable('organization', {
   deletionRequestedAt: timestamp('deletion_requested_at', {
     withTimezone: true,
   }),
+  onCallPageSeverities: text('on_call_page_severities')
+    .array()
+    .notNull()
+    .default(['sev1', 'sev2']),
   memberUnits: integer('member_units'),
   polarWebhookTimestamp: timestamp('polar_webhook_timestamp', {
     withTimezone: true,

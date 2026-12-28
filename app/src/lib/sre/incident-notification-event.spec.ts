@@ -76,3 +76,30 @@ it("reports a given-up reminder or escalation as undelivered, not sent or remove
   });
   expect(describeNotificationEvent({ kind: "escalation", failed: true, reached: 0 }).title).toBe("Escalation could not be delivered");
 });
+
+describe("on-call events", () => {
+  const refs = { providers: { c1: "Ops chat" }, users: { u1: "Sam" } };
+  it.each([
+    [{ state: "paged", step: 2, assigneeUserId: "u1" }, "Paged Sam", "Step 2", false],
+    [{ state: "paged", step: 1, channels: [{ providerId: "c1" }] }, "Paged Ops chat", "Step 1", false],
+    [{ state: "paged", step: 1, assigneeUserId: "gone" }, "Paged the on-call person", "Step 1", false],
+    [{ state: "nobody", step: 1 }, "Step 1 reached nobody", "Nobody was on call.", true],
+    [{ state: "nobody", step: 1, assigneeUserId: "u1" }, "Step 1 reached nobody", "Sam cannot be paged for this project.", true],
+    [{ state: "call_failed", assigneeUserId: "u1" }, "Sam could not be called", "The app alert and the email are not affected.", true],
+    [{ state: "failed", retrying: false, assigneeUserId: "u1" }, "Page to Sam could not be sent", null, true],
+    [{ state: "failed", retrying: true, assigneeUserId: "u1" }, "Page to Sam could not be sent", "Supercheck keeps trying.", true],
+    [{ state: "escalated_now" }, "Moved to the next escalation step", null, false],
+    [{ state: "passed", assigneeUserId: "u1" }, "Page passed to Sam", null, false],
+    [{ state: "told_quietly" }, "Told the on-call person without an alarm", "It is failing again soon after they acknowledged it. It rings if it stays open.", false],
+    [{ state: "paged", step: 1, again: true }, "Paged the on-call person", "Step 1. The incident opened again.", false],
+    [{ state: "asked", assigneeUserId: "u1" }, 'Asked Sam "Still working on this?"', "Without an answer, paging starts again.", false],
+    [{ state: "paging_again", reason: "no_answer", assigneeUserId: "u1" }, "Paging starts again", "Sam did not answer.", true],
+    [{ state: "paging_again" }, "Paging starts again", "The person who acknowledged can no longer be paged for this project.", true],
+    [{ state: "paging_held" }, "Paging paused", "Checks are paused or in maintenance.", false],
+    [{ state: "hold_expired" }, "Paging stopped", "Checks were paused or in maintenance for too long.", false],
+    [{ state: "exhausted", emailed: 2 }, "Nobody acknowledged the pages", "Every step was tried. Emailing 2 project admins.", true],
+    [{ state: "exhausted", emailed: 0 }, "Nobody acknowledged the pages", "Every step was tried, and no project admin could be emailed.", true],
+  ])("%j", (data, title, body, warning) => {
+    expect(describeNotificationEvent({ kind: "on_call", ...data }, refs)).toEqual({ title, body, warning });
+  });
+});

@@ -24,6 +24,7 @@ const mockSet = jest.fn();
 const mockWhere = jest.fn();
 const mockUpdatedRows = jest.fn(() => [{ id: "job" }]);
 const mockWriter = {
+  select: () => ({ from: () => ({ where: async () => [] }) }),
   update: jest.fn(() => ({
     set: jest.fn((v: unknown) => (mockSet(v), {
       where: jest.fn((cond: unknown) => (mockWhere(cond), Object.assign(Promise.resolve(undefined), { returning: async () => mockUpdatedRows() }))),
@@ -237,6 +238,19 @@ function mockJob(stored: unknown) {
     .mockReturnValueOnce({ from: () => ({ where: async () => [{ id: testId, type: "browser" }] }) });
 }
 
+it("accepts an empty channel list when timeouts open incidents", async () => {
+  mockJob({ enabled: true, alertOnFailure: false, alertOnTimeout: true });
+  const result = await updateJob({ ...input, alertConfig: { notificationProviders: [] } }, context);
+  expect(result).toMatchObject({ success: true });
+  expect(mockSet.mock.calls[0][0].alertConfig).toMatchObject({ notificationProviders: [], alertOnTimeout: true });
+});
+
+it("rejects clearing the last channel when incidents are off", async () => {
+  mockSelect.mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: input.jobId, alertConfig: { enabled: true, incidentEnabled: false } }] }) }) });
+  const result = await updateJob({ ...input, alertConfig: { notificationProviders: [] } }, context);
+  expect(result).toMatchObject({ success: false, error: expect.stringContaining("notification channel") });
+});
+
 it("update without alertOnFailure keeps a stored false", async () => {
   mockJob({ enabled: false, notificationProviders: [], alertOnFailure: false, alertOnSuccess: true, failureThreshold: 3, recoveryThreshold: 2 });
   const result = await updateJob({ ...input, alertConfig: { customMessage: "hi" } } as never, context);
@@ -253,6 +267,20 @@ it("clears a stored incident severity with null (Auto) and keeps it when omitted
   mockJob(stored);
   await updateJob({ ...input, alertConfig: { customMessage: "hi" } } as never, context);
   expect(mockSet.mock.calls[0][0].alertConfig.incidentSeverity).toBe("sev1");
+});
+
+it("keeps the runbook link when omitted, clears it with null and refuses anything but https", async () => {
+  const stored = { enabled: false, notificationProviders: [], alertOnFailure: true, runbookUrl: "https://wiki.example.com/fix" };
+  mockJob(stored);
+  await updateJob({ ...input, alertConfig: { customMessage: "hi" } } as never, context);
+  expect(mockSet.mock.calls[0][0].alertConfig.runbookUrl).toBe(stored.runbookUrl);
+  mockSet.mockClear();
+  mockJob(stored);
+  await updateJob({ ...input, alertConfig: { runbookUrl: null } } as never, context);
+  expect(mockSet.mock.calls[0][0].alertConfig.runbookUrl).toBeUndefined();
+  mockSet.mockClear();
+  expect(await updateJob({ ...input, alertConfig: { runbookUrl: "http://wiki.example.com" } } as never, context)).toMatchObject({ success: false, message: expect.stringContaining("Runbook link must be") });
+  expect(mockSet).not.toHaveBeenCalled();
 });
 
 it("applies create defaults when no alertConfig is stored", async () => {

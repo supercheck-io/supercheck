@@ -4,6 +4,8 @@ description: Add execution workers on separate servers to an existing self-hoste
 icon: Server
 ---
 
+import { extraWorkerWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Add execution workers on separate Linux servers to an existing [self-hosted](/docs/app/deployment/self-hosted) installation.
 
 ## Architecture
@@ -65,7 +67,7 @@ flowchart TB
 |-------------|---------|
 | Main server | A running self-hosted instance and Super Admin access |
 | Each worker server | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64), 2 vCPU, 4 GB RAM, 10 GB free disk (15 GB recommended), `sudo`, `curl`, `bzip2` and [Docker Engine with Compose v2.24.4+](https://docs.docker.com/engine/install/) |
-| Network | VPN or other encrypted private link from workers to the main server's PostgreSQL (5432), Redis (6379) and S3 (9000), or your `DB_HOST_PORT`, `REDIS_HOST_PORT` and `RUSTFS_HOST_PORT` if moved |
+| Network | VPN or another encrypted private link from workers to the main server's PostgreSQL (5432), Redis (6379) and S3 (9000), or your moved `DB_HOST_PORT`, `REDIS_HOST_PORT` and `RUSTFS_HOST_PORT` |
 | Versions | App, workers, Compose files and scripts from the same release. Examples use **1.8.1** |
 
 <Callout type="warn">
@@ -74,41 +76,14 @@ Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `uf
 
 ## Set up
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Worker setup diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Additional worker setup
-    accDescr: Register an execution target, start a matching worker, and verify a test run.
-    autonumber
-    participant You as Administrator
-    participant App as Supercheck
-    participant Environment as Worker server
-
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Add and enable execution target
-        You->>Environment: Set matching WORKER_LOCATION
-        You->>Environment: Set connections and start Compose
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Confirm worker is Active
-        You->>App: Run k6 or a monitor check
-        App-->>You: Check results
-    end
-```
-
-</div>
-</div>
+<Walkthrough {...extraWorkerWalkthrough} />
 
 <Steps>
 <Step>
 
 ### Configure the main server
 
-In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code. New locations start with **Browser execution (Playwright)** and **Performance tests (k6)** off: turn on the ones each worker should run. Playwright tests need at least one location with **Browser execution** on.
+In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code. Turn on **Browser execution (Playwright)** or **Performance tests (k6)** for what each worker should run. Playwright tests need at least one location with **Browser execution** on.
 
 Turn on **Default location** for the main server's entry (`worker-main`) before you change `WORKER_LOCATION`.
 
@@ -116,7 +91,7 @@ Turn on **Default location** for the main server's entry (`worker-main`) before 
 Once the main server's `WORKER_LOCATION` is no longer `local`, no worker serves the built-in **Local** location. Monitors and k6 tests that use the default location move to the new default. Edit those that have **Local** selected and choose a new location, otherwise they stop running.
 </Callout>
 
-In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here, and at most 4 on each server), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`:
+In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here, and at most 4 on each server), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`. Do not edit `docker-compose.yml`; upgrades replace it. Then run `sudo docker compose up -d` from `deploy/docker`.
 
 ```dotenv
 WORKER_LOCATION=worker-main
@@ -124,14 +99,6 @@ RUNNING_CAPACITY=2
 DB_BIND_ADDR=10.0.0.10
 REDIS_BIND_ADDR=10.0.0.10
 RUSTFS_BIND_ADDR=10.0.0.10
-```
-
-Do not edit `docker-compose.yml`; upgrades replace it.
-
-From `deploy/docker`, apply the change:
-
-```bash
-sudo docker compose up -d
 ```
 
 </Step>
@@ -152,7 +119,7 @@ sudo bash setup-k3s.sh
 
 ### Start the worker
 
-Create `.env` in the same directory with the main server's **private** address and the credentials from its `.env` (`DB_PASSWORD`, `REDIS_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SECRET_ENCRYPTION_KEY`):
+Create `.env` in the same directory with the main server's **private** address and credentials from its `.env` (`DB_PASSWORD`, `REDIS_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SECRET_ENCRYPTION_KEY`). Use its moved ports if it changed `DB_HOST_PORT`, `REDIS_HOST_PORT` or `RUSTFS_HOST_PORT`, match its `ALLOW_INTERNAL_TARGETS` and `SRE_ENABLED`, and copy its `SMTP_*` settings if this worker sends alert email.
 
 ```dotenv
 WORKER_LOCATION=worker-extra
@@ -163,16 +130,12 @@ REDIS_HOST=10.0.0.10
 REDIS_PORT=6379
 REDIS_PASSWORD=YOUR_REDIS_PASSWORD
 S3_ENDPOINT=http://10.0.0.10:9000
-# If the main server moved DB_HOST_PORT, REDIS_HOST_PORT or RUSTFS_HOST_PORT, use those ports above.
 AWS_ACCESS_KEY_ID=YOUR_S3_ACCESS_KEY
 AWS_SECRET_ACCESS_KEY=YOUR_S3_SECRET_KEY
 SECRET_ENCRYPTION_KEY=SAME_VALUE_AS_MAIN_SERVER
 APP_URL=https://supercheck.example.com
-# Match the main server's ALLOW_INTERNAL_TARGETS and SRE_ENABLED.
 ALLOW_INTERNAL_TARGETS=false
 SRE_ENABLED=true
-# Optional: copy every SMTP_* setting from the main server (including SMTP_BLOCKED_RECIPIENT_DOMAINS)
-# so this worker can send alert email under the same rules.
 ```
 
 ```bash
@@ -184,40 +147,16 @@ sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
 sudo bash setup-k3s.sh --check-worker
 ```
 
-The last command checks that the worker can start tests. If a firewall on this server, such as `ufw`, blocks it, the command prints the rule to add.
-
-</Step>
-<Step>
-
-### Verify execution
-
-Confirm the entry shows **Active**, then run a monitor or k6 test against it. Playwright tests use a shared queue and run on any worker.
+The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. Confirm the entry shows **Active**, then run a monitor or k6 test against it. Playwright tests use a shared queue and run on any worker.
 
 </Step>
 </Steps>
 
 ## Optional worker settings
 
-<Accordions>
-<Accordion title="Choosing what each worker runs" id="choosing-what-each-worker-runs">
+### Choosing what each worker runs
 
-A worker consumes every queue by default. For a lighter server (such as monitoring only), set `WORKER_QUEUES` in its `.env`:
-
-```dotenv
-WORKER_QUEUES=monitor
-```
-
-| Token | Queue consumed |
-|-------|----------------|
-| `monitor` | Regional monitor queue (HTTP, SSL, ping, port, MCP, AI endpoint, and synthetic monitors) |
-| `k6` | Regional k6 queue, only when the location has **Performance tests (k6)** on |
-| `global-playwright` | Shared Playwright queue (tests and CI jobs) |
-| `global-k6` | Shared k6 queue |
-
-An unknown token stops the worker at startup. Which workloads a location allows is set in Super Admin ([workload capabilities](/docs/app/deployment/super-admin#workload-capabilities)).
-
-</Accordion>
-</Accordions>
+A worker consumes every queue by default. For a lighter server, set `WORKER_QUEUES` in its `.env`, for example `WORKER_QUEUES=monitor`. Tokens: `monitor`, `k6`, `global-playwright` and `global-k6`; an unknown token stops the worker at startup. Location workloads are set in Super Admin ([workload capabilities](/docs/app/deployment/super-admin#workload-capabilities)).
 
 ## Upgrade workers
 

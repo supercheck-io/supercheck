@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { member, projectMembers, sreIncidentWatchers, user } from "@/db/schema";
 import { db } from "@/utils/db";
@@ -53,9 +53,9 @@ export async function listWatchers(organizationId: string, projectId: string, in
     .limit(MAX_WATCHERS);
 }
 
-/** Owners and admins of the project, for incidents nobody was assigned and no channel would reach. */
-export async function listProjectAdmins(organizationId: string, projectId: string, limit = 20) {
-  return db
+/** Owners and admins of the project who can sign in, owners first, for incidents nobody was assigned and no channel would reach. */
+export async function listProjectAdmins(organizationId: string, projectId: string, executor: Pick<typeof db, "select"> = db) {
+  return executor
     .select({ id: user.id, name: user.name, email: user.email })
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
@@ -63,6 +63,7 @@ export async function listProjectAdmins(organizationId: string, projectId: strin
     .where(
       and(
         eq(member.organizationId, organizationId),
+        or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`),
         or(
           inArray(member.role, ORG_WIDE_ROLES),
           // Both roles must say admin, like assignment, so a stale project row cannot outlive an org downgrade.
@@ -70,5 +71,6 @@ export async function listProjectAdmins(organizationId: string, projectId: strin
         ),
       ),
     )
-    .limit(limit);
+    .orderBy(sql`array_position(ARRAY['org_owner', 'org_admin'], ${member.role}::text)`, asc(member.createdAt), asc(user.id))
+    .limit(20);
 }

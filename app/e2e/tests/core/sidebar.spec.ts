@@ -30,15 +30,15 @@ const GROUP_DESTINATIONS: Array<{
     ready: (page) => page.getByRole('heading', { name: 'Status Pages', exact: true }),
   },
   {
-    group: 'Dashboard',
-    link: 'Dashboard',
+    group: 'Home',
+    link: 'Command Center',
     url: /\/$/,
-    ready: (page) => page.getByRole('heading', { name: 'Project Dashboard', exact: true }),
+    ready: (page) => page.getByRole('heading', { name: 'Command Center', exact: true }),
   },
 ];
 
 test.describe('Sidebar navigation @core @critical', () => {
-  test('each group link (Dashboard, Check, Respond, Communicate) opens its page', async ({ page }) => {
+  test('each group link (Command Center, Check, Respond, Communicate) opens its page', async ({ page }) => {
     await page.goto('/', { waitUntil: 'load' });
     await waitForHydration(page);
 

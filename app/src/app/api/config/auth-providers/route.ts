@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAppleSignInEnabled } from "@/lib/auth/apple-sign-in";
 
 /**
  * GET /api/config/auth-providers
@@ -15,5 +16,6 @@ export async function GET() {
     google: {
       enabled: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     },
+    apple: { enabled: isAppleSignInEnabled() },
   });
 }

@@ -47,6 +47,36 @@ export const updateMemberSchema = z.object({
   path: ["selectedProjects"]
 })
 
+/**
+ * Splits a pasted list on commas, semicolons, spaces and new lines; lower-cased, without repeats.
+ * `Name <address>`, as mail apps copy it, gives only the address.
+ */
+export function parseInviteEmails(text: string) {
+  const entries = new Set<string>()
+  let words: string[] = []
+  const addWords = () => {
+    for (const word of words) entries.add(word.replace(/^"|"$/g, "").trim())
+    words = []
+  }
+  for (const token of text.toLowerCase().match(/"[^"]*"|<[^<>]*>|[^\s,;<>"]+|[,;\r\n]/g) ?? []) {
+    if (/^[,;\r\n]$/.test(token)) addWords()
+    else if (token.startsWith("<")) {
+      // The words before it are the name. An address among them belongs to someone else.
+      words = words.filter((word) => word.includes("@") && !word.startsWith('"'))
+      addWords()
+      for (const address of token.slice(1, -1).split(/[\s,;]+/)) entries.add(address)
+    } else words.push(token)
+  }
+  addWords()
+  entries.delete("")
+  const emails: string[] = []
+  const invalid: string[] = []
+  for (const entry of entries) {
+    (inviteMemberSchema.shape.email.safeParse(entry).success ? emails : invalid).push(entry)
+  }
+  return { emails, invalid }
+}
+
 export type InviteMemberFormData = z.infer<typeof inviteMemberSchema>
 export type UpdateMemberFormData = z.infer<typeof updateMemberSchema>
 

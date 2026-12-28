@@ -623,7 +623,7 @@ export function RunDetails({
             </div>
           ) : (
             <div className="bg-muted/30 rounded-lg p-2 border flex items-center overflow-hidden">
-              <Code className="h-6 w-6 min-w-6 mr-2 text-blue-500" />
+              <Code className="h-6 w-6 min-w-6 mr-2 text-automate" />
               <div className="min-w-0 w-full">
                 <div className="text-xs font-medium text-muted-foreground">
                   Tests Executed
@@ -679,7 +679,7 @@ export function RunDetails({
 
           {run.jobId ? (
           <div className="bg-muted/30 rounded-lg p-2 border flex items-center overflow-hidden">
-            <CalendarClock className="h-6 w-6 min-w-6 mr-2 text-sky-400" />
+            <CalendarClock className="h-6 w-6 min-w-6 mr-2 text-automate" />
             <div className="min-w-0 w-full">
               <div className="flex justify-between items-center">
                 <div className="text-xs font-medium text-muted-foreground">

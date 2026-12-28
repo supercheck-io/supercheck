@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { Globe, Siren } from "lucide-react";
 
@@ -31,15 +29,6 @@ it("marks the current page's link active and tints its icon with the group's are
   expect(screen.getByRole("link", { name: "Incidents" })).toHaveAttribute("data-active", "false");
 });
 
-it("lets an item override its group's area colour", () => {
-  render(
-    <SidebarProvider>
-      <NavMain groupLabel="Monitor" items={[{ title: "Monitors", url: "/monitors", icon: Globe, tone: "ai" }]} />
-    </SidebarProvider>,
-  );
-  expect(screen.getByRole("link", { name: "Monitors" }).className).toContain("[&[data-active=true]>svg]:text-ai");
-});
-
 it("gives Settings items no colour beyond the shared active style", () => {
   render(
     <SidebarProvider>
@@ -55,7 +44,4 @@ it("gives Settings items no colour beyond the shared active style", () => {
   for (const name of ["Organization", "Super Admin"]) {
     expect(screen.getByRole("link", { name }).className).not.toMatch(/data-active=true\]>svg\]:text-/);
   }
-  // The sidebar data must not set a tone on them either.
-  const sidebar = readFileSync(join(__dirname, "app-sidebar.tsx"), "utf8");
-  expect(sidebar).not.toMatch(/NAV\.(organization|superAdmin)\.tone/);
 });

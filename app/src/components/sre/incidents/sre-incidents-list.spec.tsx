@@ -375,6 +375,13 @@ describe("SreIncidentsList", () => {
     expect(screen.getByRole("heading", { name: "No incidents" })).toBeInTheDocument();
   });
 
+  it("tells a viewer who can declare instead of offering Set up alerts", () => {
+    mockRole = "project_viewer";
+    render(<SreIncidentsList incidents={[]} loadError={null} />);
+    expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Set up alerts" })).not.toBeInTheDocument();
+  });
+
   it("keeps the table (not the first-run checklist) when only resolved incidents exist", () => {
     render(<SreIncidentsList incidents={[]} hasIncidents loadError={null} />);
     expect(screen.queryByTestId("incidents-first-run")).not.toBeInTheDocument();

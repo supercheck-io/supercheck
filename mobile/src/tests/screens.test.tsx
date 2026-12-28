@@ -1,0 +1,1525 @@
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { useEffect, type ReactElement, type ReactNode } from "react";
+import { AppState, Dimensions } from "react-native";
+
+import IncidentsScreen from "@/app/(tabs)/incidents";
+import RunsScreen from "@/app/runs";
+import HomeScreen from "@/app/(tabs)/index";
+import OnCallScreen from "@/app/(tabs)/on-call";
+import ScheduleScreen from "@/app/schedule/[id]";
+import IncidentScreen from "@/app/incident/[id]";
+import * as WebBrowser from "expo-web-browser";
+import SettingsScreen from "@/app/settings";
+import { redirectSystemPath } from "@/app/+native-intent";
+import AlertsScreen from "@/app/alerts";
+import AllowAlertsScreen from "@/app/allow-alerts";
+import MonitorScreen from "@/app/monitor/[id]";
+import RunScreen from "@/app/run/[id]";
+import { ErrorScreen } from "@/components/error-screen";
+import { stepTime } from "@/components/quiet-hours-sheet";
+import { pagingText } from "@/components/report-incident";
+import { IncidentRow } from "@/components/rows";
+import { ToastProvider } from "@/components/toast";
+import { alertHealth } from "@/lib/phone";
+import { getPreferences, setPreferences, startSession } from "@/lib/session";
+import { sentence } from "../../../app/src/lib/command-center/format";
+import { topLine } from "../../../app/src/lib/command-center/top-line";
+import { failedJob, input, LINES, worst } from "@/tests/top-lines";
+import { shiftTime } from "@/lib/format";
+import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
+
+const mockParams: { id: string; projectId?: string } = { id: "i1" };
+const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
+jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
+const mockUseEffect = useEffect;
+const mockPermission = jest.fn();
+const mockCategory = jest.fn();
+jest.mock("expo-notifications", () => ({
+  getPermissionsAsync: () => mockPermission(),
+  requestPermissionsAsync: () => mockPermission(),
+  setNotificationHandler: jest.fn(),
+  setNotificationCategoryAsync: (...args: unknown[]) => mockCategory(...args),
+  IosAuthorizationStatus: { PROVISIONAL: 3 },
+}));
+jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
+jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
+jest.mock("@/lib/notification-actions", () => ({ ACKNOWLEDGE: "acknowledge" }));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn(async () => ({})), openAuthSessionAsync: jest.fn() }));
+let mockUuids = 0;
+jest.mock("expo-crypto", () => ({ randomUUID: () => `uuid-${++mockUuids}` }));
+jest.mock("expo-haptics", () => ({ notificationAsync: async () => undefined, NotificationFeedbackType: { Success: "success" } }));
+
+const ALL: Permissions = { createIncidents: true, updateIncidents: true, investigate: true, updateMonitors: true, runJobs: true, cancelRuns: true, postStatus: true };
+const NONE: Permissions = { createIncidents: false, updateIncidents: false, investigate: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
+const now = new Date().toISOString();
+const row = { id: "i1", number: 142, title: "Checkout fails", severity: "sev1", displayStatus: "triggered", acknowledgedAt: null, assigneeUserId: null, assigneeName: null, createdAt: now, resolvedAt: null } as const;
+const home = (change: Partial<Home> = {}): Home => ({
+  at: now,
+  line: LINES.clear,
+  monitors: { counts: { down: 0, up: 3, planned: 0, paused: 0, pending: 0 }, down: [] },
+  incidents: { open: [], resolved: [] },
+  failedJobs: [],
+  statusPages: [{ id: "page", name: "Shop status", incident: null }],
+  ...change,
+});
+const incident = (change: Partial<IncidentDetail["incident"]> = {}, status: "up" | "down" = "down"): IncidentDetail => ({
+  incident: { ...row, serviceName: null, resolutionSummary: null, rootCause: null, confidence: null, suggestedFix: null, ...change },
+  investigation: null,
+  trigger: { monitor: { id: "m1", name: "Orders API", type: "http_request", status, since: now, lastCheckAt: now }, failure: { at: now, location: "local", message: "HTTP 503", testTitle: null, screenshotUrl: null }, run: null },
+  resources: [], timeline: [], statusPageIncidents: [], people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }],
+});
+
+const fetchMock = globalThis.fetch as unknown as jest.Mock;
+let answers: Record<string, unknown>;
+let sent: { method: string; path: string; body: unknown }[];
+let mockResult: Record<string, unknown>;
+let mockHeaderRight: (() => ReactNode) | undefined;
+
+function serve(can: Permissions, rest: Record<string, unknown>) {
+  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), "/api/mobile/on-call": { waiting: [], schedules: [] }, "/api/on-call/schedules": { schedules: [] }, ...rest };
+}
+let client: QueryClient;
+function show(children: ReactNode) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
+  return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
+}
+
+/** The menu button lives in the native header, which the tests do not draw. */
+const openMenu = async () => act(async () => (mockHeaderRight!() as ReactElement<{ onPress: () => void }>).props.onPress());
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
+  mockParams.id = "i1";
+  delete mockParams.projectId;
+  sent = [];
+  mockResult = { success: true, runId: "r2" };
+  mockHeaderRight = undefined;
+  startSession({ cookie: { name: "a", value: "b" }, deviceId: "d" });
+  fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
+    const path = url.replace("https://app.supercheck.io", "");
+    if (options.method !== "GET") {
+      sent.push({ method: options.method, path, body: options.body ? JSON.parse(options.body) : undefined });
+      return { ok: true, status: 200, text: async () => JSON.stringify(mockResult) };
+    }
+    const body = answers[path] ?? Object.entries(answers).find(([key]) => key.endsWith("*") && path.startsWith(key.slice(0, -1)))?.[1];
+    return { ok: body !== undefined, status: body === undefined ? 404 : 200, text: async () => JSON.stringify(body ?? { error: "Not found" }) };
+  });
+});
+
+it.each([IncidentsScreen, RunsScreen])("hides previous project rows while switching in %p", async (Tab) => {
+  const projects = ["p1", "p2"].map(id => ({ id, can: ALL }));
+  serve(ALL, {
+    "/api/mobile/me": { projects, user: { id: "me" } },
+    "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true },
+    "/api/runs?page=1&limit=30": { data: [{ id: "r", jobName: row.title, status: "failed", startedAt: now }], pagination: { hasNextPage: false } },
+  });
+  setPreferences({ projectId: "p1" });
+  await show(<Tab />);
+  expect(await screen.findByText(row.title)).toBeTruthy();
+  let respond!: () => void;
+  const pending = new Promise<void>(resolve => { respond = resolve; });
+  fetchMock.mockImplementation(async () => {
+    await pending;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ incidents: [], data: [], pagination: { hasNextPage: false } }) };
+  });
+  await act(async () => setPreferences({ projectId: "p2" }));
+  expect(screen.queryByText(row.title)).toBeNull();
+  await act(async () => respond());
+  expect(screen.queryByText(/500 most recently updated/)).toBeNull();
+});
+
+it("explains the incident limit only when truncated", async () => {
+  serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true } });
+  await show(<IncidentsScreen />);
+  expect(await screen.findByText(/500 most recently updated/)).toBeTruthy();
+});
+
+describe("Report incident", () => {
+  const projects = (first: Permissions, second: Permissions) => ({ user: { id: "me", name: "Maya", email: "" }, device: {}, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can: first }, { id: "p2", name: "Billing", organizationName: "Shop", isDefault: false, can: second }] });
+  const list = { "/api/sre/incidents?status=open": { incidents: [] } };
+  const whoIs = "/api/on-call/who-is-paged?severity=";
+  const nobody = { who: { paged: false, reason: "no_policy" } };
+  const openForm = async () => fireEvent.press(await screen.findByRole("button", { name: "Report incident" }));
+  /** The one in the sheet; the other opens the sheet. */
+  const sendForm = async () => fireEvent.press(screen.getAllByRole("button", { name: "Report incident" }).at(-1)!);
+  const answerPosts = (answer: () => Promise<unknown>) => {
+    const others = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string; headers: Record<string, string>; body?: string }) => {
+      if (options.method === "GET") return others(url, options);
+      sent.push({ method: options.method, path: options.headers["x-project-id"]!, body: JSON.parse(options.body!) });
+      return answer();
+    });
+  };
+  const opened = (id: string, existing?: true) => async () => ({ ok: true, status: 201, text: async () => JSON.stringify({ success: true, incident: { id, incidentNumber: 7 }, existing }) });
+
+  beforeEach(() => setPreferences({ projectId: "p1" }));
+
+  it("is not offered to someone who may only look, nor by a server that does not know it", async () => {
+    for (const can of [NONE, { ...ALL, createIncidents: undefined }]) {
+      serve(can, list);
+      const view = await show(<IncidentsScreen />);
+      expect(await screen.findByText("No open incidents")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Report incident" })).toBeNull();
+      await view.unmount();
+    }
+  });
+
+  it("offers only the projects where the person may, also when the one on screen is not among them", async () => {
+    serve(ALL, { ...list, "/api/mobile/me": projects(NONE, ALL), [`${whoIs}*`]: nobody });
+    await show(<IncidentsScreen />);
+    await openForm();
+    // Never picked for them: it is not the project they were looking at.
+    expect(await screen.findByText("Choose a project to see who is paged.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await sendForm();
+    expect(sent).toEqual([]);
+    await fireEvent.press(screen.getByRole("button", { name: "Project, Choose a project" }));
+    expect(screen.queryByRole("button", { name: /^Storefront/ })).toBeNull();
+    await fireEvent.press(await screen.findByRole("button", { name: "Billing, Shop" }));
+    expect(await screen.findByText("Nobody is paged. No escalation policy covers this.")).toBeTruthy();
+  });
+
+  it("says who is paged for the choices, sends them, and opens the incident in its project", async () => {
+    serve(ALL, {
+      ...list, "/api/mobile/me": projects(ALL, ALL), "/api/sre/services": { services: [{ id: "s1", name: "Checkout" }] },
+      [`${whoIs}sev3`]: { who: { paged: false, reason: "severity_not_paged", policy: { name: "Default" } } },
+      [`${whoIs}sev1`]: { who: { paged: true, target: "Payments", person: "Sam" } },
+      [`${whoIs}sev1&serviceId=s1`]: { who: { paged: true, target: "ops" } },
+    });
+    answerPosts(opened("i7"));
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Nobody is paged for severity 3 incidents in this project.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
+    expect(await screen.findByText("Pages first: Sam, on call for Payments.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Checkout" }));
+    expect(await screen.findByText("Pages first: ops.")).toBeTruthy();
+    // A service belongs to one project, so another project starts without one.
+    await fireEvent.press(screen.getByRole("button", { name: /^Project/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Billing, Shop" }));
+    expect(screen.getByRole("button", { name: "Service (optional), None" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Checkout" }));
+    await fireEvent.changeText(screen.getByLabelText("Title"), " Cards refused ");
+    await fireEvent.changeText(screen.getByLabelText("Note (optional)"), "Since noon");
+    await sendForm();
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/incident/[id]", params: { id: "i7" } }));
+    expect(sent).toEqual([{ method: "POST", path: "p2", body: { requestId: expect.stringMatching(/^uuid-/), title: "Cards refused", severity: "sev1", primaryServiceId: "s1", summary: "Since noon" } }]);
+    expect(getPreferences().projectId).toBe("p2");
+    expect(await screen.findByText("Incident #7 opened")).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+  });
+
+  it("keeps the text after a lost connection, also when closed, and tries again with the same id", async () => {
+    serve(ALL, { ...list, [`${whoIs}*`]: nobody });
+    let answer: () => Promise<unknown> = async () => { throw new TypeError("Network request failed"); };
+    answerPosts(() => answer());
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Nobody is paged. No escalation policy covers this.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await fireEvent.changeText(screen.getByLabelText("Note (optional)"), "Since noon");
+    await sendForm();
+    expect(await screen.findByText(/^No connection.*What you wrote is kept.*does not open a second incident\. You can change it once it is sent\.$/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    await openForm();
+    expect(screen.getByLabelText("Title").props.value).toBe("Cards refused");
+    expect(screen.getByLabelText("Note (optional)").props.value).toBe("Since noon");
+    // A change now would be lost when the first try did arrive.
+    expect(screen.getByLabelText("Title").props.editable).toBe(false);
+    await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
+    answer = opened("i7", true);
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Already reported as #7")).toBeTruthy();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+
+    // The next report is a new one.
+    await openForm();
+    expect(screen.getByLabelText("Title").props.value).toBe("");
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Search is slow");
+    await sendForm();
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect((sent[2]!.body as { requestId: string }).requestId).not.toBe((sent[0]!.body as { requestId: string }).requestId);
+  });
+
+  it("stays open while it sends, and shows why the server refused", async () => {
+    serve(ALL, { ...list, [`${whoIs}*`]: nobody });
+    let respond!: (answer: unknown) => void;
+    answerPosts(() => new Promise((resolve) => { respond = resolve; }));
+    await show(<IncidentsScreen />);
+    await openForm();
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await sendForm();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" }).props.accessibilityState).toMatchObject({ disabled: true }));
+    await fireEvent.press(screen.getByLabelText("Close", { includeHiddenElements: true }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    expect(screen.getByLabelText("Title").props.value).toBe("Cards refused");
+    expect(screen.getByRole("radio", { name: "Medium" }).props.accessibilityState).toEqual({ checked: true });
+    await act(async () => respond({ ok: false, status: 429, text: async () => JSON.stringify({ error: "Too many incidents declared. Try again shortly." }) }));
+    expect(await screen.findByText("Too many incidents declared. Try again shortly.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await openForm();
+    expect(screen.getByLabelText("Title").props.value).toBe("");
+    expect(screen.queryByText(/Too many/)).toBeNull();
+  });
+
+  it("can be sent when neither the paged person nor the services can be loaded", async () => {
+    serve(ALL, list);
+    answerPosts(opened("i7"));
+    await show(<IncidentsScreen />);
+    await openForm();
+    expect(await screen.findByText("Could not check who is paged. You can still send the report.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
+    expect(await screen.findByText("The services could not be loaded. You can report without one.")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
+    await sendForm();
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ severity: "sev3", primaryServiceId: null, summary: null }));
+  });
+
+  it("says when no step reaches anyone, and lets long lists be searched", async () => {
+    expect(pagingText({ paged: false, reason: "not_in_plan" }, "sev1")).toBe("Nobody is paged. On-call is not in your plan.");
+    expect(pagingText({ paged: false, reason: "nobody_reachable", policy: { name: "Nights" } }, "sev1")).toBe("No step of Nights reaches anyone, so the project admins are told instead.");
+    serve(ALL, { ...list, [`${whoIs}*`]: nobody, "/api/sre/services": { services: Array.from({ length: 12 }, (_, n) => ({ id: `s${n}`, name: `Service ${n}` })) } });
+    await show(<IncidentsScreen />);
+    await openForm();
+    await fireEvent.press(await screen.findByRole("button", { name: /^Service \(/ }));
+    await fireEvent.changeText(await screen.findByLabelText("Search"), "11");
+    expect(screen.getByRole("button", { name: "Service 11" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Service 1" })).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText("Search"), "zzz");
+    expect(screen.getByText("Nothing found.")).toBeTruthy();
+  });
+});
+
+describe("Home", () => {
+  const show_ = async (change: Partial<Home>, rest: Record<string, unknown> = {}, can = ALL) => {
+    serve(can, { "/api/mobile/home": home(change), ...rest });
+    return show(<HomeScreen />);
+  };
+
+  it.each(Object.entries(LINES))("says the web's sentence for %s", async (_kind, line) => {
+    await show_({ line });
+    const words = (text: typeof line.title) => sentence(text, Date.parse(now));
+    expect(await screen.findByRole("header", { name: words(line.title) })).toBeTruthy();
+    expect(screen.getByText(words(line.state))).toBeTruthy();
+    expect(screen.getByText(words(line.text))).toBeTruthy();
+  });
+
+  it("shows who was paged and who is next, and acknowledges the opening it showed", async () => {
+    const open = [{ ...row, openingAt: "2026-01-01T10:00:00.000Z" }];
+    await show_({ line: LINES.incident, incidents: { open, resolved: [] } }, {
+      "/api/mobile/on-call": { waiting: [{ id: row.id, runId: "run9", number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }], schedules: [] },
+      "/api/sre/incidents/i1/acknowledge?opening=2026-01-01T10%3A00%3A00.000Z": {},
+    });
+    expect(await screen.findByLabelText("You, Paged just now")).toBeTruthy();
+    expect(screen.getByLabelText("Sam, Next, in 1 minute")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(screen.queryByText("Also open")).toBeNull();
+    expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
+    // The answer after it no longer offers the button, and the confirmation still comes.
+    answers["/api/mobile/home"] = home({ line: topLine(input(worst({ acknowledgedAt: now, assignee: { id: "me", name: "Maya" } }))), incidents: { open, resolved: [] } });
+    await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+    expect(sent).toContainEqual(expect.objectContaining({ method: "POST", path: "/api/sre/incidents/i1/acknowledge?opening=2026-01-01T10%3A00%3A00.000Z" }));
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
+  it("is red and says that customers do not know when a watched incident's monitor is down again", async () => {
+    const line = topLine(input(worst({ displayStatus: "monitoring", acknowledgedAt: now }, { monitors: { up: 1, total: 2, down: ["Orders API"], closesItself: false } })));
+    expect(line.tone).toBe("failure");
+    await show_({ line, monitors: { counts: { down: 1, up: 3, planned: 0, paused: 0, pending: 0 }, down: [] }, incidents: { open: [{ ...row, displayStatus: "monitoring", acknowledgedAt: now }], resolved: [] } });
+    expect(await screen.findByRole("header", { name: "Orders API is down again" })).toBeTruthy();
+    expect(screen.getByText("Customers do not know about this yet, Shop status")).toBeTruthy();
+    expect(screen.queryByText("Watching the fix")).toBeNull();
+  });
+
+  it("stays clear while someone is only asked if they are still working on an incident elsewhere", async () => {
+    await show_({}, { "/api/mobile/on-call": { waiting: [{ id: "i9", runId: "run9", asked: true, number: 9, title: "Search fails", severity: "sev2", project: { id: "p2", name: "Search" } }], schedules: [] } });
+    expect(await screen.findByText("Still working on this? Search fails")).toBeTruthy();
+    expect(screen.getByText("All clear")).toBeTruthy();
+  });
+
+  it("says why when acknowledging fails without a connection", async () => {
+    await show_({ line: LINES.incident });
+    const button = await screen.findByRole("button", { name: "Acknowledge" });
+    fetchMock.mockRejectedValue(new TypeError("Network request failed"));
+    await fireEvent.press(button);
+    expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+  });
+
+  it("offers a viewer no Acknowledge", async () => {
+    await show_({ line: topLine(input({ ...worst(), can: { acknowledge: false, declare: false, createMonitor: false, runJobs: false } })) }, {}, NONE);
+    expect(await screen.findByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  });
+
+  it("says 1 thing to look at, not all clear, when only a job failed", async () => {
+    expect(LINES.job_failed.tone).toBe("warning");
+    await show_({ line: LINES.job_failed, failedJobs: [{ ...failedJob, status: "failed" }] });
+    expect(await screen.findByText("1 thing to look at")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Open the run" }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/run/[id]", params: { id: "r1" } });
+  });
+
+  it("leaves out what only the web can do", async () => {
+    await show_({ line: LINES.down });
+    expect(await screen.findByRole("button", { name: "Open the monitor" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Declare/ })).toBeNull();
+  });
+
+  it("is not live when the answer is late, and keeps the incident in the list", async () => {
+    let back: ((state: "active") => void)[] = [];
+    const listen = AppState.addEventListener as jest.Mock;
+    const listening = listen.getMockImplementation();
+    listen.mockImplementation((_, listener) => {
+      back.push(listener as never);
+      return { remove: () => undefined } as never;
+    });
+    await show_({ line: LINES.incident, incidents: { open: [row], resolved: [] } });
+    expect(await screen.findByRole("button", { name: "Acknowledge" })).toBeTruthy();
+    // Back after five minutes away, before a new answer arrived.
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5 * 60_000);
+    await act(async () => back.forEach((listener) => listener("active")));
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(screen.getByText("Open incidents")).toBeTruthy();
+    clock.mockRestore();
+    listen.mockImplementation(listening!);
+  });
+
+  it("is not live and not green when the phone is offline", async () => {
+    await show_({});
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    await act(async () => onlineManager.setOnline(false));
+    expect(screen.getByText("Not live")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "This page stopped updating just now" })).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+    await act(async () => onlineManager.setOnline(true));
+  });
+
+  it("works with an older server, without a sentence of its own", async () => {
+    await show_({ line: undefined, incidents: { open: [row], resolved: [] } });
+    expect(await screen.findByText("Open incidents")).toBeTruthy();
+    expect(screen.getByText(row.title)).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+
+  it("does not crash on a kind, tone or action it does not know", async () => {
+    await show_({ line: { ...LINES.clear, kind: "new" as never, tone: "new" as never, actions: [{ type: "new" } as never] } });
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "new" })).toBeNull();
+  });
+
+  it("says so when no alert can reach this phone, and only then", async () => {
+    serve(ALL, {});
+    const view = await show(<HomeScreen />);
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByText("This phone does not get alerts")).toBeNull();
+    await view.unmount();
+
+    mockPermission.mockResolvedValue({ granted: false, canAskAgain: false });
+    await show(<HomeScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /This phone does not get alerts/ }));
+    expect(mockRouter.navigate).toHaveBeenCalledWith("/settings");
+  });
+
+  it("opens Alerts and Settings from the top right", async () => {
+    serve(ALL, {});
+    await show(<HomeScreen />);
+    for (const [name, path] of [["Alerts", "/alerts"], ["Settings", "/settings"]] as const) {
+      await fireEvent.press(await screen.findByRole("button", { name }));
+      expect(mockRouter.push).toHaveBeenLastCalledWith(path);
+    }
+  });
+
+  it("offers a retry when it cannot be loaded", async () => {
+    serve(ALL, {});
+    fetchMock.mockRejectedValue(new TypeError("Network request failed"));
+    await show(<HomeScreen />);
+    expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+});
+
+describe("Incident", () => {
+  it("acknowledges first", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ openingAt: now }) });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: `/api/sre/incidents/i1/acknowledge?opening=${encodeURIComponent(now)}`, body: undefined }]));
+    expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+  });
+
+  it("says so and shows the new outage when it opened again before the tap", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ openingAt: now }) });
+    await show(<IncidentScreen />);
+    const button = await screen.findByRole("button", { name: "Acknowledge" });
+    answers["/api/mobile/incidents/i1"] = incident({ title: "Checkout fails again", openingAt: new Date(Date.now() + 60_000).toISOString() });
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This incident opened again. Refresh to see it" }) }));
+    await fireEvent.press(button);
+    expect(await screen.findByText("This incident opened again. Refresh to see it")).toBeTruthy();
+    expect(await screen.findByText("Checkout fails again")).toBeTruthy();
+    expect(screen.queryByText("Acknowledged. Reminders stop.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toBeTruthy();
+  });
+
+  it("offers a check while it fails, and to resolve once it passes", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }) });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByRole("button", { name: "Check now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+    await view.unmount();
+
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up") });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/resolve", body: { resolutionSummary: "This incident is resolved." } }]));
+  });
+
+  it("says that customers read the summary, and when the status page was not updated", async () => {
+    const linked = { id: "s1", statusPageId: "page", statusPageName: "Shop status", status: "investigating", deliverNotifications: false };
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up"), statusPageIncidents: [linked] } });
+    mockResult = { success: true, warning: "The resolution could not be posted to Shop status. Post it from the status page." };
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    expect(await screen.findByText("Posts \u201cThis incident is resolved.\u201d on your status page")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("What fixed it (optional)"), "Rolled back");
+    expect(await screen.findByText("Posts the text above on your status page")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("What fixed it (optional)"), " ");
+    await fireEvent(screen.getByRole("switch", { name: "Also tell customers it is resolved" }), "valueChange", true);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
+    await waitFor(() => expect(sent[0]?.body).toEqual({ resolutionSummary: "This incident is resolved.", publishToStatusPages: true }));
+    expect(await screen.findByText(/could not be posted to Shop status/)).toBeTruthy();
+  });
+
+  it("does not claim a public post when the incident was already resolved", async () => {
+    const linked = { id: "s1", statusPageId: "page", statusPageName: "Shop status", status: "investigating", deliverNotifications: false };
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up"), statusPageIncidents: [linked] } });
+    mockResult = { success: true, alreadyResolved: true };
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    await fireEvent(await screen.findByRole("switch", { name: "Also tell customers it is resolved" }), "valueChange", true);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
+    expect(await screen.findByText("This was already resolved. Check your status page.")).toBeTruthy();
+  });
+
+  it("opens each check's runbook, and only an https one", async () => {
+    const runbooks = [{ name: "Orders API", url: "https://wiki.example.com/orders" }, { name: "Checkout", url: "https://wiki.example.com/checkout" }, { name: "Bad", url: "javascript:alert(1)" }];
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), runbooks } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Open runbook: Checkout" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://wiki.example.com/checkout");
+    expect(screen.getByRole("button", { name: "Open runbook: Orders API" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Bad/ })).toBeNull();
+  });
+
+  it("does not promise an alert to the person who takes the incident", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), people: [{ id: "me", name: "Maya" }] } });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    await openMenu();
+    await fireEvent.press(await screen.findByRole("button", { name: /Change who handles it/ }));
+    expect(await screen.findByRole("button", { name: "Me" })).toBeTruthy();
+    expect(screen.queryByText("They are alerted now.")).toBeNull();
+  });
+
+  it("does not promise an alert when there is nobody to hand over to", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ assigneeUserId: "me", assigneeName: "Maya" }), people: [{ id: "me", name: "Maya" }] } });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    await openMenu();
+    await fireEvent.press(await screen.findByRole("button", { name: /Hand over/ }));
+    expect(await screen.findByText("Nobody else in this project can handle incidents.")).toBeTruthy();
+    expect(screen.queryByText("They are alerted now.")).toBeNull();
+  });
+
+  it("offers nothing to someone who may only look", async () => {
+    serve(NONE, { "/api/mobile/incidents/i1": incident() });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Post update" })).toBeNull();
+  });
+
+  it.each([["monitoring", "monitoring"], ["identified", "identified"], ["investigating", "investigating"]] as const)("keeps a public post that is %s where it is", async (was, status) => {
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), statusPageIncidents: [{ id: "p1", statusPageId: "page", statusPageName: "Shop", status: was, deliverNotifications: true }] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+    await fireEvent.press((await screen.findAllByRole("button", { name: "Post update" }))[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents/p1/updates", body: { status } });
+  });
+
+  it("follows a public post that someone else moved on while the sheet was open", async () => {
+    const at = (status: string) => ({ ...incident(), statusPageIncidents: [{ id: "p1", statusPageId: "page", statusPageName: "Shop", status, deliverNotifications: true }] });
+    serve(ALL, { "/api/mobile/incidents/i1": at("investigating") });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+    expect(await screen.findByDisplayValue(/^We are investigating/)).toBeTruthy();
+    answers["/api/mobile/incidents/i1"] = at("monitoring");
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByDisplayValue(/^A fix is in place/)).toBeTruthy();
+    await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ body: { status: "monitoring", message: expect.stringMatching(/^A fix is in place/) } });
+  });
+
+  it("posts to the status page without emailing anyone unless asked", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/status-pages/page/components": { components: [{ id: "c1", name: "Checkout", status: "operational" }, { id: "c2", name: "Search", status: "operational" }] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+    await fireEvent.press(await screen.findByRole("checkbox", { name: "Checkout" }));
+    // The first one is in the sheet, the other in the bar below.
+    await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents", body: { name: "Checkout fails", status: "investigating", impact: "critical", componentIds: ["c1"], notifySubscribers: false, sreIncidentId: "i1" } });
+  });
+});
+
+describe("Investigation", () => {
+  const PATH = "/api/mobile/incidents/i1";
+  const run = (status: NonNullable<IncidentDetail["investigation"]>["status"], change = {}) => ({ id: "v1", status, partial: false, errorCode: null, ...change });
+  const button = (name: string | RegExp = /^Investigate/) => screen.queryByRole("button", { name });
+  /** What the server answers to the start, and what the incident looks like from then on. */
+  const answerStart = (answer: { status: number; body?: unknown } | "lost", after?: IncidentDetail | "lost") => {
+    const before = fetchMock.getMockImplementation()!;
+    let started = false;
+    fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
+      if (options.method === "POST") {
+        started = true;
+        await before(url, options);
+        if (after && after !== "lost") answers[PATH] = after;
+        if (answer === "lost") throw new TypeError("Network request failed");
+        return { ok: answer.status < 400, status: answer.status, text: async () => JSON.stringify(answer.body ?? {}) };
+      }
+      if (started && after === "lost") throw new TypeError("Network request failed");
+      return before(url, options);
+    });
+  };
+
+  it("starts one, shows that it runs and then what it found", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status: 202, body: { success: true } }, { ...incident(), investigation: run("running") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
+    expect(sent).toEqual([{ method: "POST", path: "/api/sre/investigate", body: { incidentId: "i1" } }]);
+    expect(button()).toBeNull();
+  });
+
+  it("reads the incident every few seconds while it runs, also when the app is opened again", async () => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("running") } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
+    expect(button()).toBeNull();
+
+    answers[PATH] = { ...incident({ rootCause: "The database is full." }), investigation: run("completed") };
+
+    expect(await screen.findByText("The database is full.", {}, { timeout: 8_000 })).toBeTruthy();
+    expect(screen.queryByText(/^Investigating\./)).toBeNull();
+    expect(button("Investigate again")).toBeTruthy();
+  }, 12_000);
+
+  it("is not offered to a viewer, on a resolved incident or by an older server", async () => {
+    const { investigation: _, ...older } = incident();
+    for (const [can, detail] of [[NONE, incident()], [ALL, incident({ displayStatus: "resolved", resolvedAt: now })], [ALL, older]] as const) {
+      serve(can, { [PATH]: detail });
+      const view = await show(<IncidentScreen />);
+      expect(await screen.findByText("Checkout fails")).toBeTruthy();
+      expect(button()).toBeNull();
+      await view.unmount();
+    }
+  });
+
+  it("says that it failed and allows another try", async () => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("failed", { errorCode: "provider_error" }) } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("The last investigation failed. You can try again.")).toBeTruthy();
+
+    await fireEvent.press(button("Investigate again")!);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it.each([[true, /stopped early\. What it found is in the timeline/], [false, /found no clear cause/]])("says so when it ended without a root cause (partial: %s)", async (partial, text) => {
+    serve(ALL, { [PATH]: { ...incident(), investigation: run("completed", { partial }) } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it.each([
+    [429, "daily_ai_limit", "Your organization has used today's AI allowance, which resets at 00:00 UTC."],
+    [402, "trial_limit", "Your plan doesn't include this. An owner can change it on the web."],
+    [402, "something_new", "Your plan doesn't include this. An owner can change it on the web."],
+  ])("explains a refusal without selling anything: %s %s", async (status, code, text) => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status, body: { error: "Subscribe to continue.", code } });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByText(/Subscribe/)).toBeNull();
+  });
+
+  it.each([
+    ["a colleague was faster", { status: 409, body: { error: "An investigation is already running for this incident" } }],
+    ["a colleague used the last one of the allowance", { status: 402, body: { error: "Subscribe", code: "trial_limit" } }],
+    ["the answer was lost", "lost"],
+  ] as const)("shows the running one without an error when %s", async (_name, answer) => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart(answer, { ...incident(), investigation: run("running") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/^Investigating\./)).toBeTruthy();
+    expect(screen.queryByText(/already running|plan doesn't include|No connection/)).toBeNull();
+  });
+
+  it("shows no error when the answer was lost and the investigation is done already", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart("lost", { ...incident({ rootCause: "The database is full." }), investigation: run("completed") });
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText("The database is full.")).toBeTruthy();
+    expect(screen.queryByText(/No connection|not connect|went wrong/i)).toBeNull();
+  });
+
+  it("does not offer a second start when the first one arrived and the incident cannot be read again", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart({ status: 202, body: { success: true } }, "lost");
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText(/as soon as you are back online/)).toBeTruthy();
+    await fireEvent.press(button("Investigate")!);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not offer a second start while it cannot know whether the first one arrived", async () => {
+    serve(ALL, { [PATH]: incident() });
+    answerStart("lost", "lost");
+    await show(<IncidentScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Investigate" }));
+
+    expect(await screen.findByText("No connection. The investigation may have started.")).toBeTruthy();
+    expect(screen.getByText(/as soon as you are back online/)).toBeTruthy();
+    await fireEvent.press(button("Investigate")!);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+it("limits how far text grows, so words do not break in the middle at the largest text size", async () => {
+  serve(ALL, { "/api/mobile/incidents/i1": incident() });
+  await show(<IncidentScreen />);
+  expect((await screen.findByText("Checkout fails")).props.maxFontSizeMultiplier).toBe(2);
+});
+
+it.each([[1, false], [2, true]])("shows a row's status once, and below the words only when the text is large (%s)", async (fontScale, below) => {
+  const window = Dimensions.get("window");
+  Dimensions.set({ window: { ...window, fontScale } });
+  try {
+    await show(<IncidentRow incident={row} />);
+
+    const words = screen.getByText("Checkout fails").parent!;
+    expect(screen.getAllByText("Triggered")).toHaveLength(1);
+    expect(within(words).queryAllByText("Triggered")).toHaveLength(below ? 1 : 0);
+  } finally {
+    await act(async () => Dimensions.set({ window }));
+  }
+});
+
+describe("Monitor", () => {
+  it("gives the buttons after Resume their own layout, so Check now is not squeezed", async () => {
+    const monitor = { id: "i1", name: "Orders API", target: "https://example.com", type: "http_request", status: "paused", enabled: false, frequencyMinutes: 1, lastCheckAt: now, lastStatusChangeAt: now };
+    serve(ALL, { "/api/monitors/i1": monitor });
+    await show(<MonitorScreen />);
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    answers["/api/monitors/i1"] = { ...monitor, status: "up", enabled: true };
+    await fireEvent.press(resume);
+    // The same native view would keep the width it had while it was alone in the row.
+    expect(await screen.findByRole("button", { name: "Check now" })).not.toBe(resume);
+  });
+});
+
+// The app sets up its alerts once, so this comes before the other tests that do it.
+it("asks for alerts through Apple's own question, with nothing else to choose", async () => {
+  serve(ALL, {});
+  await show(<AllowAlertsScreen />);
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/"));
+  // A tap on the alert itself opens the app, so a button for that would only repeat it.
+  expect(mockCategory).toHaveBeenCalledWith("incident", [expect.objectContaining({ identifier: "acknowledge" })], { previewPlaceholder: "An incident needs a look" });
+});
+
+describe("Settings", () => {
+  it("changes the quiet hours in half hours", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Change quiet hours" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "From: 30 minutes later" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Until: 30 minutes earlier" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "PATCH", path: "/api/mobile/device", body: { quietStart: 1350, quietEnd: 390 } }]));
+    expect([stepTime(1410, 1), stepTime(0, -1), stepTime(615, 1), stepTime(615, -1)]).toEqual([0, 1410, 630, 600]);
+  });
+
+  // Also when the app believes it is connected: the server may have dropped the phone since.
+  it("connects the phone before it asks for a test alert", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /Send a test alert/ }));
+    await waitFor(() => expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["PATCH /api/mobile/device", "POST /api/mobile/device/test"]));
+    expect(sent.find(({ path }) => path === "/api/mobile/device/test")?.body).toBeUndefined();
+  });
+
+  it("offers the on-call alarm test only while on a schedule, and sends it with alarm true", async () => {
+    serve(ALL, {});
+    const plain = await show(<SettingsScreen />);
+    await screen.findByRole("button", { name: /Send a test alert/ });
+    expect(screen.queryByRole("button", { name: /Test the on-call alarm/ })).toBeNull();
+    await plain.unmount();
+
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /Test the on-call alarm/ }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/api/mobile/device/test", body: { alarm: true } }));
+    expect(await screen.findByText("Test alarm sent")).toBeTruthy();
+  });
+
+  it("explains what holds alerts back", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Alerts late or missing?" }));
+    expect(await screen.findByText("Focus and Do Not Disturb")).toBeTruthy();
+  });
+});
+
+it("keeps the answer of the sign-in page away from the screens", () => {
+  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: false })).toBeNull();
+  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: true })).toBe("/");
+  expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
+});
+
+it("offers to try again when a screen fails", async () => {
+  const retry = jest.fn(async () => undefined);
+  await render(<ErrorScreen error={new Error("boom")} retry={retry} />);
+  await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalled();
+  expect(screen.queryByText(/boom/)).toBeNull();
+});
+
+describe("Run", () => {
+  const run: Run = {
+    id: "r1", status: "failed", trigger: "schedule", triggeredByName: null, startedAt: now, completedAt: now, durationMs: 1000, job: { id: "j1", name: "Nightly", testIds: ["t1", "t2"] }, latestRunId: null,
+    reason: "1 failed", tests: { total: 2, passed: 1, failed: 1 }, performance: null, failures: [{ title: "pays by card", message: "not visible", screenshotUrl: null }],
+  };
+
+  it("shows why it failed and runs the job again with its tests", async () => {
+    mockParams.id = "r1";
+    serve(ALL, { "/api/mobile/runs/r1": run });
+    await show(<RunScreen />);
+    expect(await screen.findByText("pays by card")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Run job again" }));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/run/[id]", params: { id: "r2" } }));
+    expect(sent).toEqual([{ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", tests: [{ id: "t1" }, { id: "t2" }], trigger: "manual" } }]);
+  });
+
+  it("asks before it cancels a running job", async () => {
+    mockParams.id = "r1";
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, status: "running", failures: [], reason: null } });
+    await show(<RunScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Cancel run" }));
+    expect(sent).toEqual([]);
+    // The first one is in the sheet, the other in the bar below.
+    await fireEvent.press(screen.getAllByRole("button", { name: "Cancel run" })[0]!);
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/runs/r1/cancel", body: undefined }]));
+  });
+});
+
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+const iso = (date: Date) => date.toISOString();
+
+function scheduleData(change: Partial<OnCall["schedules"][number]> = {}): OnCall["schedules"][number] {
+  const now = Date.now();
+  const end = new Date(now);
+  end.setDate(end.getDate() + 3);
+  end.setHours(15, 0, 0, 0);
+  const endsAt = iso(end);
+  const startsAt = iso(new Date(now - HOUR));
+  return {
+    id: "s1",
+    name: "Payments",
+    timezone: "UTC",
+    onCallNow: { person: { id: "me", name: "Maya" }, startsAt, endsAt, cover: false },
+    next: null,
+    project: { id: "p1", name: "Storefront" },
+    canCover: true,
+    mine: [{ startsAt, endsAt, then: { id: "sam", name: "Sam" } }],
+    ...change,
+  };
+}
+
+function calendarData(person = { id: "me", name: "Maya" }, coverId: string | null = null) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const after = new Date(today);
+  after.setDate(after.getDate() + 2);
+  const shiftStart = iso(new Date(today.getTime() - HOUR));
+  const shiftEnd = iso(new Date(today.getTime() + 4 * DAY));
+  const schedule: ScheduleDetail = {
+    id: "s1",
+    name: "Payments",
+    timezone: "UTC",
+    canCover: true,
+    members: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }],
+    covers: coverId ? [{ id: coverId, person, startsAt: shiftStart, endsAt: shiftEnd }] : [],
+    onCallNow: { person, startsAt: shiftStart, endsAt: shiftEnd, cover: Boolean(coverId) },
+    shifts: [{ person, startsAt: shiftStart, endsAt: shiftEnd, cover: Boolean(coverId) }],
+  };
+  return {
+    schedule,
+    calendar: { shifts: [{ person, startsAt: shiftStart, endsAt: shiftEnd, coverId, coveringFor: [] }], handovers: [] },
+    tomorrow,
+    after,
+    shiftEnd,
+  };
+}
+
+describe("On-call on the phone", () => {
+  it("shows the on-call row and a phone warning while on call on Home", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<HomeScreen />);
+    expect(await screen.findByText(/^On call until /)).toBeTruthy();
+    expect(screen.getByText("Payments. Then Sam")).toBeTruthy();
+    expect(screen.getByText("You are on call. Fix it in Settings")).toBeTruthy();
+  });
+
+  it("says so on Home when on-call could not be loaded", async () => {
+    serve(ALL, {});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: never) => {
+      if (url.endsWith("/api/mobile/on-call")) throw new TypeError("Network request failed");
+      return answer(url, options);
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("On-call could not be loaded")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+    expect(screen.getByText("On-call could not be loaded. We keep trying.")).toBeTruthy();
+  });
+
+  it("shows a waiting incident from another project without saying all clear", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ line: topLine(input({ waiting: { data: { here: [], elsewhere: true } } })) }),
+      "/api/mobile/on-call": {
+        waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p2", name: "Billing" } }],
+        schedules: [],
+      },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
+    expect(screen.getByText("Storefront is working")).toBeTruthy();
+    expect(screen.getByText("The incident above is in another project.")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+
+  it("is not green while on-call knows of a page that Home does not yet", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+
+  it("does not say this project works while a page of it waits, whatever Home said of another one", async () => {
+    const waiting = (id: string, projectId: string) => ({ id, number: 9, title: `Failing ${id}`, severity: "sev1", project: { id: projectId, name: "Billing" } });
+    serve(ALL, {
+      "/api/mobile/home": home({ line: topLine(input({ waiting: { data: { here: [], elsewhere: true } } })) }),
+      "/api/mobile/on-call": { waiting: [waiting("i9", "p2"), waiting("i8", "p1")], schedules: [] },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Failing i8")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByText("Storefront is working")).toBeNull();
+  });
+
+  it("does not let an amber sentence say all works above a page Home does not know yet", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ line: LINES.job_failed }),
+      "/api/mobile/on-call": { waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(screen.queryByText(/Everything/)).toBeNull();
+  });
+
+  it("keeps a sentence that already knows of the page's incident", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ line: LINES.checks_stopped, incidents: { open: [row], resolved: [] } }),
+      "/api/mobile/on-call": { waiting: [{ id: row.id, number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }], schedules: [] },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("No fresh results")).toBeTruthy();
+    expect(screen.queryByText("Updating")).toBeNull();
+  });
+
+  it.each([[true, 1], [false, 0]])("suggests telling customers it is fixed only when the server says it works (%s)", async (works, count) => {
+    serve(ALL, { "/api/mobile/home": home({ works, line: works ? LINES.open_update : LINES.unchecked, statusPages: [{ id: "page", name: "Shop status", incident: { id: "p", name: "Checkout outage", status: "investigating" } }] }) });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Checkout outage")).toBeTruthy();
+    expect(screen.queryAllByText(/Tell customers it is fixed/)).toHaveLength(count);
+  });
+
+  it("says you were paged for the newest open incident, and does not list it a second time", async () => {
+    serve(ALL, {
+      "/api/mobile/home": home({ line: topLine(input(worst())), incidents: { open: [row], resolved: [] } }),
+      "/api/mobile/on-call": {
+        waiting: [{ id: row.id, number: row.number, title: row.title, severity: row.severity, project: { id: "p1", name: "Storefront" } }],
+        schedules: [],
+      },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("You were paged. Nobody has acknowledged it yet.")).toBeTruthy();
+    expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
+  });
+
+  it("says nothing about on-call without a shift", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByText(/On call/)).toBeNull();
+    expect(screen.queryByText(/Waiting for you/)).toBeNull();
+  });
+
+  it("hands a shift over with the right times", async () => {
+    const data = scheduleData();
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [data] },
+      "/api/on-call/people": { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }, { id: "out", name: "Out", inProject: false }] },
+    });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over" }));
+    expect(screen.queryByRole("button", { name: "Out" })).toBeNull();
+    await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over to Sam" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      path: "/api/on-call/schedules/s1/covers",
+      body: { userId: "sam", endsAt: data.onCallNow!.endsAt },
+    });
+    const body = sent[0]!.body as { startsAt: string };
+    expect(Math.abs(Date.parse(body.startsAt) - Date.now())).toBeLessThan(60_000);
+  });
+
+  it("acknowledges all the incidents it shows, each in its own project, and names one that was refused", async () => {
+    const waiting = [
+      { id: "i1", runId: "r1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } },
+      { id: "i2", number: 2, title: "Payments failing", severity: "sev2", project: { id: "p2", name: "Billing" } },
+    ];
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    const answer = fetchMock.getMockImplementation()!;
+    const projects: string[] = [];
+    fetchMock.mockImplementation(async (url: string, options: { method: string; headers?: Record<string, string> }) => {
+      if (options.method === "GET") return answer(url, options);
+      projects.push(JSON.stringify(options.headers));
+      await answer(url, options);
+      return url.includes("i2") ? { ok: false, status: 404, text: async () => JSON.stringify({ error: "Incident not found" }) } : { ok: true, status: 200, text: async () => "{}" };
+    });
+
+    await show(<OnCallScreen />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge all" }));
+    expect(await screen.findByText("Not acknowledged: #2. Open it and try again.")).toBeTruthy();
+    expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge?runId=r1", "/api/sre/incidents/i2/acknowledge"]);
+    expect(projects[0]).toContain("p1");
+    expect(projects[1]).toContain("p2");
+  });
+
+  it("lists an incident they are asked about as a question", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i1", asked: true, number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("Still working on this? Checkout fails")).toBeTruthy();
+  });
+
+  it("acknowledges every incident of a long list", async () => {
+    const waiting = Array.from({ length: 51 }, (_, i) => ({ id: `w${i}`, number: i, title: "Down", severity: "sev1", project: { id: "p1", name: "Storefront" } }));
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge all" }));
+    expect(await screen.findByText("Acknowledged. Reminders stop.")).toBeTruthy();
+    expect(sent).toHaveLength(51);
+  });
+
+  it.each([["r1", now, `?opening=${encodeURIComponent(now)}`], ["r1", undefined, "?runId=r1"], [undefined, undefined, ""]])("acknowledges the outage the incident shows (%s, %s), whatever paging says", async (runId, openingAt, sentRun) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId, openingAt }), "/api/sre/incidents/i1/paging": { paging: { runId: "r2", status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 300_000).toISOString(), type: "user", name: "Sam" } } } });
+    await show(<IncidentScreen />);
+    await screen.findByText(/Alerting you/);
+    await fireEvent.press(screen.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(sent.map(({ path }) => path)).toEqual([`/api/sre/incidents/i1/acknowledge${sentRun}`]));
+  });
+
+  it("says who has it when someone else was first", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ runId: "r1" }) });
+    mockResult = { success: true, alreadyAcknowledged: true, acknowledgedBy: "Sam" };
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByText("Already acknowledged by Sam.")).toBeTruthy();
+  });
+
+  it("offers no Acknowledge all for a single incident", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [{ id: "i1", number: 1, title: "Checkout fails", severity: "sev1", project: { id: "p1", name: "Storefront" } }], schedules: [] } });
+
+    await show(<OnCallScreen />);
+
+    expect(await screen.findByText("Waiting for you: Checkout fails")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Acknowledge all" })).toBeNull();
+  });
+
+  it("marks who can only be paged by email when handing a shift over", async () => {
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] },
+      "/api/on-call/people": {
+        people: [
+          { id: "me", name: "Maya", inProject: true },
+          { id: "sam", name: "Sam", inProject: true, emailOnly: true },
+          { id: "priya", name: "Priya", inProject: true },
+        ],
+      },
+    });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over" }));
+    expect(await screen.findByRole("button", { name: "Sam, Email only, no phone to wake them" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Priya" })).toBeTruthy();
+  });
+
+  it("offers to cover only one day of a longer shift in the calendar", async () => {
+    const { schedule, calendar, tomorrow, after } = calendarData();
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, {
+      "/api/on-call/schedules/s1": { schedule },
+      "/api/on-call/schedules/s1/calendar*": calendar,
+      "/api/on-call/people": { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }] },
+    });
+    await show(<ScheduleScreen />);
+    const dayLabel = new RegExp(tomorrow.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }));
+    await fireEvent.press(await screen.findByRole("button", { name: dayLabel }));
+    expect(await screen.findByRole("button", { name: "Hand over" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Hand over" }));
+    expect(await screen.findByText(/^Only /)).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over to Sam" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      path: "/api/on-call/schedules/s1/covers",
+      body: { userId: "sam", startsAt: iso(tomorrow), endsAt: iso(after) },
+    });
+  });
+
+  it("takes over someone else's shift from the calendar", async () => {
+    const sam = { id: "sam", name: "Sam" };
+    const { schedule, calendar, shiftEnd } = calendarData(sam);
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Take over" }));
+    expect(await screen.findByText("Take over from Sam")).toBeTruthy();
+    const buttons = screen.getAllByRole("button", { name: "Take over" });
+    await fireEvent.press(buttons[buttons.length - 1]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      path: "/api/on-call/schedules/s1/covers",
+      body: { userId: "me", endsAt: shiftEnd },
+    });
+  });
+
+  it("removes cover from the calendar", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Remove cover" }));
+    expect(await screen.findByText(/The rotation, or other cover, applies again/)).toBeTruthy();
+    expect(sent).toEqual([]);
+    await fireEvent.press(screen.getAllByRole("button", { name: "Remove cover" }).at(-1)!);
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/api/on-call/schedules/s1/covers/c1", body: undefined }]));
+  });
+
+  it("keeps cover when Keep it is chosen", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Remove cover" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByText(/The rotation, or other cover, applies again/)).toBeNull());
+    expect(sent).toEqual([]);
+  });
+
+  it("shows no cover buttons without permission", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    // The server decides: a role that may update incidents is not enough for a schedule of another project.
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule: { ...schedule, canCover: false } }, "/api/on-call/schedules/s1/calendar*": calendar });
+    const view = await show(<ScheduleScreen />);
+    await screen.findByText("Sam, cover");
+    for (const name of ["Hand over", "Take over", "Remove cover"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await view.unmount();
+
+    serve(NONE, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData({ canCover: false })] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText(/^On call until /)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull();
+  });
+
+  it("offers a retry when on-call cannot be loaded", async () => {
+    serve(ALL, {});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: never) => (url.endsWith("/api/mobile/on-call") ? { ok: false, status: 500, text: async () => "{}" } : answer(url, options)));
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("This could not be loaded")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("says what on-call is and who sets it up when there is no schedule", async () => {
+    serve(ALL, {});
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("No on-call schedule yet")).toBeTruthy();
+    expect(screen.getByText(/An owner or admin sets it up on the web/)).toBeTruthy();
+  });
+
+  it("shows who is on call to someone who is on no schedule", async () => {
+    const { onCallNow } = scheduleData();
+    serve(ALL, { "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow: { ...onCallNow!, person: { id: "sam", name: "Sam" } } }] } });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /Primary.*Sam until/ }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/schedule/[id]", params: { id: "s2", projectId: "p1" } });
+    expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+    expect(screen.queryByText("This phone will wake you")).toBeNull();
+  });
+
+  it("lists a schedule once, and keeps one's own when the others cannot be loaded", async () => {
+    const data = scheduleData();
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [data] }, "/api/on-call/schedules": { schedules: [{ id: "s1", name: "Payments", onCallNow: data.onCallNow }] } });
+    const view = await show(<OnCallScreen />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Payments.*until/ })).toHaveLength(1));
+    await view.unmount();
+
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [data] }, "/api/on-call/schedules": undefined });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("Schedules could not be loaded")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Payments.*until/ })).toBeTruthy();
+    expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+  });
+
+  it("says when the other schedules, or on-call itself, stopped loading after an answer", async () => {
+    const { onCallNow } = scheduleData();
+    serve(ALL, { "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow }] } });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false } } });
+    await render(<QueryClientProvider client={client}><ToastProvider><OnCallScreen /></ToastProvider></QueryClientProvider>);
+    await screen.findByText("Primary");
+    delete answers["/api/on-call/schedules"];
+    delete answers["/api/mobile/on-call"];
+    await act(() => client.invalidateQueries({ queryKey: ["on-call"] }));
+    expect(await screen.findByText(/Who is on call may be out of date/)).toBeTruthy();
+    expect(screen.getByText(/Could not update/)).toBeTruthy();
+    expect(screen.queryByText("On-call is not available")).toBeNull();
+  });
+
+  it("is not blank when the account cannot be loaded", async () => {
+    serve(ALL, { "/api/mobile/me": undefined });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("This could not be loaded")).toBeTruthy();
+  });
+
+  it("never shows a schedule as another project answered it", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false } } });
+    const open = () => render(<QueryClientProvider client={client}><ToastProvider><ScheduleScreen /></ToastProvider></QueryClientProvider>);
+    const first = await open();
+    await screen.findByRole("button", { name: "Remove cover" });
+    await first.unmount();
+
+    mockParams.projectId = "p2";
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    await open();
+    expect(screen.queryByRole("button", { name: "Remove cover" })).toBeNull();
+    expect(screen.queryByText("Sam, cover")).toBeNull();
+  });
+
+  it("asks for on-call once when pulled down", async () => {
+    serve(ALL, {});
+    await show(<OnCallScreen />);
+    await screen.findByText("No on-call schedule yet");
+    fetchMock.mockClear();
+    const [list] = screen.container.queryAll((node) => Boolean(node.props.refreshControl));
+    await act(async () => list!.props.refreshControl.props.onRefresh());
+    const asked = fetchMock.mock.calls.map(([url]) => String(url).replace("https://app.supercheck.io", ""));
+    expect(asked.filter((path) => path === "/api/mobile/on-call")).toHaveLength(1);
+    expect(asked).toContain("/api/on-call/schedules");
+  });
+
+  it("says there is no project instead of loading runs for ever", async () => {
+    serve(ALL, { "/api/mobile/me": { user: { id: "me" }, device: {}, projects: [] } });
+    await show(<RunsScreen />);
+    expect(await screen.findByText("No project yet")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("warns nobody about on-call on a server that has none", async () => {
+    serve(ALL, { "/api/mobile/on-call": undefined });
+    const onCall = await show(<OnCallScreen />);
+    expect(await screen.findByText("On-call is not available")).toBeTruthy();
+    expect(screen.queryByText("No on-call schedule yet")).toBeNull();
+    await onCall.unmount();
+
+    await show(<HomeScreen />);
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByText("On-call could not be loaded")).toBeNull();
+  });
+
+  it("shows who is being paged, passes to the next person and to someone else, and hides once acknowledged", async () => {
+    const nextAt = iso(new Date(Date.now() + 180_000));
+    const paging: { paging: Paging } = {
+      paging: { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: nextAt, type: "schedule", name: "Sam" } },
+    };
+    const people = { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }, { id: "out", name: "Out", inProject: false }] };
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paging, "/api/on-call/people": people });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText(/Alerting you\. Sam is next in \d+ min\./)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Pass to Sam" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/paging", body: { action: "escalate", position: 1 } }]));
+    await view.unmount();
+
+    sent = [];
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paging, "/api/on-call/people": people });
+    const second = await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(screen.queryByRole("button", { name: "Out" })).toBeNull();
+    await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/paging", body: { action: "pass", userId: "sam" } }]));
+    await second.unmount();
+
+    sent = [];
+    serve(ALL, {
+      "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }),
+      "/api/sre/incidents/i1/paging": paging,
+    });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
+    expect(screen.queryByText(/Alerting you/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pass to Sam" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("asks whoever acknowledged if they are still on it, and tells others who was asked", async () => {
+    const paging = (id: string, name: string): { paging: Paging } => ({
+      paging: { status: "acknowledged", position: 1, pagedNow: null, question: { person: { id, name } }, next: { at: iso(new Date(Date.now() + 240_000)), type: "schedule", name: "Priya" } },
+    });
+    const taken = incident({ displayStatus: "acknowledged", acknowledgedAt: now });
+    serve(ALL, { "/api/mobile/incidents/i1": taken, "/api/sre/incidents/i1/paging": paging("me", "Maya") });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText(/^Still working on this\? Without an answer, Priya is alerted in \d+ min\.$/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Still on it" }));
+    await waitFor(() => expect(sent.map(({ path }) => path)).toEqual(["/api/sre/incidents/i1/acknowledge"]));
+    await view.unmount();
+
+    serve(ALL, { "/api/mobile/incidents/i1": taken, "/api/sre/incidents/i1/paging": paging("sam", "Sam") });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(/^Sam was asked if they are still working on this\. Without an answer, Priya is alerted in \d+ min\.$/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Still on it" })).toBeNull();
+  });
+
+  it.each([
+    [{ reason: "no_policy" }, "Nobody was paged. No escalation policy covers this incident."],
+    [{ reason: "not_in_plan" }, "Nobody was paged. On-call is not in your plan."],
+    [{ reason: "severity_not_paged", severity: "sev3" }, "Nobody was paged. SEV3 incidents don't page anyone in this project."],
+    [{ reason: "opened_before_policy", policy: { name: "Production" } }, "Nobody was paged. It opened before the policy Production covered it."],
+    [{ reason: "severity_lowered" }, "Nobody was paged before its severity was lowered."],
+    [{ reason: "resolved", reopened: true }, "After it was reopened, nobody was paged before the incident was resolved."],
+    [{ reason: "too_old" }, "Nobody was paged. Paging doesn't start for an incident that has been open for more than 2 days."],
+  ])("says why nobody was paged: %j", async (notPaged, text) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging: null, notPaged } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("does not reopen the list of people by itself when a handled incident is reopened", async () => {
+    const paging: Paging = { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: iso(new Date(Date.now() + 180_000)), type: "schedule", name: "Sam" } };
+    const reload = async (data: ReturnType<typeof incident>) => {
+      serve(ALL, { "/api/mobile/incidents/i1": data, "/api/sre/incidents/i1/paging": { paging }, "/api/on-call/people": { people: [] } });
+      await act(() => client.invalidateQueries());
+    };
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging }, "/api/on-call/people": { people: [] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(await screen.findByText("Pass it to")).toBeTruthy();
+    await reload(incident({ displayStatus: "resolved", resolvedAt: now }));
+    await waitFor(() => expect(screen.queryByText("Pass it to")).toBeNull());
+    await reload(incident());
+    expect(await screen.findByText(/Alerting you/)).toBeTruthy();
+    expect(screen.queryByText("Pass it to")).toBeNull();
+  });
+
+  it("says why nobody was paged once the incident is acknowledged or resolved too", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "acknowledged" } } });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText("Nobody was paged before the incident was acknowledged.")).toBeTruthy();
+    await view.unmount();
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "resolved", resolvedAt: now }), "/api/sre/incidents/i1/paging": { paging: null, notPaged: { reason: "resolved" } } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Nobody was paged before the incident was resolved.")).toBeTruthy();
+  });
+
+  it("says why the first page waits or reached nobody, and nothing for a reason it does not know", async () => {
+    const held: Paging = { status: "paging", position: 0, pagedNow: null, next: { at: iso(new Date(Date.now() + 60_000)), type: "user", name: "Sam" } };
+    const see = async (paging: Paging | null, notPaged: object | undefined) => {
+      serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": { paging, notPaged }, "/api/on-call/people": { people: [] } });
+      return show(<IncidentScreen />);
+    };
+    let view = await see(held, { reason: "maintenance" });
+    expect(await screen.findByText("Nobody has been paged yet. Paging waits until the maintenance ends.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Someone else" })).toBeTruthy();
+    await view.unmount();
+    view = await see(held, { reason: "checks_off" });
+    expect(await screen.findByText("Nobody has been paged yet. Paging waits while every check behind this incident is paused or deleted.")).toBeTruthy();
+    await view.unmount();
+    view = await see({ ...held, status: "exhausted", next: null }, { reason: "nobody_reachable", policy: { name: "Production" } });
+    expect(await screen.findByText("No step of Production reached anyone.")).toBeTruthy();
+    await view.unmount();
+    view = await see(held, { reason: "from_the_future" });
+    expect(await screen.findByText("Alerting the person on call now.")).toBeTruthy();
+    await view.unmount();
+    await see(null, { reason: "from_the_future" });
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
+    expect(screen.queryByText(/paged/)).toBeNull();
+  });
+
+  it("names the schedule and time when signing out while on call", async () => {
+    const data = scheduleData();
+    const endsAt = data.mine[0]!.endsAt!;
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [data] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    expect(await screen.findByText("Sign out while on call?")).toBeTruthy();
+    expect(screen.getByText(`You are on call for Payments until ${shiftTime(endsAt)}. This phone will not ring until you sign in again.`)).toBeTruthy();
+  });
+
+  it("asks you to stay signed in first while on call, and closes the sheet without a request", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await screen.findByText("Sign out while on call?");
+    const buttons = screen.getAllByRole("button", { name: /^(Stay signed in|Sign out)$/ });
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(["Stay signed in", "Sign out"]);
+    await fireEvent.press(buttons[0]!);
+    await waitFor(() => expect(screen.queryByText("Sign out while on call?")).toBeNull());
+    expect(sent).toEqual([]);
+  });
+
+  it("still signs out from the sheet while on call", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await screen.findByText("Sign out while on call?");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/api/mobile/device", body: undefined }]));
+  });
+
+  it("puts Sign out first when not on call", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await screen.findByText("Sign out?");
+    const buttons = screen.getAllByRole("button", { name: /^(Stay signed in|Sign out)$/ });
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(["Sign out", "Stay signed in"]);
+  });
+
+  it("marks who can only be paged by email when passing to someone else", async () => {
+    const nextAt = iso(new Date(Date.now() + 180_000));
+    const paging: { paging: Paging } = {
+      paging: { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: nextAt, type: "schedule", name: "Priya" } },
+    };
+    serve(ALL, {
+      "/api/mobile/incidents/i1": incident(),
+      "/api/sre/incidents/i1/paging": paging,
+      "/api/on-call/people": {
+        people: [
+          { id: "me", name: "Maya", inProject: true },
+          { id: "sam", name: "Sam", inProject: true, emailOnly: true },
+          { id: "priya", name: "Priya", inProject: true },
+        ],
+      },
+    });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    expect(await screen.findByRole("button", { name: "Sam, Email only, no phone to wake them" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Priya" })).toBeTruthy();
+  });
+});
+
+it("Alerts opens what an alert is about, and nothing for a kind this version does not know", async () => {
+  const alert = { event: "created", projectId: "p1", projectName: "Storefront", body: "", severity: "sev1", createdAt: now };
+  serve(ALL, {
+    "/api/mobile/alerts": { alerts: [
+      { ...alert, id: "a1", kind: "incident", targetId: "i1", title: "Checkout fails" },
+      { ...alert, id: "a2", kind: "job", targetId: "r1", title: "Nightly tests" },
+      { ...alert, id: "a3", kind: "monitor", targetId: "m1", title: "Orders API" },
+      { ...alert, id: "a4", kind: "shift", targetId: "s1", title: "Your shift starts" },
+    ] },
+  });
+  await show(<AlertsScreen />);
+  expect(await screen.findByText(/latest 100 alerts.*7 days/i)).toBeTruthy();
+  for (const [name, pathname, id] of [[/Checkout fails/, "/incident/[id]", "i1"], [/Nightly tests/, "/run/[id]", "r1"], [/Orders API/, "/monitor/[id]", "m1"]] as const) {
+    await fireEvent.press(await screen.findByRole("button", { name }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname, params: { id } });
+  }
+  expect(screen.getByText("Your shift starts")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Your shift starts/ })).toBeNull();
+});
+
+it("Settings reports urgent alert readiness without promising to wake someone", () => {
+  const device = { pushEnabled: true, breakThrough: true };
+  expect(alertHealth({ permission: "granted", urgent: true }, device).title).not.toContain("will wake");
+  expect(alertHealth({ permission: "granted", urgent: true }, device).ok).toBe(true);
+  expect(alertHealth({ permission: "granted", urgent: false }, device).ok).toBe(false);
+  expect(alertHealth({ permission: "blocked", urgent: true }, device).ok).toBe(false);
+  expect(alertHealth({ permission: "granted", urgent: true }, { ...device, pushEnabled: false }).ok).toBe(false);
+  expect(alertHealth({ permission: "granted", urgent: true }, { ...device, breakThrough: false }).ok).toBe(false);
+});

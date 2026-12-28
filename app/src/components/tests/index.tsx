@@ -11,6 +11,7 @@ import { Row } from "@tanstack/react-table";
 import { useTests } from "@/hooks/use-tests";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { Button } from "@/components/ui/button";
 import { useTestPermissions } from "@/hooks/use-rbac-permissions";
@@ -97,7 +98,8 @@ export default function Tests() {
         title="Tests"
         icon={NAV.tests.icon}
         tone={NAV.tests.tone}
-        description="Manage tests and their configurations"
+        description="Scripts that check your app works the way users use it"
+        titleAdornment={<PageHelp page="tests" />}
         actions={isEmpty ? undefined : createButton}
       />
       <ListCapNote count={tests.length} cap={TESTS_LIST_CAP} />
@@ -105,9 +107,13 @@ export default function Tests() {
         <DashboardEmptyState
           className="min-h-[420px]"
           title="No tests yet"
-          description="Create a test to check your app in a real browser, an API or a performance run."
+          description={
+            canCreateTest
+              ? "Create a test to check your app in a real browser, an API or a performance run."
+              : "Tests check your app in a real browser, an API or a performance run. Ask a project editor or administrator to create one."
+          }
           icon={<NAV.tests.icon className="h-10 w-10" />}
-          action={createButton}
+          action={canCreateTest ? createButton : undefined}
         />
       ) : (
         <DataTable

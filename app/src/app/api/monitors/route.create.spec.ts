@@ -114,6 +114,11 @@ describe("create without alertConfig", () => {
     expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true, incidentSeverity: "sev2", ...expected });
   });
 
+  it("keeps the incident defaults when only a runbook link is sent", async () => {
+    expect((await createWith({ alertConfig: { runbookUrl: "https://wiki.example.com/a" } })).status).toBe(201);
+    expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true, incidentSeverity: "sev2", autoResolveIncident: true, runbookUrl: "https://wiki.example.com/a" });
+  });
+
   it("treats alertConfig null like omitted", async () => {
     expect((await createWith({ alertConfig: null })).status).toBe(201);
     expect(insertMonitorRecord.mock.calls[0][0].alertConfig).toMatchObject({ incidentEnabled: true });

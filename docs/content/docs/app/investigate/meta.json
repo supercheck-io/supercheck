@@ -3,6 +3,7 @@
   "description": "Incidents, investigation, evidence, and Copilot",
   "pages": [
     "incidents",
+    "on-call",
     "copilot",
     "deployments",
     "connectors"

@@ -56,6 +56,7 @@ const STATIC_MONITORED_QUEUES = [
   'data-lifecycle-urgent',
   'status-page-jobs',
   'sre-incident-renotify',
+  'mobile-push',
   'sre-alert-triage',
   'deletion-purge',
 ];

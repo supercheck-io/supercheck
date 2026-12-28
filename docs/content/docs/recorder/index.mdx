@@ -4,16 +4,20 @@ description: Record browser interactions as Playwright code and send them to the
 icon: MousePointerClick
 ---
 
+import { recorderWalkthrough } from "../../../src/lib/walkthroughs";
+
 The Supercheck Recorder extension for Chrome and Edge turns browser interactions into Playwright code you send to the Playground.
+
+<Walkthrough {...recorderWalkthrough} />
 
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Recorder workflow diagram" tabIndex={0}>
-<div className="min-w-[50rem]">
+<div className="min-w-[39rem]">
 
 ```mermaid
 flowchart LR
-    A[Record in the browser] --> B[Review code in side panel]
+    A[Record in browser] --> B[Review code]
     B --> C[Send to Playground]
     C --> D[Save the test]
 ```

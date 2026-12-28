@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 
@@ -48,8 +48,12 @@ jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({
   ),
 }));
 
+jest.mock("@/components/on-call/incident-paging-card", () => ({
+  IncidentPagingCard: ({ needsSomeone, canUpdate, canConfigure }: { needsSomeone: boolean; canUpdate: boolean; canConfigure?: boolean }) => <div data-testid="paging" data-can-update={canUpdate} data-can-configure={Boolean(canConfigure)}>{needsSomeone ? "live" : "over"}</div>,
+}));
+
 jest.mock("@/components/sre/incidents/acknowledge-sre-incident-button", () => ({
-  AcknowledgeSreIncidentButton: () => <button type="button">Acknowledge</button>,
+  AcknowledgeSreIncidentButton: ({ incident }: { incident: { runId?: string } }) => <button type="button" data-run={incident.runId}>Acknowledge</button>,
 }));
 
 jest.mock("@/components/sre/incidents/watch-sre-incident-button", () => ({
@@ -188,12 +192,44 @@ const investigationTab = () => screen.getByRole("tabpanel", { name: "Investigati
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
 
 describe("SreIncidentDetailView", () => {
-  it("uses the linked service ID even when its display name is missing", () => {
+  it("opens each check's runbook in a new tab", () => {
+  const runbooks = [{ name: "Orders", url: "https://wiki.example.com/orders" }, { name: "Nightly", url: "https://wiki.example.com/nightly" }];
+  render(<SreIncidentDetailView detail={{ ...detailFixture(), runbooks }} services={[]} />);
+  const link = screen.getByRole("link", { name: "Open runbook: Nightly" });
+  expect(link).toHaveAttribute("href", runbooks[1].url);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+it("uses the linked service ID even when its display name is missing", () => {
     const detail = detailFixture();
     detail.incident.primaryServiceName = null;
     render(<SreIncidentDetailView detail={detail} services={[]} initialTab="investigation" />);
     expect(screen.getByText("Mock AI investigation panel")).toHaveAttribute("data-has-service", "true");
   });
+  it("treats paging as live only while the incident is open and not acknowledged", () => {
+    const live = (change: Partial<ReturnType<typeof detailFixture>["incident"]>) => {
+      const detail = detailFixture();
+      Object.assign(detail.incident, change);
+      const { unmount } = render(<SreIncidentDetailView detail={detail} services={[]} />);
+      const text = screen.getByTestId("paging").textContent;
+      unmount();
+      return text;
+    };
+    expect(live({})).toBe("live");
+    render(<SreIncidentDetailView detail={detailFixture()} services={[]} />);
+    expect(screen.getByTestId("paging")).toHaveAttribute("data-can-update", "true");
+    expect(screen.getByTestId("paging")).toHaveAttribute("data-can-configure", "false");
+    cleanup();
+    const detail = detailFixture();
+    detail.permissions.canConfigureOnCall = true;
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(screen.getByTestId("paging")).toHaveAttribute("data-can-configure", "true");
+    cleanup();
+    expect(live({ acknowledgedAt: new Date() })).toBe("over");
+    expect(live({ status: "resolved" })).toBe("over");
+  });
+
   it("hides resolution after the incident is resolved", () => {
     const detail = detailFixture();
     detail.incident.status = "resolved";
@@ -751,6 +787,12 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     render(<SreIncidentDetailView detail={detail} services={[]} />);
     expect(screen.getByRole("link", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
     expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
+  });
+
+  it("acknowledges the outage on screen", () => {
+    const detail = detailFixture();
+    render(<SreIncidentDetailView detail={{ ...detail, incident: { ...detail.incident, runId: "r-1" } }} services={[]} />);
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toHaveAttribute("data-run", "r-1");
   });
 
   it("shows Acknowledge, then Resolve as the incident progresses", () => {

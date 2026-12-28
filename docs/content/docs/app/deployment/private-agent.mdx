@@ -4,7 +4,9 @@ description: Connect private evidence sources to AI SRE through an outbound-only
 icon: RadioTower
 ---
 
-Connect private services to AI SRE investigations through an outbound-only, read-only agent. For test execution workers on separate servers, see [Multi-Server](/docs/app/deployment/multi-server).
+import { privateAgentWalkthrough } from "../../../../src/lib/walkthroughs";
+
+Connect private services to AI SRE investigations through an outbound-only, read-only agent. For execution workers on separate servers, see [Multi-Server](/docs/app/deployment/multi-server).
 
 ## Prerequisites
 
@@ -16,48 +18,14 @@ Connect private services to AI SRE investigations through an outbound-only, read
 
 ## Set up
 
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Private Agent setup diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Private Agent setup
-    accDescr: Register, start, validate, and use an agent for private evidence.
-    autonumber
-    participant You as You
-    participant App as Supercheck
-    participant Environment as Your Docker host
-
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Register agent
-        App-->>You: Agent ID and token
-        You->>Environment: Configure .env and start Compose
-    end
-    rect rgba(59, 130, 246, 0.08)
-        You->>App: Confirm connected status
-        You->>App: Add connector and select agent
-        You->>App: Validate and test a query
-        App-->>You: Validation result
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Enable live sources and investigate
-        App-->>You: Cited findings and evidence gaps
-    end
-```
-
-</div>
-</div>
+<Walkthrough {...privateAgentWalkthrough} />
 
 <Steps>
 <Step>
 
 ### Register the agent
 
-In your Cloud or self-hosted dashboard, select the project and open **Settings → Organization → Private Agents → Register agent**. Keep project scope selected unless the agent must serve other projects.
-
-Copy the **Agent ID** and **Registration token** and start the agent within **15 minutes**, before the token expires.
+In your Cloud or self-hosted dashboard, select the project and open **Settings → Organization → Private Agents → Register agent**. Keep project scope selected unless the agent must serve other projects. Copy the **Agent ID** and **Registration token** and start the agent within **15 minutes**, before the token expires.
 
 </Step>
 <Step>
@@ -66,7 +34,7 @@ Copy the **Agent ID** and **Registration token** and start the agent within **15
 
 <Tabs items={['On the Supercheck host', 'Another network or Cloud']}>
   <Tab value="On the Supercheck host">
-    In your existing `deploy/docker/.env`, add the credentials and the profile, keeping any existing profiles:
+    In `deploy/docker/.env`, add the credentials and profile, keeping any existing profiles:
 
     ```dotenv
     COMPOSE_PROFILES=https,private-agent
@@ -74,22 +42,16 @@ Copy the **Agent ID** and **Registration token** and start the agent within **15
     PRIVATE_AGENT_TOKEN=your-registration-token
     ```
 
-    For a local HTTP install use `COMPOSE_PROFILES=private-agent`. Then, from that directory:
-
-    ```bash
-    sudo docker compose up -d private-agent
-    ```
+    For a local HTTP install use `COMPOSE_PROFILES=private-agent`. Then run `sudo docker compose up -d private-agent`.
   </Tab>
   <Tab value="Another network or Cloud">
-    On the agent host, download the Compose file:
+    Download the Compose file, create `.env` beside it using your dashboard's HTTPS origin without `/api`, then start it:
 
     ```bash
     mkdir -p ~/supercheck-private-agent
     cd ~/supercheck-private-agent
     curl -fsSL -o docker-compose-private-agent.yml https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/docker-compose-private-agent.yml
     ```
-
-    Create `.env` beside it, using your dashboard's HTTPS origin without `/api`:
 
     ```dotenv
     SUPERCHECK_API_URL=https://your-supercheck-instance.example
@@ -110,14 +72,7 @@ Copy the **Agent ID** and **Registration token** and start the agent within **15
 
 ### Connect a provider
 
-When the agent shows **connected**, add a connector in the same project's **Settings → Organization → Integrations**, select **Private Agent** and choose this agent. Enter a container-reachable provider endpoint and a read-only credential, then validate and test a known-result query. See [Connectors](/docs/app/investigate/connectors).
-
-</Step>
-<Step>
-
-### Investigate
-
-Link the connector's service to an incident and run an investigation with **Include live sources**, or use [Copilot](/docs/app/investigate/copilot).
+When the agent shows **connected**, add a connector in the same project's **Settings → Organization → Integrations**, select **Private Agent** and choose this agent. Enter a container-reachable provider endpoint and a read-only credential, then validate and test a known-result query. See [Connectors](/docs/app/investigate/connectors). Then link the connector's service to an incident and run an investigation with **Include live sources**, or use [Copilot](/docs/app/investigate/copilot).
 
 </Step>
 </Steps>

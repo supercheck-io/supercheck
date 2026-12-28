@@ -11,7 +11,14 @@ import { db } from "@/utils/db";
  */
 export async function incidentHeldForMaintenance(incidentId: string, at = new Date()): Promise<boolean> {
   if (!(await isIncidentPagingSuppressed(incidentId, at))) return false;
-  await db
+  // The note is a courtesy; the hold itself must not fail with it.
+  await noteHeldForMaintenance(incidentId, at).catch(() => undefined);
+  return true;
+}
+
+/** Says once on the timeline why nobody is being paged. */
+export async function noteHeldForMaintenance(incidentId: string, at: Date, executor: Pick<typeof db, "execute"> = db) {
+  await executor
     .execute(sql`
       INSERT INTO sre_incident_timeline_events (id, incident_id, event_type, event_data, actor_type, created_at)
       SELECT uuidv7(), ${incidentId}::uuid, 'state_change', '{"state":"paging_suppressed_maintenance"}'::jsonb, 'system', ${at.toISOString()}::timestamptz
@@ -23,8 +30,5 @@ export async function incidentHeldForMaintenance(incidentId: string, at = new Da
             WHERE n.incident_id = s.incident_id AND n.event_type = 'notification' AND n.created_at > s.created_at
           )
       )
-    `)
-    // The note is a courtesy; the hold itself must not fail with it.
-    .catch(() => undefined);
-  return true;
+    `);
 }

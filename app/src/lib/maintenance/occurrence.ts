@@ -81,11 +81,11 @@ export function zonedTimeToUtc(date: string, time: string, zone: string): Date {
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
-const isoDate = (ms: number) => {
+export const isoDate = (ms: number) => {
   const d = new Date(ms);
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 };
-const dateMs = (date: string) => {
+export const dateMs = (date: string) => {
   const [y, m, d] = date.split("-").map(Number);
   return Date.UTC(y!, m! - 1, d!);
 };

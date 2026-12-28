@@ -5,7 +5,10 @@ import {
   ExistingAccountEmail,
   IncidentNotificationEmail,
   IncidentUpdateEmail,
+  MembersJoinedEmail,
   MonitorAlertEmail,
+  OnCallEndingEmail,
+  OnCallNoticeEmail,
   OrganizationDeletionEmail,
   OrganizationInvitationEmail,
   OwnershipTransferEmail,
@@ -29,7 +32,9 @@ const templates: Array<[string, React.ReactElement]> = [
   ["password-reset", <PasswordResetEmail key="1" resetUrl="https://app.io/reset-password?token=t" userEmail="u@x.io" />],
   ["existing-account", <ExistingAccountEmail key="2" signInUrl="https://app.io/sign-in" resetUrl="https://app.io/forgot-password" userEmail="u@x.io" />],
   ["email-verification", <EmailVerificationEmail key="3" verificationUrl="https://app.io/api/auth/verify-email?token=t" userEmail="u@x.io" userName="Ada" />],
-  ["organization-invitation", <OrganizationInvitationEmail key="4" inviteUrl="https://app.io/invite/i" organizationName="Acme" role="project_editor" projectInfo="Editor in Checkout." />],
+  ["organization-invitation", <OrganizationInvitationEmail key="4" inviteUrl="https://app.io/invite/i" organizationName="Acme" role="project_editor" projectNames={["Checkout"]} inviterName="Priya" inviterEmail="priya@acme.io" expiresAt={at} />],
+  ["organization-invitation-reminder", <OrganizationInvitationEmail key="17" inviteUrl="https://app.io/invite/i" organizationName="Acme" role="project_viewer" expiresAt={at} reminder />],
+  ["members-joined", <MembersJoinedEmail key="18" organizationName="Acme" members={[{ name: "Ada", email: "ada@x.io", role: "project_viewer" }]} membersUrl="https://app.io/org-admin?tab=members" />],
   ["status-page-verification", <StatusPageVerificationEmail key="5" verificationUrl="https://app.io/status/verify/t" statusPageName="Acme Status" />],
   ["status-page-welcome", <StatusPageWelcomeEmail key="6" statusPageName="Acme Status" statusPageUrl="https://status.acme.io" unsubscribeUrl="https://app.io/status/unsubscribe/t" />],
   [
@@ -44,6 +49,11 @@ const templates: Array<[string, React.ReactElement]> = [
   ["ownership-transfer-new-owner", <OwnershipTransferEmail key="14" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://app.io/org-admin" />],
   ["ownership-transfer-previous-owner", <OwnershipTransferEmail key="15" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://app.io/org-admin" />],
   ["incident-update", <IncidentUpdateEmail key="12" event="created" incidentNumber={15} title="Checkout failing" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/i" occurredAt={at} />],
+  ["on-call-ending", <OnCallEndingEmail key="20" organizationName="Acme" endsAt={new Date("2026-12-31T12:00:00Z")} plansUrl="https://app.io/subscribe" />],
+  ["on-call-ended", <OnCallEndingEmail key="21" organizationName="Acme" endsAt={null} schedules={[{ title: "Primary", value: "Sam, Priya" }]} plansUrl="https://app.io/subscribe" />],
+  ["on-call-notice", <OnCallNoticeEmail key="17" title="You are on call now" message="You are on call for Primary until Monday." url="https://app.io/on-call" fields={[{ title: "Schedule", value: "Primary" }]} />],
+  ["on-call-several", <OnCallNoticeEmail key="19" title="2 incidents need someone now" message="Open each one to acknowledge it." url="https://app.io/incidents" incidents={[{ url: "https://app.io/incidents/a", text: "#1 [SEV1] A" }, { url: "https://app.io/incidents/b", text: "#2 [SEV2] B" }]} more={3} />],
+  ["on-call-test-page", <OnCallNoticeEmail key="18" title="Test page: on-call works" message="This is a test. Nothing is broken." url="https://app.io/on-call" />],
   [
     "monitor-alert",
     <MonitorAlertEmail key="13" title="Monitor Down - API" message="API is down" type="failure" footer="" fields={[{ title: "Time", value: "Mon, 23 Nov 2026 10:15:00 UTC" }]} resourceUrl="https://app.io/notification-monitor/m" resourceLabel="Open monitor" incidentsUrl="https://app.io/incidents" manageUrl="https://app.io/notifications" />,
@@ -83,6 +93,13 @@ describe.each(templates)("%s follows the transactional email checklist", (_name,
     for (const href of hrefs(html)) expect(href).toMatch(/^https?:\/\//);
   });
 
+  it("centres the primary button in its own padded section", () => {
+    for (const button of primaryButtons(html)) {
+      const cell = /<table[^>]*style="([^"]*)"[^>]*><tbody><tr><td>$/.exec(html.slice(0, html.indexOf(button)))?.[1] ?? "";
+      expect(cell).toContain("text-align:center");
+    }
+  });
+
   it("uses no emoji and no exclamation marks", () => {
     expect(visible).not.toMatch(EMOJI);
     expect(visible).not.toContain("!");
@@ -101,7 +118,7 @@ describe.each(templates)("%s follows the transactional email checklist", (_name,
 });
 
 describe("timestamps carry a time zone", () => {
-  it.each(templates.filter(([name]) => ["test-email", "usage-notification", "organization-deletion", "incident-update", "monitor-alert", "incident-notification"].includes(name)))(
+  it.each(templates.filter(([name]) => ["test-email", "organization-invitation", "organization-invitation-reminder", "usage-notification", "organization-deletion", "incident-update", "monitor-alert", "incident-notification"].includes(name)))(
     "%s",
     (_name, element) => expect(renderToStaticMarkup(element)).toContain("UTC"),
   );
@@ -277,6 +294,7 @@ describe("account emails (F13, F15, F16)", () => {
       "email-verification": "Verify your email address",
       "existing-account": "You already have an account",
       "organization-invitation": "Join Acme on Supercheck",
+      "members-joined": "Ada joined Acme",
       "test-email": "Test email",
       "usage-notification": "Usage at 80% of your plan",
     });

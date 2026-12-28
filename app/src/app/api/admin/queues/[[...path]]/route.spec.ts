@@ -34,6 +34,7 @@ jest.mock("@/sre/lib/background-alert-triage-queue", () => ({
 
 jest.mock("@/lib/status-page-scheduler", () => ({ getStatusPageQueue: jest.fn() }));
 jest.mock("@/lib/sre/incident-renotify", () => ({ getIncidentRenotifyQueue: jest.fn() }));
+jest.mock("@/lib/mobile/push-queue", () => ({ getMobilePushQueue: jest.fn() }));
 import { getSreAlertTriageQueue } from "@/sre/lib/background-alert-triage-queue";
 import { getStatusPageQueue } from "@/lib/status-page-scheduler";
 import { getIncidentRenotifyQueue } from "@/lib/sre/incident-renotify";

@@ -24,6 +24,24 @@ describe('alert flags keep values that differ from the server default', () => {
   })
 })
 
+describe('runbook link in config as code', () => {
+  it('ignores spaces around the link, which the server trims', () => {
+    const stored = { enabled: true, runbookUrl: 'https://wiki.example.com/fix' }
+    expect(normalizeLocalAlertConfig({ enabled: true, runbookUrl: ' https://wiki.example.com/fix ' }, stored, 'monitor', 'http_request')).toEqual(normalizeAlertConfig(stored, 'http_request'))
+  })
+
+  const stored = { enabled: true, runbookUrl: 'https://wiki.example.com/fix' }
+  it('keeps the stored link when the config omits it, for monitors and jobs', () => {
+    for (const type of ['monitor', 'job']) {
+      expect(normalizeLocalAlertConfig({ enabled: true }, stored, type, 'http_request')).toHaveProperty('runbookUrl', stored.runbookUrl)
+    }
+  })
+  it('an empty link differs from a stored one, and equals none', () => {
+    expect(normalizeLocalAlertConfig({ enabled: true, runbookUrl: '' }, stored, 'monitor', 'http_request')).not.toHaveProperty('runbookUrl')
+    expect(normalizeAlertConfig({ enabled: true, runbookUrl: '' })).toEqual({ enabled: true })
+  })
+})
+
 describe('monitor alert defaults agree between plan and deploy', () => {
   it('sending every default compares equal to omitting the fields', () => {
     const defaults = monitorAlertDefaults('http_request')

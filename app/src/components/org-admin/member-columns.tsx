@@ -4,6 +4,8 @@ import { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MemberAccessDialog } from "@/components/members/MemberAccessDialog";
+import { nobodyLeftTexts, OffCallWarning } from "@/components/members/off-call-warning";
+import { useOffCallPreview, type OffCall } from "@/hooks/use-on-call";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,7 +75,7 @@ export interface PendingInvitation {
   id: string;
   email: string;
   role: string;
-  status: "pending" | "expired";
+  status: "pending" | "expired" | "rejected";
   expiresAt: string;
   inviterName: string;
   inviterEmail: string;
@@ -133,6 +135,10 @@ const statusBadgeConfig: Record<string, { label: string; tone: TableBadgeTone }>
     label: "Expired",
     tone: "danger",
   },
+  rejected: {
+    label: "Declined",
+    tone: "slate",
+  },
 };
 
 export const formatRoleLabel = (role: string | null | undefined) => {
@@ -179,7 +185,7 @@ const RoleBadge = ({
   );
 };
 
-const StatusBadge = ({ status }: { status: "active" | "pending" | "expired" }) => {
+const StatusBadge = ({ status }: { status: "active" | PendingInvitation["status"] }) => {
   const config = statusBadgeConfig[status];
 
   return (
@@ -187,6 +193,12 @@ const StatusBadge = ({ status }: { status: "active" | "pending" | "expired" }) =
       {config.label}
     </TableBadge>
   );
+};
+
+/** Someone else's change can take the last other person away after the warning was shown, so the result of the save counts. */
+const nobodyLeftWarning = (offCall: OffCall[] = []) => {
+  const empty = offCall.filter((schedule) => schedule.nobodyLeft.length > 0).map((schedule) => `${schedule.name}: ${nobodyLeftTexts(schedule).join(". ")}.`);
+  return empty.length ? `${empty.join(" ")} Add someone to the schedule.` : undefined;
 };
 
 const handleRemoveMember = async (
@@ -203,6 +215,8 @@ const handleRemoveMember = async (
 
     if (data.success) {
       toast.success("Member removed successfully");
+      const warning = nobodyLeftWarning(data.data?.offCall);
+      if (warning) toast.warning(warning);
       onUpdate();
     } else {
       toast.error(data.error || "Failed to remove member");
@@ -218,16 +232,19 @@ const RemoveMemberConfirmDialog = ({
   isOpen,
   onClose,
   onConfirm,
+  memberId,
   memberName,
 }: {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  memberId: string;
   memberName: string;
 }) => {
+  const offCall = useOffCallPreview(memberId, null, isOpen);
   return (
     <AlertDialog open={isOpen} onOpenChange={onClose}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>Remove member?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -236,10 +253,12 @@ const RemoveMemberConfirmDialog = ({
             access to all projects and data.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <OffCallWarning name={memberName} schedules={offCall.data} failed={offCall.isError} />
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
+            disabled={offCall.isFetching}
             className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
           >
             Remove Member
@@ -421,6 +440,7 @@ const MemberActionsCell = ({
         isOpen={showRemoveDialog}
         onClose={() => setShowRemoveDialog(false)}
         onConfirm={handleConfirmRemove}
+        memberId={member.id}
         memberName={member.name}
       />
 
@@ -469,6 +489,7 @@ const MemberActionsCell = ({
                 return {
                   successMessage:
                     data.message || `Updated access for ${member.name}`,
+                  warning: nobodyLeftWarning(data.data?.offCall),
                 };
               } else {
                 throw new Error(data.error || "Failed to update member access");
@@ -528,6 +549,7 @@ const InvitationActionsCell = ({
   invitation: PendingInvitation;
   onMemberUpdate: () => void;
 }) => {
+  const declined = invitation.status === "rejected";
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [resending, setResending] = useState(false);
 
@@ -563,7 +585,7 @@ const InvitationActionsCell = ({
       const data = await response.json();
 
       if (data.success) {
-        toast.success("Invitation cancelled");
+        toast.success(declined ? "Invitation removed" : "Invitation cancelled");
         onMemberUpdate();
       } else {
         toast.error(data.error || "Failed to cancel invitation");
@@ -590,16 +612,19 @@ const InvitationActionsCell = ({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={handleResendInvitation} disabled={resending}>
-            <Mail className="mr-2 h-3.5 w-3.5" />
-            Resend invitation
-          </DropdownMenuItem>
+          {!declined && (
+            <DropdownMenuItem onClick={handleResendInvitation} disabled={resending}>
+              <Mail className="mr-2 h-3.5 w-3.5" />
+              Resend invitation
+            </DropdownMenuItem>
+          )}
+          {/* A declined invitation is already over, so clearing it from the list needs no confirmation. */}
           <DropdownMenuItem
             variant="destructive"
-            onClick={() => setShowCancelDialog(true)}
+            onClick={() => declined ? void handleCancelInvitation() : setShowCancelDialog(true)}
           >
             <XCircle className="mr-2 h-3.5 w-3.5" />
-            Cancel invitation
+            {declined ? "Remove from list" : "Cancel invitation"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -741,7 +766,7 @@ export const createMemberColumns = (
       return (
         <div className="flex items-center h-8">
           <StatusBadge
-            status={status as "active" | "pending" | "expired"}
+            status={status}
           />
         </div>
       );

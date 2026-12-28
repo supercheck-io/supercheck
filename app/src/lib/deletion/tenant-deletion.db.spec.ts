@@ -744,9 +744,8 @@ describe("review fixes: project guards, restore quotas, reinstate retry", () => 
       await tx`SELECT id FROM organization WHERE id = ${seeded.orgId} FOR UPDATE`;
       settle = settleBillingOnRequest(seeded.orgId);
       for (let i = 0; i < 100; i++) {
-        const [waiting] = await client`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE NOT l.granted AND c.relname = 'organization'`;
-        const [tuple] = await client`SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('tuple', 'transactionid')`;
-        if (waiting.n + tuple.n > 0) break;
+        const [waiting] = await client`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (waiting.n > 0) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       await tx`UPDATE organization SET deletion_requested_at = clock_timestamp(), deletion_meta = '{}'::jsonb WHERE id = ${seeded.orgId}`;
