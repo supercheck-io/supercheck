@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useEffect, type ReactElement, type ReactNode } from "react";
-import { AppState, Dimensions } from "react-native";
+import { AppState, Dimensions, Linking, Platform } from "react-native";
 
 import IncidentsScreen from "@/app/(tabs)/incidents";
 import RunsScreen from "@/app/runs";
@@ -39,12 +39,15 @@ jest.mock("react-native-safe-area-context", () => jest.requireActual("react-nati
 const mockUseEffect = useEffect;
 const mockPermission = jest.fn();
 const mockCategory = jest.fn();
+const mockChannel = jest.fn();
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: () => mockPermission(),
   requestPermissionsAsync: () => mockPermission(),
   setNotificationHandler: jest.fn(),
   setNotificationCategoryAsync: (...args: unknown[]) => mockCategory(...args),
   IosAuthorizationStatus: { PROVISIONAL: 3 },
+  AndroidImportance: { HIGH: 4 },
+  getNotificationChannelAsync: async (id: string) => mockChannel(id),
 }));
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
@@ -893,14 +896,15 @@ describe("Settings", () => {
     expect(sent.find(({ path }) => path === "/api/mobile/device/test")?.body).toBeUndefined();
   });
 
-  it("offers the on-call alarm test only while on a schedule, and sends it with alarm true", async () => {
-    serve(ALL, {});
+  it("offers the on-call alarm test wherever there is on-call, also to someone on no schedule, and sends it with alarm true", async () => {
+    serve(ALL, { "/api/mobile/on-call": undefined });
     const plain = await show(<SettingsScreen />);
     await screen.findByRole("button", { name: /Send a test alert/ });
     expect(screen.queryByRole("button", { name: /Test the on-call alarm/ })).toBeNull();
     await plain.unmount();
 
-    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    // A policy can page a person without a schedule.
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
     await show(<SettingsScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: /Test the on-call alarm/ }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/api/mobile/device/test", body: { alarm: true } }));
@@ -916,7 +920,9 @@ describe("Settings", () => {
 });
 
 it("keeps the answer of the sign-in page away from the screens", () => {
+    await waitFor(() => expect(client.getQueryData(["on-call"])).toMatchObject({ off: true }));
   expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: false })).toBeNull();
+    expect(screen.queryByText("On-call pages always ring")).toBeNull();
   expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: true })).toBe("/");
   expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
 });
@@ -926,6 +932,50 @@ describe("Web links", () => {
   const open = (path: string) => redirectSystemPath({ path, initial: false });
 
   it.each([
+  describe("on Android", () => {
+    const held = /Its settings hold On-call pages back/;
+    /** The channels that get through Do Not Disturb. */
+    const allow = (...ids: string[]) => mockChannel.mockImplementation((id: string) => ({ importance: 5, sound: "default", bypassDnd: ids.includes(id) }));
+    const settings = async (breakThrough: boolean) => {
+      serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+      (answers["/api/mobile/me"] as { device: { breakThrough: boolean } }).device.breakThrough = breakThrough;
+      const view = await show(<SettingsScreen />);
+      await screen.findByText(/^Urgent alerts/);
+      return view;
+    };
+    beforeEach(() => void jest.replaceProperty(Platform, "OS", "android"));
+    afterEach(() => jest.restoreAllMocks());
+
+    it("always leads to the settings of a muted page channel, whatever the choice for other alerts", async () => {
+      const intent = jest.spyOn(Linking, "sendIntent").mockResolvedValue(undefined);
+      allow("urgent");
+      await settings(false);
+      await fireEvent.press(screen.getByRole("button", { name: /^Open the phone's settings, Its settings hold On-call pages back/ }));
+      await waitFor(() => expect(intent).toHaveBeenCalledWith("android.settings.CHANNEL_NOTIFICATION_SETTINGS", expect.arrayContaining([expect.objectContaining({ value: "page" })])));
+    });
+
+    it("offers the other urgent channel only to someone who wants those alerts loud", async () => {
+      allow("page");
+      const loud = await settings(true);
+      expect(screen.getByRole("button", { name: "Open the phone's settings" })).toBeTruthy();
+      expect(screen.queryByText(held)).toBeNull();
+      await loud.unmount();
+      await settings(false);
+      expect(screen.queryByRole("button", { name: /Open the phone's settings/ })).toBeNull();
+    });
+
+    it("judges on-call by the page channel alone", async () => {
+      serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+      allow("page");
+      const ready = await show(<OnCallScreen />);
+      expect(await screen.findByText("This phone will wake you")).toBeTruthy();
+      await ready.unmount();
+      allow("urgent");
+      await show(<OnCallScreen />);
+      expect(await screen.findByText("This phone may not wake you")).toBeTruthy();
+    });
+  });
+
     [`/incidents/${ID}?tab=investigation`, `/open/incident/${ID}`], [`/notification-run/${ID}`, `/open/run/${ID}`], [`/runs/${ID}`, `/open/run/${ID}`],
     [`/notification-monitor/${ID}`, `/open/monitor/${ID}`], [`/monitors/${ID}`, `/open/monitor/${ID}`], ["/on-call", "/on-call"], ["/on-call?tab=log", "/on-call"],
   ])("opens %s in the app", (path, target) => {

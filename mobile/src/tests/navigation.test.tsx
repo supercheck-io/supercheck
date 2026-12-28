@@ -28,7 +28,7 @@ jest.mock("react-native-safe-area-context", () => jest.requireActual("react-nati
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
 jest.mock("@/lib/fonts", () => ({ usePreviewFonts: () => true }));
-jest.mock("@/lib/notifications", () => ({ registerDevice: async () => undefined, onNewPushToken: () => ({ remove: jest.fn() }), getAlertPermission: async () => "granted", urgentAlertsAllowed: async () => true }));
+jest.mock("@/lib/notifications", () => ({ registerDevice: async () => undefined, onNewPushToken: () => ({ remove: jest.fn() }), getAlertPermission: async () => "granted", pageAlertsAllowed: async () => true, urgentAlertsAllowed: async () => true }));
 jest.mock("@/lib/notification-actions", () => ({ ...jest.requireActual("@/lib/notification-actions"), acknowledgeFromNotification: jest.fn() }));
 
 const ID = "11111111-1111-4111-8111-111111111111";

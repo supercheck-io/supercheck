@@ -3,10 +3,10 @@ import { useCallback, useState } from "react";
 import { AppState, Platform } from "react-native";
 
 import { identityMethod } from "@/lib/confirm-identity";
-import { getAlertPermission, urgentAlertsAllowed, type AlertPermission } from "@/lib/notifications";
+import { getAlertPermission, pageAlertsAllowed, urgentAlertsAllowed, type AlertPermission } from "@/lib/notifications";
 import type { DeviceSettings } from "@/lib/types";
 
-export type Phone = { permission: AlertPermission; urgent: boolean; identity: string | null };
+export type Phone = { permission: AlertPermission; /** An on-call page gets through silent mode. */ page: boolean; urgent: boolean; identity: string | null };
 
 /** What the phone's own settings allow. Read again on every return, because they change outside the app. */
 export function usePhone(): Phone | null {
@@ -15,8 +15,8 @@ export function usePhone(): Phone | null {
     useCallback(() => {
       let current = true;
       const read = () =>
-        void Promise.all([getAlertPermission(), urgentAlertsAllowed(), identityMethod()])
-          .then(([permission, urgent, identity]) => current && setPhone({ permission, urgent, identity }))
+        void Promise.all([getAlertPermission(), pageAlertsAllowed(), urgentAlertsAllowed(), identityMethod()])
+          .then(([permission, page, urgent, identity]) => current && setPhone({ permission, page, urgent, identity }))
           .catch(() => undefined);
       read();
       const active = AppState.addEventListener("change", (status) => status === "active" && read());
@@ -30,10 +30,10 @@ export function usePhone(): Phone | null {
 }
 
 /** Whether an on-call page rings here, whatever the alert settings of the app say. Null when it does. */
-export function pageProblem(phone: Pick<Phone, "permission" | "urgent">, device: Pick<DeviceSettings, "pushEnabled">): { title: string; text: string } | null {
+export function pageProblem(phone: Pick<Phone, "permission" | "page">, device: Pick<DeviceSettings, "pushEnabled">): { title: string; text: string } | null {
   if (phone.permission !== "granted") return { title: "This phone cannot wake you", text: "Alerts are turned off for Supercheck." };
   if (!device.pushEnabled) return { title: "This phone cannot wake you", text: "It is not connected yet. Open the app with a connection." };
-  if (phone.urgent) return null;
+  if (phone.page) return null;
   return Platform.OS === "android"
     ? { title: "This phone may not wake you", text: "Its settings hold On-call pages back in silent mode or Do Not Disturb." }
     : { title: "The silent switch mutes pages", text: "Keep the ring switch on while you are on call." };
