@@ -897,6 +897,12 @@ describe("screens", () => {
     expect(await shown()).toBe(second);
   });
 
+  it("shows the AI's cause without its Markdown marks", async () => {
+    const incident = await addIncident();
+    await client`UPDATE sre_incidents SET root_cause_summary = ${"**Likely cause:** the `checkout-api` deploy"} WHERE id = ${incident.id}`;
+    expect((await getMobileIncident(contextFor(org), incident.id))?.incident.rootCause).toBe("Likely cause: the checkout-api deploy");
+  });
+
   it("shows an incident with the check that failed, and nothing to another organization", async () => {
     const monitor = await addMonitor("Checkout", { status: "down" });
     const incident = await addIncident();

@@ -18,6 +18,7 @@ import {
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { currentRunId } from "@/lib/on-call/still-needed";
+import { withoutMarkdown } from "@/lib/mobile/plain";
 import { loadReportFailures } from "@/lib/mobile/report-failure";
 import { getMobileRun, screenshotUrl } from "@/lib/mobile/run";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -185,7 +186,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     trigger?.type === "job" && sourceId && checkPermissionWithContext("job", "view", context) ? jobEvidence(context, sourceId, trigger.firedAt ?? incident.createdAt, trigger.runId) : null,
   ]);
   const actorIds = refs.users;
-  const rootCause = storedRootCause(incident.rootCause);
+  const storedCause = storedRootCause(incident.rootCause);
+  const rootCause = storedCause && withoutMarkdown(storedCause);
   const runbooks = await listIncidentRunbooks(scope, incidentId, { monitor: canViewMonitors, job: checkPermissionWithContext("job", "view", context) });
   return {
     runbooks,
@@ -197,7 +199,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       rootCause,
       // A confidence belongs to a root cause; without one it would describe nothing.
       confidence: rootCause && incident.confidence != null ? Number(incident.confidence) : null,
-      suggestedFix: suggestion[0]?.text ?? null,
+      suggestedFix: suggestion[0] ? withoutMarkdown(suggestion[0].text) : null,
     },
     investigation: investigation && !beforeReopen(incident, investigation)
       ? {
