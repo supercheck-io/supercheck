@@ -38,7 +38,7 @@ export default function RunsScreen() {
     >
       {attention.length ? (
         <>
-          <Heading first>Needs a look</Heading>
+          <Heading first>Failed jobs</Heading>
           <List>{attention.map((job, index) => <RunRow key={job.runId} id={job.runId} name={job.jobName} status={job.status} at={job.at} first={index === 0} />)}</List>
           {rest.length ? <Heading>Recent</Heading> : null}
         </>

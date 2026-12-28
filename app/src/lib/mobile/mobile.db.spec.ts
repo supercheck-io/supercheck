@@ -21,6 +21,8 @@ jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: async () => undefined }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: async () => undefined }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
+const mockReport = jest.fn();
+jest.mock("@/lib/mobile/report-failure", () => ({ loadReport: async (url: string | null) => (url ? mockReport(url) : null) }));
 const mockSession = jest.fn();
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
 const mockSend = jest.fn();
@@ -35,12 +37,14 @@ import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
 import { onCallAt } from "@/lib/on-call/rotation";
-import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
+import { acknowledgeIncident, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
+import { getMobileCheck } from "./check";
 import { getMobileHome } from "./home-screen";
 import { getMobileIncident } from "./incident";
+import { projectOfLink } from "./open";
 import type { PushMessage } from "./push-client";
 import { pushTokenHash } from "./push-client";
 import { checkReceipts, deliverIncidentPush, sendTestPush } from "./push-deliver";
@@ -127,6 +131,7 @@ beforeEach(async () => {
   mockSend.mockReset().mockImplementation(async (messages: PushMessage[]) => messages.map(() => ({ ok: true, id: `t${++ticket}` })));
   mockReceipts.mockReset();
   mockSession.mockReset();
+  mockReport.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -308,6 +313,46 @@ describe("incident alerts", () => {
     expect(await acknowledgeIncident(actor, incident.id, undefined, second)).toMatchObject({ ok: true, changed: true });
   });
 
+  it("closes only the outage the resolve form was opened for", async () => {
+    const incident = await addIncident();
+    const actor = { organizationId: org.id, projectId: org.projectId, userId: owner };
+    const shown = async () => (await getMobileIncident(contextFor(org), incident.id))!.incident.openingAt.toISOString();
+    const read = async () => (await client`SELECT status, resolution_summary FROM sre_incidents WHERE id = ${incident.id}`)[0];
+    const first = await shown();
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${incident.id}`;
+    expect(await resolveIncident(actor, incident.id, "Rolled back", first)).toEqual({ ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" });
+    expect(await read()).toEqual({ status: "triggered", resolution_summary: null });
+
+    // Reopened at the same moment: the resolve waits for that and then sees it.
+    const second = await shown();
+    let resolving!: Promise<unknown>;
+    await client.begin(async (tx) => {
+      await tx`UPDATE sre_incidents SET reopened_at = clock_timestamp() + interval '1 second' WHERE id = ${incident.id}`;
+      resolving = resolveIncident(actor, incident.id, "Rolled back", second);
+      for (let waiting = 0, i = 0; !waiting; i += 1) {
+        if (i > 200) throw new Error("nothing waited");
+        [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+    });
+    expect(await resolving).toMatchObject({ ok: false, code: "conflict" });
+    expect(await read()).toEqual({ status: "triggered", resolution_summary: null });
+    expect(await client`SELECT 1 FROM sre_incident_timeline_events WHERE incident_id = ${incident.id}`).toHaveLength(0);
+
+    expect(await resolveIncident(actor, incident.id, "Rolled back", await shown())).toMatchObject({ ok: true, changed: true });
+    // Someone was faster: as before, that is no failure.
+    expect(await resolveIncident(actor, incident.id, "Again", first)).toMatchObject({ ok: true, changed: false });
+    expect(await read()).toEqual({ status: "resolved", resolution_summary: "Rolled back" });
+  });
+
+  it("offers Acknowledge only to people who may", async () => {
+    const mine = await addPhone(owner);
+    const theirs = await addPhone(viewer);
+    await deliverIncidentPush(push((await addIncident()).id, "created"));
+    const buttons = new Map(sentTo().map((message) => [message.to, message.categoryId]));
+    expect(buttons).toEqual(new Map([[mine.device.pushToken, "incident"], [theirs.device.pushToken, undefined]]));
+  });
+
   it("reaches members of the project only, once, however often it is retried", async () => {
     const phone = await addPhone(owner);
     await addPhone(viewer);
@@ -315,7 +360,7 @@ describe("incident alerts", () => {
     const incident = await addIncident();
     const sent = await deliverIncidentPush(push(incident.id, "created"));
     expect(sent).toHaveLength(2);
-    expect(sentTo()[0]).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. Severity 2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
+    expect(sentTo().find((message) => message.to === phone.device.pushToken)).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. SEV2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
     expect(await deliverIncidentPush(push(incident.id, "created"))).toEqual([]);
     expect(mockSend).toHaveBeenCalledTimes(1);
     const alerts = await mockDatabase.select().from(schema.mobileAlerts);
@@ -897,6 +942,12 @@ describe("screens", () => {
     expect(await shown()).toBe(second);
   });
 
+  it("shows the AI's cause without its Markdown marks", async () => {
+    const incident = await addIncident();
+    await client`UPDATE sre_incidents SET root_cause_summary = ${"**Likely cause:** the `checkout-api` deploy"} WHERE id = ${incident.id}`;
+    expect((await getMobileIncident(contextFor(org), incident.id))?.incident.rootCause).toBe("Likely cause: the checkout-api deploy");
+  });
+
   it("shows an incident with the check that failed, and nothing to another organization", async () => {
     const monitor = await addMonitor("Checkout", { status: "down" });
     const incident = await addIncident();
@@ -912,6 +963,109 @@ describe("screens", () => {
     expect(detail).toMatchObject({ incident: { title: "Checkout is down", suggestedFix: null }, trigger: { monitor: { name: "Checkout" }, failure: { message: "HTTP 503", screenshotUrl: null }, run: null } });
     expect(detail?.people.map((person) => person.id)).toContain(owner);
     expect(await getMobileIncident(contextFor(other, outsider), incident.id)).toBeNull();
+  });
+
+  const shot = `data/${"a".repeat(40)}.png`;
+  const report = {
+    counts: { failed: 1, flaky: 0, passed: 1, skipped: 1 },
+    tests: [
+      { title: "Place order", group: "Checkout", status: "failed", durationMs: 6166, failure: 0 },
+      { title: "Sign in", group: null, status: "passed", durationMs: 1215, failure: null },
+      { title: "Gift card", group: null, status: "skipped", durationMs: 0, failure: null },
+    ],
+    failures: [{ title: "Place order", message: "Button not found", screenshot: shot }],
+  };
+
+  it("lists a finished run's tests from its report, and names the report only when there is one", async () => {
+    const job = await addJob();
+    const addReport = (runId: string) => mockDatabase.insert(schema.reports).values({ entityType: "job", entityId: runId, status: "failed", reportPath: "x", s3Url: `http://storage/reports/${runId}/index.html` });
+    const failed = await addRun(job.id, "failed", 5);
+    await addReport(failed.id);
+    mockReport.mockResolvedValue(report);
+    expect(await getMobileRun(contextFor(org), failed.id)).toMatchObject({
+      reportPath: `/report/run/${failed.id}`,
+      report: {
+        counts: report.counts,
+        tests: [
+          { title: "Place order", status: "failed", message: "Button not found", screenshotUrl: `/api/test-results/${failed.id}/report/${shot}` },
+          { title: "Sign in", status: "passed", message: null, screenshotUrl: null },
+          { title: "Gift card", status: "skipped" },
+        ],
+      },
+      failures: [{ title: "Place order", message: "Button not found" }],
+    });
+
+    const passed = await addRun(job.id, "passed", 4);
+    await addReport(passed.id);
+    expect(await getMobileRun(contextFor(org), passed.id)).toMatchObject({ failures: [], report: { counts: report.counts } });
+    mockReport.mockClear();
+    for (const status of ["running", "passed"] as const) {
+      expect(await getMobileRun(contextFor(org), (await addRun(job.id, status, 1)).id)).toMatchObject({ report: null, reportPath: null });
+    }
+    // The report of a run that has not ended is not read.
+    const running = await addRun(job.id, "running", 1);
+    await addReport(running.id);
+    expect(await getMobileRun(contextFor(org), running.id)).toMatchObject({ report: null, reportPath: null });
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("finds the project of a link only among the given projects", async () => {
+    const incident = await addIncident();
+    const run = await addRun((await addJob()).id, "failed", 1);
+    const monitor = await addMonitor("API");
+    const mine = [org.projectId];
+    expect(await projectOfLink(mine, "incident", incident.id)).toBe(org.projectId);
+    expect(await projectOfLink(mine, "run", run.id)).toBe(org.projectId);
+    expect(await projectOfLink([other.projectId, ...mine], "monitor", monitor.id)).toBe(org.projectId);
+    for (const [kind, id] of [["incident", incident.id], ["run", run.id], ["monitor", monitor.id]] as const) {
+      expect(await projectOfLink([other.projectId], kind, id)).toBeNull();
+      expect(await projectOfLink([], kind, id)).toBeNull();
+    }
+    expect(await projectOfLink(mine, "run", incident.id)).toBeNull();
+    await mockDatabase.update(schema.monitors).set({ deletingAt: new Date() }).where(eq(schema.monitors.id, monitor.id));
+    await mockDatabase.update(schema.jobs).set({ deletingAt: new Date() }).where(eq(schema.jobs.id, run.jobId!));
+    expect(await projectOfLink(mine, "monitor", monitor.id)).toBeNull();
+    expect(await projectOfLink(mine, "run", run.id)).toBeNull();
+  });
+
+  it("shows one check with its evidence, to its own project and monitor only", async () => {
+    const monitor = await addMonitor("Checkout", { type: "synthetic_test" });
+    const second = await addMonitor("Second");
+    const executionId = randomUUID();
+    const add = async (values: Partial<typeof schema.monitorResults.$inferInsert>) =>
+      (await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: new Date(), status: "down", isUp: false, isStatusChange: false, location: "eu-central", ...values }).returning())[0]!;
+    const browser = await add({ details: { errorMessage: "Test failed" }, testExecutionId: executionId, testReportS3Url: "http://storage/reports/a/index.html" });
+    mockReport.mockResolvedValue(report);
+    const read = (id = browser.id, monitorId = monitor.id, context = contextFor(org)) => getMobileCheck(context, monitorId, id);
+    expect(await read()).toEqual({
+      id: browser.id, at: browser.checkedAt, location: "eu-central", isUp: false, responseTimeMs: null, inMaintenance: false,
+      failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: `/api/test-results/${executionId}/report/${shot}` },
+      reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: false,
+    });
+    expect(await read(browser.id, second.id)).toBeNull();
+    expect(await read(browser.id, monitor.id, contextFor(other, outsider))).toBeNull();
+
+    // Its report could not be read here: the stored error is there, and the web page may still open the report.
+    mockReport.mockResolvedValue(null);
+    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
+    const passed = await add({ status: "up", isUp: true, responseTimeMs: 182, testReportS3Url: "http://storage/reports/b/index.html" });
+    mockReport.mockClear();
+    expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
+    // It can be large, and there is nothing to read it for.
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("gives each timeline line an icon and joins repeated paging", async () => {
+    const incident = await addIncident();
+    const states = ["paged", "failed", "paged"];
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values([
+      ...states.map((state, n) => ({ incidentId: incident.id, eventType: "notification" as const, actorType: "system" as const, eventData: { kind: "on_call", state, assigneeUserId: owner, step: 1 }, createdAt: new Date(Date.now() - (9 - n) * 60_000) })),
+      { incidentId: incident.id, eventType: "state_change" as const, actorType: "user" as const, actorUserId: owner, eventData: { state: "acknowledged" }, createdAt: new Date() },
+    ]);
+    const timeline = (await getMobileIncident(contextFor(org), incident.id))!.timeline;
+    expect(timeline[0]).toMatchObject({ title: "Acknowledged", icon: "user-check", tone: "amber", group: null });
+    expect(timeline.slice(1).map((event) => event.icon)).toEqual(["bell", "warning", "bell"]);
+    expect(new Set(timeline.slice(1).map((event) => JSON.stringify(event.group)))).toEqual(new Set([JSON.stringify({ id: timeline[3]!.id, title: "Paged 1 person, 1 message or call could not be sent" })]));
   });
 });
 

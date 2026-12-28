@@ -11,6 +11,7 @@ import { ChatwootWidget, resetChatwootSession } from "./chatwoot-widget";
 // Routes where the chat widget should be hidden (external/public pages)
 const HIDDEN_ROUTES = [
     "/notification-", // notification-monitor, notification-run
+    "/report/",
     "/status/",       // public status pages
     "/device",        // CLI consent page: no third-party scripts, code is in the URL
     "/sign-in",       // auth pages

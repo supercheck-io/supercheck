@@ -1,4 +1,4 @@
-import { duration, milliseconds, minuteOfDay, moment, percent, plural } from "@/lib/format";
+import { duration, milliseconds, minuteOfDay, moment, percent, plural, shiftRange } from "@/lib/format";
 import { monitorState } from "@/lib/labels";
 import { pickProject } from "@/lib/queries";
 import type { Project } from "@/lib/types";
@@ -32,4 +32,12 @@ it("falls back to the default project when the chosen one is gone", () => {
   expect(pickProject(projects, "a")?.id).toBe("a");
   expect(pickProject(projects, "gone")?.id).toBe("b");
   expect(pickProject([], "a")).toBeUndefined();
+});
+
+it("names the day of a shift once when it ends on the same day", () => {
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 28).toISOString();
+  const [start, end] = shiftRange({ startsAt: at(28, 11), endsAt: at(28, 12) }).split(" to ");
+  expect(start).toMatch(/28/);
+  expect(end).not.toMatch(/Dec|Mon/);
+  expect(shiftRange({ startsAt: at(28, 11), endsAt: at(29, 11) }).split(new Date(2026, 11, 28).toLocaleDateString(undefined, { month: "short" }))).toHaveLength(3);
 });

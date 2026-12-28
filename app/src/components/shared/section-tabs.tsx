@@ -33,11 +33,14 @@ export function SectionTabs({
   value,
   onValueChange,
   collapseBelow = "lg",
+  selectClassName,
 }: {
   tabs: SectionTab[];
   value: string;
   onValueChange: (value: string) => void;
   collapseBelow?: keyof typeof BREAKPOINT_CLASSES;
+  /** Width of the select, for a header where it shares the row with a button on phones. */
+  selectClassName?: string;
 }) {
   const classes = BREAKPOINT_CLASSES[collapseBelow];
   return (
@@ -50,9 +53,9 @@ export function SectionTabs({
           </TabsTrigger>
         ))}
       </TabsList>
-      <div className={classes.select}>
+      <div className={cn("w-[200px]", classes.select, selectClassName)}>
         <Select value={value} onValueChange={onValueChange}>
-          <SelectTrigger className="w-[200px]" aria-label="Section">
+          <SelectTrigger className="w-full" aria-label="Section">
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">

@@ -1,6 +1,6 @@
 /** What the on-call screens say, in one place. */
 import { duration, shiftTime } from "@/lib/format";
-import type { CalendarShift, NotPaged, OnCall, OnCallSchedule, Paging, Person } from "@/lib/types";
+import type { CalendarShift, NotPaged, OnCall, OnCallSchedule, Paging, Person, Policy } from "@/lib/types";
 
 export type Turn = { schedule: OnCallSchedule; startsAt: string; endsAt: string | null; then: Person | null };
 
@@ -52,6 +52,25 @@ export const initials = (name: string) => {
   const words = name.trim().split(/\s+/);
   return ((words[0]?.[0] ?? "") + (words.length > 1 ? words.at(-1)![0]! : "")).toUpperCase() || "?";
 };
+
+/** A policy as rows: its steps, the repeat, and the admins at the end. `wait`: minutes after the row before it, null for the first. */
+export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person | null | undefined, userId: string | undefined): { title: string; detail?: string; wait: number | null; kind: "step" | "repeat" | "admins" }[] {
+  const last = policy.steps.at(-1)?.waitMinutes ?? 0;
+  return [
+    ...policy.steps.map((step, index) => {
+      const onCall = step.targetType === "schedule" && !step.next ? nowOn(step.targetId) : undefined;
+      return {
+        title: !step.targetName ? "Someone removed" : step.next ? `Next person in ${step.targetName}` : step.targetType === "user" ? nameOf({ id: step.targetId, name: step.targetName }, userId) : step.targetName,
+        // Undefined while the schedules load: "nobody" would be a false alarm.
+        detail: onCall === undefined ? undefined : onCall ? `${onCall.id === userId ? "You are" : `${onCall.name} is`} on call now` : "Nobody on call now",
+        wait: index ? policy.steps[index - 1]!.waitMinutes : null,
+        kind: "step" as const,
+      };
+    }),
+    ...(policy.repeatCount ? [{ title: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times`, wait: last, kind: "repeat" as const }] : []),
+    { title: "Project admins", wait: last, kind: "admins" as const },
+  ];
+}
 
 /** "Still working on this? Without an answer, Sam is alerted in 4 min." */
 export function questionText({ question, next }: Paging, userId: string | undefined, now = Date.now()): string | null {

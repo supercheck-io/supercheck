@@ -24,14 +24,14 @@ import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/s
 import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-incident-core";
 import { db } from "@/utils/db";
 
-import { escalateRun, passRun } from "./engine";
+import { escalateRun, passRun, type ShownPaging } from "./engine";
 import { isUpdate, quietUntil } from "./flapping";
 import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
 import { monthlyCallLimit, onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
 import { callsConfigured } from "./phone-provider";
-import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
@@ -71,6 +71,9 @@ export const scheduleUpdateSchema = z.strictObject(scheduleFields).partial();
 export const coverInputSchema = z.strictObject({ userId: uuid, startsAt: z.coerce.date(), endsAt: z.coerce.date() })
   .refine((cover) => cover.endsAt > cover.startsAt, "Cover must end after it starts")
   .refine((cover) => cover.endsAt.getTime() - cover.startsAt.getTime() <= 366 * DAY, "Cover can last at most a year");
+
+/** The shift a form was opened from, so that it never replaces one it did not show. An older app sends none. `userId` empty: nobody was on call. */
+export const shownShiftSchema = z.object({ shownUserId: z.union([z.literal("").transform(() => null), uuid]), shownCoverId: z.union([z.literal("").transform(() => null), uuid]).optional(), shownFrom: z.coerce.date(), shownTo: z.coerce.date() });
 
 export const calendarRangeSchema = z.object({ from: z.coerce.date(), to: z.coerce.date() })
   .refine(({ from, to }) => to > from && to.getTime() - from.getTime() <= 62 * DAY, "Ask for at most 62 days, with the end after the start")
@@ -112,7 +115,7 @@ type Person = { id: string; name: string };
 type ScheduleRow = typeof onCallSchedules.$inferSelect;
 type PolicyRow = typeof escalationPolicies.$inferSelect;
 
-export type ShiftView = { person: Person; startsAt: Date; endsAt: Date; cover: boolean };
+export type ShiftView = { person: Person; startsAt: Date; endsAt: Date; cover: boolean; coverId: string | null };
 export type ScheduleView = {
   id: string; name: string; timezone: string; rotation: "daily" | "weekly"; handoffTime: string; handoffWeekday: number | null;
   members: Person[];
@@ -130,8 +133,10 @@ export type ScheduleView = {
   canCover: boolean;
   onCallNow: ShiftView | null;
   next: ShiftView | null;
-  /** The next 30 days, on a single schedule only. */
+  /** The next 30 days on a single schedule, the next 15 in the list. */
   shifts?: ShiftView[];
+  /** What follows the last of `shifts`, only where it is asked for. Null when nobody does. */
+  afterShifts?: ShiftView | null;
 };
 /** `person` is null while nobody is on call. */
 export type CalendarShiftView = { person: Person | null; startsAt: Date; endsAt: Date; coverId: string | null; coveringFor: Person[] };
@@ -207,7 +212,9 @@ async function names(ids: Iterable<string>): Promise<Map<string, string>> {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-async function toScheduleView(row: ScheduleRow, detail: boolean, context: ScheduleContext, now = new Date()): Promise<ScheduleView> {
+type ShiftOptions = { /** Adds the shifts that start within this many days. */ days?: number; after?: boolean };
+
+async function toScheduleView(row: ScheduleRow, { days, after }: ShiftOptions, context: ScheduleContext, now = new Date()): Promise<ScheduleView> {
   const { actor, visible, responders } = context;
   const uses = context.uses.filter((use) => use.scheduleId === row.id);
   const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
@@ -216,7 +223,11 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
   const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
-  const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map((shift) => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override }));
+  const view = (shift: Shift): ShiftView => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override, coverId: shift.coverId ?? null });
+  // 30 days even when fewer are sent: the next shift can be that far away.
+  const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map(view);
+  const last = shifts.at(-1);
+  const following = after && last ? onCallAt(rotation, last.endsAt) : null;
   const current = onCallAt(rotation, now) ? shifts[0]! : null;
   return {
     id: row.id, name: row.name, timezone: row.timezone, rotation: row.rotation, handoffTime: rotation.handoffTime,
@@ -234,21 +245,21 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
     canCover: checkPermissionWithContext("sre_incident", "update", actor) && (canManageSchedules(actor) || uses.some((use) => use.id === actor.project.id)),
     onCallNow: current,
     next: shifts[current ? 1 : 0] ?? null,
-    ...(detail ? { shifts } : {}),
+    ...(days ? { shifts: shifts.filter((shift) => shift.startsAt.getTime() < now.getTime() + days * DAY) } : {}),
+    ...(after ? { afterShifts: following && view(following) } : {}),
   };
 }
 
-const scheduleDetail = async (actor: OnCallActor, row: ScheduleRow) => toScheduleView(row, true, await scheduleContext(actor, [row.id]));
+const scheduleDetail = async (actor: OnCallActor, row: ScheduleRow) => toScheduleView(row, { days: 30 }, await scheduleContext(actor, [row.id]));
 
-/** `detail` adds the shifts of the next 30 days. */
-export async function listSchedules(actor: OnCallActor, detail = false): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
+export async function listSchedules(actor: OnCallActor, options: ShiftOptions = {}): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const rows = await db.select().from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId)).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
   const context = await scheduleContext(actor, rows.map((row) => row.id));
   const schedules: ScheduleView[] = [];
   // One at a time: a long list must not take the database connections that paging needs.
-  for (const row of rows) schedules.push(await toScheduleView(row, detail, context));
+  for (const row of rows) schedules.push(await toScheduleView(row, options, context));
   return { ok: true, schedules };
 }
 
@@ -396,10 +407,24 @@ async function coverRefused(actor: OnCallActor, scheduleId: string): Promise<Fai
   return uses.some((use) => use.id === actor.project.id) ? null : fail("forbidden", "Only organization owners and admins can change cover on a schedule this project does not use");
 }
 
+/** Refuses cover for a shift that someone changed since the form showed it. Only the part of the cover inside that shift counts. */
+async function shiftChanged(tx: Tx, actor: OnCallActor, scheduleId: string, cover: z.output<typeof coverInputSchema>, shown: z.output<typeof shownShiftSchema>): Promise<Failure | null> {
+  const from = new Date(Math.max(cover.startsAt.getTime(), shown.shownFrom.getTime(), Date.now()));
+  const to = new Date(Math.min(cover.endsAt.getTime(), shown.shownTo.getTime()));
+  if (to <= from) return null;
+  const rotation = (await loadRotation(scheduleScope(actor), scheduleId, from, tx))!;
+  const other = calendarShifts(rotation, from, to).find((shift) => shift.userId !== shown.shownUserId || (shown.shownCoverId !== undefined && shift.coverId !== shown.shownCoverId));
+  if (!other) return null;
+  const [person] = other.userId ? await tx.select({ name: user.name }).from(user).where(eq(user.id, other.userId)).limit(1) : [];
+  return fail("conflict", `Someone changed this shift since you opened it. Now ${person ? `${person.name} is` : "nobody is"} on call${other.startsAt <= new Date() ? "" : " for part of it"}. Check the calendar, then try again.`);
+}
+
 /** Someone else takes over for a while. The newest cover wins where two overlap. */
-export async function addCover(actor: OnCallActor, scheduleId: string, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+export async function addCover(actor: OnCallActor, scheduleId: string, input: unknown, shownInput?: Record<string, string>): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = coverInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
+  const shown = shownInput && "shownUserId" in shownInput ? shownShiftSchema.safeParse(shownInput) : null;
+  if (shown && !shown.success) return invalid(shown.error);
   if (parsed.data.endsAt <= new Date()) return fail("invalid", "Cover must end in the future");
   const refused = (await gate(actor, "update")) ?? (await coverRefused(actor, scheduleId));
   if (refused) return refused;
@@ -409,6 +434,8 @@ export async function addCover(actor: OnCallActor, scheduleId: string, input: un
     if (!row) return fail("not_found", "Schedule not found");
     const unknown = await unknownPerson(actor, canManageSchedules(actor) ? null : actor.project.id, [parsed.data.userId], tx);
     if (unknown) return unknown;
+    const changed = shown && (await shiftChanged(tx, actor, scheduleId, parsed.data, shown.data));
+    if (changed) return changed;
     const [upcoming] = await tx.select({ n: count() }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date())));
     if (upcoming!.n >= MAX_UPCOMING_COVERS) return fail("conflict", `A schedule can have at most ${MAX_UPCOMING_COVERS} upcoming covers`);
     const tellShifts = await watchShifts(tx, row, actor.userId, new Date());
@@ -762,7 +789,12 @@ export type PageView = {
   incident: { id: string; number: number; title: string } | null;
 };
 
-async function pages(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> {
+type PageRow = PageView & { runId: string | null; /** Of the incident's current opening, after this page. Null for an earlier opening, whose answer is not kept. */ acknowledged: boolean | null };
+
+const pages = async (where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageView[]> =>
+  (await pageRows(where, limit, showReason)).map(({ runId: _run, acknowledged: _acknowledged, ...page }) => page);
+
+async function pageRows(where: ReturnType<typeof and>, limit: number, showReason = true): Promise<PageRow[]> {
   const rows = await db.select({
     // A more severe page sounded itself, also when it continued a group.
     joinedIncidentNumber: sql<number | null>`(SELECT i.incident_number FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN sre_incidents i ON i.id = r.incident_id
@@ -770,6 +802,8 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt, callResult: onCallDeliveries.callResult,
     position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
     incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, userId: onCallDeliveries.userId, reopened: sql<boolean>`${onCallRuns.openedAt} > ${sreIncidents.createdAt}`,
+    acknowledged: sql<boolean | null>`CASE WHEN ${onCallRuns.openedAt} = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) THEN coalesce(${sreIncidents.acknowledgedAt} >= ${onCallDeliveries.createdAt}, false)
+      OR EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${sreIncidents.id} AND t.created_at >= ${onCallDeliveries.createdAt} AND t.event_data->>'state' = 'acknowledged') END`,
     runId: onCallDeliveries.runId, again: againReason(sql`${onCallRuns.id}`, sql`${onCallDeliveries.createdAt}`),
   }).from(onCallDeliveries)
     .leftJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).leftJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
@@ -786,7 +820,34 @@ async function pages(where: ReturnType<typeof and>, limit: number, showReason = 
     person: row.personId ? { id: row.personId, name: row.personName! } : null,
     channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
     incident: row.incidentId ? { id: row.incidentId, number: row.number!, title: row.title! } : null,
+    runId: row.runId, acknowledged: row.acknowledged,
   }));
+}
+
+/** One person or channel paged at one step, however many ways it went out. No `methods`: it could not be sent. */
+export type RecentPage = Pick<PageView, "id" | "at" | "step" | "person" | "channel"> & { incident: NonNullable<PageView["incident"]>; methods: string[]; acknowledged: boolean | null };
+
+/** The last pages of the project for incidents: no tests, shift notices, questions or updates without an alarm, and none that is still on its way. */
+export async function recentPages(actor: OnCallActor, limit = 10): Promise<OnCallResult<{ pages: RecentPage[] }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const rows = await pageRows(and(
+    eq(onCallDeliveries.projectId, actor.project.id), eq(onCallDeliveries.organizationId, actor.organizationId),
+    inArray(onCallDeliveries.kind, ["page", "fallback"]), inArray(onCallDeliveries.status, ["sent", "failed"]),
+  ), limit * 6);
+  const groups = new Map<string, RecentPage>();
+  for (const row of rows) {
+    const target = row.person ?? row.channel;
+    if (!target || !row.incident || row.quiet || row.kind === "question") continue;
+    // Repeats of a step are one entry. A page from before an answer is another one than a page after it, when paging started again.
+    const key = [row.runId, row.kind, row.step, target.id, row.acknowledged].join(":");
+    const { id, at, step, person, channel, incident, acknowledged } = row;
+    const page = groups.get(key) ?? { id, at, step, person, channel, incident, methods: [], acknowledged };
+    // The rows come newest first, so the group keeps the time of the last one.
+    if (row.method && row.status === "sent" && !page.methods.includes(row.method)) page.methods.push(row.method);
+    groups.set(key, page);
+  }
+  return { ok: true, pages: [...groups.values()].slice(0, limit) };
 }
 
 export type OnCallStats = { acknowledged: number; medianAcknowledgeMinutes: number | null; people: Array<Person & { pages: number; nightPages: number }> };
@@ -831,7 +892,8 @@ export type IncidentPaging = {
   /** Open incidents the reader was paged for together with this one. */
   others?: OtherIncident[];
   status: string;
-  /** Send this back to move on: it stops a second click from skipping a step. */
+  /** Send both back to move on or pass it: they stop a second click from skipping a step, and an old screen from acting on a newer one. */
+  runId?: string;
   position: number;
   pagedNow: PageView | null;
   /** The person who acknowledged is asked "Still working on this?" now. Without an answer `next` is paged. */
@@ -880,29 +942,29 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
+  return { ok: true, paging: { status, runId: run.id, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
 
-export async function escalateNow(actor: OnCallActor, incidentId: string, position: unknown): Promise<OnCallResult<object>> {
+export async function escalateNow(actor: OnCallActor, incidentId: string, position: unknown, runId?: string): Promise<OnCallResult<object>> {
   const parsed = z.number().int().min(0).max(32_767).safeParse(position);
   if (!parsed.success) return fail("invalid", "position is required: send the one you read");
   const refused = await gate(actor, "update", { paid: false });
   if (refused) return refused;
-  if (!(await escalateRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data))) return fail("conflict", NOT_PAGING);
+  if (!(await escalateRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data, runId))) return fail("conflict", NOT_PAGING);
   await audit(actor, "on_call_escalated_now", "sre_incident", incidentId);
   return { ok: true };
 }
 
-export async function passTo(actor: OnCallActor, incidentId: string, userId: unknown): Promise<OnCallResult<object>> {
+export async function passTo(actor: OnCallActor, incidentId: string, userId: unknown, shown?: ShownPaging): Promise<OnCallResult<object>> {
   const parsed = uuid.safeParse(userId);
   if (!parsed.success) return fail("invalid", "Pick a person");
   const refused = await gate(actor, "update", { paid: false });
   if (refused) return refused;
   const unknown = await unknownPerson(actor, actor.project.id, [parsed.data], db);
   if (unknown) return unknown;
-  const passed = await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data);
+  const passed = await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data, shown);
   if (!passed) return fail("conflict", NOT_PAGING);
   if (passed === "already") return fail("conflict", "This person was already paged in this step. Pick someone else, or escalate now.");
   await audit(actor, "on_call_passed", "sre_incident", incidentId, { toUserId: parsed.data });

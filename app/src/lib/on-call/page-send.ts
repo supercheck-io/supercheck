@@ -220,7 +220,7 @@ async function pagePhones(to: Delivery, phones: Phone[], pages: Shown[], { tag, 
   const unstable = question ? new Map<string, string>() : await pageNotes([pages[0]!.incidentId]);
   const about = (page: Shown): AlertContent => ({
     kind: "incident", event: "paged", projectId: to.projectId, targetId: page.incidentId, title: page.title,
-    body: question ? `Still working on this? Answer ${question.within}, or paging starts again. #${page.number} in ${page.projectName}` : `${ask ?? "Needs you now"} in ${page.projectName}. Severity ${page.severity.slice(3)}, #${page.number}${unstable.has(page.incidentId) ? `. ${unstable.get(page.incidentId)}` : ""}`,
+    body: question ? `Still working on this? Answer ${question.within}, or paging starts again. #${page.number} in ${page.projectName}` : `${ask ?? "Needs you now"} in ${page.projectName}. ${page.severity.toUpperCase()}, #${page.number}${unstable.has(page.incidentId) ? `. ${unstable.get(page.incidentId)}` : ""}`,
     severity: page.severity,
   });
   const alertIds = await listPages(to.userId!, pages.map((page) => ({ key: `on-call:${page.id}`, alert: about(page) })));

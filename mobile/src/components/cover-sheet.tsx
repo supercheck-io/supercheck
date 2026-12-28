@@ -5,7 +5,7 @@ import { Check } from "@/components/icons";
 import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, Heading, List, Row, Txt } from "@/components/ui";
-import { errorText } from "@/lib/api";
+import { ApiError, errorText } from "@/lib/api";
 import { shiftRange } from "@/lib/format";
 import { coverSpans } from "@/lib/on-call";
 import { useCover, useOnCallPeople } from "@/lib/queries";
@@ -14,7 +14,7 @@ import type { Person } from "@/lib/types";
 
 type Props = {
   schedule: { id: string; name: string; projectId: string };
-  shift: { person: Person | null; startsAt: string; endsAt: string };
+  shift: { person: Person | null; startsAt: string; endsAt: string; /** Missing from an older server. */ coverId?: string | null };
   /** The day picked in the calendar, to change only that one. */
   day?: { start: Date; end: Date };
   userId: string;
@@ -39,13 +39,17 @@ export function CoverSheet({ schedule, shift, day, userId, onClose }: Props) {
 
   const save = () =>
     cover.mutate(
-      { userId: mine ? person!.id : userId, startsAt: span.startsAt.toISOString(), endsAt: span.endsAt.toISOString() },
+      { userId: mine ? person!.id : userId, startsAt: span.startsAt.toISOString(), endsAt: span.endsAt.toISOString(), shown: shift },
       {
         onSuccess: () => {
           toast.done(mine ? `Handed over to ${person!.name}` : now ? "You are on call now" : "You took over");
           onClose();
         },
-        onError: toast.failed,
+        onError: (error) => {
+          toast.failed(error);
+          // The shift changed: trying again from here cannot work.
+          if (error instanceof ApiError && error.status === 409) onClose();
+        },
       },
     );
   return (

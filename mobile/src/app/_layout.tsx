@@ -9,6 +9,7 @@ import { ToastProvider } from "@/components/toast";
 import { usePreviewFonts } from "@/lib/fonts";
 import { ACKNOWLEDGE, pushTarget, shownOnce } from "@/lib/notification-actions";
 import { onNewPushToken, registerDevice } from "@/lib/notifications";
+import { takeLink } from "@/lib/links";
 import { openProject } from "@/lib/queries";
 import { queryClient } from "@/lib/query-client";
 import { useSession } from "@/lib/session";
@@ -55,6 +56,15 @@ function useNotificationTaps(signedIn: boolean) {
   }, [router, signedIn]);
 }
 
+/** A link opened while signed out is shown after the sign-in. */
+function useKeptLink(signedIn: boolean) {
+  const router = useRouter();
+  useEffect(() => {
+    const link = signedIn && takeLink();
+    if (link) router.push(link);
+  }, [router, signedIn]);
+}
+
 /** Keeps the server's copy of this phone current: on start, on each return to the app, and when the push token changes. */
 function useDeviceRegistration(deviceId: string | undefined) {
   useEffect(() => {
@@ -78,6 +88,7 @@ function Navigation() {
   const signedIn = session !== null;
   const deviceId = session?.deviceId;
   useNotificationTaps(signedIn);
+  useKeptLink(signedIn);
   useDeviceRegistration(deviceId);
   // The next person on this phone never sees the last one's data.
   useEffect(() => () => queryClient.clear(), [deviceId]);
@@ -95,8 +106,10 @@ function Navigation() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="incident/[id]" options={{ title: "Incident" }} />
-        <Stack.Screen name="monitor/[id]" options={{ title: "Monitor" }} />
+        {/* iOS would take a drag to the right anywhere as "back", also one that reads the chart. The swipe from the edge stays. */}
+        <Stack.Screen name="monitor/[id]" options={{ title: "Monitor", fullScreenGestureEnabled: false }} />
         <Stack.Screen name="run/[id]" options={{ title: "Run" }} />
+        <Stack.Screen name="open/[kind]/[id]" options={{ title: "" }} />
         <Stack.Screen name="runs" options={{ title: "Runs" }} />
         <Stack.Screen name="schedule/[id]" options={{ title: "Schedule" }} />
         <Stack.Screen name="alerts" options={{ title: "Alerts" }} />

@@ -3,8 +3,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey 
 import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
-  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
-  Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
+  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorCheck, MonitorDay, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
+  Permissions, Person, Policy, Project, RecentPage, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
 } from "@/lib/types";
 
 const LIVE = 30_000;
@@ -29,7 +29,7 @@ export function openProject(projectId: string) {
   if (getPreferences().projectId !== projectId) setPreferences({ projectId });
 }
 
-function useProjectQuery<T>(key: QueryKey, path: string, options: { live?: boolean | ((data: T | undefined) => number | false); staleTime?: number } = {}) {
+function useProjectQuery<T>(key: QueryKey, path: string, options: { live?: boolean | ((data: T | undefined) => number | false) } = {}) {
   const { projectId } = useProject();
   const { live } = options;
   return useQuery({
@@ -37,7 +37,6 @@ function useProjectQuery<T>(key: QueryKey, path: string, options: { live?: boole
     queryFn: ({ signal }) => api<T>(path, { projectId, signal }),
     enabled: Boolean(projectId),
     refetchInterval: typeof live === "function" ? (query) => live(query.state.data as T | undefined) : live ? LIVE : false,
-    ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
   });
 }
 
@@ -60,7 +59,6 @@ export function useIncidents(status: "open" | "resolved", mine: boolean) {
       return { rows, truncated };
     },
     enabled: Boolean(projectId),
-    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: status === "open" ? LIVE : false,
   });
 }
@@ -90,6 +88,27 @@ export const useMonitorResults = (id: string) => useProjectQuery<{ data: Monitor
 export const useMonitorHistory = (id: string, range: HistoryRange) =>
   useProjectQuery<MonitorHistory>(["monitor", id, "history", range], `${monitorPath(id)}/history?range=${range}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
 
+export const useMonitorCheck = (id: string, checkId: string) =>
+  useProjectQuery<MonitorCheck>(["monitor", id, "check", checkId], `/api/mobile/monitors/${encodeURIComponent(id)}/checks/${encodeURIComponent(checkId)}`);
+
+/** The most monitors the server answers for at once. */
+export const DAY_LIMIT = 100;
+
+/** The 24-hour bars of these monitors (ids with commas between) by id. The list shows without them while they load, or when they cannot. */
+export function useMonitorDays(ids: string) {
+  const { projectId } = useProject();
+  // Sorted, so another order of the same list is the same question.
+  const wanted = ids.split(",").sort().join(",");
+  return useQuery({
+    queryKey: ["project", projectId, "monitor-days", wanted],
+    queryFn: async ({ signal }) => new Map((await api<{ monitors: MonitorDay[] }>(`/api/mobile/monitors/day?ids=${wanted}`, { projectId, signal })).monitors.map((day) => [day.id, day])),
+    enabled: Boolean(projectId && wanted),
+    // With more monitors than one question holds, a search asks again. The rows keep their bars meanwhile.
+    placeholderData: (data, previous) => (previous?.queryKey[1] === projectId ? data : undefined),
+    refetchInterval: (query) => (query.state.data ? 60_000 : false),
+  });
+}
+
 export type RunFilter = "all" | "failed" | "error" | "running" | "passed";
 
 export function useRuns(filter: RunFilter) {
@@ -100,7 +119,6 @@ export function useRuns(filter: RunFilter) {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.pagination.hasNextPage ? last.pagination.page + 1 : undefined),
     enabled: Boolean(projectId),
-    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: LIVE,
   });
 }
@@ -135,12 +153,27 @@ export function useOnCall() {
 export const useSchedules = (projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
   useQuery({
     queryKey: ["on-call", "schedules", projectId],
-    queryFn: ({ signal }) => api<{ schedules: Pick<OnCallSchedule, "id" | "name" | "onCallNow">[] }>("/api/on-call/schedules", { projectId, signal }),
+    queryFn: ({ signal }) => api<{ schedules: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { usedBy: { id: string; skipped: Person[] }[] })[] }>("/api/on-call/schedules", { projectId, signal }),
     enabled: Boolean(projectId) && enabled,
     // No polling behind another tab; coming back reads it again.
     subscribed: onScreen,
     refetchInterval: LIVE,
   });
+
+/** The current project's part of the On-call tab. Null when an older server does not know the address: then its section is left out. */
+const useProjectPart = <T>(part: string, path: string, projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
+  useQuery({
+    queryKey: ["on-call", part, projectId],
+    queryFn: ({ signal }) => api<T>(path, { projectId, signal }).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }),
+    enabled: Boolean(projectId) && enabled,
+    subscribed: onScreen,
+    refetchInterval: LIVE,
+  });
+export const useRecentPages = (projectId: string | undefined, enabled: boolean, onScreen: boolean) => useProjectPart<{ pages: RecentPage[] }>("pages", "/api/mobile/on-call/pages", projectId, enabled, onScreen);
+export const usePolicies = (projectId: string | undefined, enabled: boolean, onScreen: boolean) => useProjectPart<{ policies: Policy[] }>("policies", "/api/on-call/policies", projectId, enabled, onScreen);
 
 const schedulePath = (id: string) => `/api/on-call/schedules/${encodeURIComponent(id)}`;
 export const useSchedule = (projectId: string, id: string) =>
@@ -168,10 +201,13 @@ export function useRefreshOnCall(...part: string[]) {
 export function useCover(projectId: string, scheduleId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (change: { userId: string; startsAt: string; endsAt: string } | { remove: string }) =>
-      "remove" in change
-        ? api(`${schedulePath(scheduleId)}/covers/${encodeURIComponent(change.remove)}`, { method: "DELETE", projectId })
-        : api(`${schedulePath(scheduleId)}/covers`, { method: "POST", projectId, body: change }),
+    /** `shown`: the shift as the person saw it, so that one a colleague changed meanwhile is not replaced. In the address, since an older server refuses a body with more in it. */
+    mutationFn: (change: { userId: string; startsAt: string; endsAt: string; shown: { person: Person | null; startsAt: string; endsAt: string; coverId?: string | null } } | { remove: string }) => {
+      if ("remove" in change) return api(`${schedulePath(scheduleId)}/covers/${encodeURIComponent(change.remove)}`, { method: "DELETE", projectId });
+      const { shown, ...body } = change;
+      const query = Object.entries({ shownUserId: shown.person?.id ?? "", shownFrom: shown.startsAt, shownTo: shown.endsAt, ...(shown.coverId === undefined ? {} : { shownCoverId: shown.coverId ?? "" }) });
+      return api(`${schedulePath(scheduleId)}/covers?${query.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&")}`, { method: "POST", projectId, body });
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ["on-call"] }),
   });
 }
@@ -263,9 +299,10 @@ export const useAddNote = (id: string) => useProjectMutation((text: string, proj
 export const useInvestigate = (id: string) => useProjectMutation((_: void, projectId) => api("/api/sre/investigate", { method: "POST", projectId, body: { incidentId: id } }));
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */
 export const RESOLVED_TEXT = "This incident is resolved.";
-export const useResolve = (id: string) =>
+/** `opening`: as for useAcknowledge, so an old form never closes a newer outage. */
+export const useResolve = (id: string, opening?: string) =>
   useProjectMutation(({ summary, publish }: { summary: string; publish: boolean }, projectId) =>
-    api<{ warning?: string; alreadyResolved?: boolean }>(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || RESOLVED_TEXT, ...(publish ? { publishToStatusPages: true } : {}) } }),
+    api<{ warning?: string; alreadyResolved?: boolean }>(`${incidentPath(id, "resolve")}${opening ? `?opening=${encodeURIComponent(opening)}` : ""}`, { method: "POST", projectId, body: { resolutionSummary: summary.trim() || RESOLVED_TEXT, ...(publish ? { publishToStatusPages: true } : {}) } }),
   );
 
 /** `live`: it needs someone. While it is `open` whoever took it may be asked if they are still on it. */
@@ -282,9 +319,10 @@ export const usePaging = (id: string, { live, open }: { live: boolean; open: boo
     refetchInterval: open ? 15_000 : false,
   });
 };
-/** Asks the next person now, or someone in particular. `position` stops a second tap from skipping a person. */
+/** Asks the next person now, or someone in particular. `shown`: the step on screen, so nothing happens to a newer one. An older server sends no `runId` and refuses these fields. */
 export const usePassPage = (id: string) =>
-  useProjectMutation((to: { action: "escalate"; position: number } | { action: "pass"; userId: string }, projectId) => api(incidentPath(id, "paging"), { method: "POST", projectId, body: to }));
+  useProjectMutation(({ shown, ...to }: ({ action: "escalate"; position: number } | { action: "pass"; userId: string }) & { shown: Pick<Paging, "runId" | "position"> }, projectId) =>
+    api(incidentPath(id, "paging"), { method: "POST", projectId, body: shown.runId ? { ...to, runId: shown.runId, position: shown.position } : to }));
 
 export const useCheckNow = (id: string) => useProjectMutation((_: void, projectId) => api(`${monitorPath(id)}/check`, { method: "POST", projectId }));
 export const useSetPaused = (id: string) => useProjectMutation((paused: boolean, projectId) => api(`${monitorPath(id)}/status`, { method: "PATCH", projectId, body: { status: paused ? "paused" : "pending" } }));

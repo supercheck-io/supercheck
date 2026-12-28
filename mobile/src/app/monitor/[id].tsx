@@ -3,17 +3,19 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useCheckAndWait } from "@/components/check-now";
+import { CheckSheet } from "@/components/check-sheet";
 import { HistoryCharts } from "@/components/history";
-import { Pause, Play, RefreshCw } from "@/components/icons";
+import { ChevronRight, Pause, Play, RefreshCw } from "@/components/icons";
 import { Screen } from "@/components/screen";
 import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Dot, Facts, Heading, List, Row, Segments, Txt } from "@/components/ui";
 import { confirmIdentity } from "@/lib/confirm-identity";
-import { milliseconds, moment, percent, since } from "@/lib/format";
+import { milliseconds, moment, percent, place, since } from "@/lib/format";
 import { MONITOR_STATE, MONITOR_TYPE, monitorState } from "@/lib/labels";
 import { useMonitor, useMonitorHistory, useMonitorResults, useMonitorStats, useProject, useSetPaused } from "@/lib/queries";
-import type { HistoryRange } from "@/lib/types";
+import { useColors } from "@/lib/theme";
+import type { HistoryRange, MonitorResult } from "@/lib/types";
 
 const RANGES = [["24h", "24h"], ["7d", "7 days"], ["30d", "30 days"]] as const;
 
@@ -24,15 +26,14 @@ function every(minutes: number) {
   return minutes % 60 === 0 ? (minutes === 60 ? "Every hour" : `Every ${minutes / 60} hours`) : `Every ${minutes} minutes`;
 }
 
-/** Places come back as codes such as "eu-central". */
-const place = (location: string) => location.split(/[-_]/).map((word) => (word.length <= 2 ? word.toUpperCase() : word[0]!.toUpperCase() + word.slice(1))).join(" ");
-
 export default function MonitorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const toast = useToast();
+  const colors = useColors();
   const { can } = useProject();
   const [range, setRange] = useState<HistoryRange>("24h");
   const [asking, setAsking] = useState(false);
+  const [opened, setOpened] = useState<MonitorResult | null>(null);
   const query = useMonitor(id);
   const stats = useMonitorStats(id);
   const history = useMonitorHistory(id, range);
@@ -74,11 +75,11 @@ export default function MonitorScreen() {
           {monitor.target && !heartbeat && monitor.type !== "synthetic_test" ? <Txt color="mutedText" numberOfLines={2} selectable>{monitor.target}</Txt> : null}
           <View style={styles.badges}>
             <Badge {...MONITOR_STATE[state]} />
-            <Txt kind="small" color="mutedText">{[type.label, state === "down" && monitor.lastStatusChangeAt ? `down for ${since(monitor.lastStatusChangeAt)}` : ""].filter(Boolean).join(", ")}</Txt>
+            <Txt kind="small" color="mutedText">{[type.label, state === "down" && monitor.lastStatusChangeAt ? since(monitor.lastStatusChangeAt) : ""].filter(Boolean).join(", ")}</Txt>
           </View>
           <Segments label="Period" options={RANGES} value={range} onChange={setRange} />
           {history.data ? (
-            <HistoryCharts history={history.data.data} range={range} timing={heartbeat ? null : monitor.type === "synthetic_test" ? "Run duration" : "Response time"} />
+            <HistoryCharts key={range} history={history.data.data} range={range} timing={heartbeat ? null : monitor.type === "synthetic_test" ? "Run duration" : "Response time"} />
           ) : (
             <Txt kind="small" color="mutedText" style={styles.waiting}>{history.isError ? "The history could not be loaded. Pull down to try again." : "Loading the history"}</Txt>
           )}
@@ -101,6 +102,10 @@ export default function MonitorScreen() {
                     detail={[result.isUp ? "" : (result.details?.errorMessage ?? ""), heartbeat ? "" : place(result.location), result.isUp && result.responseTimeMs != null ? milliseconds(result.responseTimeMs) : ""].filter(Boolean).join(", ")}
                     left={<Dot color={result.isUp ? "success" : "failure"} />}
                     badge={<Txt kind="small" color="mutedText">{moment(result.checkedAt)}</Txt>}
+                    right={<ChevronRight size={18} color={colors.mutedText} />}
+                    lines={1}
+                    label={[result.isUp ? "Passed" : "Failed", moment(result.checkedAt), result.isUp ? "" : (result.details?.errorMessage ?? ""), heartbeat ? "" : place(result.location)].filter(Boolean).join(", ")}
+                    onPress={() => setOpened(result)}
                   />
                 ))}
               </List>
@@ -108,6 +113,7 @@ export default function MonitorScreen() {
           ) : null}
         </>
       ) : null}
+      {opened && monitor ? <CheckSheet monitorId={id} type={monitor.type} result={opened} onClose={() => setOpened(null)} /> : null}
       {asking && monitor ? (
         <Sheet title={`Pause ${monitor.name}?`} text="It is not checked, and nobody is alerted, until someone resumes it." onClose={() => setAsking(false)}>
           <Button primary label="Pause monitor" busy={setPaused.isPending} onPress={() => void change(true)} />

@@ -9,6 +9,11 @@ const fonts = Object.entries(FONTS).map(([fontFamily, style]) => ({ fontFamily, 
 /** Apple grants this entitlement per account. A build that asks for it without the grant cannot be signed. */
 const criticalAlerts = process.env.CRITICAL_ALERTS === "1";
 
+/** Links that open the app instead of the browser. The dots match the shape of an ID, so pages such as `/monitors/create` stay on the web. */
+const ID = "........-....-....-....-............";
+const LINKS = ["incidents", "monitors", "runs", "notification-monitor", "notification-run"];
+const server = new URL(process.env.EXPO_PUBLIC_SERVER_URL ?? "https://app.supercheck.io");
+
 const config: ExpoConfig = {
   name: "Supercheck",
   slug: "supercheck",
@@ -40,6 +45,16 @@ const config: ExpoConfig = {
   android: {
     package: "io.supercheck.app",
     adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/adaptive-icon.png", backgroundColor: "#16a34a" },
+    // Android opens them in the app once the server names this app: app/src/app/.well-known/assetlinks.json.
+    intentFilters: server.protocol === "https:" ? [{
+      action: "VIEW",
+      autoVerify: true,
+      category: ["BROWSABLE", "DEFAULT"],
+      data: [
+        ...LINKS.map((page) => ({ scheme: "https", host: server.hostname, pathPattern: `/${page}/${ID}` })),
+        { scheme: "https", host: server.hostname, path: "/on-call" },
+      ],
+    }] : [],
     // The session is in the keystore and would not survive a restore anyway.
     allowBackup: false,
     // In Expo's template, but not used by this app.

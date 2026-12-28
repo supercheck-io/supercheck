@@ -59,7 +59,7 @@ export function prepareNotifications(): Promise<void> {
       await Promise.all([
         // Android keeps a channel's first sound for as long as the app is installed: a new sound needs a new id.
         Notifications.setNotificationChannelAsync("page", { ...loud, name: "On-call pages", sound: "page_alarm.wav", vibrationPattern: [0, ...Array.from({ length: 20 }, () => [800, 600]).flat()] }),
-        Notifications.setNotificationChannelAsync("urgent", { ...loud, name: "Urgent: severity 1 and 2", sound: "default", vibrationPattern: [0, 400, 200, 400, 200, 400] }),
+        Notifications.setNotificationChannelAsync("urgent", { ...loud, name: "Urgent: SEV1 and SEV2", sound: "default", vibrationPattern: [0, 400, 200, 400, 200, 400] }),
         Notifications.setNotificationChannelAsync("alerts", { name: "Alerts", importance: AndroidImportance.HIGH, sound: "default", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC }),
         Notifications.setNotificationChannelAsync("quiet", { name: "Quiet hours", importance: AndroidImportance.LOW, sound: null, enableVibrate: false }),
       ]);
@@ -105,7 +105,7 @@ export async function registerDevice(): Promise<void> {
     body: {
       ...(pushToken === undefined ? {} : { pushToken }),
       // Never a reason to miss the push token: without an answer the server keeps the last one.
-      criticalAllowed: await urgentAlertsAllowed().catch(() => undefined),
+      criticalAllowed: await pageAlertsAllowed().catch(() => undefined),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(Application.nativeApplicationVersion ? { appVersion: Application.nativeApplicationVersion.slice(0, 32) } : {}),
     },
@@ -126,19 +126,22 @@ export function onNewPushToken(changed: () => void) {
   });
 }
 
-/** The first loud Android channel that Do Not Disturb still holds back. Each has its own switch in the phone's settings. */
-async function heldBackChannel(): Promise<string | undefined> {
-  for (const id of ["page", "urgent"]) {
+/** The first of these Android channels that Do Not Disturb still holds back. Each has its own switch in the phone's settings. */
+async function heldBackChannel(ids = ["page", "urgent"]): Promise<string | undefined> {
+  for (const id of ids) {
     const channel = await Notifications.getNotificationChannelAsync(id);
     if (!channel?.bypassDnd || !channel.sound || channel.importance < Notifications.AndroidImportance.HIGH) return id;
   }
 }
 
 /** Whether the system lets urgent alerts through its silent mode, which only the person can allow. */
-export async function urgentAlertsAllowed(): Promise<boolean> {
-  if (Platform.OS === "android") return !(await heldBackChannel());
+export async function urgentAlertsAllowed(channels?: string[]): Promise<boolean> {
+  if (Platform.OS === "android") return !(await heldBackChannel(channels));
   return Platform.OS === "ios" && (await Notifications.getPermissionsAsync()).ios?.allowsCriticalAlerts === true;
 }
+
+/** The same for an on-call page alone. The channel of the other urgent alerts has no part in it. */
+export const pageAlertsAllowed = () => urgentAlertsAllowed(["page"]);
 
 /** Opens the system screen where this app's alerts are allowed; on Android straight at the loud ones it still holds back. */
 export async function openAlertSettings(permission: AlertPermission): Promise<void> {

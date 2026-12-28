@@ -35,6 +35,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const tooLong = parsedBody.error.issues.find((issue) => issue.code === "too_big");
       return NextResponse.json({ error: tooLong?.message ?? "A resolution summary is required" }, { status: 400 });
     }
+    // The form sends the opening it was opened for.
+    const opening = z.string().datetime().optional().safeParse(request.nextUrl.searchParams.get("opening") ?? undefined);
+    if (!opening.success) return NextResponse.json({ error: "Invalid opening time" }, { status: 400 });
     const limited = await requireSreIncidentUpdateRateLimit(auth.context.userId, parsedId.data);
     if (limited) return limited;
 
@@ -43,9 +46,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       { organizationId: auth.context.organizationId, projectId: auth.context.project.id, userId: auth.context.userId },
       parsedId.data,
       summary,
+      opening.data,
     );
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.code === "not_found" ? 404 : 400 });
+      return NextResponse.json({ error: result.error }, { status: result.code === "not_found" ? 404 : result.code === "conflict" ? 409 : 400 });
     }
     // After the resolve committed: a failed public post is a warning, never a rollback.
     const statusPages = result.changed && parsedBody.data.publishToStatusPages

@@ -8,7 +8,7 @@ import { Bell, ListTree } from "lucide-react";
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 import { IncidentAssigneePicker } from "@/components/sre/incidents/incident-assignee-picker";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
+import { TableBadge } from "@/components/ui/table-badge";
 import { useNow } from "@/components/sre/incidents/incident-age";
 import { Metric, PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
 import { WatchSreIncidentButton } from "@/components/sre/incidents/watch-sre-incident-button";
@@ -39,13 +39,6 @@ export function formatDuration(from: Date | string | null, to: Date | string | n
 // One link style for every in-panel link.
 // Always underlined: in dark mode text-primary is near-white and would read as a plain value.
 export const PANEL_LINK = "font-medium text-primary underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm";
-
-export const SEVERITY_TONES: Record<SreIncidentDetail["incident"]["severity"], TableBadgeTone> = {
-  sev1: "danger",
-  sev2: "warning",
-  sev3: "warning",
-  sev4: "slate",
-};
 
 function Row({ label, children, multiline = false }: { label: string; children: React.ReactNode; multiline?: boolean }) {
   // A multi-line value starts level with its label, at the same height a one-line row centres on.

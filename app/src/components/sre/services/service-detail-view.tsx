@@ -53,8 +53,9 @@ import {
   SectionTitle,
   TAB_TRIGGER,
   type IconTone,
+  SEVERITY_TONES,
 } from "@/components/sre/incidents/incident-ui";
-import { PANEL_LINK, SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
+import { PANEL_LINK } from "@/components/sre/incidents/incident-sidebar";
 import { Button } from "@/components/ui/button";
 import { NewIncidentAction } from "@/components/sre/incidents/new-incident-action";
 import { ServiceMaintenanceAction } from "@/components/maintenance/maintenance-windows-panel";

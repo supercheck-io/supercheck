@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { jobTests, jobs, k6PerformanceRuns, projects, reports, runs, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
-import { loadReportFailures } from "@/lib/mobile/report-failure";
+import { loadReport } from "@/lib/mobile/report-failure";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
@@ -60,13 +60,15 @@ export async function getMobileRun(context: AuthContext, runId: string) {
   const cancelled = run.status === "error" && run.errorDetails === RUN_CANCELLATION_MARKER;
   const failed = !cancelled && (run.status === "failed" || run.status === "error");
   const isPerformance = run.jobType === "k6" || run.k6Requests != null;
-  const [failures, linkedTests, latest] = await Promise.all([
-    failed && !isPerformance ? loadReportFailures(run.reportUrl) : [],
+  const finished = failed || run.status === "passed";
+  const [report, linkedTests, latest] = await Promise.all([
+    finished && !isPerformance ? loadReport(run.reportUrl) : null,
     run.jobId ? db.select({ testId: jobTests.testId }).from(jobTests).where(eq(jobTests.jobId, run.jobId)).orderBy(jobTests.orderPosition) : [],
     run.jobId
       ? db.select({ id: runs.id }).from(runs).where(eq(runs.jobId, run.jobId)).orderBy(sql`${runs.createdAt} DESC NULLS LAST`).limit(1)
       : [],
   ]);
+  const failures = failed ? (report?.failures ?? []) : [];
   return {
     id: run.id,
     status: cancelled ? "cancelled" : run.status,
@@ -83,6 +85,17 @@ export async function getMobileRun(context: AuthContext, runId: string) {
     performance: isPerformance
       ? { requests: run.k6Requests, failedRequests: run.k6Failed, p95Ms: run.k6P95, thresholdsPassed: run.k6ThresholdsPassed }
       : null,
+    /** Page of the web app that shows the full report. It asks for a sign-in itself. */
+    reportPath: finished && runHasReport(run.reportUrl) ? `/report/run/${run.id}` : null,
+    /** Every test of the report with its result. `tests` counts what the job runs, so the app uses only this one when it is here. */
+    report: report && {
+      counts: report.counts,
+      tests: report.tests.map(({ failure, ...test }) => ({
+        ...test,
+        message: failure === null ? null : report.failures[failure]!.message,
+        screenshotUrl: failure === null ? null : screenshotUrl(run.id, report.failures[failure]!.screenshot),
+      })),
+    },
     failures: failures.map(({ screenshot, ...failure }) => ({ ...failure, screenshotUrl: screenshotUrl(run.id, screenshot) })),
   };
 }

@@ -6,10 +6,12 @@ import HomeScreen from "@/app/(tabs)/index";
 import MonitorsScreen from "@/app/(tabs)/monitors";
 import OnCallScreen from "@/app/(tabs)/on-call";
 import RootLayout, { unstable_settings } from "@/app/_layout";
+import OpenLinkScreen from "@/app/open/[kind]/[id]";
 import RunsScreen from "@/app/runs";
 import SettingsScreen from "@/app/settings";
+import { keepLink, takeLink } from "@/lib/links";
 import { queryClient } from "@/lib/query-client";
-import { getPreferences, setPreferences, startSession } from "@/lib/session";
+import { endSession, getPreferences, setPreferences, startSession } from "@/lib/session";
 import { LINES } from "@/tests/top-lines";
 
 let mockLast: unknown;
@@ -26,7 +28,7 @@ jest.mock("react-native-safe-area-context", () => jest.requireActual("react-nati
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
 jest.mock("@/lib/fonts", () => ({ usePreviewFonts: () => true }));
-jest.mock("@/lib/notifications", () => ({ registerDevice: async () => undefined, onNewPushToken: () => ({ remove: jest.fn() }), getAlertPermission: async () => "granted", urgentAlertsAllowed: async () => true }));
+jest.mock("@/lib/notifications", () => ({ registerDevice: async () => undefined, onNewPushToken: () => ({ remove: jest.fn() }), getAlertPermission: async () => "granted", pageAlertsAllowed: async () => true, urgentAlertsAllowed: async () => true }));
 jest.mock("@/lib/notification-actions", () => ({ ...jest.requireActual("@/lib/notification-actions"), acknowledgeFromNotification: jest.fn() }));
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -56,6 +58,7 @@ const routes = {
   "incident/[id]": Blank,
   "monitor/[id]": Blank,
   "schedule/[id]": Blank,
+  "open/[kind]/[id]": OpenLinkScreen,
   alerts: Blank,
   "allow-alerts": Blank,
   "sign-in": Blank,
@@ -108,6 +111,28 @@ it.each([`/run/${ID}`, "/runs"])("has a way back after a link to %s starts the a
   expect(view.getPathname()).toBe("/");
 });
 
+it("keeps a link when another request finds out first that the session expired", async () => {
+  (globalThis.fetch as unknown as jest.Mock).mockImplementation((url: string, { signal }: { signal: AbortSignal }) =>
+    url.includes("/api/mobile/open")
+      ? new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))))
+      : Promise.resolve({ ok: false, status: 401, text: async () => "{}" }));
+  const view = await start(`/open/incident/${ID}`);
+  await waitFor(() => expect(view.getPathname()).toBe("/sign-in"));
+  await waitFor(() => expect(takeLink()).toEqual({ pathname: "/open/[kind]/[id]", params: { kind: "incident", id: ID } }));
+});
+
+it("shows a link opened while signed out after the sign-in, with a way back", async () => {
+  answers[`/api/mobile/open?kind=incident&id=${ID}`] = { projectId: PROJECT };
+  await endSession();
+  const view = await start();
+  expect(view.getPathname()).toBe("/sign-in");
+  keepLink(`/open/incident/${ID}`);
+  await act(async () => startSession({ cookie: { name: "a", value: "b" }, deviceId: "d" }));
+  await waitFor(() => expect(view.getPathname()).toBe(`/incident/${ID}`));
+  await testRouter.back();
+  expect(view.getPathname()).toBe("/");
+});
+
 it("opens the On-call tab from a link that starts the app", async () => {
   const view = await start("/on-call");
   expect(view.getPathname()).toBe("/on-call");
@@ -145,7 +170,7 @@ it("goes from Settings to the On-call tab without a second set of tabs", async (
   answers["/api/mobile/on-call"] = { waiting: [], schedules: [{ id: "s1", name: "Primary", timezone: "UTC", onCallNow: null, next: null, project: { id: PROJECT, name: "Storefront" }, canCover: false, mine: [] }] };
   const view = await start();
   await testRouter.push("/settings");
-  await fireEvent.press(await screen.findByRole("button", { name: /On-call pages always ring/ }));
+  await fireEvent.press(await screen.findByRole("button", { name: /Pages always ring/ }));
   expect(view.getPathname()).toBe("/on-call");
   expect(stack(view)).toEqual(["(tabs)"]);
   answers["/api/mobile/on-call"] = { waiting: [], schedules: [] };

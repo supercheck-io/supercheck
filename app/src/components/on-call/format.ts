@@ -13,9 +13,44 @@ export function shiftTime(value: string, now = Date.now()): string {
   return at.toLocaleString(undefined, Math.abs(at.getTime() - now) < 6 * 86_400_000 ? TIME : DATE_TIME);
 }
 
-/** Always with dates: a weekly shift starts and ends on the same weekday. */
+const DAY = { weekday: "short", day: "numeric", month: "short" } as const;
+/** "Mon, Jan 4". */
+export const shiftDay = (value: string) => new Date(value).toLocaleDateString(undefined, DAY);
+const clock = (value: string) => new Date(value).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** Always with a date, since a weekly shift starts and ends on the same weekday; only once when it ends on the day it starts. */
 export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: string }) =>
-  `${new Date(startsAt).toLocaleString(undefined, DATE_TIME)} to ${new Date(endsAt).toLocaleString(undefined, DATE_TIME)}`;
+  `${new Date(startsAt).toLocaleString(undefined, DATE_TIME)} to ${new Date(startsAt).toDateString() === new Date(endsAt).toDateString() ? clock(endsAt) : new Date(endsAt).toLocaleString(undefined, DATE_TIME)}`;
+
+/** Only what falls on this day: "All day", "Until 9:00 AM", "From 9:00 AM" or both times. */
+export function dayPart({ startsAt, endsAt }: { startsAt: string; endsAt: string }, day: { start: Date; end: Date }): string {
+  const starts = Date.parse(startsAt) > day.start.getTime();
+  const ends = Date.parse(endsAt) < day.end.getTime();
+  return starts && ends ? `${clock(startsAt)} to ${clock(endsAt)}` : starts ? `From ${clock(startsAt)}` : ends ? `Until ${clock(endsAt)}` : "All day";
+}
+
+/** When a shift begins: only the day where it changes at the usual time, which the page says once, in the schedule's zone. With the time where the viewer's clock differs. */
+export function shiftStart(startsAt: string, schedule: Pick<Schedule, "handoffTime" | "timezone">): string {
+  const usual = [schedule.timezone, undefined].every((timeZone) => new Date(startsAt).toLocaleTimeString("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }) === schedule.handoffTime);
+  return usual ? shiftDay(startsAt) : `${shiftDay(startsAt)}, ${clock(startsAt)}`;
+}
+
+/** "6 days left", "5 h left", "20 min left": one unit, rounded down, so it never promises more. */
+export function timeLeft(endsAt: string, now: number): string {
+  const minutes = Math.max(1, Math.floor((Date.parse(endsAt) - now) / 60_000));
+  const days = Math.floor(minutes / 1440);
+  if (days > 1) return `${days} days left`;
+  return `${minutes >= 60 ? `${Math.floor(minutes / 60)} h` : `${minutes} min`} left`;
+}
+
+/** "1:28 PM" today, "Yesterday, 1:28 PM", "Dec 21, 1:28 PM", and the year once it is another one. */
+export function logTime(value: string, now = new Date()): string {
+  const at = new Date(value);
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86_400_000);
+  if (days === 0) return clock(value);
+  const date = days === 1 ? "Yesterday" : at.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return `${date}, ${clock(value)}`;
+}
 
 /** "Changes weekly, Monday 09:00 (Europe/Berlin)". */
 export const rotationText = (schedule: Pick<Schedule, "rotation" | "handoffTime" | "handoffWeekday" | "timezone">) =>
@@ -25,14 +60,6 @@ export const personName = (person: { id: string; name: string } | null | undefin
   person ? (person.id === currentUserId ? "You" : person.name) : null;
 
 export const nextPersonText = (scheduleName: string) => `next person in ${scheduleName}`;
-
-/** "Primary, then Sam after 5 min". */
-export const stepsText = (policy: Policy) =>
-  policy.steps.map((step, index) => {
-    if (!index) return step.targetName ?? "Someone removed";
-    const name = step.targetName ?? "someone removed";
-    return `then ${step.next ? `the ${nextPersonText(name)}` : name} after ${formatDuration(policy.steps[index - 1]!.waitMinutes)}`;
-  }).join(", ");
 
 export const usedForText = (policy: Policy) =>
   [...(policy.wholeProject ? ["Whole project"] : []), ...policy.services.map((service) => service.name)].join(", ");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
@@ -11,7 +11,9 @@ import { personName, shiftTime, usedByText } from "@/components/on-call/format";
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
+import { ShiftStrip } from "@/components/on-call/shift-strip";
 import { DataTable } from "@/components/sre/data-table/data-table";
+import { useNow } from "@/components/sre/incidents/incident-age";
 import { Button } from "@/components/ui/button";
 import { TableBadge } from "@/components/ui/table-badge";
 import { UserCell } from "@/components/ui/user-cell";
@@ -29,28 +31,44 @@ export function ShiftPerson({ shift, currentUserId }: { shift: Shift; currentUse
   );
 }
 
-const PHONE_COLUMNS = { next: false, usedBy: false };
-const ALL_COLUMNS = {};
+const PHONE_COLUMNS = { name: false, now: false, until: false, days: false, next: false, usedBy: false };
+const WIDE_COLUMNS = { phone: false };
+
+type Meta = { currentUserId?: string; now: number };
+type CellProps = CellContext<Schedule, unknown>;
+const metaOf = ({ table }: CellProps) => table.options.meta as unknown as Meta;
+
+const Name = ({ schedule }: { schedule: Schedule }) => <div className="flex min-w-0 flex-wrap items-center gap-x-2"><Link href={`/on-call/schedules/${schedule.id}`} className="block max-w-full truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={schedule.name}>{schedule.name}</Link>{(schedule.unavailable.length > 0 || schedule.usedBy.some((project) => project.skipped.length > 0)) && <span className="inline-flex shrink-0 items-center gap-1 text-xs text-warning"><TriangleAlert className="h-3.5 w-3.5" aria-hidden />Needs a change</span>}</div>;
+const Covered = ({ schedule }: { schedule: Schedule }) => schedule.onCallNow ? <TableBadge tone="success" compact>On call</TableBadge> : <TableBadge tone="danger" compact>Nobody</TableBadge>;
+
+/** One schedule in the width of a phone: who and until when, who follows, and the days ahead. */
+function PhoneCell(props: CellProps) {
+  const schedule = props.row.original;
+  const { currentUserId, now } = metaOf(props);
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2"><Name schedule={schedule} /><Covered schedule={schedule} /></div>
+      {schedule.onCallNow && <div className="flex items-center justify-between gap-3"><ShiftPerson shift={schedule.onCallNow} currentUserId={currentUserId} /><span className="shrink-0 tabular-nums text-muted-foreground">until {shiftTime(schedule.onCallNow.endsAt)}</span></div>}
+      <ShiftStrip schedule={schedule} now={now} currentUserId={currentUserId} />
+      {schedule.next && <p className="truncate text-muted-foreground" title={schedule.next.person.name}>Next: {personName(schedule.next.person, currentUserId)}</p>}
+    </div>
+  );
+}
 
 const columns: ColumnDef<Schedule>[] = [
-  {
-    accessorKey: "name",
-    header: "Schedule",
-    meta: { fill: true },
-    cell: ({ row }) => <div className="flex min-w-0 items-center gap-2"><Link href={`/on-call/schedules/${row.original.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={row.original.name}>{row.original.name}</Link>{(row.original.unavailable.length > 0 || row.original.usedBy.some((project) => project.skipped.length > 0)) && <span className="inline-flex shrink-0 items-center gap-1 text-xs text-warning" title="Needs a change"><TriangleAlert className="h-3.5 w-3.5" aria-hidden /><span className="sr-only sm:not-sr-only">Needs a change</span></span>}</div>,
-  },
+  { id: "phone", header: "Schedule", meta: { fill: true }, cell: PhoneCell },
+  { accessorKey: "name", header: "Schedule", meta: { fill: true, fillMinClass: "min-w-40" }, cell: ({ row }) => <Name schedule={row.original} /> },
   {
     id: "now",
     header: "On call now",
-    cell: ({ row, table }) => row.original.onCallNow
-      ? <ShiftPerson shift={row.original.onCallNow} currentUserId={(table.options.meta as { currentUserId?: string }).currentUserId} />
-      : <TableBadge tone="warning">Nobody</TableBadge>,
+    cell: (props) => <span className="flex max-w-56 items-center gap-2"><Covered schedule={props.row.original} />{props.row.original.onCallNow && <ShiftPerson shift={props.row.original.onCallNow} currentUserId={metaOf(props).currentUserId} />}</span>,
   },
   { id: "until", header: "Until", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.onCallNow ? shiftTime(row.original.onCallNow.endsAt) : "-"}</span> },
+  { id: "days", header: "Next 14 days", cell: (props) => <div className="w-40"><ShiftStrip schedule={props.row.original} now={metaOf(props).now} currentUserId={metaOf(props).currentUserId} /></div> },
   {
     id: "next",
     header: "Next",
-    cell: ({ row, table }) => row.original.next ? <ShiftPerson shift={row.original.next} currentUserId={(table.options.meta as { currentUserId?: string }).currentUserId} /> : <span className="text-muted-foreground">-</span>,
+    cell: (props) => props.row.original.next ? <div className="max-w-40"><ShiftPerson shift={props.row.original.next} currentUserId={metaOf(props).currentUserId} /></div> : <span className="text-muted-foreground">-</span>,
   },
   {
     id: "usedBy",
@@ -68,6 +86,7 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
   const policies = usePolicies();
   const isMobile = useIsMobile();
   const currentUserId = useSession().data?.user?.id;
+  const now = useNow();
   const [creating, setCreating] = useState(false);
   const create = canManage ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
 
@@ -91,9 +110,9 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
             data={list}
             entityLabel="schedules"
             onRowClick={(row) => router.push(`/on-call/schedules/${row.original.id}`)}
-            initialColumnVisibility={isMobile ? PHONE_COLUMNS : ALL_COLUMNS}
-            minWidthClassName={isMobile ? "min-w-0" : "min-w-[760px]"}
-            meta={{ currentUserId }}
+            initialColumnVisibility={isMobile ? PHONE_COLUMNS : WIDE_COLUMNS}
+            minWidthClassName={isMobile ? "min-w-0" : "min-w-[900px]"}
+            meta={{ currentUserId, now }}
           />
           </>
         )}

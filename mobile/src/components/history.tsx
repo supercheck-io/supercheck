@@ -1,15 +1,13 @@
 import { StyleSheet, View } from "react-native";
-import Svg, { Line, Path } from "react-native-svg";
 
+import { ResponseChart } from "@/components/response-chart";
 import { Heading, Txt } from "@/components/ui";
-import { milliseconds, percent } from "@/lib/format";
+import { percent } from "@/lib/format";
 import { useColors, type ColorName } from "@/lib/theme";
 import type { HistoryRange, MonitorHistory } from "@/lib/types";
 
 const BARS: Record<HistoryRange, number> = { "24h": 48, "7d": 42, "30d": 30 };
 const AGO: Record<HistoryRange, string> = { "24h": "24 hours ago", "7d": "7 days ago", "30d": "30 days ago" };
-const WIDTH = 340;
-const HEIGHT = 100;
 
 type History = MonitorHistory["data"];
 export type Bar = "up" | "down" | "maintenance" | "none";
@@ -31,23 +29,6 @@ export function toBars({ from, to, buckets, maintenance }: Pick<History, "from" 
   return bars;
 }
 
-/** An SVG path with a gap where nothing was measured. */
-export function toPath({ from, to, buckets }: Pick<History, "from" | "to" | "buckets">): string {
-  const highest = Math.max(1, ...buckets.map((bucket) => bucket.avgMs ?? 0)) * 1.1;
-  let pen = "M";
-  return buckets
-    .map((bucket) => {
-      if (bucket.avgMs === null) {
-        pen = "M";
-        return "";
-      }
-      const point = `${pen}${(((bucket.t - from) / Math.max(1, to - from)) * WIDTH).toFixed(1)} ${(HEIGHT - (bucket.avgMs / highest) * HEIGHT).toFixed(1)}`;
-      pen = "L";
-      return point;
-    })
-    .join("");
-}
-
 const BAR_COLOR: Record<Bar, ColorName> = { up: "success", down: "failure", maintenance: "purple", none: "muted" };
 
 export function HistoryCharts({ history, range, timing }: { history: History; range: HistoryRange; timing: string | null }) {
@@ -55,8 +36,6 @@ export function HistoryCharts({ history, range, timing }: { history: History; ra
   const bars = toBars(history, BARS[range]);
   const total = history.buckets.reduce((sum, bucket) => sum + bucket.total, 0);
   const up = history.buckets.reduce((sum, bucket) => sum + bucket.up, 0);
-  const average = history.summary.avgResponseTimeMs;
-  const path = toPath(history);
   return (
     <>
       <Heading>Availability</Heading>
@@ -73,18 +52,7 @@ export function HistoryCharts({ history, range, timing }: { history: History; ra
       ) : (
         <Txt color="mutedText">No checks in this period.</Txt>
       )}
-      {timing && average !== null && path.includes("L") ? (
-        <>
-          <Heading>{timing}</Heading>
-          <View accessible accessibilityRole="image" accessibilityLabel={`${timing}, ${milliseconds(average)} on average`}>
-            <Svg width="100%" height={HEIGHT + 4} viewBox={`0 -2 ${WIDTH} ${HEIGHT + 4}`} preserveAspectRatio="none">
-              <Line x1={0} y1={HEIGHT} x2={WIDTH} y2={HEIGHT} stroke={colors.border} vectorEffect="non-scaling-stroke" />
-              <Path d={path} fill="none" stroke={colors.blue} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            </Svg>
-          </View>
-          <Txt kind="small" color="mutedText">{`${milliseconds(average)} on average`}</Txt>
-        </>
-      ) : null}
+      {timing ? <ResponseChart title={timing} history={history} range={range} ago={AGO[range]} /> : null}
     </>
   );
 }

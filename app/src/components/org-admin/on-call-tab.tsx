@@ -14,23 +14,17 @@ export function OnCallTab() {
   return (
     <PanelState query={settings} what="On-call settings">
       {({ defaultSeverities }) => (
-        <div className="divide-y rounded-lg border">
-          <div className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <fieldset className="contents" disabled={pending}>
-              <legend className="sr-only">Default severities that page people</legend>
-              <span className="text-sm font-medium" aria-hidden>Page people for</span>
-              <SeverityCheckboxes value={defaultSeverities} disabled={pending} onChange={(severities) => void save("PUT", "/api/on-call/settings/default", { severities }, { success: "Saved" })} />
-              </fieldset>
-              <SeveritiesInfo />
-            </div>
-            <p className="text-sm text-muted-foreground">Projects use this unless they choose their own.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 p-4">
-            <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">Schedules are shared by all projects. Each project has its own escalation policies.</p>
+        <section aria-labelledby="org-on-call" className="space-y-3 rounded-lg border p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5"><h2 id="org-on-call" className="text-sm font-semibold">Page people for</h2><SeveritiesInfo /></div>
             <Button asChild variant="outline" size="sm"><Link href="/on-call">Open On-call</Link></Button>
           </div>
-        </div>
+          <fieldset disabled={pending}>
+            <legend className="sr-only">Default severities that page people</legend>
+            <SeverityCheckboxes value={defaultSeverities} disabled={pending} onChange={(severities) => void save("PUT", "/api/on-call/settings/default", { severities }, { success: "Saved" })} />
+          </fieldset>
+          <p className="text-sm text-muted-foreground">Projects use this unless they choose their own. Schedules are shared by all projects; escalation policies belong to one project.</p>
+        </section>
       )}
     </PanelState>
   );

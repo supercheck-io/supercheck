@@ -3,7 +3,7 @@ import { deflateRawSync } from "node:zlib";
 const mockSend = jest.fn();
 jest.mock("@/lib/s3-proxy", () => ({ getS3Client: () => ({ send: mockSend }) }));
 
-import { loadReportFailures, parseReportFailures, readableError } from "./report-failure";
+import { loadReport, parseReport, readableError } from "./report-failure";
 
 /** The smallest zip a Playwright report can hold: local headers, the directory and its end record. */
 function zip(files: Record<string, unknown>, method: 0 | 8 = 8) {
@@ -48,19 +48,46 @@ const detail = (attachmentPath: string) => ({
 
 it.each([0, 8] as const)("reads the last attempt of each failed test (compression %i)", (method) => {
   const html = report(zip({ "report.json": summary, "f1.json": detail(`data/${sha}.png`) }, method));
-  expect(parseReportFailures(html)).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png` }]);
+  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png` }]);
 });
 
 it("does not link a screenshot outside the report's own files", () => {
   for (const path of ["../../other-run/report/data/x.png", "https://evil.example/x.png", `data/${sha}.png?x=1`]) {
-    expect(parseReportFailures(report(zip({ "report.json": summary, "f1.json": detail(path) })))[0].screenshot).toBeNull();
+    expect(parseReport(report(zip({ "report.json": summary, "f1.json": detail(path) })))!.failures[0].screenshot).toBeNull();
   }
 });
 
 it("returns nothing for a page without results and refuses a report that inflates too far", () => {
-  expect(parseReportFailures("<html></html>")).toEqual([]);
-  expect(() => parseReportFailures(report(Buffer.alloc(40)))).toThrow("no zip directory");
-  expect(() => parseReportFailures(report(zip({ "report.json": "a".repeat(33 * 1024 * 1024) })))).toThrow();
+  expect(parseReport("<html></html>")).toBeNull();
+  expect(() => parseReport(report(Buffer.alloc(40)))).toThrow("no zip directory");
+  expect(() => parseReport(report(zip({ "report.json": "a".repeat(33 * 1024 * 1024) })))).toThrow();
+});
+
+// Field names and outcomes as Playwright 1.64 writes them.
+it("lists every test with its result, failed ones first, and links each failure to its error", () => {
+  const test = (testId: string, title: string, outcome: string, duration: number, more = {}) => ({ testId, title, outcome, duration, path: [], projectName: "", ...more });
+  const files = [
+    { fileId: "f0", tests: [test("s1", "signs in", "expected", 1215.4), test("s2", "gift card", "skipped", 0), test("s3", "discount", "flaky", 185), test("s4", "from the future", "exploded", 5)] },
+    { fileId: "f1", tests: [test("t1", "pays", "unexpected", 6166, { path: ["Checkout", "Card"], projectName: "chromium" })] },
+  ];
+  const parsed = parseReport(report(zip({ "report.json": { files }, "f1.json": detail(`data/${sha}.png`) })))!;
+  expect(parsed.counts).toEqual({ failed: 1, flaky: 1, passed: 1, skipped: 1 });
+  expect(parsed.tests).toEqual([
+    { title: "pays", group: "chromium › Checkout › Card", status: "failed", durationMs: 6166, failure: 0 },
+    { title: "discount", group: null, status: "flaky", durationMs: 185, failure: null },
+    { title: "signs in", group: null, status: "passed", durationMs: 1215, failure: null },
+    { title: "gift card", group: null, status: "skipped", durationMs: 0, failure: null },
+  ]);
+});
+
+it("counts every test but lists at most 100, and reads at most 5 errors", () => {
+  const tests = Array.from({ length: 130 }, (_, n) => ({ testId: `t${n}`, title: `test ${n}`, outcome: n >= 120 ? "unexpected" : "expected" }));
+  const parsed = parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", tests }] } })))!;
+  expect(parsed.counts).toMatchObject({ failed: 10, passed: 120 });
+  expect(parsed.tests).toHaveLength(100);
+  expect(parsed.tests.slice(0, 11).map((row) => row.status)).toEqual([...Array(10).fill("failed"), "passed"]);
+  expect(parsed.failures).toHaveLength(5);
+  expect(parsed.tests.slice(4, 6).map((row) => [row.failure, row.durationMs])).toEqual([[4, null], [null, null]]);
 });
 
 it("shortens an error to what a phone can show", () => {
@@ -72,12 +99,21 @@ it("reads a stored report once, and again only after a failed read", async () =>
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   const url = "http://storage/reports/run-1/index.html";
   mockSend.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ ContentLength: 13, Body: { transformToString: async () => "<html></html>" } });
-  expect(await loadReportFailures(url)).toEqual([]);
-  await Promise.all([loadReportFailures(url), loadReportFailures(url)]);
-  expect(await loadReportFailures(url)).toEqual([]);
+  expect(await loadReport(url)).toBeNull();
+  await Promise.all([loadReport(url), loadReport(url)]);
+  expect(await loadReport(url)).toBeNull();
   expect(mockSend).toHaveBeenCalledTimes(2);
-  for (let i = 0; i < 200; i += 1) await loadReportFailures(`http://storage/reports/other-${i}/index.html`);
+  for (let i = 0; i < 200; i += 1) await loadReport(`http://storage/reports/other-${i}/index.html`);
   mockSend.mockClear();
-  await loadReportFailures(url);
+  await loadReport(url);
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+it("does not download a report again that can never be parsed", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  mockSend.mockReset().mockResolvedValue({ ContentLength: 13, Body: { transformToString: async () => report(Buffer.alloc(40)) } });
+  const url = "http://storage/reports/broken/index.html";
+  expect(await loadReport(url)).toBeNull();
+  expect(await loadReport(url)).toBeNull();
   expect(mockSend).toHaveBeenCalledTimes(1);
 });

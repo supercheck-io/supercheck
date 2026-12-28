@@ -14,18 +14,18 @@ type Person = { id: string; name: string };
 /** `endsAt` is null while no end is in sight, for example when they are alone on the schedule. `then`: who takes over; null when nobody does. */
 export type MyShift = { startsAt: Date; endsAt: Date | null; then: Person | null };
 
-/** The person's own shifts, with shifts that follow each other at once joined. `shifts` is every shift for the next weeks, in order. */
-export function myShifts(shifts: ShiftView[], userId: string, now = new Date()): MyShift[] {
+/** The person's own shifts, with shifts that follow each other at once joined. `shifts` is every shift for the next weeks, in order, and `following` the one after them. */
+export function myShifts(shifts: ShiftView[], userId: string, following: ShiftView | null = null): MyShift[] {
   const mine: MyShift[] = [];
   for (let i = 0; i < shifts.length; i += 1) {
     if (shifts[i]!.person.id !== userId) continue;
     const { startsAt } = shifts[i]!;
     while (shifts[i + 1]?.person.id === userId && +shifts[i + 1]!.startsAt === +shifts[i]!.endsAt) i += 1;
     const { endsAt } = shifts[i]!;
-    const after = shifts[i + 1];
-    if (after) mine.push({ startsAt, endsAt, then: +after.startsAt === +endsAt ? after.person : null });
-    // What follows the last shift is not known here.
-    else if (startsAt <= now) mine.push({ startsAt, endsAt: null, then: null });
+    const after = shifts[i + 1] ?? following;
+    const then = after && +after.startsAt === +endsAt ? after.person : null;
+    // Still theirs after the last shift that was read: the end is further away than that.
+    mine.push(then?.id === userId ? { startsAt, endsAt: null, then: null } : { startsAt, endsAt, then });
   }
   return mine;
 }
@@ -85,9 +85,9 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
 
   const schedules = await Promise.all(uses.map(async (rows) => {
     const mine = [...new Set(rows.map((row) => row.id))].flatMap((id) => contexts.get(id) ?? []);
-    const result = mine[0] && (await listSchedules(mine[0], true));
+    const result = mine[0] && (await listSchedules(mine[0], { days: 30, after: true }));
     if (!result?.ok) return [];
-    return result.schedules.flatMap(({ id, name, timezone, onCallNow, next, shifts, usedBy }) => {
+    return result.schedules.flatMap(({ id, name, timezone, onCallNow, next, members, covers, shifts, afterShifts, usedBy }) => {
       // The phone opens a schedule through one project: one where they can also change cover, when there is one.
       const through = mine.filter((context) => usedBy.some((project) => project.id === context.project.id));
       const context = through.find((c) => checkPermissionWithContext("sre_incident", "update", c)) ?? through[0];
@@ -95,9 +95,11 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
       const paged = usedBy.some((project) => !project.skipped.some((person) => person.id === userId));
       return [{
         id, name, timezone, onCallNow, next,
+        // For the colours, which depend on everyone on the schedule.
+        members, covers: covers.map(({ person }) => ({ person })),
         project: { id: context.project.id, name: usedBy.find((project) => project.id === context.project.id)!.name },
         canCover: checkPermissionWithContext("sre_incident", "update", context),
-        mine: paged ? myShifts(shifts ?? [], userId, now) : [],
+        mine: paged ? myShifts(shifts ?? [], userId, afterShifts) : [],
       }];
     });
   }));

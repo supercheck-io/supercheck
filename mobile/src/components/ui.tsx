@@ -1,7 +1,7 @@
-import type { ComponentType, ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View, type StyleProp, type TextProps, type ViewStyle } from "react-native";
 
-import { ChevronRight } from "@/components/icons";
+import { ChevronDown, ChevronRight, ChevronUp } from "@/components/icons";
 import type { Tone } from "@/lib/labels";
 import { MAX_TEXT_SCALE, TEXT, TOUCH, useColors, type ColorName, type Colors } from "@/lib/theme";
 
@@ -34,13 +34,17 @@ export type RowProps = {
   danger?: boolean;
   disabled?: boolean;
   selected?: boolean;
+  /** For a row that opens below itself. */
+  expanded?: boolean;
+  /** Below the words, inside the row. */
+  below?: ReactNode;
   /** Lines of `detail` before it is cut off. */
   lines?: number;
   /** Spoken instead of the title and detail, when `right` holds something a screen reader has to say. */
   label?: string;
 };
 
-export function Row({ title, detail, left, right, badge, onPress, first, danger, disabled, selected, lines = 2, label }: RowProps) {
+export function Row({ title, detail, left, right, badge, onPress, first, danger, disabled, selected, expanded, below, lines = 2, label }: RowProps) {
   const colors = useColors();
   // Large text needs more lines for the same words.
   const large = useWindowDimensions().fontScale > 1.3;
@@ -51,6 +55,7 @@ export function Row({ title, detail, left, right, badge, onPress, first, danger,
       <View style={styles.fill}>
         <Txt kind="strong" numberOfLines={2 + extra} color={danger ? "failureText" : "text"}>{title}</Txt>
         {detail ? <Txt kind="small" color="mutedText" numberOfLines={lines + extra}>{detail}</Txt> : null}
+        {below}
         {large && badge ? <View style={styles.badgeBelow}>{badge}</View> : null}
       </View>
       {large ? null : badge}
@@ -58,12 +63,12 @@ export function Row({ title, detail, left, right, badge, onPress, first, danger,
     </>
   );
   const line = first ? null : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border };
-  if (!onPress) return <View style={[styles.row, line]}>{content}</View>;
+  if (!onPress) return <View style={[styles.row, line]} {...(label ? { accessible: true, accessibilityLabel: label } : {})}>{content}</View>;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label ?? [title, detail].filter(Boolean).join(", ")}
-      accessibilityState={{ disabled, selected }}
+      accessibilityState={{ disabled, selected, expanded }}
       disabled={disabled}
       onPress={onPress}
       android_ripple={{ color: colors.border }}
@@ -98,9 +103,9 @@ export function SwitchRow({ title, detail, value, onChange, first, disabled }: {
   );
 }
 
-type ButtonProps = { label: string; onPress: () => void; primary?: boolean; icon?: Icon; busy?: boolean; disabled?: boolean; danger?: boolean; /** Shares a row with other buttons, or takes a row of its own when the text is large. */ share?: boolean; style?: StyleProp<ViewStyle> };
+type ButtonProps = { label: string; onPress: () => void; primary?: boolean; icon?: Icon; busy?: boolean; disabled?: boolean; danger?: boolean; /** Beside a title. */ small?: boolean; /** Shares a row with other buttons, or takes a row of its own when the text is large. */ share?: boolean; style?: StyleProp<ViewStyle> };
 
-export function Button({ label, onPress, primary, icon: IconComponent, busy, disabled, danger, share, style }: ButtonProps) {
+export function Button({ label, onPress, primary, icon: IconComponent, busy, disabled, danger, small, share, style }: ButtonProps) {
   const colors = useColors();
   const textScale = Math.min(useWindowDimensions().fontScale, MAX_TEXT_SCALE);
   const color = primary ? colors.onPrimary : danger ? colors.failureText : colors.text;
@@ -111,7 +116,7 @@ export function Button({ label, onPress, primary, icon: IconComponent, busy, dis
       accessibilityState={{ busy, disabled: disabled || busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: primary ? colors.primary : colors.secondary }, share && { flexGrow: 1, flexShrink: 1, flexBasis: 120 * textScale }, (pressed || disabled || busy) && styles.dim, style]}
+      style={({ pressed }) => [styles.button, { backgroundColor: primary ? colors.primary : colors.secondary }, small && styles.smallButton, share && { flexGrow: 1, flexShrink: 1, flexBasis: 120 * textScale }, (pressed || disabled || busy) && styles.dim, style]}
     >
       {busy ? <ActivityIndicator size="small" color={color} /> : IconComponent ? <IconComponent size={18} color={color} /> : null}
       <Txt kind="strong" numberOfLines={2} style={{ color, flexShrink: 1, textAlign: "center" }}>{label}</Txt>
@@ -184,6 +189,24 @@ export function Dot({ color }: { color: ColorName }) {
   return <View style={[styles.dot, { backgroundColor: useColors()[color] }]} />;
 }
 
+/** An error in full can fill several screens: the first lines say what broke, the rest is one tap away. */
+export function ErrorText({ text, muted }: { text: string; muted?: boolean }) {
+  const colors = useColors();
+  const [all, setAll] = useState(false);
+  const long = text.length > 300 || text.trim().split("\n").length > 6;
+  return (
+    <View>
+      <Txt kind="small" color={muted ? "mutedText" : "text"} selectable numberOfLines={long && !all ? 5 : undefined}>{text}</Txt>
+      {long ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} hitSlop={8} style={({ pressed }) => [styles.more, pressed && styles.dim]}>
+          <Txt kind="badge">{all ? "Show less" : "Show the full error"}</Txt>
+          {all ? <ChevronUp size={15} color={colors.mutedText} /> : <ChevronDown size={15} color={colors.mutedText} />}
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 /** Label and value pairs below a detail. */
 export function Facts({ rows }: { rows: (readonly [string, string | null | undefined])[] }) {
   const colors = useColors();
@@ -222,12 +245,14 @@ export const styles = StyleSheet.create({
   disabled: { opacity: 0.55 },
   dim: { opacity: 0.6 },
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 50, paddingHorizontal: 10, paddingVertical: 10, borderRadius: Platform.OS === "android" ? 25 : 13 },
+  smallButton: { minHeight: TOUCH, paddingHorizontal: 14, paddingVertical: 6 },
   iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
   segments: { flexDirection: "row", flexWrap: "wrap", borderRadius: 10, padding: 3 },
   segment: { flexGrow: 1, flexShrink: 1, minHeight: TOUCH - 6, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
   badge: { borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0 },
   badgeBelow: { alignSelf: "flex-start", marginTop: 6 },
   dot: { width: 9, height: 9, borderRadius: 5 },
+  more: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 32, alignSelf: "flex-start" },
   facts: { marginTop: 16 },
   fact: { flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   factValue: { flexShrink: 1, textAlign: "right" },

@@ -135,6 +135,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Copilot actions someone else already did.** When you confirm a card for an incident that is already acknowledged or resolved, Copilot now says that nothing was changed, and that your resolution summary was not saved.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Incidents that reopen by themselves.** When a monitor fails again and its incident reopens, the outage on your status page is linked to that incident again.
+- **Resolving a reopened incident.** A **Resolve** form that was left open no longer closes an outage that began after you opened it. You are told that the incident opened again.
 - **Reopening an automatic status page incident.** If the same component already has a newer automatic incident, you are now told to update that one. It used to fail with a general error.
 - **Status page feeds and lists.** One hidden control character in an incident no longer breaks the RSS or calendar feed for every subscriber, and open incidents and planned maintenance are no longer pushed out of the list by many newer resolved ones.
 - **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.

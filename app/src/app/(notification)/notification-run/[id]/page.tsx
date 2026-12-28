@@ -3,6 +3,7 @@ import { RunDetails } from "@/components/runs/run-details";
 import { getRun } from "@/actions/get-runs";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { requireSignIn } from "../../require-sign-in";
 
 type Params = {
   params: Promise<{
@@ -56,6 +57,7 @@ function RunError() {
 
 export default async function NotificationRunPage({ params }: Params) {
   const { id } = await params;
+  await requireSignIn(`/notification-run/${id}`);
 
   let run;
   let hasError = false;

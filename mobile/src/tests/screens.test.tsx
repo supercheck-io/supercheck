@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useEffect, type ReactElement, type ReactNode } from "react";
-import { AppState, Dimensions } from "react-native";
+import { AppState, Dimensions, Linking, Platform } from "react-native";
 
 import IncidentsScreen from "@/app/(tabs)/incidents";
 import RunsScreen from "@/app/runs";
@@ -14,34 +14,40 @@ import SettingsScreen from "@/app/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
 import AlertsScreen from "@/app/alerts";
 import AllowAlertsScreen from "@/app/allow-alerts";
+import MonitorsScreen from "@/app/(tabs)/monitors";
 import MonitorScreen from "@/app/monitor/[id]";
+import OpenLinkScreen from "@/app/open/[kind]/[id]";
 import RunScreen from "@/app/run/[id]";
 import { ErrorScreen } from "@/components/error-screen";
 import { stepTime } from "@/components/quiet-hours-sheet";
 import { pagingText } from "@/components/report-incident";
 import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
+import { takeLink } from "@/lib/links";
 import { alertHealth } from "@/lib/phone";
-import { getPreferences, setPreferences, startSession } from "@/lib/session";
+import { endSession, getPreferences, getSession, setPreferences, startSession } from "@/lib/session";
 import { sentence } from "../../../app/src/lib/command-center/format";
 import { topLine } from "../../../app/src/lib/command-center/top-line";
 import { failedJob, input, LINES, worst } from "@/tests/top-lines";
 import { shiftTime } from "@/lib/format";
 import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
 
-const mockParams: { id: string; projectId?: string } = { id: "i1" };
-const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
+const mockParams: { id: string; projectId?: string; kind?: string; state?: string; tap?: string } = { id: "i1" };
+const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn() };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
 const mockUseEffect = useEffect;
 const mockPermission = jest.fn();
 const mockCategory = jest.fn();
+const mockChannel = jest.fn();
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: () => mockPermission(),
   requestPermissionsAsync: () => mockPermission(),
   setNotificationHandler: jest.fn(),
   setNotificationCategoryAsync: (...args: unknown[]) => mockCategory(...args),
   IosAuthorizationStatus: { PROVISIONAL: 3 },
+  AndroidImportance: { HIGH: 4 },
+  getNotificationChannelAsync: async (id: string) => mockChannel(id),
 }));
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
@@ -94,6 +100,8 @@ beforeEach(() => {
   mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   mockParams.id = "i1";
   delete mockParams.projectId;
+  delete mockParams.state;
+  delete mockParams.tap;
   sent = [];
   mockResult = { success: true, runId: "r2" };
   mockHeaderRight = undefined;
@@ -131,20 +139,37 @@ it.each([IncidentsScreen, RunsScreen])("hides previous project rows while switch
   expect(screen.queryByText(/500 most recently updated/)).toBeNull();
 });
 
+// Old rows under a newly chosen filter say something that is not true.
+it("shows no rows of the last filter while the next one loads", async () => {
+  serve(ALL, {
+    "/api/runs?page=1&limit=30": { data: [{ id: "r", jobName: "Nightly", status: "passed", startedAt: now }], pagination: { hasNextPage: false } },
+    "/api/runs?page=1&limit=30&status=failed": { data: [], pagination: { hasNextPage: false } },
+  });
+  await show(<RunsScreen />);
+  expect(await screen.findByText("Nightly")).toBeTruthy();
+  const answer = fetchMock.getMockImplementation()!;
+  let respond!: () => void;
+  const pending = new Promise<void>((resolve) => { respond = resolve; });
+  fetchMock.mockImplementation(async (...args: unknown[]) => { await pending; return answer(...args); });
+  await fireEvent.press(screen.getByRole("radio", { name: "Failed" }));
+  expect(screen.queryByText("Nightly")).toBeNull();
+  await act(async () => respond());
+});
+
 it("explains the incident limit only when truncated", async () => {
   serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true } });
   await show(<IncidentsScreen />);
   expect(await screen.findByText(/500 most recently updated/)).toBeTruthy();
 });
 
-describe("Report incident", () => {
+describe("Declare incident", () => {
   const projects = (first: Permissions, second: Permissions) => ({ user: { id: "me", name: "Maya", email: "" }, device: {}, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can: first }, { id: "p2", name: "Billing", organizationName: "Shop", isDefault: false, can: second }] });
   const list = { "/api/sre/incidents?status=open": { incidents: [] } };
   const whoIs = "/api/on-call/who-is-paged?severity=";
   const nobody = { who: { paged: false, reason: "no_policy" } };
-  const openForm = async () => fireEvent.press(await screen.findByRole("button", { name: "Report incident" }));
+  const openForm = async () => fireEvent.press(await screen.findByRole("button", { name: "Declare incident" }));
   /** The one in the sheet; the other opens the sheet. */
-  const sendForm = async () => fireEvent.press(screen.getAllByRole("button", { name: "Report incident" }).at(-1)!);
+  const sendForm = async () => fireEvent.press(screen.getAllByRole("button", { name: "Declare incident" }).at(-1)!);
   const answerPosts = (answer: () => Promise<unknown>) => {
     const others = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, options: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -162,7 +187,7 @@ describe("Report incident", () => {
       serve(can, list);
       const view = await show(<IncidentsScreen />);
       expect(await screen.findByText("No open incidents")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Report incident" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Declare incident" })).toBeNull();
       await view.unmount();
     }
   });
@@ -192,7 +217,7 @@ describe("Report incident", () => {
     answerPosts(opened("i7"));
     await show(<IncidentsScreen />);
     await openForm();
-    expect(await screen.findByText("Nobody is paged for severity 3 incidents in this project.")).toBeTruthy();
+    expect(await screen.findByText("Nobody is paged for SEV3 incidents in this project.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("radio", { name: "Critical" }));
     expect(await screen.findByText("Pages first: Sam, on call for Payments.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
@@ -275,9 +300,9 @@ describe("Report incident", () => {
     answerPosts(opened("i7"));
     await show(<IncidentsScreen />);
     await openForm();
-    expect(await screen.findByText("Could not check who is paged. You can still send the report.")).toBeTruthy();
+    expect(await screen.findByText("Could not check who is paged. You can still declare it.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: /^Service/ }));
-    expect(await screen.findByText("The services could not be loaded. You can report without one.")).toBeTruthy();
+    expect(await screen.findByText("The services could not be loaded. You can declare it without one.")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Back" }));
     await fireEvent.changeText(screen.getByLabelText("Title"), "Cards refused");
     await sendForm();
@@ -308,7 +333,9 @@ describe("Home", () => {
   it.each(Object.entries(LINES))("says the web's sentence for %s", async (_kind, line) => {
     await show_({ line });
     const words = (text: typeof line.title) => sentence(text, Date.parse(now));
-    expect(await screen.findByRole("header", { name: words(line.title) })).toBeTruthy();
+    // With a next step to take as well, the title is what opens the incident.
+    const opens = line.actions.length > 1 && line.actions.some(({ type }) => type === "open_incident");
+    expect(await screen.findByRole(opens ? "button" : "header", { name: opens ? `Open ${words(line.title)}` : words(line.title) })).toBeTruthy();
     expect(screen.getByText(words(line.state))).toBeTruthy();
     expect(screen.getByText(words(line.text))).toBeTruthy();
   });
@@ -321,7 +348,7 @@ describe("Home", () => {
     });
     expect(await screen.findByLabelText("You, Paged just now")).toBeTruthy();
     expect(screen.getByLabelText("Sam, Next, in 1 minute")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Open / })).toBeTruthy();
     expect(screen.queryByText("Also open")).toBeNull();
     expect(screen.queryByText("Waiting for you: Checkout fails")).toBeNull();
     // The answer after it no longer offers the button, and the confirmation still comes.
@@ -357,7 +384,7 @@ describe("Home", () => {
 
   it("offers a viewer no Acknowledge", async () => {
     await show_({ line: topLine(input({ ...worst(), can: { acknowledge: false, declare: false, createMonitor: false, runJobs: false } })) }, {}, NONE);
-    expect(await screen.findByRole("button", { name: "Open incident" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Open / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   });
 
@@ -488,6 +515,25 @@ describe("Incident", () => {
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/resolve", body: { resolutionSummary: "This incident is resolved." } }]));
   });
 
+  it("resolves only the outage the form was opened for, also when a newer one shows behind it", async () => {
+    const taken = { displayStatus: "acknowledged", acknowledgedAt: now } as const;
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ ...taken, openingAt: now }, "up") });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    await screen.findByRole("button", { name: "Resolve incident" });
+    answers["/api/mobile/incidents/i1"] = incident({ ...taken, title: "Checkout fails again", openingAt: new Date(Date.now() + 60_000).toISOString() }, "up");
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText("Checkout fails again")).toBeTruthy();
+    const get = fetchMock.getMockImplementation()!;
+    const posted: string[] = [];
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : (posted.push(url), Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This incident opened again. Refresh to see it" }) })));
+    await fireEvent.press(screen.getByRole("button", { name: "Resolve incident" }));
+    expect(await screen.findByText("This incident opened again. Refresh to see it")).toBeTruthy();
+    expect(posted).toEqual([expect.stringMatching(new RegExp(`/api/sre/incidents/i1/resolve\\?opening=${encodeURIComponent(now)}$`))]);
+    // The form is over; the next one is about the new outage.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Resolve incident" })).toBeNull());
+  });
+
   it("says that customers read the summary, and when the status page was not updated", async () => {
     const linked = { id: "s1", statusPageId: "page", statusPageName: "Shop status", status: "investigating", deliverNotifications: false };
     serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up"), statusPageIncidents: [linked] } });
@@ -525,12 +571,26 @@ describe("Incident", () => {
     expect(screen.queryByRole("button", { name: /Bad/ })).toBeNull();
   });
 
+  it("joins paging lines that belong together, and opens them with a tap", async () => {
+    const line = (id: string, title: string, more = {}) => ({ id, at: now, actor: null, title, body: null, ...more });
+    const group = { id: "e2", title: "Paged 2 people, 1 message or call could not be sent" };
+    const timeline = [line("e4", "Acknowledged", { actor: "Sam", icon: "user-check", tone: "amber", group: null }), line("e3", "Page to Sam could not be sent", { icon: "warning", tone: "amber", group }), line("e2", "Paged Maya", { icon: "bell", tone: "slate", group }), line("e1", "From an older server")];
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), timeline } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Acknowledged")).toBeTruthy();
+    expect(screen.getByText("From an older server")).toBeTruthy();
+    expect(screen.queryByText("Paged Maya")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${group.title}`) }));
+    expect(screen.getByText("Paged Maya")).toBeTruthy();
+    expect(screen.getByText("Page to Sam could not be sent")).toBeTruthy();
+  });
+
   it("does not promise an alert to the person who takes the incident", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), people: [{ id: "me", name: "Maya" }] } });
     await show(<IncidentScreen />);
     await screen.findByText("Checkout fails");
     await openMenu();
-    await fireEvent.press(await screen.findByRole("button", { name: /Change who handles it/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Assign/ }));
     expect(await screen.findByRole("button", { name: "Me" })).toBeTruthy();
     expect(screen.queryByText("They are alerted now.")).toBeNull();
   });
@@ -540,7 +600,7 @@ describe("Incident", () => {
     await show(<IncidentScreen />);
     await screen.findByText("Checkout fails");
     await openMenu();
-    await fireEvent.press(await screen.findByRole("button", { name: /Hand over/ }));
+    await fireEvent.press(await screen.findByRole("button", { name: /^Reassign/ }));
     expect(await screen.findByText("Nobody else in this project can handle incidents.")).toBeTruthy();
     expect(screen.queryByText("They are alerted now.")).toBeNull();
   });
@@ -759,6 +819,104 @@ describe("Monitor", () => {
     // The same native view would keep the width it had while it was alone in the row.
     expect(await screen.findByRole("button", { name: "Check now" })).not.toBe(resume);
   });
+
+  const down = { id: "i1", name: "Checkout", target: "", type: "synthetic_test", status: "down", enabled: true, frequencyMinutes: 5, lastCheckAt: now, lastStatusChangeAt: now };
+  const failedCheck = { id: "c1", checkedAt: now, location: "eu-central", isUp: false, responseTimeMs: 5120, details: { errorMessage: "Test failed" } };
+  const openCheck = async () => {
+    await show(<MonitorScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Failed, .*EU Central$/i }));
+  };
+
+  it("opens a check with its error, screenshot and report", async () => {
+    serve(ALL, {
+      "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] },
+      "/api/mobile/monitors/i1/checks/c1": { id: "c1", failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: "/shot.png" }, reportPath: "/report/monitor/i1?report=e1", reportMissing: false },
+    });
+    await openCheck();
+    expect(await screen.findByText("Button not found")).toBeTruthy();
+    expect(screen.getByText("Place order")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
+    // No sign-in and no token in the address.
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/report/monitor/i1?report=e1");
+  });
+
+  it("shows what the list knows on an older server, and says when a report is gone", async () => {
+    serve(ALL, { "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] } });
+    await openCheck();
+    expect(screen.getAllByText("Test failed").length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByText("Loading the report")).toBeNull());
+    expect(screen.queryByRole("button", { name: /report/i })).toBeNull();
+
+    answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: "/report/monitor/i1?report=e1", reportMissing: true };
+    await act(async () => client.refetchQueries());
+    expect(await screen.findByText("The report could not be shown here. It may have been deleted.")).toBeTruthy();
+    // The web page may still open it.
+    expect(screen.getByRole("button", { name: "Open full report" })).toBeTruthy();
+  });
+
+  it("offers to try again when the report of a check cannot be loaded", async () => {
+    serve(ALL, { "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] } });
+    const others = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => (url.includes("/checks/") ? { ok: false, status: 500, text: async () => "{}" } : others(url, options)));
+    await openCheck();
+    expect(await screen.findByRole("button", { name: "The report could not be loaded. Try again" })).toBeTruthy();
+  });
+
+  it("reads the chart point by point for a screen reader, with the failed ones", async () => {
+    const at = Date.now() - 3_600_000;
+    const history = (up: number) => ({ data: { bucketMs: 900_000, from: at - 86_400_000, to: at + 900_000, maintenance: [], summary: { avgResponseTimeMs: 182 }, buckets: [{ t: at - 172_800_000, total: 5, up: 5, avgMs: 120 }, { t: at - 1_800_000, total: 5, up: 5, avgMs: 150 }, { t: at - 900_000, total: 0, up: 0, avgMs: null }, { t: at, total: 5, up, avgMs: up ? 214 : null }] } });
+    serve(ALL, { "/api/monitors/i1": { ...down, type: "http_request" }, "/api/monitors/i1/history*": history(0) });
+    await show(<MonitorScreen />);
+    const chart = await screen.findByLabelText("Response time, 182 ms on average, checks failed once");
+    expect(screen.getByText("Failed checks")).toBeTruthy();
+    const swipe = async (actionName: string) => fireEvent(chart, "accessibilityAction", { nativeEvent: { actionName } });
+    await swipe("increment");
+    expect(await screen.findByText(/5 checks failed$/)).toBeTruthy();
+    // Steps over the time nothing was checked.
+    await swipe("decrement");
+    expect(await screen.findByText(/, 150 ms$/)).toBeTruthy();
+    // A tap reads the point drawn under the finger, also the first one, which can start before the chart does.
+    await fireEvent(chart, "layout", { nativeEvent: { layout: { width: 300 } } });
+    await fireEvent.press(screen.getByTestId("chart-touch", { includeHiddenElements: true }), { nativeEvent: { locationX: 300 } });
+    expect(await screen.findByText(/5 checks failed$/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("chart-touch", { includeHiddenElements: true }), { nativeEvent: { locationX: 0 } });
+    expect(await screen.findByText(/, 120 ms$/)).toBeTruthy();
+  });
+});
+
+describe("Monitors", () => {
+  const monitor = (id: string, name: string) => ({ id, name, target: "", type: "http_request", status: "up", enabled: true, frequencyMinutes: 1, lastCheckAt: now, lastStatusChangeAt: now });
+  const list = { "/api/monitors?page=1&limit=100": { data: [monitor("m2", "Shop"), monitor("m1", "API")], pagination: { hasNextPage: false } } };
+
+  it("asks for the bars of all rows at once and says them with the row", async () => {
+    serve(ALL, { ...list, "/api/mobile/monitors/day?ids=m1,m2": { monitors: [{ id: "m1", uptime: 99.5, checks: 1440, failed: 7, avgResponseMs: 182, bars: Array(24).fill("up") }] } });
+    await show(<MonitorsScreen />);
+    expect(await screen.findByRole("button", { name: "API, HTTP, Up, 99.50% up in 24 hours, 7 failed checks, 182 ms on average" })).toBeTruthy();
+    // One the answer leaves out keeps its row.
+    expect(screen.getByRole("button", { name: "Shop, HTTP, Up" })).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([url]) => (url as string).includes("/day?"))).toHaveLength(1);
+  });
+
+  it("applies the number tapped on Home every time, without an old search", async () => {
+    serve(ALL, { "/api/monitors?page=1&limit=100": { data: [monitor("m1", "API"), { ...monitor("m2", "Shop"), status: "down" }], pagination: { hasNextPage: false } } });
+    Object.assign(mockParams, { state: "down", tap: "1" });
+    const view = await show(<MonitorsScreen />);
+    expect(await screen.findByRole("button", { name: /^Shop, HTTP, Down/ })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: /^All/ }));
+    await fireEvent.changeText(screen.getByLabelText(/search/i), "API");
+    expect(await screen.findByRole("button", { name: /^API/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Shop/ })).toBeNull();
+    mockParams.tap = "2";
+    await view.rerender(<QueryClientProvider client={client}><ToastProvider><MonitorsScreen /></ToastProvider></QueryClientProvider>);
+    expect(await screen.findByRole("button", { name: /^Shop, HTTP, Down/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^API/ })).toBeNull();
+  });
+
+  it("lists the monitors without bars on an older server", async () => {
+    serve(ALL, list);
+    await show(<MonitorsScreen />);
+    expect(await screen.findByRole("button", { name: "API, HTTP, Up" })).toBeTruthy();
+  });
 });
 
 // The app sets up its alerts once, so this comes before the other tests that do it.
@@ -793,18 +951,65 @@ describe("Settings", () => {
     expect(sent.find(({ path }) => path === "/api/mobile/device/test")?.body).toBeUndefined();
   });
 
-  it("offers the on-call alarm test only while on a schedule, and sends it with alarm true", async () => {
-    serve(ALL, {});
+  it("offers the on-call alarm test wherever there is on-call, also to someone on no schedule, and sends it with alarm true", async () => {
+    serve(ALL, { "/api/mobile/on-call": undefined });
     const plain = await show(<SettingsScreen />);
     await screen.findByRole("button", { name: /Send a test alert/ });
+    await waitFor(() => expect(client.getQueryData(["on-call"])).toMatchObject({ off: true }));
     expect(screen.queryByRole("button", { name: /Test the on-call alarm/ })).toBeNull();
+    expect(screen.queryByText("Pages always ring")).toBeNull();
     await plain.unmount();
 
-    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    // A policy can page a person without a schedule.
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
     await show(<SettingsScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: /Test the on-call alarm/ }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/api/mobile/device/test", body: { alarm: true } }));
     expect(await screen.findByText("Test alarm sent")).toBeTruthy();
+  });
+
+  describe("on Android", () => {
+    const held = /Its settings hold On-call pages back/;
+    /** The channels that get through Do Not Disturb. */
+    const allow = (...ids: string[]) => mockChannel.mockImplementation((id: string) => ({ importance: 5, sound: "default", bypassDnd: ids.includes(id) }));
+    const settings = async (breakThrough: boolean) => {
+      serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+      (answers["/api/mobile/me"] as { device: { breakThrough: boolean } }).device.breakThrough = breakThrough;
+      const view = await show(<SettingsScreen />);
+      await screen.findByText(/^Urgent alerts/);
+      return view;
+    };
+    beforeEach(() => void jest.replaceProperty(Platform, "OS", "android"));
+    afterEach(() => jest.restoreAllMocks());
+
+    it("always leads to the settings of a muted page channel, whatever the choice for other alerts", async () => {
+      const intent = jest.spyOn(Linking, "sendIntent").mockResolvedValue(undefined);
+      allow("urgent");
+      await settings(false);
+      await fireEvent.press(screen.getByRole("button", { name: /^Open the phone's settings, Its settings hold On-call pages back/ }));
+      await waitFor(() => expect(intent).toHaveBeenCalledWith("android.settings.CHANNEL_NOTIFICATION_SETTINGS", expect.arrayContaining([expect.objectContaining({ value: "page" })])));
+    });
+
+    it("offers the other urgent channel only to someone who wants those alerts loud", async () => {
+      allow("page");
+      const loud = await settings(true);
+      expect(screen.getByRole("button", { name: "Open the phone's settings" })).toBeTruthy();
+      expect(screen.queryByText(held)).toBeNull();
+      await loud.unmount();
+      await settings(false);
+      expect(screen.queryByRole("button", { name: /Open the phone's settings/ })).toBeNull();
+    });
+
+    it("judges on-call by the page channel alone", async () => {
+      serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+      allow("page");
+      const ready = await show(<OnCallScreen />);
+      expect(await screen.findByText("This phone will wake you")).toBeTruthy();
+      await ready.unmount();
+      allow("urgent");
+      await show(<OnCallScreen />);
+      expect(await screen.findByText("This phone may not wake you")).toBeTruthy();
+    });
   });
 
   it("explains what holds alerts back", async () => {
@@ -819,6 +1024,89 @@ it("keeps the answer of the sign-in page away from the screens", () => {
   expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: false })).toBeNull();
   expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: true })).toBe("/");
   expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
+});
+
+describe("Web links", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const open = (path: string) => redirectSystemPath({ path, initial: false });
+
+  it.each([
+    [`/incidents/${ID}?tab=investigation`, `/open/incident/${ID}`], [`/notification-run/${ID}`, `/open/run/${ID}`], [`/runs/${ID}`, `/open/run/${ID}`],
+    [`/notification-monitor/${ID}`, `/open/monitor/${ID}`], [`/monitors/${ID}`, `/open/monitor/${ID}`], ["/on-call", "/on-call"], ["/on-call?tab=log", "/on-call"],
+  ])("opens %s in the app", (path, target) => {
+    expect(open(`https://app.supercheck.io${path}`)).toBe(target);
+    expect(open(path)).toBe(target);
+  });
+
+  it.each(["/monitors/create", `/monitors/${ID}/edit`, "/incidents?tab=alerts", "/incidents/analytics", `/report/run/${ID}`, "/on-call/schedules/new"])("has no screen for %s", (path) => {
+    expect(open(path)).toBe(path);
+  });
+
+  it("keeps a link for after the sign-in, once", async () => {
+    await endSession();
+    expect(open(`/incidents/${ID}`)).toBe("/");
+    expect(takeLink()).toBe(`/open/incident/${ID}`);
+    expect(takeLink()).toBeNull();
+  });
+
+  const both = { user: { id: "me", name: "Maya", email: "" }, projects: ["p1", "p2"].map((id) => ({ id, name: id, organizationName: "Shop", isDefault: id === "p1", can: ALL })) };
+
+  it("shows the incident in its own project", async () => {
+    Object.assign(mockParams, { kind: "incident", id: ID });
+    serve(ALL, { "/api/mobile/me": both, [`/api/mobile/open?kind=incident&id=${ID}`]: { projectId: "p2" } });
+    await show(<OpenLinkScreen />);
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/incident/[id]", params: { id: ID } }));
+    expect(getPreferences().projectId).toBe("p2");
+  });
+
+  it("says so when it is gone or not for this account", async () => {
+    Object.assign(mockParams, { kind: "run", id: ID });
+    serve(ALL, {});
+    await show(<OpenLinkScreen />);
+    expect(await screen.findByText("This link cannot be opened")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    // The web may still show it, at an address the app does not claim.
+    await fireEvent.press(screen.getByRole("button", { name: "Open in the browser" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(`https://app.supercheck.io/report/run/${ID}`);
+  });
+
+  it("reads the projects again before it opens one that is new to this phone", async () => {
+    Object.assign(mockParams, { kind: "incident", id: ID });
+    serve(ALL, {});
+    await show(<OpenLinkScreen />);
+    await screen.findByText("This link cannot be opened");
+    const reads = () => fetchMock.mock.calls.filter(([url]) => (url as string).endsWith("/api/mobile/me")).length;
+    const before = reads();
+    // Still without it: opening the incident would ask in the wrong project.
+    answers[`/api/mobile/open?kind=incident&id=${ID}`] = { projectId: "p2" };
+    await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(await screen.findByText("Could not find the project of this link. Try again.")).toBeTruthy();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    answers["/api/mobile/me"] = both;
+    await act(async () => { await client.refetchQueries({ queryKey: ["link"] }); });
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
+  });
+
+  it("keeps the on-call link when the session turns out to have expired", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "{}" });
+    const { unmount } = await show(<OnCallScreen />);
+    await waitFor(() => expect(getSession()).toBeNull());
+    // The guard closes the screen.
+    await act(async () => unmount());
+    expect(takeLink()).toBe("/on-call");
+  });
+
+  it("keeps the link when the session turns out to have expired", async () => {
+    Object.assign(mockParams, { kind: "incident", id: ID });
+    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "{}" });
+    await show(<OpenLinkScreen />);
+    let link: unknown;
+    await waitFor(() => expect((link = takeLink())).not.toBeNull());
+    expect(link).toEqual({ pathname: "/open/[kind]/[id]", params: { kind: "incident", id: ID } });
+  });
 });
 
 it("offers to try again when a screen fails", async () => {
@@ -843,6 +1131,51 @@ describe("Run", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Run job again" }));
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/run/[id]", params: { id: "r2" } }));
     expect(sent).toEqual([{ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", tests: [{ id: "t1" }, { id: "t2" }], trigger: "manual" } }]);
+  });
+
+  const test = (title: string, status: "failed" | "flaky" | "passed" | "skipped", more = {}) => ({ title, group: null, status, durationMs: 1200, message: null, screenshotUrl: null, ...more });
+
+  it("lists every test of the report, with the bar counted from the same report", async () => {
+    mockParams.id = "r1";
+    // The run counts its own 2 tests; the report has 4 cases. Only one of the two is shown.
+    const report = { counts: { failed: 1, flaky: 1, passed: 1, skipped: 1 }, tests: [test("Place order", "failed", { message: "Button not found" }), test("Discount", "flaky"), test("Sign in", "passed"), test("Gift card", "skipped"), test("New kind", "interrupted" as never)] };
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, report, reportPath: "/report/run/r1" } });
+    await show(<RunScreen />);
+    expect(await screen.findByText("1 passed, 1 failed, 1 flaky, 1 skipped")).toBeTruthy();
+    // The icon alone does not say it to a screen reader.
+    expect(screen.getByLabelText(/^Sign in, Passed/)).toBeTruthy();
+    expect(screen.queryByText("Why it failed")).toBeNull();
+    // The first failure is open, and closes with a tap.
+    expect(screen.getByText("Button not found")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Place order, Failed, 1.2 s" }));
+    expect(screen.queryByText("Button not found")).toBeNull();
+    expect(screen.getByText("Passed on another try, 1.2 s")).toBeTruthy();
+    expect(screen.getByText("Skipped")).toBeTruthy();
+    // A newer server may name a status this build does not know.
+    expect(screen.getByText("New kind")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/report/run/r1");
+  });
+
+  it("shortens a long list, but never hides a failed test, and says when the report has more", async () => {
+    mockParams.id = "r1";
+    const tests = [...Array.from({ length: 14 }, (_, n) => test(`broken ${n}`, "failed")), ...Array.from({ length: 86 }, (_, n) => test(`fine ${n}`, "passed"))];
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, report: { counts: { failed: 14, flaky: 0, passed: 200, skipped: 0 }, tests }, reportPath: null } });
+    await show(<RunScreen />);
+    expect(await screen.findByText("broken 13")).toBeTruthy();
+    expect(screen.queryByText("fine 0")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Show 100 tests" }));
+    expect(screen.getByText("fine 85")).toBeTruthy();
+    expect(screen.getByText("The first 100 of 214 tests. The full report has them all.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open full report" })).toBeNull();
+  });
+
+  it("keeps the reason and counts when the report cannot be read", async () => {
+    mockParams.id = "r1";
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, failures: [], report: null, reportPath: null } });
+    await show(<RunScreen />);
+    expect(await screen.findByText("1 failed")).toBeTruthy();
+    expect(screen.getByText("1 passed, 1 failed")).toBeTruthy();
   });
 
   it("asks before it cancels a running job", async () => {
@@ -880,6 +1213,10 @@ function scheduleData(change: Partial<OnCall["schedules"][number]> = {}): OnCall
     ...change,
   };
 }
+
+/** Where cover is sent: with the shift as it was on screen, so the server can refuse one that changed since. */
+const shownPath = ({ person, startsAt, endsAt, coverId }: { person: string; startsAt: string; endsAt: string; coverId?: string }) =>
+  `/api/on-call/schedules/s1/covers?shownUserId=${person}&shownFrom=${encodeURIComponent(startsAt)}&shownTo=${encodeURIComponent(endsAt)}${coverId === undefined ? "" : `&shownCoverId=${coverId}`}`;
 
 function calendarData(person = { id: "me", name: "Maya" }, coverId: string | null = null) {
   const today = new Date();
@@ -1029,7 +1366,7 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: "POST",
-      path: "/api/on-call/schedules/s1/covers",
+      path: shownPath({ person: "me", startsAt: data.onCallNow!.startsAt, endsAt: data.onCallNow!.endsAt }),
       body: { userId: "sam", endsAt: data.onCallNow!.endsAt },
     });
     const body = sent[0]!.body as { startsAt: string };
@@ -1137,7 +1474,7 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: "POST",
-      path: "/api/on-call/schedules/s1/covers",
+      path: shownPath({ ...calendar.shifts[0]!, person: "me", coverId: "" }),
       body: { userId: "sam", startsAt: iso(tomorrow), endsAt: iso(after) },
     });
   });
@@ -1156,9 +1493,23 @@ describe("On-call on the phone", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: "POST",
-      path: "/api/on-call/schedules/s1/covers",
+      path: shownPath({ ...calendar.shifts[0]!, person: "sam", coverId: "" }),
       body: { userId: "me", endsAt: shiftEnd },
     });
+  });
+
+  it("closes hand over when the shift changed meanwhile", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" });
+    Object.assign(mockParams, { id: "s1", projectId: "p1" });
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Take over" }));
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, options: { method: string }) => options.method === "GET" ? get(url, options) : Promise.resolve({ ok: false, status: 409, text: async () => JSON.stringify({ error: "This shift has changed" }) }));
+    const buttons = screen.getAllByRole("button", { name: "Take over" });
+    await fireEvent.press(buttons[buttons.length - 1]!);
+    expect(await screen.findByText("This shift has changed")).toBeTruthy();
+    expect(screen.queryByText("Take over from Sam")).toBeNull();
   });
 
   it("removes cover from the calendar", async () => {
@@ -1281,6 +1632,90 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText("Sam, cover")).toBeNull();
   });
 
+  it("changes no cover while what is on screen could not be read again", async () => {
+    const { schedule, calendar } = calendarData();
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] }, "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    const view = await show(<ScheduleScreen />);
+    await screen.findByRole("button", { name: "Hand over" });
+    expect(screen.queryByText(/so cover cannot be changed/)).toBeNull();
+    delete answers["/api/on-call/schedules/s1/calendar*"];
+    await act(() => client.invalidateQueries({ queryKey: ["on-call"] }));
+    expect(await screen.findByText(/so cover cannot be changed/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull();
+    await view.unmount();
+
+    await show(<OnCallScreen />);
+    expect((await screen.findByRole("button", { name: "Hand over" })).props.accessibilityState.disabled).toBeFalsy();
+    delete answers["/api/mobile/on-call"];
+    await act(() => client.invalidateQueries({ queryKey: ["on-call"] }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Hand over" }).props.accessibilityState.disabled).toBe(true));
+  });
+
+  it("shows on a picked day only the hours of that day", async () => {
+    const { schedule, calendar, after } = calendarData();
+    const change = new Date(after.getTime() + 9 * HOUR);
+    const [first] = calendar.shifts;
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": { ...calendar, shifts: [{ ...first!, endsAt: iso(change) }, { ...first!, person: { id: "sam", name: "Sam" }, startsAt: iso(change) }] } });
+    await show(<ScheduleScreen />);
+    expect(await screen.findByText("All day")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: new RegExp(after.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })) }));
+    expect(screen.getByText(/^Until /)).toBeTruthy();
+    expect(screen.getByText(/^From /)).toBeTruthy();
+  });
+
+  it("shows how much of the shift is left, the steps of the project and the recent pages", async () => {
+    const page = (change: object) => ({ id: "d1", at: now, step: 1, person: { id: "me", name: "Maya" }, channel: null, incident: { id: "i1", number: 142, title: "Checkout fails" }, methods: ["push", "email"], acknowledged: true, ...change });
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] },
+      "/api/on-call/schedules": { schedules: [{ ...scheduleData(), usedBy: [{ id: "p1", name: "Shop", skipped: [] }] }] },
+      "/api/on-call/policies": { policies: [
+        { id: "e3", name: "Unused", repeatCount: 0, wholeProject: false, services: [], steps: [{ targetType: "channel", targetId: "c", waitMinutes: 5, targetName: "Slack" }] },
+        { id: "e2", name: "Search only", repeatCount: 0, wholeProject: false, services: [{ id: "v", name: "Search" }], steps: [{ targetType: "channel", targetId: "c", waitMinutes: 5, targetName: "Slack" }] },
+        { id: "e1", name: "Production", repeatCount: 1, wholeProject: true, services: [], steps: [{ targetType: "schedule", targetId: "s1", waitMinutes: 5, targetName: "Payments" }, { targetType: "user", targetId: "sam", waitMinutes: 10, targetName: "Sam" }] },
+      ] },
+      "/api/mobile/on-call/pages": { pages: [page({}), page({ id: "d2", person: { id: "sam", name: "Sam" }, methods: [], acknowledged: false }), page({ id: "d3", person: null, channel: { id: "c", name: "Slack" }, methods: ["chat"], acknowledged: null })] },
+    });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText(/^(2|3) days left$/)).toBeTruthy();
+    expect(await screen.findByLabelText("Step 1, Payments, You are on call now, At once")).toBeTruthy();
+    expect(screen.getByLabelText("Step 2, Sam, 5 min later")).toBeTruthy();
+    expect(screen.getByLabelText("Repeat once, 10 min later")).toBeTruthy();
+    expect(screen.getAllByText("Project admins")).toHaveLength(2);
+    // The whole project's policy comes first.
+    expect(screen.getAllByText(/^(Production|Search only)\. For /).map((node) => node.props.children)).toEqual(["Production. For the whole project", "Search only. For Search"]);
+    expect(await screen.findByRole("button", { name: /^You, #142 Checkout fails, Phone, Email, .*Acknowledged$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Sam, #142 Checkout fails, Not sent, .*Not acknowledged$/ })).toBeTruthy();
+    const channel = screen.getByRole("button", { name: /^Slack, #142 Checkout fails, Channel, / });
+    expect(channel.props.accessibilityLabel).not.toMatch(/cknowledged/);
+    await fireEvent.press(channel);
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/incident/[id]", params: { id: "i1" } });
+  });
+
+  it("does not name who is on call as paged in a project they cannot respond in", async () => {
+    const schedule = scheduleData();
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [schedule] },
+      "/api/on-call/schedules": { schedules: [{ ...schedule, usedBy: [{ id: "p1", name: "Shop", skipped: [schedule.onCallNow!.person] }] }] },
+      "/api/on-call/policies": { policies: [{ id: "e1", name: "Production", repeatCount: 0, wholeProject: true, services: [], steps: [{ targetType: "schedule", targetId: "s1", waitMinutes: 5, targetName: "Payments" }] }] },
+    });
+    await show(<OnCallScreen />);
+    expect(await screen.findByLabelText("Step 1, Payments, At once")).toBeTruthy();
+  });
+
+  it("leaves the steps and recent pages out on a server that does not know them", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<OnCallScreen />);
+    await screen.findByText("Who is on call");
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/api/mobile/on-call/pages"))).toBe(true));
+    expect(screen.queryByText("Recent pages")).toBeNull();
+    expect(screen.queryByText("Who is paged")).toBeNull();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
   it("asks for on-call once when pulled down", async () => {
     serve(ALL, {});
     await show(<OnCallScreen />);
@@ -1290,7 +1725,7 @@ describe("On-call on the phone", () => {
     await act(async () => list!.props.refreshControl.props.onRefresh());
     const asked = fetchMock.mock.calls.map(([url]) => String(url).replace("https://app.supercheck.io", ""));
     expect(asked.filter((path) => path === "/api/mobile/on-call")).toHaveLength(1);
-    expect(asked).toContain("/api/on-call/schedules");
+    expect(asked).toEqual(expect.arrayContaining(["/api/on-call/schedules", "/api/on-call/policies", "/api/mobile/on-call/pages"]));
   });
 
   it("says there is no project instead of loading runs for ever", async () => {
@@ -1344,6 +1779,31 @@ describe("On-call on the phone", () => {
     expect(screen.queryByText(/Alerting you/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Pass to Sam" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("passes on only the step that was on screen when the list was opened", async () => {
+    const at = (position: number, name: string): { paging: Paging } => ({ paging: { status: "paging", runId: "r1", position, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: iso(new Date(Date.now() + 180_000)), type: "schedule", name } } });
+    const path = "/api/sre/incidents/i1/paging";
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), [path]: at(1, "Priya"), "/api/on-call/people": { people: [{ id: "sam", name: "Sam", inProject: true }] } });
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Pass to Priya" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path, body: { action: "escalate", runId: "r1", position: 1 } }]));
+
+    sent = [];
+    await fireEvent.press(screen.getByRole("button", { name: "Someone else" }));
+    await screen.findByRole("button", { name: "Sam" });
+    answers[path] = at(2, "Lee");
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText(/Lee is next/)).toBeTruthy();
+    const get = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => {
+      const answer = await get(url, options);
+      return options.method === "GET" ? answer : { ok: false, status: 409, text: async () => JSON.stringify({ error: "The page has already moved on." }) };
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Sam" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path, body: { action: "pass", userId: "sam", runId: "r1", position: 1 } }]));
+    expect(await screen.findByText("The page has already moved on.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Pass it to")).toBeNull());
   });
 
   it("asks whoever acknowledged if they are still on it, and tells others who was asked", async () => {
@@ -1505,7 +1965,7 @@ it("Alerts opens what an alert is about, and nothing for a kind this version doe
     ] },
   });
   await show(<AlertsScreen />);
-  expect(await screen.findByText(/latest 100 alerts.*7 days/i)).toBeTruthy();
+  expect(await screen.findByText(/last 7 days, up to 100 alerts/i)).toBeTruthy();
   for (const [name, pathname, id] of [[/Checkout fails/, "/incident/[id]", "i1"], [/Nightly tests/, "/run/[id]", "r1"], [/Orders API/, "/monitor/[id]", "m1"]] as const) {
     await fireEvent.press(await screen.findByRole("button", { name }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname, params: { id } });

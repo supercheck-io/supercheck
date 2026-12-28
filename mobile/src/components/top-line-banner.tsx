@@ -1,9 +1,9 @@
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
-import { CircleAlert, CircleCheck, CircleX, Clock, Eye, Globe, Megaphone, Siren, Sparkles, TriangleAlert, WifiOff, Wrench } from "@/components/icons";
+import { ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Eye, Globe, Megaphone, Siren, Sparkles, TriangleAlert, WifiOff, Wrench } from "@/components/icons";
 import { Button, Txt, type Icon } from "@/components/ui";
 import { initials } from "@/lib/on-call";
-import { useColors, type ColorName } from "@/lib/theme";
+import { TOUCH, useColors, type ColorName } from "@/lib/theme";
 import { sentence, type TopLine, type TopLineKind, type TopLineTone } from "@/lib/top-line";
 
 const TONE: Record<TopLineTone, [wash: ColorName, text: ColorName]> = {
@@ -21,7 +21,7 @@ const ICON: Record<TopLineKind, Icon> = {
 export type BannerButton = { label: string; onPress: () => void; busy?: boolean };
 
 /** What needs this person, in the web home page's words. A newer server may name a kind or tone this app does not know. */
-export function TopLineBanner({ line, now, userId, buttons }: { line: TopLine; now: number; userId: string | undefined; buttons: BannerButton[] }) {
+export function TopLineBanner({ line, now, userId, buttons, onOpen }: { line: TopLine; now: number; userId: string | undefined; buttons: BannerButton[]; /** Makes the title open what it is about, so that one button is left: the next step. */ onOpen?: () => void }) {
   const colors = useColors();
   const [wash, text] = TONE[line.tone] ?? TONE.neutral;
   const Kind = ICON[line.kind] ?? CircleAlert;
@@ -31,7 +31,12 @@ export function TopLineBanner({ line, now, userId, buttons }: { line: TopLine; n
         <Kind size={17} color={colors[text]} />
         <Txt kind="strong" color={text} style={styles.fill}>{sentence(line.state, now)}</Txt>
       </View>
-      <Txt kind="title" accessibilityRole="header">{sentence(line.title, now)}</Txt>
+      {onOpen ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${sentence(line.title, now)}`} onPress={onOpen} style={({ pressed }) => [styles.open, pressed && styles.pressed]}>
+          <Txt kind="title" style={styles.title}>{sentence(line.title, now)}</Txt>
+          <ChevronRight size={22} color={colors[text]} />
+        </Pressable>
+      ) : <Txt kind="title" accessibilityRole="header">{sentence(line.title, now)}</Txt>}
       <Txt style={styles.text}>{sentence(line.text, now)}</Txt>
       {line.cause ? (
         <View style={styles.cause}>
@@ -67,6 +72,9 @@ const styles = StyleSheet.create({
   box: { marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 22 },
   fill: { flex: 1, minWidth: 0 },
   state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
+  open: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: TOUCH },
+  title: { flexShrink: 1 },
+  pressed: { opacity: 0.6 },
   text: { marginTop: 8 },
   cause: { flexDirection: "row", gap: 8, marginTop: 10 },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 16 },

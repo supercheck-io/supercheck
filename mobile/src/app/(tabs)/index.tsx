@@ -79,12 +79,15 @@ export default function HomeScreen() {
       case "open_incident": return { label: "Open incident", onPress: () => router.push({ pathname: "/incident/[id]", params: { id: action.incidentId } }) };
       case "open_monitor": return { label: "Open the monitor", onPress: () => router.push({ pathname: "/monitor/[id]", params: { id: action.monitorId } }) };
       case "open_monitors": return { label: "Open monitors", onPress: () => router.navigate("/monitors") };
-      case "open_maintenance": return { label: "Show planned monitors", onPress: () => router.navigate({ pathname: "/monitors", params: { state: "planned" } }) };
+      case "open_maintenance": return { label: "Show planned monitors", onPress: () => router.navigate({ pathname: "/monitors", params: { state: "planned", tap: String(Date.now()) } }) };
       case "open_run": return { label: "Open the run", onPress: () => router.push({ pathname: "/run/[id]", params: { id: action.runId } }) };
       case "open_schedule": return { label: "Open the schedule", onPress: () => router.push({ pathname: "/schedule/[id]", params: { id: action.scheduleId, projectId: project!.id } }) };
       default: return null;
     }
   };
+  // Beside another button, "Open incident" is what a tap on the title does.
+  const details = line?.actions.find((action) => action.type === "open_incident");
+  const titled = details && line && line.actions.length > 1 ? button(details) : null;
   const open = data?.incidents?.open ?? [];
   const others = open.filter((incident) => incident.id !== topId);
   const down = data?.monitors?.counts.down ?? 0;
@@ -115,7 +118,7 @@ export default function HomeScreen() {
       {data ? (
         <>
           {waiting.length ? <View style={styles.waiting}><WaitingList waiting={waiting} /></View> : null}
-          {line ? <TopLineBanner line={line} now={now} userId={me.data?.user.id} buttons={line.actions.flatMap((action) => button(action) ?? [])} /> : null}
+          {line ? <TopLineBanner line={line} now={now} userId={me.data?.user.id} buttons={line.actions.flatMap((action) => (titled && action === details ? [] : (button(action) ?? [])))} onOpen={titled?.onPress} /> : null}
           {problem || shift || unknown ? (
             <View style={styles.silent}>
               <List>
@@ -142,7 +145,7 @@ export default function HomeScreen() {
                     key={state}
                     accessibilityRole="button"
                     accessibilityLabel={`${plural(count, "monitor")} ${label.toLowerCase()}. Show them`}
-                    onPress={() => router.navigate({ pathname: "/monitors", params: { state } })}
+                    onPress={() => router.navigate({ pathname: "/monitors", params: { state, tap: String(Date.now()) } })}
                     style={[styles.count, index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 12 }]}
                   >
                     <Txt style={styles.number} color={state === "down" && count ? "failureText" : "text"} maxFontSizeMultiplier={1.4}>{count}</Txt>

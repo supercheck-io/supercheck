@@ -807,6 +807,74 @@ describe("a person steps in", () => {
     expect((await notes(id)).map((n) => n.state)).toEqual(["paged"]);
   });
 
+  describe("from a screen that is out of date", () => {
+    const scope = { organizationId: org, projectId: project, userId: people.you };
+    const pagesOf = async (id: string) => (await log(id)).filter((page) => page.includes("priya"));
+
+    it("passes nothing on once paging is at a later step", async () => {
+      await policy([user(people.you), user(people.sam)]);
+      const id = await incident();
+      await onCallTick();
+      const { id: runId } = (await run(id))!;
+      await waitOver();
+      await onCallTick();
+      const before = await run(id);
+      expect(before).toMatchObject({ position: 2 });
+      expect(await passRun(scope, id, people.priya, { runId, position: 1 })).toBe(false);
+      expect(await run(id)).toEqual(before);
+      expect(await pagesOf(id)).toEqual([]);
+      expect(await passRun(scope, id, people.priya, { runId, position: 2 })).toBe(true);
+      expect(await pagesOf(id)).toEqual(["page:1:priya:pending"]);
+    });
+
+    it("does nothing to the run of a newer outage at the same step", async () => {
+      await policy([user(people.you), user(people.sam)]);
+      const id = await incident({ opened: "1 minute" });
+      await onCallTick();
+      const { id: old } = (await run(id))!;
+      await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${id}`;
+      await onCallTick();
+      const now = await run(id);
+      expect(now).toMatchObject({ position: 1, status: "paging" });
+      expect(now!.id).not.toBe(old);
+      expect(await escalateRun(scope, id, 1, old)).toBe(false);
+      expect(await passRun(scope, id, people.priya, { runId: old, position: 1 })).toBe(false);
+      expect(await run(id)).toEqual(now);
+      expect(await escalateRun(scope, id, 1, now!.id)).toBe(true);
+    });
+
+    it("still passes on a run that started over and shows step 0", async () => {
+      await policy([user(people.you), user(people.sam)]);
+      const id = await incident();
+      await onCallTick();
+      await client`UPDATE on_call_runs SET position = 2, first_position = 2`;
+      const { id: runId } = (await run(id))!;
+      expect(await passRun(scope, id, people.priya, { runId, position: 2 })).toBe(false);
+      expect(await passRun(scope, id, people.priya, { runId, position: 0 })).toBe(true);
+    });
+
+    it.each(["passRun", "escalateRun"])("%s waits for a step that is just being taken, and then does nothing", async (which) => {
+      await policy([user(people.you), user(people.sam), user(people.you)]);
+      const id = await incident();
+      await onCallTick();
+      const { id: runId } = (await run(id))!;
+      let acting!: Promise<unknown>;
+      await client.begin(async (tx) => {
+        await tx`UPDATE on_call_runs SET position = 2, next_step_at = now() + interval '3 minutes'`;
+        acting = which === "passRun" ? passRun(scope, id, people.priya, { runId, position: 1 }) : escalateRun(scope, id, 1, runId);
+        for (let waiting = 0, i = 0; !waiting; i += 1) {
+          if (i > 200) throw new Error("nothing waited");
+          [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          await new Promise((done) => setTimeout(done, 20));
+        }
+      });
+      expect(await acting).toBe(false);
+      expect((await client`SELECT position, next_step_at BETWEEN now() + interval '2 minutes' AND now() + interval '3 minutes' AS waits FROM on_call_runs`)[0]).toEqual({ position: 2, waits: true });
+      expect(await pagesOf(id)).toEqual([]);
+      expect((await notes(id)).map((note) => note.state)).toEqual(["paged"]);
+    });
+  });
+
   it("refuses another project's incident and a person outside the project", async () => {
     await policy([user(people.you), user(people.sam)]);
     const id = await incident();

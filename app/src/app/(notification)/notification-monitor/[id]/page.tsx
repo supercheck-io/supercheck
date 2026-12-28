@@ -20,6 +20,8 @@ import {
 } from "@/db/schema";
 import { and, eq, desc } from "drizzle-orm";
 import { hasPermissionForUser, requireAuth } from "@/lib/rbac/middleware";
+import { isUuid } from "@/lib/uuid";
+import { requireSignIn } from "../../require-sign-in";
 
 // Limit for chart data only - keep small for performance
 const chartResultsLimit = 100;
@@ -28,6 +30,8 @@ type MonitorDetailsPageProps = {
   params: Promise<{
     id: string;
   }>;
+  /** `report`: the check's execution whose report opens at once. */
+  searchParams: Promise<{ report?: string | string[] }>;
 };
 
 // Direct server-side data fetching function
@@ -145,7 +149,8 @@ export async function generateMetadata({
   params,
 }: MonitorDetailsPageProps): Promise<Metadata> {
   const { id } = await params;
-  const monitor = await getMonitorDetailsDirectly(id);
+  // Signed out: the page itself sends the person to sign in.
+  const monitor = await getMonitorDetailsDirectly(id).catch(() => null);
   if (!monitor) {
     return {
       title: "Monitor Not Found | Supercheck",
@@ -190,14 +195,28 @@ function MonitorError() {
 
 export default async function NotificationMonitorDetailsPage({
   params,
+  searchParams,
 }: MonitorDetailsPageProps) {
   const { id } = await params;
+  const { report } = await searchParams;
+  const executionId = typeof report === "string" && isUuid(report) ? report : null;
+  await requireSignIn(`/notification-monitor/${id}${executionId ? `?report=${executionId}` : ""}`);
 
   let monitorWithData;
+  let openReportOf: string | null = null;
   let hasError = false;
 
   try {
     monitorWithData = await getMonitorDetailsDirectly(id);
+    // Only a report of this monitor: the address could name another one the person may see.
+    if (monitorWithData && executionId) {
+      const [check] = await db
+        .select({ id: monitorResults.id })
+        .from(monitorResults)
+        .where(and(eq(monitorResults.testExecutionId, executionId), eq(monitorResults.monitorId, id)))
+        .limit(1);
+      if (check) openReportOf = executionId;
+    }
   } catch (error) {
     console.error("Error loading notification monitor:", error);
     hasError = true;
@@ -216,6 +235,7 @@ export default async function NotificationMonitorDetailsPage({
       <MonitorDetailClient
         monitor={monitorWithData}
         isNotificationView={true}
+        openReportOf={openReportOf}
       />
     </div>
   );

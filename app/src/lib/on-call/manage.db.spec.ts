@@ -32,7 +32,7 @@ import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-servi
 import { onCallTick } from "./engine";
 import { loadRotation } from "./load-rotation";
 import {
-  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
+  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
   removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 import { onCallAt } from "./rotation";
@@ -143,6 +143,61 @@ describe("schedules", () => {
     expect(await removeCover(actor("project_editor", otherProject), schedule.id, covered.covers[0]!.id)).toMatchObject({ code: "forbidden" });
     expect(ok(await removeCover(actor("project_editor"), schedule.id, covered.covers[0]!.id)).schedule.onCallNow).toMatchObject({ person: { name: "you" } });
     expect(await addCover(actor(), schedule.id, { ...cover, endsAt: cover.startsAt })).toMatchObject({ code: "invalid" });
+  });
+
+  describe("cover from a form that showed a shift", () => {
+    const shownFor = (shift: { startsAt: Date; endsAt: Date }, userId: string | null, coverId?: string | null) => ({
+      shownUserId: userId ?? "", ...(coverId === undefined ? {} : { shownCoverId: coverId ?? "" }), shownFrom: shift.startsAt.toISOString(), shownTo: shift.endsAt.toISOString(),
+    });
+
+    it("saves only one of two sent at once for the same shift, and names who has it now", async () => {
+      const { schedule } = ok(await createSchedule(actor(), weekly));
+      const shift = schedule.onCallNow!;
+      const cover = (userId: string) => ({ userId, startsAt: new Date().toISOString(), endsAt: shift.endsAt.toISOString() });
+      const results = await Promise.all([addCover(actor(), schedule.id, cover(people.sam), shownFor(shift, people.you, null)), addCover(actor(), schedule.id, cover(otherOnly), shownFor(shift, people.you, null))]);
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      const winner = results[0]!.ok ? "sam" : "other";
+      expect(results.find((result) => !result.ok)).toMatchObject({ code: "conflict", error: `Someone changed this shift since you opened it. Now ${winner} is on call. Check the calendar, then try again.` });
+      expect(ok(await getSchedule(actor(), schedule.id)).schedule.covers).toHaveLength(1);
+    });
+
+    it("refuses when only a later part changed, or the same person's cover is another one", async () => {
+      const { schedule } = ok(await createSchedule(actor(), weekly));
+      const shift = schedule.next!;
+      const middle = new Date((shift.startsAt.getTime() + shift.endsAt.getTime()) / 2);
+      ok(await addCover(actor(), schedule.id, { userId: people.you, startsAt: middle, endsAt: shift.endsAt }));
+      const whole = { userId: otherOnly, startsAt: shift.startsAt, endsAt: shift.endsAt };
+      expect(await addCover(actor(), schedule.id, whole, shownFor(shift, people.sam))).toMatchObject({ code: "conflict", error: expect.stringContaining("Now you is on call for part of it.") });
+      expect(await addCover(actor(), schedule.id, { ...whole, startsAt: middle }, shownFor({ startsAt: middle, endsAt: shift.endsAt }, people.you, null))).toMatchObject({ code: "conflict" });
+      // The first half is still as it was shown, and so is a time outside the shift.
+      ok(await addCover(actor(), schedule.id, { ...whole, endsAt: middle }, shownFor(shift, people.sam, null)));
+      ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: shift.endsAt, endsAt: new Date(shift.endsAt.getTime() + 3_600_000) }, shownFor(shift, people.sam, null)));
+    });
+
+    it("covers time nobody had only while nobody has it, and refuses a shift it cannot read", async () => {
+      const { schedule } = ok(await createSchedule(actor(), { ...weekly, memberIds: [people.you] }));
+      await client`DELETE FROM on_call_schedule_members WHERE schedule_id = ${schedule.id}`;
+      const gap = { startsAt: new Date(Date.now() + 3_600_000), endsAt: new Date(Date.now() + 7_200_000) };
+      expect(await addCover(actor(), schedule.id, { userId: people.sam, ...gap }, { shownUserId: "nope" })).toMatchObject({ code: "invalid" });
+      expect(await addCover(actor(), schedule.id, { userId: people.sam, ...gap }, shownFor(gap, people.you))).toMatchObject({ code: "conflict", error: expect.stringContaining("Now nobody is on call") });
+      ok(await addCover(actor(), schedule.id, { userId: people.sam, ...gap }, shownFor(gap, null, null)));
+      expect(await addCover(actor(), schedule.id, { userId: otherOnly, ...gap }, shownFor(gap, null, null))).toMatchObject({ code: "conflict" });
+      // An older app says nothing about what it showed: the newest cover wins, as before.
+      ok(await addCover(actor(), schedule.id, { userId: otherOnly, ...gap }, {}));
+    });
+  });
+
+  it("sends the shifts of the asked days, and what follows them only when asked", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    const [plain] = ok(await listSchedules(actor())).schedules;
+    expect(plain).not.toHaveProperty("shifts");
+    const [listed] = ok(await listSchedules(actor("project_viewer"), { days: 14 })).schedules;
+    expect(listed!.shifts!.every((shift) => shift.startsAt.getTime() < Date.now() + 14 * 86_400_000)).toBe(true);
+    expect(listed!.shifts!.at(-1)!.endsAt.getTime()).toBeGreaterThanOrEqual(Date.now() + 14 * 86_400_000 - 60_000);
+    expect(listed).not.toHaveProperty("afterShifts");
+    expect(ok(await getSchedule(actor(), schedule.id)).schedule.shifts!.length).toBeGreaterThan(listed!.shifts!.length);
+    const [full] = ok(await listSchedules(actor(), { days: 30, after: true })).schedules;
+    expect(full!.afterShifts).toMatchObject({ startsAt: full!.shifts!.at(-1)!.endsAt });
   });
 
   it.each([
@@ -538,7 +593,10 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
 
   expect(await escalateNow(actor("project_viewer"), id, paging.position)).toMatchObject({ code: "forbidden" });
   expect(await passTo(actor("project_editor"), id, people.viewer)).toMatchObject({ code: "invalid" });
-  ok(await escalateNow(actor("project_editor"), id, paging.position));
+  expect(paging.runId).toEqual(expect.any(String));
+  expect(await escalateNow(actor("project_editor"), id, paging.position, randomUUID())).toMatchObject({ code: "conflict", error: expect.stringContaining("already moved on") });
+  expect(await passTo(actor("project_editor"), id, people.sam, { runId: paging.runId, position: 2 })).toMatchObject({ code: "conflict", error: expect.stringContaining("already moved on") });
+  ok(await escalateNow(actor("project_editor"), id, paging.position, paging.runId));
   expect(await escalateNow(actor("project_editor"), id, paging.position)).toMatchObject({ code: "conflict" });
   await onCallTick();
   expect(ok(await incidentPaging(actor(), id)).paging!.pagedNow).toMatchObject({ person: { name: "sam" }, step: 2 });
@@ -897,5 +955,69 @@ describe("leaveSchedules", () => {
     await expect(leave(people.you)).resolves.toBeUndefined();
     expect(await client`SELECT 1 FROM on_call_schedule_members WHERE schedule_id = ${schedule.id}`).toHaveLength(0);
     expect(ok(await getSchedule(actor(), schedule.id)).schedule.members).toEqual([]);
+  });
+});
+
+describe("recent pages", () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  /** An incident that opened an hour ago with a run that pages you, then Sam. */
+  async function opened() {
+    const incidentId = await incident();
+    const run = randomUUID();
+    await client`UPDATE sre_incidents SET created_at = ${ago(60)}::timestamptz WHERE id = ${incidentId}`;
+    await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count, status, position, next_step_at)
+      SELECT ${run}, ${org}, ${project}, id, created_at, ${JSON.stringify([toUser(people.you), toUser(people.sam)])}::text::jsonb, 0, 'paging', 1, now() + interval '5 minutes' FROM sre_incidents WHERE id = ${incidentId}`;
+    return { incidentId, run };
+  }
+  const delivery = (run: string | null, over: { kind?: string; position?: number | null; userId?: string; method?: string; status?: string; minutes?: number } = {}) => {
+    const row = { kind: "page", position: 0, userId: people.you, method: "push", status: "sent", minutes: 50, ...over };
+    return client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, position, user_id, method, status, created_at)
+      VALUES (${randomUUID()}, ${org}, ${project}, ${row.kind}, ${run}, ${row.position}, ${row.userId}, ${row.method}, ${row.status}, ${ago(row.minutes)}::timestamptz)`;
+  };
+  const read = async (role = "project_viewer") => ok(await recentPages(actor(role))).pages;
+
+  it("gives one entry per person and step with the ways it went out, newest first, without tests and shift notices", async () => {
+    const { incidentId, run } = await opened();
+    await delivery(run, { method: "email", minutes: 51 });
+    await delivery(run);
+    await delivery(run, { position: 1, userId: people.sam, method: "email", status: "failed", minutes: 40 });
+    await delivery(null, { kind: "test", position: null, minutes: 5 });
+    await delivery(null, { kind: "shift", position: null, minutes: 5 });
+    await delivery(run, { method: "call", status: "cancelled", minutes: 5 });
+    const list = await read();
+    expect(list).toMatchObject([
+      { person: { name: "sam" }, step: 2, methods: [], acknowledged: false },
+      { person: { name: "you" }, step: 1, methods: ["push", "email"], acknowledged: false, incident: { id: incidentId, title: "Down" } },
+    ]);
+  });
+
+  it("counts an answer that came after the page, and says nothing about an earlier opening", async () => {
+    const { incidentId, run } = await opened();
+    await delivery(run);
+    await client`UPDATE sre_incidents SET acknowledged_at = ${ago(30)}::timestamptz WHERE id = ${incidentId}`;
+    await delivery(run, { position: 1, userId: people.sam, minutes: 10 });
+    expect((await read()).map((page) => [page.person!.name, page.acknowledged])).toEqual([["sam", false], ["you", true]]);
+    await client`UPDATE sre_incidents SET reopened_at = now(), acknowledged_at = NULL WHERE id = ${incidentId}`;
+    expect((await read()).map((page) => page.acknowledged)).toEqual([null, null]);
+  });
+
+  it("shows a new page to the same person as unanswered when paging started again, and leaves out one still on its way", async () => {
+    const { incidentId, run } = await opened();
+    await delivery(run);
+    await client`UPDATE sre_incidents SET acknowledged_at = ${ago(30)}::timestamptz WHERE id = ${incidentId}`;
+    await delivery(run, { minutes: 10 });
+    await delivery(run, { method: "email", status: "pending", minutes: 9 });
+    expect((await read()).map((page) => [page.person!.name, page.methods, page.acknowledged])).toEqual([["you", ["push"], false], ["you", ["push"], true]]);
+  });
+
+  it("never shows pages of another project or organization, and needs the right to see incidents", async () => {
+    const { run } = await opened();
+    await delivery(run);
+    expect(await read()).toHaveLength(1);
+    expect(ok(await recentPages(actor("project_viewer", otherProject))).pages).toEqual([]);
+    expect(ok(await recentPages(actor("org_admin", foreignProject, otherOrg, stranger))).pages).toEqual([]);
+    // The project of one organization asked for through another.
+    expect(ok(await recentPages(actor("org_admin", project, otherOrg, stranger))).pages).toEqual([]);
+    expect(await recentPages(actor("nobody"))).toMatchObject({ code: "forbidden" });
   });
 });
