@@ -146,6 +146,15 @@ describe("a project without a channel", () => {
     expect(posts("/api/notification-providers")).toEqual([expect.objectContaining({ type: "email", config: expect.objectContaining({ emails: "me@example.com" }) })]);
   });
 
+  it("makes none when only the failure alerts are off, as the line does not name it then", async () => {
+    sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: true, notificationProviders: [], alertOnFailure: false, alertOnRecovery: true, failureThreshold: 2, recoveryThreshold: 1, edited: true }));
+    render(<MonitorCreationWizard />);
+    expect(await line()).not.toHaveTextContent("me@example.com");
+    await press("Create now");
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(posts("/api/notification-providers")).toEqual([]);
+  });
+
   it("makes none when alerts were switched off", async () => {
     render(<MonitorCreationWizard />);
     await press("Change");

@@ -213,8 +213,8 @@ function MonitorCreationWizardContent() {
     ...(form?.type === "website" && { alertOnSslExpiration: sslChecked(form, payload) }),
   });
   const alertConfig = alertConfigFor(monitorData, apiData);
-  // The first channel of the project is made when the monitor is saved.
-  const newEmail = channelsState === "ready" && !providers.length && mayAddChannel && alertConfig.enabled ? myEmail : undefined;
+  // The first channel of the project is made when the monitor is saved, and only when the form names it.
+  const newEmail = channelsState === "ready" && !providers.length && mayAddChannel && alertConfig.enabled && alertConfig.alertOnFailure ? myEmail : undefined;
   // Never save as "nobody is told" only because the list could not be read.
   const channelsUnknown = channelsState === "loading" || (channelsState === "failed" && alertConfig.enabled && !alertConfig.notificationProviders?.length);
   const [isCreating, setIsCreating] = useState(false);
