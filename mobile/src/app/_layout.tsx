@@ -95,7 +95,8 @@ function Navigation() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="incident/[id]" options={{ title: "Incident" }} />
-        <Stack.Screen name="monitor/[id]" options={{ title: "Monitor" }} />
+        {/* iOS would take a drag to the right anywhere as "back", also one that reads the chart. The swipe from the edge stays. */}
+        <Stack.Screen name="monitor/[id]" options={{ title: "Monitor", fullScreenGestureEnabled: false }} />
         <Stack.Screen name="run/[id]" options={{ title: "Run" }} />
         <Stack.Screen name="runs" options={{ title: "Runs" }} />
         <Stack.Screen name="schedule/[id]" options={{ title: "Schedule" }} />

@@ -12,6 +12,8 @@ const WIDTH = 340;
 const HEIGHT = 110;
 /** The largest text of the scale: larger numbers would take the room of the chart. */
 const LABEL_SCALE = 1.4;
+/** Room for "200 ms" or "0.5 s". */
+const SCALE = 58;
 const MARK = 14;
 
 type History = MonitorHistory["data"];
@@ -118,8 +120,8 @@ export function ResponseChart({ title, history, range, ago }: { title: string; h
       <Heading>{title}</Heading>
       <Txt kind="small" color={chosen ? "text" : "mutedText"} style={styles.reading}>{chosen ? describe(chosen, range) : summary}</Txt>
       <View style={styles.chart}>
-        <View style={[styles.scale, { width: 48 * textScale }]}>
-          {labels.map((value) => <Txt key={value} kind="small" color="mutedText" maxFontSizeMultiplier={LABEL_SCALE} style={[styles.label, { top: (1 - value / top) * HEIGHT - 10 * textScale }]}>{axis(value)}</Txt>)}
+        <View style={[styles.scale, { width: SCALE * textScale }]}>
+          {labels.map((value) => <Txt key={value} numberOfLines={1} kind="small" color="mutedText" maxFontSizeMultiplier={LABEL_SCALE} style={[styles.label, { top: (1 - value / top) * HEIGHT - 10 * textScale }]}>{axis(value)}</Txt>)}
         </View>
         <View
           style={styles.plot}
@@ -152,7 +154,7 @@ export function ResponseChart({ title, history, range, ago }: { title: string; h
           </View>
         </View>
       </View>
-      <View style={[styles.ends, { marginLeft: 48 * textScale + 8 }]}>
+      <View style={[styles.ends, { marginLeft: SCALE * textScale + 8 }]}>
         <Txt kind="small" color="mutedText">{ago}</Txt>
         <Txt kind="small" color="mutedText">Now</Txt>
       </View>

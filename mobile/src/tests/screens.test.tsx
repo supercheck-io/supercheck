@@ -804,7 +804,7 @@ describe("Monitor", () => {
 
     answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: null, reportMissing: true };
     await act(async () => client.refetchQueries());
-    expect(await screen.findByText("The report of this check is no longer available.")).toBeTruthy();
+    expect(await screen.findByText("The report could not be loaded. It may have been deleted.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open full report" })).toBeNull();
   });
 
