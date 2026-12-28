@@ -41,7 +41,7 @@ const incidentLine: TopLine = {
 const monitor = { id: "m1", name: "Website", type: "website", state: "up" as const, lastCheckAt: ago(1) };
 const answer = (over: Partial<Data> = {}): Data => ({
   at: new Date().toISOString(), userId: "me", project, line: clear, broken: false, elsewhere: { data: [] },
-  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true },
+  alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true },
   monitors: { data: { counts: { up: 5, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list: [monitor] } },
   services: { data: { total: 0, list: [] } },
   onCall: { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: { id: "me", name: "Me" }, until: null, next: null }], direct: [] } },
@@ -188,7 +188,7 @@ describe("an answer the server read with the page", () => {
 });
 
 it("does not say that no incident is open when incidents were not read", async () => {
-  current = answer({ alsoOpen: { incidents: [], monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: false } });
+  current = answer({ alsoOpen: { incidents: [], monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: false } });
   await show();
   expect(card("also-open")).toHaveTextContent("Nightly backup is downFor 5 hours");
   expect(card("also-open")).not.toHaveTextContent("No incident");
@@ -236,7 +236,7 @@ describe("no answer", () => {
 
 it("keeps the page when parts fail, and names each one", async () => {
   uptime = "failed";
-  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, jobsFailed: true, incidentsKnown: true } });
+  current = answer({ onCall: "failed", statusPages: "failed", fixed: "failed", services: "failed", alsoOpen: { incidents: [], monitors: [], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: true, incidentsKnown: true } });
   await show();
   expect(line()).toHaveTextContent("All clear");
   expect(card("on-call")).toHaveTextContent("On-call could not be loadedSomeone may be waiting for you.");
@@ -267,7 +267,7 @@ it("lists what else is open, by incident, monitor and job", async () => {
   current = answer({
     alsoOpen: {
       incidents: [{ id: "i2", number: 2, title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), openingAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
-      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true,
+      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true,
     },
   });
   await show();
@@ -280,10 +280,10 @@ it("lists what else is open, by incident, monitor and job", async () => {
 it("puts a long list of open problems in pages, worst first", async () => {
   const open = (n: number) => ({ id: `i${n}`, number: n, title: `Problem ${n}`, severity: "sev2" as const, displayStatus: "triggered" as const, serviceName: null, openedAt: ago(9), openingAt: ago(9), acknowledgedAt: null, assignee: null });
   const jobs = ["Nightly", "Weekly"].map((jobName) => ({ jobId: jobName, jobName, runId: "r1", at: ago(3) }));
-  const alsoOpen = { ...answer().alsoOpen, more: true, moreJobs: true, incidents: [2, 3, 4, 5].map(open), monitors: [{ id: "m9", name: "Search", since: ago(2) }], jobs };
+  const alsoOpen = { ...answer().alsoOpen, more: true, moreJobs: true, moreMonitors: true, jobsFailed: true, incidents: [2, 3, 4, 5].map(open), monitors: [{ id: "m9", name: "Search", since: ago(2) }], jobs };
   current = answer({ broken: true, line: incidentLine, alsoOpen });
   await show();
-  const rows = () => within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent);
+  const rows = () => within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent).filter((text) => !text!.startsWith("Failed jobs could not be loaded"));
   expect(rows()).toHaveLength(5);
   expect(rows()[4]).toContain("Search is down");
   expect(screen.getByRole("link", { name: "All open incidents" })).toHaveAttribute("href", "/incidents");
@@ -292,6 +292,9 @@ it("puts a long list of open problems in pages, worst first", async () => {
   expect(pager).toHaveTextContent("Page 1 of 2");
   expect(within(pager).getByRole("button", { name: "Go to previous page" })).toBeDisabled();
   fireEvent.click(within(pager).getByRole("button", { name: "Go to next page" }));
+  expect(screen.getByRole("link", { name: "All monitors" })).toHaveAttribute("href", "/monitors");
+  // What did not load is said on every page.
+  expect(card("also-open")).toHaveTextContent("Failed jobs could not be loaded");
   expect(rows()).toEqual([expect.stringContaining("Nightly failed"), expect.stringContaining("Weekly failed")]);
   expect(within(pager).getByRole("button", { name: "Go to next page" })).toBeDisabled();
 
@@ -421,7 +424,7 @@ describe("a new project", () => {
   });
   it.each<[string, Partial<Data>, string]>([
     ["the monitors could not be read", { monitors: "failed", line: { ...clear, key: "unknown", kind: "unknown", tone: "warning" } }, "what-we-watch"],
-    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true } }, "also-open"],
+    ["jobs failed", { monitors: one, alsoOpen: { incidents: [], monitors: [], jobs: ["a", "b"].map((id) => ({ jobId: id, jobName: id, runId: id, at: ago(1) })), more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true } }, "also-open"],
     ["a status page still shows a problem", { monitors: one, statusPages: { data: [{ id: "sp1", name: "Acme status", problem: "still_open", canPost: true }] } }, "status-page"],
     ["who is on call could not be read", { monitors: one, onCall: "failed" }, "on-call"],
   ])("never hides behind its steps that %s", async (_name, over, id) => {

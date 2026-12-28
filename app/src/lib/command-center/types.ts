@@ -30,7 +30,7 @@ export interface CommandCenter {
     jobs: Array<{ jobId: string; jobName: string; runId: string; at: string }>;
     /** More incidents are open than are listed. */
     more: boolean;
-    moreJobs: boolean;
+    moreJobs: boolean; moreMonitors: boolean;
     jobsFailed: boolean;
     /** False: whether an incident is open for a monitor that is down may not be said. */
     incidentsKnown: boolean;

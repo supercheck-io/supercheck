@@ -95,22 +95,26 @@ export function AlsoOpenCard({ alsoOpen, fixed, userId, now }: { alsoOpen: Comma
       </Row>
     )),
   ];
-  const known = rows.length;
-  const more = alsoOpen.more || alsoOpen.moreJobs;
-  // First, so that it is not hidden on a later page.
-  if (alsoOpen.jobsFailed) rows.unshift(<Row key="jobs-failed" icon={TriangleAlert} iconClass="text-warning" title="Failed jobs could not be loaded" note="We keep trying." />);
+  const more = alsoOpen.more || alsoOpen.moreMonitors || alsoOpen.moreJobs;
   const list = (
-    <PagedList label="Pages of what is also open" rows={rows}>
-      {alsoOpen.more && <More href="/incidents">All open incidents</More>}
-      {alsoOpen.moreJobs && <More href="/jobs">All jobs</More>}
-    </PagedList>
+    <>
+      {/* Above the pages, so that it shows on each of them. */}
+      {alsoOpen.jobsFailed && <List><Row icon={TriangleAlert} iconClass="text-warning" title="Failed jobs could not be loaded" note="We keep trying." /></List>}
+      {rows.length > 0 && (
+        <PagedList label="Pages of what is also open" rows={rows}>
+          {alsoOpen.more && <More href="/incidents">All open incidents</More>}
+          {alsoOpen.moreMonitors && <More href="/monitors">All monitors</More>}
+          {alsoOpen.moreJobs && <More href="/jobs">All jobs</More>}
+        </PagedList>
+      )}
+    </>
   );
   if (!fixed?.length) return <Card id="also-open" title="Also open">{list}</Card>;
   return (
     <section aria-label="Also open and recently fixed" data-testid="also-open" className={CARD}>
       <Tabs defaultValue="open" className="gap-3">
         <TabsList>
-          <TabsTrigger value="open">Also open{known > 0 && <span className="ml-1.5 text-muted-foreground tabular-nums">{known}{more && "+"}</span>}</TabsTrigger>
+          <TabsTrigger value="open">Also open{rows.length > 0 && <span className="ml-1.5 text-muted-foreground tabular-nums">{rows.length}{more && "+"}</span>}</TabsTrigger>
           <TabsTrigger value="fixed">Recently fixed<span className="ml-1.5 text-muted-foreground tabular-nums">{fixed.length}</span></TabsTrigger>
         </TabsList>
         <TabsContent value="open" className="space-y-3">{list}</TabsContent>

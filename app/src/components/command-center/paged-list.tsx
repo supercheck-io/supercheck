@@ -73,8 +73,8 @@ export function PagedList({ label, rows, children }: { label: string; rows: Reac
   const page = Math.min(Math.floor(first / size), pages - 1);
   return (
     <>
-      {/* One line per text on desktop: rows of one height are what makes the page fit. */}
-      <ul ref={ref} className="divide-y max-lg:[&>li:first-child]:pt-0 max-lg:[&>li:last-child]:pb-0 lg:[&_p]:truncate" style={height ? { minHeight: height } : undefined}>
+      {/* One line per text on desktop, and a border under the last row too: rows of one height are what makes the page fit. */}
+      <ul ref={ref} className="[&>li]:border-b [&>li:last-child]:border-transparent max-lg:[&>li:first-child]:pt-0 max-lg:[&>li:last-child]:pb-0 lg:[&_p]:truncate" style={height ? { minHeight: height } : undefined}>
         {rows.slice(page * size, (page + 1) * size)}
       </ul>
       {pages > 1 && (

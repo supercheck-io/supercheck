@@ -297,6 +297,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       incidents: others.slice(0, MAX_INCIDENTS), more: others.length > MAX_INCIDENTS,
       // Without fresh results nothing is known to be down.
       monitors: stopped || (line.kind === "down" && down.length === 1) ? [] : down.slice(0, MAX_WATCHED).map((row) => ({ id: row.id, name: row.name, since: iso(row.since) })),
+      moreMonitors: !stopped && down.length > MAX_WATCHED,
       jobs: otherJobs.slice(0, MAX_JOBS), moreJobs: otherJobs.length > MAX_JOBS,
       jobsFailed: jobPart === "failed", incidentsKnown: incidents !== null,
     },
