@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CircleCheck, CircleX, Megaphone, PhoneCall, PhoneOff, Siren, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarClock, CircleCheck, CircleX, Megaphone, PhoneCall, PhoneOff, Siren, TriangleAlert } from "lucide-react";
 
 import { monitorTypes } from "@/components/monitors/data";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { useProjectUptime } from "@/hooks/use-command-center";
 import { clock, moment } from "@/lib/command-center/format";
@@ -14,6 +14,7 @@ import type { CommandCenter, HealthState, MonitorState, OnCallNow } from "@/lib/
 import { formatUptime } from "@/lib/format-uptime";
 import { INCIDENT_DISPLAY_STATUSES } from "@/lib/sre/incident-status-display";
 import { cn } from "@/lib/utils";
+import { PagedList } from "./paged-list";
 
 const CARD = "space-y-3 rounded-xl border p-5";
 type Data<K extends keyof CommandCenter> = Extract<CommandCenter[K], { data: unknown }>["data"];
@@ -31,21 +32,23 @@ function Card({ id, title, note, children }: { id: string; title: string; note?:
 }
 
 /** Icon and words on the left, a badge or button on the right, or below the words where those would get too narrow. */
-function Row({ icon: Icon, iconClass, href, title, note, children }: { icon?: LucideIcon; iconClass?: string; href?: string; title: string; note?: string; children?: React.ReactNode }) {
+/** `beside`: a short note on the same line. */
+function Row({ icon: Icon, iconClass, iconLabel, href, title, note, beside, children }: { icon?: React.ElementType; iconClass?: string; iconLabel?: string; href?: string; title: string; note?: string; beside?: string; children?: React.ReactNode }) {
   return (
-    <li className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-      {Icon && <Icon aria-hidden="true" className={cn("h-4 w-4 shrink-0", iconClass ?? "text-muted-foreground")} />}
+    <li className="flex items-center gap-3 py-2.5">
+      {Icon && <span title={iconLabel} className="shrink-0"><Icon aria-hidden="true" className={cn("h-4 w-4", iconClass ?? "text-muted-foreground")} />{iconLabel && <span className="sr-only">{iconLabel}</span>}</span>}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-36 text-sm">
-          <p className="font-medium [overflow-wrap:anywhere]">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</p>
-          {note && <p className="text-muted-foreground [overflow-wrap:anywhere]">{note}</p>}
+          <p title={title} className="font-medium [overflow-wrap:anywhere]">{href ? <Link href={href} className="hover:underline">{title}</Link> : title}</p>
+          {note && <p title={note} className="text-muted-foreground [overflow-wrap:anywhere]">{note}</p>}
         </div>
+        {beside && <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{beside}</span>}
         {children && <div className="shrink-0">{children}</div>}
       </div>
     </li>
   );
 }
-const List = ({ children }: { children: React.ReactNode }) => <ul className="divide-y">{children}</ul>;
+const List = ({ children }: { children: React.ReactNode }) => <ul className="divide-y [&>li:first-child]:pt-0 [&>li:last-child]:pb-0">{children}</ul>;
 const More = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <p className="text-sm"><Link href={href} className="font-medium hover:underline">{children}</Link></p>
 );
@@ -68,48 +71,52 @@ export function FailedCard({ id, title, note, retry }: { id: string; title: stri
   );
 }
 
-/** Rows a card shows before it folds or links on. */
-const SHOWN = 5;
-
-export function AlsoOpenCard({ alsoOpen, userId, now }: { alsoOpen: CommandCenter["alsoOpen"]; userId: string; now: number }) {
-  const [all, setAll] = useState(false);
-  const total = alsoOpen.incidents.length + alsoOpen.monitors.length + alsoOpen.jobs.length;
-  // One row more takes no more room than the button would.
-  const folds = total > SHOWN + 1;
-  const limit = folds && !all ? SHOWN : total;
-  const incidents = alsoOpen.incidents.slice(0, limit);
-  const monitors = alsoOpen.monitors.slice(0, limit - incidents.length);
-  const jobs = alsoOpen.jobs.slice(0, limit - incidents.length - monitors.length);
-  return (
-    <Card id="also-open" title="Also open">
-      <List>
-        {incidents.map((incident) => {
-          const status = INCIDENT_DISPLAY_STATUSES.find((entry) => entry.value === incident.displayStatus);
-          const who = !incident.assignee ? "Nobody has it" : incident.assignee.id === userId ? "You have it" : `${incident.assignee.name} has it`;
-          return (
-            <Row key={incident.id} icon={Siren} iconClass="text-failure" href={`/incidents/${incident.id}`} title={incident.title}
-              note={`${incident.severity.toUpperCase()}. ${who}, open for ${moment({ at: incident.openedAt, as: "for" }, now)}`}>
-              {status && <TableBadge tone={status.tone}>{status.label}</TableBadge>}
-            </Row>
-          );
-        })}
-        {monitors.map((monitor) => (
-          <Row key={monitor.id} icon={CircleX} iconClass="text-failure" href={`/monitors/${monitor.id}`} title={`${monitor.name} is down`}
-            note={[monitor.since && `For ${moment({ at: monitor.since, as: "for" }, now)}`, alsoOpen.incidentsKnown && "No incident is open for it"].filter(Boolean).join(". ")}>
-            <TableBadge tone="danger">Down</TableBadge>
-          </Row>
-        ))}
-        {jobs.map((job) => (
-          <Row key={job.jobId} icon={CalendarClock} iconClass="text-warning" title={`${job.jobName} failed`} note={`Last run, ${moment({ at: job.at, as: "ago" }, now)}`}>
-            <Button size="sm" variant="outline" asChild><Link href={`/runs/${job.runId}`}>Open run<span className="sr-only"> of {job.jobName}</span></Link></Button>
-          </Row>
-        ))}
-        {alsoOpen.jobsFailed && <Row icon={TriangleAlert} iconClass="text-warning" title="Failed jobs could not be loaded" note="We keep trying." />}
-      </List>
-      {folds && <Button size="sm" variant="outline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${total}`}</Button>}
+export function AlsoOpenCard({ alsoOpen, fixed, userId, now }: { alsoOpen: CommandCenter["alsoOpen"]; fixed: Data<"fixed"> | null; userId: string; now: number }) {
+  const rows = [
+    ...alsoOpen.incidents.map((incident) => {
+      const status = INCIDENT_DISPLAY_STATUSES.find((entry) => entry.value === incident.displayStatus);
+      const who = !incident.assignee ? "Nobody has it" : incident.assignee.id === userId ? "You have it" : `${incident.assignee.name} has it`;
+      return (
+        <Row key={incident.id} icon={Siren} iconClass="text-failure" href={`/incidents/${incident.id}`} title={incident.title}
+          note={`${incident.severity.toUpperCase()}. ${who}, open for ${moment({ at: incident.openedAt, as: "for" }, now)}`}>
+          {status && <TableBadge tone={status.tone}>{status.label}</TableBadge>}
+        </Row>
+      );
+    }),
+    ...alsoOpen.monitors.map((monitor) => (
+      <Row key={monitor.id} icon={CircleX} iconClass="text-failure" href={`/monitors/${monitor.id}`} title={`${monitor.name} is down`}
+        note={[monitor.since && `For ${moment({ at: monitor.since, as: "for" }, now)}`, alsoOpen.incidentsKnown && "No incident is open for it"].filter(Boolean).join(". ")}>
+        <TableBadge tone="danger">Down</TableBadge>
+      </Row>
+    )),
+    ...alsoOpen.jobs.map((job) => (
+      <Row key={job.jobId} icon={CalendarClock} iconClass="text-warning" title={`${job.jobName} failed`} note={`Last run, ${moment({ at: job.at, as: "ago" }, now)}`}>
+        <Button size="sm" variant="outline" asChild><Link href={`/runs/${job.runId}`}>Open run<span className="sr-only"> of {job.jobName}</span></Link></Button>
+      </Row>
+    )),
+  ];
+  const known = rows.length;
+  const more = alsoOpen.more || alsoOpen.moreJobs;
+  // First, so that it is not hidden on a later page.
+  if (alsoOpen.jobsFailed) rows.unshift(<Row key="jobs-failed" icon={TriangleAlert} iconClass="text-warning" title="Failed jobs could not be loaded" note="We keep trying." />);
+  const list = (
+    <PagedList label="Pages of what is also open" rows={rows}>
       {alsoOpen.more && <More href="/incidents">All open incidents</More>}
       {alsoOpen.moreJobs && <More href="/jobs">All jobs</More>}
-    </Card>
+    </PagedList>
+  );
+  if (!fixed?.length) return <Card id="also-open" title="Also open">{list}</Card>;
+  return (
+    <section aria-label="Also open and recently fixed" data-testid="also-open" className={CARD}>
+      <Tabs defaultValue="open" className="gap-3">
+        <TabsList>
+          <TabsTrigger value="open">Also open{known > 0 && <span className="ml-1.5 text-muted-foreground tabular-nums">{known}{more && "+"}</span>}</TabsTrigger>
+          <TabsTrigger value="fixed">Recently fixed<span className="ml-1.5 text-muted-foreground tabular-nums">{fixed.length}</span></TabsTrigger>
+        </TabsList>
+        <TabsContent value="open" className="space-y-3">{list}</TabsContent>
+        <TabsContent value="fixed" data-testid="recently-fixed"><FixedList fixed={fixed} now={now} /></TabsContent>
+      </Tabs>
+    </section>
   );
 }
 
@@ -133,19 +140,19 @@ const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateStri
 
 function UptimeBars() {
   const { data, isError, isLoading } = useProjectUptime(true);
-  if (isLoading) return <Skeleton className="h-14 w-full" />;
+  if (isLoading) return <Skeleton className="h-8 w-full" />;
   if (isError) return <p className="text-sm text-muted-foreground">The uptime of the last 30 days could not be loaded.</p>;
   if (!data || data.percent === null) return null;
   const worst = data.days.filter((day) => day.percent !== null).sort((a, b) => a.percent! - b.percent!)[0]!;
   return (
-    <div className="space-y-1.5" data-testid="uptime">
-      <div role="img" aria-label={`One bar for each of the last 30 days. Lowest: ${formatUptime(worst.percent!)} on ${dayName(worst.date)}`} className="flex h-8 gap-0.5">
+    <div className="flex items-center gap-3" data-testid="uptime">
+      <div role="img" aria-label={`One bar for each of the last 30 days. Lowest: ${formatUptime(worst.percent!)} on ${dayName(worst.date)}`} className="flex h-8 min-w-0 flex-1 gap-0.5">
         {data.days.map((day) => (
           <span key={day.date} title={`${dayName(day.date)}: ${day.percent === null ? "no checks" : formatUptime(day.percent)}`}
             className={cn("flex-1 rounded-sm", day.percent === null ? "bg-muted" : day.percent >= GOOD_DAY ? "bg-success" : "bg-warning")} />
         ))}
       </div>
-      <p className="text-sm text-muted-foreground tabular-nums">Up {formatUptime(data.percent)} of the last 30 days</p>
+      <p className="shrink-0 text-xs text-muted-foreground tabular-nums"><span className="block font-medium text-foreground">{formatUptime(data.percent)} up</span> last 30 days</p>
     </div>
   );
 }
@@ -155,22 +162,26 @@ export function WatchCard({ monitors, services, now }: { monitors: Data<"monitor
   return (
     <Card id="what-we-watch" title="What we watch" note={monitors ? watchNote(monitors, now) : undefined}>
       {monitors && <UptimeBars />}
-      <List>
-        {services?.total
-          ? services.list.slice(0, SHOWN).map((service) => (
-              <Row key={service.id} href={`/services/${service.id}`} title={service.name} note={plural(service.monitors, "monitor")}>
-                <TableBadge tone={HEALTH[service.state][1]}>{HEALTH[service.state][0]}</TableBadge>
-              </Row>
-            ))
-          : monitors?.list.slice(0, SHOWN).map((monitor) => (
-              <Row key={monitor.id} href={`/monitors/${monitor.id}`} title={monitor.name} note={monitorTypes.find((type) => type.value === monitor.type)?.label}>
-                <TableBadge tone={MONITOR[monitor.state][1]}>{MONITOR[monitor.state][0]}</TableBadge>
-              </Row>
-            ))}
-      </List>
-      {services?.total
-        ? services.total > SHOWN && <More href="/services">All {services.total} services</More>
-        : monitors && total > SHOWN && <More href="/monitors">All {total} monitors</More>}
+      {services?.total ? (
+        <PagedList label="Pages of services" rows={services.list.map((service) => (
+          <Row key={service.id} href={`/services/${service.id}`} title={service.name} beside={plural(service.monitors, "monitor")}>
+            <TableBadge tone={HEALTH[service.state][1]}>{HEALTH[service.state][0]}</TableBadge>
+          </Row>
+        ))}>
+          <More href="/services">All {services.total} services</More>
+        </PagedList>
+      ) : monitors && (
+        <PagedList label="Pages of monitors" rows={monitors.list.map((monitor) => {
+          const type = monitorTypes.find((entry) => entry.value === monitor.type);
+          return (
+            <Row key={monitor.id} icon={type?.icon} iconClass={type?.color} iconLabel={type?.label} href={`/monitors/${monitor.id}`} title={monitor.name}>
+              <TableBadge tone={MONITOR[monitor.state][1]}>{MONITOR[monitor.state][0]}</TableBadge>
+            </Row>
+          );
+        })}>
+          <More href="/monitors">All {total} monitors</More>
+        </PagedList>
+      )}
     </Card>
   );
 }
@@ -207,9 +218,10 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
   );
 }
 
+/** A slim strip under the banner: what is left to tell the users. */
 export function StatusPagesCard({ pages }: { pages: Data<"statusPages"> }) {
   return (
-    <Card id="status-page" title={pages.length === 1 ? "Your status page" : "Your status pages"}>
+    <section aria-label={pages.length === 1 ? "Your status page" : "Your status pages"} data-testid="status-page" className="rounded-xl border px-5 py-3">
       <List>
         {pages.map((page) => (
           <Row key={page.id} icon={Megaphone} title={page.problem === "no_update" ? "Your users have not been told" : "An update is still open"}
@@ -220,19 +232,18 @@ export function StatusPagesCard({ pages }: { pages: Data<"statusPages"> }) {
           </Row>
         ))}
       </List>
-    </Card>
+    </section>
   );
 }
 
+const FixedList = ({ fixed, now }: { fixed: Data<"fixed">; now: number }) => (
+  <List>
+    {fixed.map((incident) => (
+      <Row key={incident.id} icon={CircleCheck} iconClass="text-success" href={`/incidents/${incident.id}`} title={incident.title}
+        note={`${clock(incident.resolvedAt, now)}, after ${moment({ at: incident.openedAt, as: "for" }, Date.parse(incident.resolvedAt))}`} />
+    ))}
+  </List>
+);
 export function FixedCard({ fixed, now }: { fixed: Data<"fixed">; now: number }) {
-  return (
-    <Card id="recently-fixed" title="Recently fixed">
-      <List>
-        {fixed.map((incident) => (
-          <Row key={incident.id} icon={CircleCheck} iconClass="text-success" href={`/incidents/${incident.id}`} title={incident.title}
-            note={`${clock(incident.resolvedAt, now)}, after ${moment({ at: incident.openedAt, as: "for" }, Date.parse(incident.resolvedAt))}`} />
-        ))}
-      </List>
-    </Card>
-  );
+  return <Card id="recently-fixed" title="Recently fixed"><FixedList fixed={fixed} now={now} /></Card>;
 }

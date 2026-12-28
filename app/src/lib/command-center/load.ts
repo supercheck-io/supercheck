@@ -28,11 +28,11 @@ import type { CommandCenter, HealthState, MonitorState, Uptime, WatchedService }
 const PART_DEADLINE_MS = 8_000;
 /** For what is read after another part. Both together stay below the browser's own limit. */
 const SECOND_DEADLINE_MS = 4_000;
-const MAX_INCIDENTS = 10;
+const MAX_INCIDENTS = 50;
 const MAX_JOBS = 20;
 // shortcut: a project with more failed jobs than this shows this number, count them in the query when that happens.
 const COUNTED_JOBS = 500;
-const MAX_WATCHED = 10;
+const MAX_WATCHED = 50;
 const MAX_PAGES = 5;
 const FIXED_DAYS = 7;
 const UPTIME_DAYS = 30;

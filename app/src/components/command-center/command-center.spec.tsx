@@ -5,6 +5,7 @@ import type { CommandCenter as Data, Uptime } from "@/lib/command-center/types";
 import type { TopLine } from "@/lib/command-center/top-line";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { CommandCenter } from "./command-center";
+import { rowsFor } from "./paged-list";
 
 let role = "org_owner";
 const switchProject = jest.fn();
@@ -91,7 +92,7 @@ it("says that all is well, with who is on call, what is watched and the uptime o
   expect(card("on-call")).toHaveTextContent("YouNo other turn is planned");
   expect(card("what-we-watch")).toHaveTextContent("5 monitors up");
   // Floored: 99.996 is not 100.
-  expect(await screen.findByText("Up 99.99% of the last 30 days")).toBeInTheDocument();
+  expect(await screen.findByText("99.99% up")).toBeInTheDocument();
   expect(screen.getByRole("img", { name: /^One bar for each of the last 30 days\. Lowest: 97\.50% on/ })).toBeInTheDocument();
   for (const id of ["also-open", "status-page", "recently-fixed"]) expect(card(id)).toBeNull();
   expect(screen.getByRole("button", { name: /Explore more/ })).toHaveAttribute("aria-expanded", "false");
@@ -266,7 +267,7 @@ it("lists what else is open, by incident, monitor and job", async () => {
   current = answer({
     alsoOpen: {
       incidents: [{ id: "i2", number: 2, title: "Search is slow", severity: "sev3", displayStatus: "investigating", serviceName: null, openedAt: ago(60), openingAt: ago(60), acknowledgedAt: ago(50), assignee: { id: "sam", name: "Sam Ortiz" } }],
-      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: true, moreJobs: true, jobsFailed: false, incidentsKnown: true,
+      monitors: [{ id: "m9", name: "Nightly backup", since: ago(300) }], jobs: [{ jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: ago(22) }], more: false, moreJobs: false, jobsFailed: false, incidentsKnown: true,
     },
   });
   await show();
@@ -274,60 +275,78 @@ it("lists what else is open, by incident, monitor and job", async () => {
   expect(rows.map((row) => row.textContent)).toEqual([
     "Search is slowSEV3. Sam Ortiz has it, open for 1 hourInvestigating", "Nightly backup is downFor 5 hours. No incident is open for itDown", "Sign-in tests failedLast run, 22 minutes agoOpen run of Sign-in tests",
   ]);
-  expect(screen.getByRole("link", { name: "All open incidents" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute("href", "/jobs");
 });
 
-it("folds a long list of open problems, worst first, and opens it on request", async () => {
+it("puts a long list of open problems in pages, worst first", async () => {
   const open = (n: number) => ({ id: `i${n}`, number: n, title: `Problem ${n}`, severity: "sev2" as const, displayStatus: "triggered" as const, serviceName: null, openedAt: ago(9), openingAt: ago(9), acknowledgedAt: null, assignee: null });
-  const jobs = [{ jobId: "j1", jobName: "Nightly", runId: "r1", at: ago(3) }];
-  const down = [{ id: "m9", name: "Search", since: ago(2) }];
-  current = answer({ broken: true, line: incidentLine, alsoOpen: { ...answer().alsoOpen, incidents: [2, 3, 4, 5].map(open), monitors: down, jobs } });
+  const jobs = ["Nightly", "Weekly"].map((jobName) => ({ jobId: jobName, jobName, runId: "r1", at: ago(3) }));
+  const alsoOpen = { ...answer().alsoOpen, more: true, moreJobs: true, incidents: [2, 3, 4, 5].map(open), monitors: [{ id: "m9", name: "Search", since: ago(2) }], jobs };
+  current = answer({ broken: true, line: incidentLine, alsoOpen });
   await show();
-  // Six rows take no more room than five and a button.
-  expect(within(card("also-open")!).getAllByRole("listitem")).toHaveLength(6);
-  expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+  const rows = () => within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows()).toHaveLength(5);
+  expect(rows()[4]).toContain("Search is down");
+  expect(screen.getByRole("link", { name: "All open incidents" })).toHaveAttribute("href", "/incidents");
+  expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute("href", "/jobs");
+  const pager = screen.getByRole("navigation", { name: "Pages of what is also open" });
+  expect(pager).toHaveTextContent("Page 1 of 2");
+  expect(within(pager).getByRole("button", { name: "Go to previous page" })).toBeDisabled();
+  fireEvent.click(within(pager).getByRole("button", { name: "Go to next page" }));
+  expect(rows()).toEqual([expect.stringContaining("Nightly failed"), expect.stringContaining("Weekly failed")]);
+  expect(within(pager).getByRole("button", { name: "Go to next page" })).toBeDisabled();
 
-  current = answer({ broken: true, line: incidentLine, alsoOpen: { ...answer().alsoOpen, incidents: [2, 3, 4, 5].map(open), monitors: down, jobs: [...jobs, { ...jobs[0]!, jobId: "j2", jobName: "Weekly" }] } });
+  // The list got shorter while its last page was open: no empty page.
+  current = answer({ broken: true, line: incidentLine, alsoOpen: { ...alsoOpen, jobs: [] } });
   await act(() => client.invalidateQueries());
-  await waitFor(() => expect(screen.getByRole("button", { name: "Show all 7" })).toHaveAttribute("aria-expanded", "false"));
-  expect(within(card("also-open")!).getAllByRole("listitem")).toHaveLength(5);
-  expect(card("also-open")).toHaveTextContent("Search is down");
-  expect(card("also-open")).not.toHaveTextContent("Nightly");
-  fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
-  expect(within(card("also-open")!).getAllByRole("listitem")).toHaveLength(7);
-  fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
-  expect(within(card("also-open")!).getAllByRole("listitem")).toHaveLength(5);
+  await waitFor(() => expect(rows()).toHaveLength(5));
+  expect(screen.queryByRole("navigation", { name: "Pages of what is also open" })).toBeNull();
 });
 
-it("lists five of what is watched with a link to the rest, beside what is open, else in the wide column", async () => {
+it("keeps what was fixed one tab away while something is open", async () => {
+  current = answer({
+    broken: true, line: incidentLine, fixed: { data: [{ id: "f1", title: "Search was down", openedAt: ago(74), resolvedAt: ago(60) }] },
+    alsoOpen: { ...answer().alsoOpen, monitors: [{ id: "m9", name: "Search", since: ago(2) }] },
+  });
+  await show();
+  expect(screen.getByRole("tab", { name: "Also open 1" })).toHaveAttribute("aria-selected", "true");
+  expect(card("also-open")).not.toHaveTextContent("after 14 minutes");
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Recently fixed 1" }), { button: 0 });
+  expect(card("recently-fixed")).toHaveTextContent(/Search was down.*after 14 minutes/);
+  // Tips on what else there is wait until it works again.
+  expect(card("explore-more")).toBeNull();
+});
+
+it("puts what is watched beside what is open, else in the wide column, with a link to all", async () => {
   const list = [1, 2, 3, 4, 5, 6].map((n) => ({ ...monitor, id: `m${n}`, name: `Site ${n}` }));
   const monitors = { data: { counts: { up: 6, down: 0, planned: 0, paused: 0, pending: 0 }, lastCheckAt: ago(1), stopped: false, list } };
+  const columns = () => Array.from(document.querySelectorAll("[data-fit-column]"), (column) => Array.from(column.querySelectorAll("section"), (section) => section.dataset.testid));
   current = answer({ monitors });
   await show();
-  const follows = (first: string, second: string) => Boolean(card(first)!.compareDocumentPosition(card(second)!) & Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(card("what-we-watch")!).getAllByRole("listitem")).toHaveLength(5);
   expect(screen.getByRole("link", { name: "All 6 monitors" })).toHaveAttribute("href", "/monitors");
-  expect(follows("what-we-watch", "on-call")).toBe(true);
+  expect(columns()).toEqual([["what-we-watch"], ["on-call"]]);
 
   current = answer({ monitors, broken: true, line: incidentLine, alsoOpen: { ...answer().alsoOpen, monitors: [{ id: "m9", name: "Search", since: ago(2) }] } });
   await act(() => client.invalidateQueries());
-  await waitFor(() => expect(card("also-open")).not.toBeNull());
-  expect(follows("also-open", "on-call") && follows("on-call", "what-we-watch")).toBe(true);
+  await waitFor(() => expect(columns()).toEqual([["also-open"], ["on-call", "what-we-watch"]]));
 });
+
+it.each([
+  ["all fit, so no pager", 300, 61, 4, 4], ["the pager needs room too", 300, 61, 5, 4], ["a low window still shows two", 40, 61, 9, 2], ["a tall one stops at 15", 5000, 61, 50, 15], ["not laid out yet", 0, 0, 9, 5],
+])("rows for the window: %s", (_, room, row, count, rows) => expect(rowsFor(room, row, count)).toBe(rows));
 
 it("shows services instead of monitors, and that nothing was checked", async () => {
   current = answer({
     monitors: { data: { counts: { up: 3, down: 2, planned: 1, paused: 0, pending: 0 }, lastCheckAt: ago(18), stopped: true, list: [monitor] } },
-    services: { data: { total: 12, list: [{ id: "sv1", name: "Checkout", monitors: 2, state: "unchecked" }] } },
+    services: { data: { total: 12, list: [1, 2, 3, 4, 5, 6].map((n) => ({ id: `sv${n}`, name: `Checkout ${n}`, monitors: 2, state: "unchecked" as const })) } },
   });
   await show();
-  expect(card("what-we-watch")).toHaveTextContent(/Last check .*Checkout2 monitorsNot checkedAll 12 services/);
+  expect(card("what-we-watch")).toHaveTextContent(/Last check .*Checkout 12 monitorsNot checked.*All 12 services/);
   expect(card("what-we-watch")).not.toHaveTextContent("Website");
 });
 
 it("counts what is not up", async () => {
-  current = answer({ monitors: { data: { counts: { up: 3, down: 2, planned: 1, paused: 1, pending: 1 }, lastCheckAt: ago(1), stopped: false, list: [{ ...monitor, state: "down" }] } } });
+  current = answer({ monitors: { data: { counts: { up: 3, down: 2, planned: 1, paused: 1, pending: 1 }, lastCheckAt: ago(1), stopped: false, list: [1, 2, 3, 4, 5, 6].map((n) => ({ ...monitor, id: `m${n}`, state: "down" as const })) } } });
   await show();
   expect(card("what-we-watch")).toHaveTextContent("3 up, 2 down, 1 planned, 1 waiting, 1 paused");
   expect(screen.getByRole("link", { name: "All 8 monitors" })).toHaveAttribute("href", "/monitors");

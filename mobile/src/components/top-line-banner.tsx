@@ -36,7 +36,7 @@ export function TopLineBanner({ line, now, userId, buttons, onOpen }: { line: To
           <Txt kind="title" numberOfLines={3} style={styles.title}>{sentence(line.title, now)}</Txt>
           <ChevronRight size={22} color={colors[text]} />
         </Pressable>
-      ) : <Txt kind="title" numberOfLines={3} accessibilityRole="header">{sentence(line.title, now)}</Txt>}
+      ) : <Txt kind="title" accessibilityRole="header">{sentence(line.title, now)}</Txt>}
       <Txt style={styles.text}>{sentence(line.text, now)}</Txt>
       {line.cause ? (
         <View style={styles.cause}>

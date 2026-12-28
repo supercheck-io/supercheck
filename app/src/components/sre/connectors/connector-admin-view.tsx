@@ -196,13 +196,13 @@ function formatJobSummary(
   }
 
   return job.completedAt
-    ? `Completed ${formatTimestamp(job.completedAt)}`
-    : `Queued ${formatTimestamp(job.createdAt)}`;
+    ? `Completed ${formatTimestamp(job.completedAt, { seconds: true })}`
+    : `Queued ${formatTimestamp(job.createdAt, { seconds: true })}`;
 }
 
 function formatDateTime(value: string | Date | null) {
   if (!value) return "Not recorded";
-  return formatTimestamp(value);
+  return formatTimestamp(value, { seconds: true });
 }
 
 function EvidenceRow({
@@ -225,7 +225,7 @@ function EvidenceRow({
       >
         <span
           className="w-24 shrink-0 pt-0.5 text-xs text-muted-foreground"
-          title={validTime ? formatTimestamp(observed) : undefined}
+          title={validTime ? formatTimestamp(observed, { seconds: true }) : undefined}
         >
           {validTime
             ? formatDistanceToNow(observed, { addSuffix: true })
