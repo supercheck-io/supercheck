@@ -190,7 +190,7 @@ export const comparisons: Comparison[] = [
       {
         question: "Does Supercheck do on-call scheduling?",
         answer:
-          "No. Supercheck sends alerts to email, Slack, Discord, Telegram, Microsoft Teams and webhooks, and opens incidents you can acknowledge and assign. For rotations and phone escalation, use a webhook preset that pages through PagerDuty, Jira Service Management, Splunk On-Call, Better Stack or incident.io.",
+          "Yes. Schedules rotate every day or every week, and an escalation policy pages the next person when nobody acknowledges. Pages go out by email and to chat channels. For SMS or phone calls, use a webhook preset that pages through PagerDuty, Jira Service Management, Splunk On-Call, Better Stack or incident.io.",
       },
     ],
   },
@@ -253,7 +253,7 @@ export const comparisons: Comparison[] = [
       "Two open-source monitoring platforms compared: Playwright monitors, k6 load testing, status pages, incidents, AI investigation and pricing.",
     title: "Supercheck vs OneUptime: two open-source monitoring platforms",
     intro:
-      "Both are open source and run as hosted services, with Playwright browser monitors, status pages, incidents and AI. OneUptime adds on-call, logs and telemetry. Supercheck centres on tests: Playwright tests that also run as scheduled jobs and from CI, k6 load tests and requirements coverage.",
+      "Both are open source and run as hosted services, with Playwright browser monitors, status pages, incidents, on-call and AI. OneUptime adds logs and telemetry. Supercheck centres on tests: Playwright tests that also run as scheduled jobs and from CI, k6 load tests and requirements coverage.",
     sourceUrl: "https://oneuptime.com/pricing",
     vendorFacts: {
       asOf: COMPETITOR_AS_OF,
@@ -281,7 +281,7 @@ export const comparisons: Comparison[] = [
       "You want k6 load testing and requirements coverage in the same tool",
     ],
     chooseVendor: [
-      "You want on-call, logs and telemetry in the same open-source product",
+      "You want logs and telemetry in the same open-source product",
       "Your Playwright monitors fit its scripting limits (check OneUptime's docs before migrating)",
       "You prefer the Apache 2.0 license for the self-hosted edition",
     ],

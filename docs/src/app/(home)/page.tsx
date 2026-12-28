@@ -5,17 +5,19 @@ import { ArrowRight, Code, Globe, Radio } from "lucide-react";
 import { SiteHeader } from "../../components/site-header";
 import { CodeWindow } from "../../components/landing/code-window";
 import { IncidentExample } from "../../components/landing/incident-example";
+import { Explainer } from "../../components/mdx/explainer";
 import { CopyCommand, HeroVideo } from "../../components/landing/interactive";
 import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, textLink, type Area } from "../../components/landing/ui";
 import { SiteFooter } from "../../components/site-footer";
 import { tools } from "../../components/landing/tool-logos";
 import { ToolsBand } from "../../components/tools/tools-band";
+import { onCallLandingExplainer } from "../../lib/on-call-explainer";
 import { GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, YOUTUBE_URL } from "../../lib/site-nav";
 import { OG_IMAGE, versioned } from "../../lib/assets";
 
 const TITLE = "Supercheck: open-source testing, monitoring and AI SRE";
 const DESCRIPTION =
-  "Playwright and k6 testing, uptime and synthetic monitoring, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.";
+  "Playwright and k6 testing, uptime monitoring, on-call, AI incident investigation and status pages on Supercheck Cloud. Open source. Start free.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -58,7 +60,7 @@ const jsonLd = {
   ],
 };
 
-// AI SRE has its own section above; these are the parts that find a failure and tell people about it.
+// On-call and AI SRE have their own sections above; these are the parts that find a failure and tell people about it.
 const products = [
   {
     title: "Monitor",
@@ -170,8 +172,8 @@ export default async function HomePage() {
             </span>
           </h1>
           <p className="mt-5 max-w-2xl text-pretty text-lg leading-relaxed text-fd-muted-foreground xl:max-w-none">
-            Run Playwright and k6 tests, monitor uptime, investigate incidents with AI, and keep customers updated on
-            status pages.
+            Run Playwright and k6 tests, monitor uptime, page whoever is on call, investigate incidents with AI, and
+            keep customers updated on status pages.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <a href={SIGN_UP_URL} className={`${primaryButton} w-full sm:w-auto`}>
@@ -215,6 +217,36 @@ export default async function HomePage() {
           </div>
         </section>
 
+        {/* On-call */}
+        <section className="border-t border-fd-border">
+          <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-20 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
+            <div>
+              <SectionHeading eyebrow="On-call" title="Page the right person, then the next if they don’t answer">
+                Decide who is on call and who comes next. When a check fails and an incident opens, Supercheck pages the
+                person on call and keeps going until someone acknowledges.
+              </SectionHeading>
+              <CheckList
+                area="respond"
+                className="mt-6"
+                items={[
+                  "Schedules that rotate every day or every week",
+                  "Cover for holidays without changing the rotation",
+                  "Project admins are paged when nobody answers",
+                  "Fewer pages when many incidents open at once",
+                  "Asks again when an acknowledged incident stays open",
+                ]}
+              />
+              <Link href="/product/on-call" className={`${textLink} mt-6`}>
+                See how on-call works
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+            <div className="min-w-0 *:my-0">
+              <Explainer {...onCallLandingExplainer} />
+            </div>
+          </div>
+        </section>
+
         {/* AI SRE */}
         <section className="border-t border-fd-border bg-fd-card/40">
           <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-20 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
@@ -248,7 +280,7 @@ export default async function HomePage() {
         <section className="border-t border-fd-border">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
             <SectionHeading eyebrow="Platform" title="One place for the work between deploy and incident">
-              Tests, uptime, incidents and status pages, sharing one set of projects, alerts and history.
+              Tests, uptime, on-call, incidents and status pages, sharing one set of projects, alerts and history.
             </SectionHeading>
             <div className="mt-12 grid gap-14 lg:grid-cols-3 lg:gap-8">
               {products.map((product) => (
