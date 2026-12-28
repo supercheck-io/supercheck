@@ -301,13 +301,13 @@ it("puts a long list of open problems in pages, worst first", async () => {
   expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute("href", "/jobs");
   const pager = screen.getByRole("navigation", { name: "Pages of what is also open" });
   expect(pager).toHaveTextContent("Page 1 of 2");
-  expect(within(pager).getByRole("button", { name: "Go to previous page" })).toBeDisabled();
+  expect(within(pager).getByRole("button", { name: "Go to previous page" })).toHaveAttribute("aria-disabled", "true");
   fireEvent.click(within(pager).getByRole("button", { name: "Go to next page" }));
   expect(screen.getByRole("link", { name: "All monitors" })).toHaveAttribute("href", "/monitors");
   // What did not load is said on every page.
   expect(card("also-open")).toHaveTextContent("Failed jobs could not be loaded");
   expect(rows()).toEqual([expect.stringContaining("Nightly failed"), expect.stringContaining("Weekly failed")]);
-  expect(within(pager).getByRole("button", { name: "Go to next page" })).toBeDisabled();
+  expect(within(pager).getByRole("button", { name: "Go to next page" })).toHaveAttribute("aria-disabled", "true");
 
   // The list got shorter while its last page was open: no empty page.
   current = answer({ broken: true, line: incidentLine, alsoOpen: { ...alsoOpen, jobs: [] } });

@@ -12,6 +12,9 @@ const MAX_ROWS = 15;
 /** The pager (h-8) and the gap above it (space-y-3). */
 const PAGER_PX = 44;
 
+/** Not `disabled`: on the first or last page the button that led there would lose the keyboard focus. */
+const STEP = "h-8 w-8 p-0 aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
 /** Rows for a card that has `room` pixels for its list and pager. Without a pager when all of them fit. */
 export function rowsFor(room: number, rowPx: number, count: number): number {
   if (!(rowPx > 0)) return DEFAULT_ROWS;
@@ -33,10 +36,14 @@ function useFitRows(count: number) {
     const column = list?.closest("[data-fit-column]");
     if (!list || !main || !frame || !columns || !column) return;
     const desktop = window.matchMedia("(min-width: 1024px)");
+    // The tallest row of all pages seen at this width: a page of lower rows would otherwise change the page size.
+    let rowPx = 0;
+    let width = 0;
     const measure = () => {
       let next = { rows: DEFAULT_ROWS, height: 0 };
       if (desktop.matches) {
-        const rowPx = Math.max(0, ...Array.from(list.children, (row) => row.getBoundingClientRect().height));
+        if (list.clientWidth !== width) [rowPx, width] = [0, list.clientWidth];
+        rowPx = Math.max(rowPx, ...Array.from(list.children, (row) => row.getBoundingClientRect().height));
         const box = columns.getBoundingClientRect();
         const below = frame.getBoundingClientRect().bottom - box.bottom;
         const pager = list.parentElement!.querySelector("[data-fit-pager]") ? PAGER_PX : 0;
@@ -71,6 +78,8 @@ export function PagedList({ label, rows, children }: { label: string; rows: Reac
   const [first, setFirst] = useState(0);
   const pages = Math.max(1, Math.ceil(rows.length / size));
   const page = Math.min(Math.floor(first / size), pages - 1);
+  // The list got shorter: when it grows again, the reader stays on the page they see now.
+  if (first > 0 && first >= rows.length) setFirst(page * size);
   return (
     <>
       {/* One line per text on desktop, and a border under the last row too: rows of one height are what makes the page fit. */}
@@ -82,8 +91,8 @@ export function PagedList({ label, rows, children }: { label: string; rows: Reac
           <div className="flex min-w-0 gap-3">{children}</div>
           <nav aria-label={label} className="flex shrink-0 items-center gap-2">
             <span aria-live="polite" className="text-muted-foreground tabular-nums">Page {page + 1} of {pages}</span>
-            <Button variant="outline" className="h-8 w-8 p-0" disabled={page === 0} onClick={() => setFirst((page - 1) * size)}><span className="sr-only">Go to previous page</span><ChevronLeft /></Button>
-            <Button variant="outline" className="h-8 w-8 p-0" disabled={page === pages - 1} onClick={() => setFirst((page + 1) * size)}><span className="sr-only">Go to next page</span><ChevronRight /></Button>
+            <Button variant="outline" className={STEP} aria-disabled={page === 0} onClick={() => page > 0 && setFirst((page - 1) * size)}><span className="sr-only">Go to previous page</span><ChevronLeft /></Button>
+            <Button variant="outline" className={STEP} aria-disabled={page === pages - 1} onClick={() => page < pages - 1 && setFirst((page + 1) * size)}><span className="sr-only">Go to next page</span><ChevronRight /></Button>
           </nav>
         </div>
       )}
