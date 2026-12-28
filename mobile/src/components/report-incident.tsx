@@ -133,7 +133,7 @@ export function ReportIncident() {
           <>
             <Field label="Title" value={draft.title} onChangeText={(title) => change({ title })} maxLength={500} placeholder="Checkout API failures" editable={!locked} />
             <View style={{ gap: 6 }}>
-              <Txt kind="small" color="mutedText">{severityName(draft.severity)}</Txt>
+              <Txt kind="small" color="mutedText">{`Severity (${severityName(draft.severity)})`}</Txt>
               <Segments label="Severity" options={SEVERITIES} value={draft.severity} onChange={(severity) => change({ severity })} />
             </View>
             <List>

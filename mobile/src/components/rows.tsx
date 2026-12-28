@@ -18,7 +18,7 @@ export function MonitorRow({ id, name, type, state, changedAt, day, first }: { i
   // A type this build does not know yet still shows.
   const TypeIcon = TYPE_ICON[type] ?? Globe;
   const kind = MONITOR_TYPE[type] ?? { label: "Monitor", color: "mutedText" as const };
-  const detail = state === "down" && changedAt ? `${kind.label}, for ${since(changedAt)}` : kind.label;
+  const detail = state === "down" && changedAt ? `${kind.label}, ${since(changedAt)}` : kind.label;
   return (
     <Row
       first={first}
