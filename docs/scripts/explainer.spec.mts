@@ -4,11 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Explainer } from "../src/components/mdx/explainer.tsx";
 import { buildScenarioView, keyItems, type ExplainerContent } from "../src/lib/explainer.ts";
-import { onCallExplainer } from "../src/lib/on-call-explainer.ts";
+import { onCallExplainer, onCallLandingExplainer } from "../src/lib/on-call-explainer.ts";
 import { incidentsExplainer, maintenanceExplainer, monitorExplainer, statusPageExplainer, welcomeExplainer } from "../src/lib/page-explainers.ts";
 
 const explainers: { name: string; content: ExplainerContent; compact?: boolean }[] = [
   { name: "on-call", content: onCallExplainer },
+  { name: "on-call on the landing page", content: onCallLandingExplainer },
   { name: "welcome", content: welcomeExplainer, compact: true },
   { name: "monitor", content: monitorExplainer, compact: true },
   { name: "maintenance", content: maintenanceExplainer, compact: true },
@@ -83,6 +84,11 @@ test("all colours used are in the key", () => {
     const tones = [...new Set(viewsOf(content, waitsOf(content)[0]!).flatMap((view) => view.tones))];
     for (const item of keyItems(tones, content.keyLabels)) assert.ok(html.includes(htmlText(item.label)), `${name}: ${item.label}`);
   }
+});
+
+test("the landing page story promises no phone alarm", () => {
+  const shown = onCallLandingExplainer.scenarios.flatMap((s) => [...s.rows, ...s.bars].map((item) => item.label).concat(s.moments.map((m) => m.text)));
+  assert.doesNotMatch(shown.join("\n"), /phone|\bring/i);
 });
 
 test("on-call lines and word list are at most 12 words", () => {

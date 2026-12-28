@@ -2,7 +2,7 @@
 
 **Open-source testing, monitoring, and AI SRE — as code.**
 
-Supercheck brings Playwright test automation, k6 performance testing, uptime and synthetic monitoring, incident investigation, and public status communication into one platform. Use the web application, manage resources from the CLI, record browser tests with the Supercheck Recorder, and connect AI tools such as Claude, Cursor and VS Code over MCP.
+Supercheck brings Playwright test automation, k6 performance testing, uptime and synthetic monitoring, on-call, incident investigation, and public status communication into one platform. Use the web application, manage resources from the CLI, record browser tests with the Supercheck Recorder, and connect AI tools such as Claude, Cursor and VS Code over MCP.
 
 [![Website](https://img.shields.io/badge/Website-supercheck.io-orange?logo=firefox)](https://supercheck.io)
 [![Documentation](https://img.shields.io/badge/Docs-supercheck.io-blue)](https://supercheck.io/docs/app/welcome)
@@ -18,6 +18,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
 - **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
+- **On-call:** rotating schedules, cover, and escalation policies that page the next person when nobody acknowledges an incident.
 - **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and configured connectors.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, webhooks and paging service presets, plus public status pages and subscriber notifications.
 - **AI tools (MCP):** a remote MCP server with OAuth that lets Claude, Cursor, VS Code and other clients read a project, work incidents and maintenance windows, and start AI SRE analysis, with permissions you grant per project.

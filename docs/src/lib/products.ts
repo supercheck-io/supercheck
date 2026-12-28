@@ -212,6 +212,92 @@ export const products: Product[] = [
     },
   },
   {
+    slug: "on-call",
+    name: "On-call",
+    eyebrow: "On-call",
+    metaTitle: "Open-source on-call scheduling and escalation",
+    metaDescription:
+      "Rotate who is on call, page the next person when nobody acknowledges, and share one schedule across projects. Built into Supercheck monitoring.",
+    title: "The right person is paged, then the next",
+    intro:
+      "Decide who is on call, how long to wait for an answer and who comes next. When a monitor or job opens an incident, Supercheck pages the person on call and escalates until someone acknowledges.",
+    guide: { href: "/docs/app/investigate/on-call", label: "Read the on-call guide" },
+    capabilities: [
+      {
+        title: "Schedules that rotate",
+        body: "People take turns every day or every week. Add cover for a holiday without changing the rotation, and use one schedule in many projects.",
+      },
+      {
+        title: "Escalation until someone acknowledges",
+        body: "Add up to 5 steps, each with its own wait. After the last step they can repeat, and then the project admins are paged.",
+      },
+      {
+        title: "Fewer pages for one outage",
+        body: "When more incidents open in one project within two minutes, the later ones arrive in one email. A more severe incident still gets its own page.",
+      },
+    ],
+    steps: [
+      {
+        title: "Set it up with one short form",
+        body: "Add who takes turns, when the turn changes and how long to wait for an answer. Supercheck creates the schedule and an escalation policy for the whole project.",
+        bullets: [
+          "Pages the person on call, then the next person in turn, then the project admins",
+          "Send a test page to check that it arrives",
+          "Organization owners and admins set it up",
+        ],
+        href: "/docs/app/investigate/on-call#set-up-on-call",
+        linkLabel: "Set up on-call",
+      },
+      {
+        title: "Decide what pages someone",
+        body: "Give a service its own policy, or use one for the whole project, and choose the severities that page.",
+        bullets: [
+          "SEV1 and SEV2 page at first, and you can change it",
+          "A step can page a schedule, a person or a notification channel",
+          "Each incident shows who was paged, who is next and when",
+        ],
+        href: "/docs/app/investigate/on-call#advanced-settings",
+        linkLabel: "Schedules and policies",
+      },
+      {
+        title: "Acknowledge, pass on or keep going",
+        body: "Acknowledge the incident and paging stops. If you cannot take it, pass it to someone else or page the next step at once.",
+        bullets: [
+          "Supercheck asks if you are still working when the incident stays open",
+          "If nobody answers that, paging starts again",
+          "A new outage on the same check pages whoever is on call now",
+        ],
+        href: "/docs/app/investigate/on-call#when-you-are-paged",
+        linkLabel: "When you are paged",
+      },
+    ],
+    faq: [
+      {
+        question: "How are people paged?",
+        answer:
+          "By email. An escalation step can also page a notification channel such as Slack or Microsoft Teams.",
+      },
+      {
+        question: "Is there a mobile app?",
+        answer: "Not in the app stores yet. Pages reach people by email and in your chat channels.",
+      },
+      {
+        question: "How many schedules can I have?",
+        answer:
+          "The trial and Plus include one schedule and one escalation policy. Pro includes up to 50 schedules, and up to 50 policies in each project.",
+      },
+      {
+        question: "Can I keep my current on-call tool?",
+        answer:
+          "Yes. Webhook presets page through PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io.",
+      },
+    ],
+    closing: {
+      title: "Put someone on call",
+      body: "Start a free trial, add your team and send a test page.",
+    },
+  },
+  {
     slug: "ai-sre",
     name: "AI SRE",
     eyebrow: "AI SRE",
