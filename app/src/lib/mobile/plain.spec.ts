@@ -9,3 +9,9 @@ it.each([
 ])("shows %j as plain text", (markdown, plain) => {
   expect(withoutMarkdown(markdown)).toBe(plain);
 });
+
+it("stays fast on text full of unfinished marks", () => {
+  const start = performance.now();
+  for (const text of ["**a ", "*a ", "`a", "# "]) withoutMarkdown(text.repeat(50_000));
+  expect(performance.now() - start).toBeLessThan(1_000);
+});

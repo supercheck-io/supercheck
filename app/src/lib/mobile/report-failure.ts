@@ -145,7 +145,14 @@ async function readStoredReport(storedUrl: string): Promise<Stored | null> {
       (object.Body as { destroy?: () => void }).destroy?.();
       return { report: null };
     }
-    return { report: parseReport(await object.Body.transformToString()) };
+    const html = await object.Body.transformToString();
+    try {
+      return { report: parseReport(html) };
+    } catch (error) {
+      // It will not parse next time either, so it is not read again.
+      console.warn("Could not parse a stored report:", error instanceof Error ? error.name : "Unknown error");
+      return { report: null };
+    }
   } catch (error) {
     console.warn("Could not read a stored report:", error instanceof Error ? error.name : "Unknown error");
     return null;

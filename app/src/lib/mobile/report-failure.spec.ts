@@ -108,3 +108,12 @@ it("reads a stored report once, and again only after a failed read", async () =>
   await loadReport(url);
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
+
+it("does not download a report again that can never be parsed", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  mockSend.mockReset().mockResolvedValue({ ContentLength: 13, Body: { transformToString: async () => report(Buffer.alloc(40)) } });
+  const url = "http://storage/reports/broken/index.html";
+  expect(await loadReport(url)).toBeNull();
+  expect(await loadReport(url)).toBeNull();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});
