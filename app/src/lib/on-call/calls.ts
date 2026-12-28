@@ -55,6 +55,7 @@ const calledAbout = (runId: SQL, userId: SQL, since: SQL, other = sql`true`) => 
 
 /** Page `j`, which sounded for a quiet one to person `userId`, still leads to a call that covers both. */
 const soundedCalls = (userId: SQL, held: SQL) => sql`(${callNeeded(sql`j.run_id`, userId, sql`j.created_at`)}
+  AND NOT ${calledAbout(sql`j.run_id`, userId, waitsSince(sql`j`))}
   AND EXISTS (SELECT 1 FROM on_call_runs fr WHERE fr.id = j.run_id AND j.position >= fr.first_position AND fr.incident_id <> ALL(${held})))`;
 
 /** FROM and WHERE of every page that has waited long enough and was not answered. `quiet`: which of the pages that made no sound count. */
@@ -64,7 +65,7 @@ const unanswered = (quiet: SQL) => sql`FROM on_call_deliveries d JOIN on_call_ru
     -- Paging began again: only the pages since then are waiting for an answer.
     AND d.position >= r.first_position
     AND ${outOrFailed(sql`d`)} AND ${waitsSince(sql`d`)} BETWEEN now() - ${NEWS} AND now() - ${WAIT} AND (d.status = 'failed' OR d.joined_id IS NULL OR d.severity < j.severity
-      -- The page it was quiet for never calls, or was answered, passed on or held before it did: no call would come for either.
+      -- The page it was quiet for never calls, already did without this one, or was answered, passed on or held before it did: no call would come for either.
       OR ${quiet})
     -- The phone says whether a page sounded. The email does for people without the app.
     AND (d.method = 'push' OR (d.method = 'email' AND NOT EXISTS (SELECT 1 FROM on_call_deliveries p WHERE p.run_id = d.run_id AND p.position = d.position AND p.user_id = d.user_id AND p.method = 'push' AND p.status = d.status)))
