@@ -43,7 +43,8 @@ export function shiftTime(value: When, now = new Date()): string {
 }
 export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: string }) => {
   const at = (value: string) => `${new Date(value).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${clock(value)}`;
-  return `${at(startsAt)} to ${at(endsAt)}`;
+  const sameDay = new Date(startsAt).toDateString() === new Date(endsAt).toDateString();
+  return `${at(startsAt)} to ${sameDay ? clock(endsAt) : at(endsAt)}`;
 };
 
 export const milliseconds = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value).toLocaleString()} ms`);
@@ -52,6 +53,9 @@ export const percent = (value: number) => `${value === 100 ? "100" : (Math.floor
 
 /** Minutes after midnight as "22:00". */
 export const minuteOfDay = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
+/** Places come as codes such as "eu-central". */
+export const place = (location: string) => location.split(/[-_]/).map((word) => (word.length <= 2 ? word.toUpperCase() : word[0]!.toUpperCase() + word.slice(1))).join(" ");
 
 export const severity = (value: string | null) => (value ? `Severity ${value.replace(/\D/g, "")}` : "");
 

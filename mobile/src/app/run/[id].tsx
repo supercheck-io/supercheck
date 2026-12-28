@@ -2,16 +2,18 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { RotateCcw, Square } from "@/components/icons";
+import { ExternalLink, RotateCcw, Square } from "@/components/icons";
 import { Picture } from "@/components/picture";
 import { Screen } from "@/components/screen";
 import { Sheet } from "@/components/sheet";
+import { TestList } from "@/components/test-list";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Facts, Heading, Txt } from "@/components/ui";
 import { duration, milliseconds, moment, plural, since } from "@/lib/format";
 import { RUN_STATUS, TRIGGER } from "@/lib/labels";
 import { isRunning, useCancelRun, useProject, useRun, useRunJob } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
+import { openWebPage } from "@/lib/web-page";
 
 export default function RunScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -27,6 +29,12 @@ export default function RunScreen() {
   const live = isRunning(run?.status);
   const status = run && (RUN_STATUS[run.status] ?? { label: run.status, tone: "neutral" as const });
   const { passed, failed, total } = run?.tests ?? {};
+
+  // The report lists every test with its error. Without one, the run's own reason, errors and counts stand in.
+  const report = run?.report?.tests.length ? run.report : null;
+  const failures = report ? [] : (run?.failures ?? []);
+  const reason = report?.counts.failed ? null : run?.reason;
+  const reportPath = run?.reportPath;
 
   const runAgain = () =>
     run?.job &&
@@ -57,11 +65,11 @@ export default function RunScreen() {
           </View>
           <Txt color="mutedText">{run.trigger === "manual" && run.triggeredByName ? `Started by ${run.triggeredByName}` : TRIGGER[run.trigger]}</Txt>
 
-          {run.reason || run.failures.length ? (
+          {reason || failures.length ? (
             <>
               <Heading>Why it failed</Heading>
-              {run.failures.length === 0 ? <Txt>{run.reason}</Txt> : null}
-              {run.failures.map((failure, index) => (
+              {failures.length === 0 ? <Txt>{reason}</Txt> : null}
+              {failures.map((failure, index) => (
                 <View key={index} style={styles.failure}>
                   <View style={[styles.reason, { backgroundColor: colors.card }]}>
                     <Txt kind="strong">{failure.title}</Txt>
@@ -73,7 +81,13 @@ export default function RunScreen() {
             </>
           ) : null}
 
-          {passed != null && failed != null && total ? (
+          {report ? (
+            <View style={styles.tests}>
+              <Heading first>Tests</Heading>
+              <TestList key={run.id} report={report} />
+            </View>
+          ) : null}
+          {!report && passed != null && failed != null && total ? (
             <>
               <Heading>Tests</Heading>
               <View accessible accessibilityRole="image" accessibilityLabel={`${passed} of ${plural(total, "test")} passed`} style={[styles.progress, { backgroundColor: failed ? colors.failure : colors.muted }]}>
@@ -82,6 +96,8 @@ export default function RunScreen() {
               <Txt kind="small" color="mutedText">{[`${passed} passed`, failed ? `${failed} failed` : "", total - passed - failed > 0 ? `${total - passed - failed} did not run` : ""].filter(Boolean).join(", ")}</Txt>
             </>
           ) : null}
+
+          {reportPath ? <Button label="Open full report" icon={ExternalLink} onPress={() => void openWebPage(reportPath).catch(() => toast.failed(new Error("Could not open the report")))} style={styles.report} /> : null}
 
           <Facts
             rows={[
@@ -118,6 +134,8 @@ export default function RunScreen() {
 
 const styles = StyleSheet.create({
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginVertical: 12 },
+  tests: { gap: 12, marginTop: 22 },
+  report: { marginTop: 14 },
   failure: { gap: 12, marginBottom: 16 },
   reason: { borderRadius: 14, padding: 14, gap: 4 },
   progress: { flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", marginBottom: 8 },

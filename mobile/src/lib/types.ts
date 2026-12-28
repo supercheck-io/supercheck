@@ -70,7 +70,13 @@ export type Run = {
   tests: { total: number; passed: number | null; failed: number | null } | null;
   performance: { requests: number | null; failedRequests: number | null; p95Ms: number | null; thresholdsPassed: boolean | null } | null;
   failures: { title: string; message: string | null; screenshotUrl: string | null }[];
+  /** Every test of the run's report. Missing from an older server, null without a report that can be read. */
+  report?: { counts: Record<TestStatus, number>; tests: RunTest[] } | null;
+  /** Page of the web app with the full report. Missing from an older server. */
+  reportPath?: string | null;
 };
+export type TestStatus = "failed" | "flaky" | "passed" | "skipped";
+export type RunTest = { title: string; group: string | null; status: TestStatus; durationMs: number | null; message: string | null; screenshotUrl: string | null };
 export type RunRow = {
   id: string;
   jobId: string | null;
@@ -103,10 +109,13 @@ export type IncidentDetail = {
   resources: { type: "service" | "monitor"; id: string; name: string }[];
   /** Absent from an older server. */
   runbooks?: { name: string; url: string }[];
-  timeline: { id: string; at: string; actor: string | null; title: string; body: string | null }[];
+  timeline: TimelineEvent[];
   statusPageIncidents: { id: string; statusPageId: string; statusPageName: string; status: PageStatus; deliverNotifications: boolean }[];
   people: { id: string; name: string }[];
 };
+
+/** `icon`, `tone` and `group` are missing from an older server. */
+export type TimelineEvent = { id: string; at: string; actor: string | null; title: string; body: string | null; icon?: string; tone?: string; group?: { id: string; title: string } | null };
 
 export type Monitor = {
   id: string;
@@ -132,7 +141,7 @@ export type MonitorHistory = {
     summary: { avgResponseTimeMs: number | null };
   };
 };
-export type MonitorResult = { id: string; checkedAt: string; location: string; isUp: boolean; responseTimeMs: number | null; details: { errorMessage?: string | null } | null };
+export type MonitorResult = { id: string; checkedAt: string; location: string; isUp: boolean; responseTimeMs: number | null; inMaintenance?: boolean; details: { errorMessage?: string | null; statusCode?: number | null } | null };
 
 export type Alert = {
   id: string;
@@ -184,3 +193,8 @@ export type WhoIsPaged =
   | { paged: false; reason: "not_in_plan" | "no_policy" }
   | { paged: false; reason: "severity_not_paged" | "nobody_reachable"; policy: { name: string } };
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };
+/** One check with the evidence of a browser check. */
+export type MonitorCheck = { id: string; failure: { message: string | null; testTitle: string | null; screenshotUrl: string | null } | null; reportPath: string | null; /** It had a report that is gone or could not be read. */ reportMissing: boolean };
+export type DayBar = "up" | "down" | "maintenance" | "none";
+/** The last 24 hours of a monitor, one bar per hour. */
+export type MonitorDay = { id: string; uptime: number | null; checks: number; failed: number; avgResponseMs: number | null; bars: DayBar[] };

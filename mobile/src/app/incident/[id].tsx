@@ -13,6 +13,7 @@ import { PostStatusSheet } from "@/components/post-status-sheet";
 import { MonitorRow, RunRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Field, Sheet } from "@/components/sheet";
+import { Timeline } from "@/components/timeline";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@/components/ui";
 import { confirmIdentity } from "@/lib/confirm-identity";
@@ -116,13 +117,7 @@ export default function IncidentScreen() {
           {data.timeline.length ? (
             <>
               <Heading>Timeline</Heading>
-              {data.timeline.map((event) => (
-                <View key={event.id} style={[styles.event, { borderLeftColor: colors.border }]}>
-                  <Txt kind="small" color="mutedText">{[moment(event.at), event.actor].filter(Boolean).join(", ")}</Txt>
-                  <Txt>{event.title}</Txt>
-                  {event.body ? <Txt kind="small" color="mutedText" numberOfLines={8} selectable>{event.body}</Txt> : null}
-                </View>
-              ))}
+              <Timeline events={data.timeline} />
             </>
           ) : null}
         </>
@@ -284,5 +279,4 @@ const styles = StyleSheet.create({
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginVertical: 12 },
   evidence: { gap: 12 },
   message: { borderRadius: 14, padding: 14, gap: 4 },
-  event: { borderLeftWidth: 2, paddingLeft: 14, paddingBottom: 16, gap: 1 },
 });

@@ -7,14 +7,14 @@ import { MonitorRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Empty, List, Row, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
-import { useMonitors } from "@/lib/queries";
+import { DAY_LIMIT, useMonitorDays, useMonitors } from "@/lib/queries";
 import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
 
 type Filter = "all" | Exclude<MonitorState, "pending">;
 const FILTERS = [["all", "All"], ["down", "Down"], ["up", "Up"], ["planned", "Planned"], ["paused", "Paused"]] as const;
 const NONE: Record<Filter, string> = { all: "No monitors yet", down: "No monitors are down", up: "No monitors are up", planned: "No monitors are in maintenance", paused: "No monitors are paused" };
 const ORDER: MonitorState[] = ["down", "pending", "up", "planned", "paused"];
-const SHOWN = 100;
+const SHOWN = DAY_LIMIT;
 
 export default function MonitorsScreen() {
   const colors = useColors();
@@ -37,6 +37,9 @@ export default function MonitorsScreen() {
       .filter((item) => (filter === "all" || item.state === filter) && (!words || `${item.monitor.name} ${item.monitor.target}`.toLowerCase().includes(words)))
       .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.monitor.name.localeCompare(b.monitor.name));
   }, [monitors.data, filter, search]);
+  // All of them when they fit in one question, so a filter or a search asks nothing new.
+  const listed = monitors.data && monitors.data.length <= DAY_LIMIT ? monitors.data : shown.slice(0, SHOWN).map((item) => item.monitor);
+  const days = useMonitorDays(listed.map((monitor) => monitor.id));
   return (
     <Screen
       top
@@ -67,7 +70,7 @@ export default function MonitorsScreen() {
       {shown.length ? (
         <List>
           {shown.slice(0, SHOWN).map(({ monitor, state: current }, index) => (
-            <MonitorRow key={monitor.id} id={monitor.id} name={monitor.name} type={monitor.type} state={current} changedAt={monitor.lastStatusChangeAt} first={index === 0} />
+            <MonitorRow key={monitor.id} id={monitor.id} name={monitor.name} type={monitor.type} state={current} changedAt={monitor.lastStatusChangeAt} day={days.data ? days.data.get(monitor.id) : days.isPending ? null : undefined} first={index === 0} />
           ))}
         </List>
       ) : null}

@@ -34,13 +34,17 @@ export type RowProps = {
   danger?: boolean;
   disabled?: boolean;
   selected?: boolean;
+  /** For a row that opens below itself. */
+  expanded?: boolean;
+  /** Below the words, inside the row. */
+  below?: ReactNode;
   /** Lines of `detail` before it is cut off. */
   lines?: number;
   /** Spoken instead of the title and detail, when `right` holds something a screen reader has to say. */
   label?: string;
 };
 
-export function Row({ title, detail, left, right, badge, onPress, first, danger, disabled, selected, lines = 2, label }: RowProps) {
+export function Row({ title, detail, left, right, badge, onPress, first, danger, disabled, selected, expanded, below, lines = 2, label }: RowProps) {
   const colors = useColors();
   // Large text needs more lines for the same words.
   const large = useWindowDimensions().fontScale > 1.3;
@@ -51,6 +55,7 @@ export function Row({ title, detail, left, right, badge, onPress, first, danger,
       <View style={styles.fill}>
         <Txt kind="strong" numberOfLines={2 + extra} color={danger ? "failureText" : "text"}>{title}</Txt>
         {detail ? <Txt kind="small" color="mutedText" numberOfLines={lines + extra}>{detail}</Txt> : null}
+        {below}
         {large && badge ? <View style={styles.badgeBelow}>{badge}</View> : null}
       </View>
       {large ? null : badge}
@@ -63,7 +68,7 @@ export function Row({ title, detail, left, right, badge, onPress, first, danger,
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label ?? [title, detail].filter(Boolean).join(", ")}
-      accessibilityState={{ disabled, selected }}
+      accessibilityState={{ disabled, selected, expanded }}
       disabled={disabled}
       onPress={onPress}
       android_ripple={{ color: colors.border }}

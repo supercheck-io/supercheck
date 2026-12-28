@@ -14,6 +14,7 @@ import SettingsScreen from "@/app/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
 import AlertsScreen from "@/app/alerts";
 import AllowAlertsScreen from "@/app/allow-alerts";
+import MonitorsScreen from "@/app/(tabs)/monitors";
 import MonitorScreen from "@/app/monitor/[id]";
 import RunScreen from "@/app/run/[id]";
 import { ErrorScreen } from "@/components/error-screen";
@@ -525,6 +526,20 @@ describe("Incident", () => {
     expect(screen.queryByRole("button", { name: /Bad/ })).toBeNull();
   });
 
+  it("joins paging lines that belong together, and opens them with a tap", async () => {
+    const line = (id: string, title: string, more = {}) => ({ id, at: now, actor: null, title, body: null, ...more });
+    const group = { id: "e2", title: "Paged 2 people, 1 message or call could not be sent" };
+    const timeline = [line("e4", "Acknowledged", { actor: "Sam", icon: "user-check", tone: "amber", group: null }), line("e3", "Page to Sam could not be sent", { icon: "warning", tone: "amber", group }), line("e2", "Paged Maya", { icon: "bell", tone: "slate", group }), line("e1", "From an older server")];
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), timeline } });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Acknowledged")).toBeTruthy();
+    expect(screen.getByText("From an older server")).toBeTruthy();
+    expect(screen.queryByText("Paged Maya")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${group.title}`) }));
+    expect(screen.getByText("Paged Maya")).toBeTruthy();
+    expect(screen.getByText("Page to Sam could not be sent")).toBeTruthy();
+  });
+
   it("does not promise an alert to the person who takes the incident", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), people: [{ id: "me", name: "Maya" }] } });
     await show(<IncidentScreen />);
@@ -759,6 +774,82 @@ describe("Monitor", () => {
     // The same native view would keep the width it had while it was alone in the row.
     expect(await screen.findByRole("button", { name: "Check now" })).not.toBe(resume);
   });
+
+  const down = { id: "i1", name: "Checkout", target: "", type: "synthetic_test", status: "down", enabled: true, frequencyMinutes: 5, lastCheckAt: now, lastStatusChangeAt: now };
+  const failedCheck = { id: "c1", checkedAt: now, location: "eu-central", isUp: false, responseTimeMs: 5120, details: { errorMessage: "Test failed" } };
+  const openCheck = async () => {
+    await show(<MonitorScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Failed, .*EU Central$/i }));
+  };
+
+  it("opens a check with its error, screenshot and report", async () => {
+    serve(ALL, {
+      "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] },
+      "/api/mobile/monitors/i1/checks/c1": { id: "c1", failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: "/shot.png" }, reportPath: "/notification-monitor/i1?report=e1", reportMissing: false },
+    });
+    await openCheck();
+    expect(await screen.findByText("Button not found")).toBeTruthy();
+    expect(screen.getByText("Place order")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
+    // No sign-in and no token in the address.
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/notification-monitor/i1?report=e1");
+  });
+
+  it("shows what the list knows on an older server, and says when a report is gone", async () => {
+    serve(ALL, { "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] } });
+    await openCheck();
+    expect(screen.getAllByText("Test failed").length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByText("Loading the report")).toBeNull());
+    expect(screen.queryByRole("button", { name: /report/i })).toBeNull();
+
+    answers["/api/mobile/monitors/i1/checks/c1"] = { id: "c1", failure: { message: "Test failed", testTitle: null, screenshotUrl: null }, reportPath: null, reportMissing: true };
+    await act(async () => client.refetchQueries());
+    expect(await screen.findByText("The report of this check is no longer available.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open full report" })).toBeNull();
+  });
+
+  it("offers to try again when the report of a check cannot be loaded", async () => {
+    serve(ALL, { "/api/monitors/i1": down, "/api/monitors/i1/results?page=1&limit=10": { data: [failedCheck] } });
+    const others = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => (url.includes("/checks/") ? { ok: false, status: 500, text: async () => "{}" } : others(url, options)));
+    await openCheck();
+    expect(await screen.findByRole("button", { name: "The report could not be loaded. Try again" })).toBeTruthy();
+  });
+
+  it("reads the chart point by point for a screen reader, with the failed ones", async () => {
+    const at = Date.now() - 3_600_000;
+    const history = (up: number) => ({ data: { bucketMs: 900_000, from: at - 86_400_000, to: at + 900_000, maintenance: [], summary: { avgResponseTimeMs: 182 }, buckets: [{ t: at - 1_800_000, total: 5, up: 5, avgMs: 150 }, { t: at - 900_000, total: 0, up: 0, avgMs: null }, { t: at, total: 5, up, avgMs: up ? 214 : null }] } });
+    serve(ALL, { "/api/monitors/i1": { ...down, type: "http_request" }, "/api/monitors/i1/history*": history(0) });
+    await show(<MonitorScreen />);
+    const chart = await screen.findByLabelText("Response time, 182 ms on average, checks failed once");
+    expect(screen.getByText("Failed checks")).toBeTruthy();
+    const swipe = async (actionName: string) => fireEvent(chart, "accessibilityAction", { nativeEvent: { actionName } });
+    await swipe("increment");
+    expect(await screen.findByText(/5 checks failed$/)).toBeTruthy();
+    // Steps over the time nothing was checked.
+    await swipe("decrement");
+    expect(await screen.findByText(/, 150 ms$/)).toBeTruthy();
+  });
+});
+
+describe("Monitors", () => {
+  const monitor = (id: string, name: string) => ({ id, name, target: "", type: "http_request", status: "up", enabled: true, frequencyMinutes: 1, lastCheckAt: now, lastStatusChangeAt: now });
+  const list = { "/api/monitors?page=1&limit=100": { data: [monitor("m2", "Shop"), monitor("m1", "API")], pagination: { hasNextPage: false } } };
+
+  it("asks for the bars of all rows at once and says them with the row", async () => {
+    serve(ALL, { ...list, "/api/mobile/monitors/day?ids=m1,m2": { monitors: [{ id: "m1", uptime: 99.5, checks: 1440, failed: 7, avgResponseMs: 182, bars: Array(24).fill("up") }] } });
+    await show(<MonitorsScreen />);
+    expect(await screen.findByRole("button", { name: "API, HTTP, Up, 99.50% up in 24 hours, 7 failed checks, 182 ms on average" })).toBeTruthy();
+    // One the answer leaves out keeps its row.
+    expect(screen.getByRole("button", { name: "Shop, HTTP, Up" })).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([url]) => (url as string).includes("/day?"))).toHaveLength(1);
+  });
+
+  it("lists the monitors without bars on an older server", async () => {
+    serve(ALL, list);
+    await show(<MonitorsScreen />);
+    expect(await screen.findByRole("button", { name: "API, HTTP, Up" })).toBeTruthy();
+  });
 });
 
 // The app sets up its alerts once, so this comes before the other tests that do it.
@@ -843,6 +934,47 @@ describe("Run", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Run job again" }));
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/run/[id]", params: { id: "r2" } }));
     expect(sent).toEqual([{ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", tests: [{ id: "t1" }, { id: "t2" }], trigger: "manual" } }]);
+  });
+
+  const test = (title: string, status: "failed" | "flaky" | "passed" | "skipped", more = {}) => ({ title, group: null, status, durationMs: 1200, message: null, screenshotUrl: null, ...more });
+
+  it("lists every test of the report, with the bar counted from the same report", async () => {
+    mockParams.id = "r1";
+    // The run counts its own 2 tests; the report has 4 cases. Only one of the two is shown.
+    const report = { counts: { failed: 1, flaky: 1, passed: 1, skipped: 1 }, tests: [test("Place order", "failed", { message: "Button not found" }), test("Discount", "flaky"), test("Sign in", "passed"), test("Gift card", "skipped")] };
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, report, reportPath: "/notification-run/r1" } });
+    await show(<RunScreen />);
+    expect(await screen.findByText("1 passed, 1 failed, 1 flaky, 1 skipped")).toBeTruthy();
+    expect(screen.queryByText("Why it failed")).toBeNull();
+    // The first failure is open, and closes with a tap.
+    expect(screen.getByText("Button not found")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Place order, Failed, 1,200 ms" }));
+    expect(screen.queryByText("Button not found")).toBeNull();
+    expect(screen.getByText("Passed on another try, 1,200 ms")).toBeTruthy();
+    expect(screen.getByText("Skipped")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Open full report" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://app.supercheck.io/notification-run/r1");
+  });
+
+  it("shortens a long list, but never hides a failed test, and says when the report has more", async () => {
+    mockParams.id = "r1";
+    const tests = [...Array.from({ length: 14 }, (_, n) => test(`broken ${n}`, "failed")), ...Array.from({ length: 86 }, (_, n) => test(`fine ${n}`, "passed"))];
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, report: { counts: { failed: 14, flaky: 0, passed: 200, skipped: 0 }, tests }, reportPath: null } });
+    await show(<RunScreen />);
+    expect(await screen.findByText("broken 13")).toBeTruthy();
+    expect(screen.queryByText("fine 0")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Show 100 tests" }));
+    expect(screen.getByText("fine 85")).toBeTruthy();
+    expect(screen.getByText("The first 100 of 214 tests. The full report has them all.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open full report" })).toBeNull();
+  });
+
+  it("keeps the reason and counts when the report cannot be read", async () => {
+    mockParams.id = "r1";
+    serve(ALL, { "/api/mobile/runs/r1": { ...run, failures: [], report: null, reportPath: null } });
+    await show(<RunScreen />);
+    expect(await screen.findByText("1 failed")).toBeTruthy();
+    expect(screen.getByText("1 passed, 1 failed")).toBeTruthy();
   });
 
   it("asks before it cancels a running job", async () => {

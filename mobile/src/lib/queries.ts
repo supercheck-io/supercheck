@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey 
 import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
-  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
+  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorCheck, MonitorDay, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
   Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
 } from "@/lib/types";
 
@@ -89,6 +89,25 @@ export const useMonitorStats = (id: string) => useProjectQuery<MonitorStats>(["m
 export const useMonitorResults = (id: string) => useProjectQuery<{ data: MonitorResult[] }>(["monitor", id, "results"], `${monitorPath(id)}/results?page=1&limit=10`, { live: true });
 export const useMonitorHistory = (id: string, range: HistoryRange) =>
   useProjectQuery<MonitorHistory>(["monitor", id, "history", range], `${monitorPath(id)}/history?range=${range}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
+
+export const useMonitorCheck = (id: string, checkId: string) =>
+  useProjectQuery<MonitorCheck>(["monitor", id, "check", checkId], `/api/mobile/monitors/${encodeURIComponent(id)}/checks/${encodeURIComponent(checkId)}`, { staleTime: Infinity });
+
+/** The most monitors the server answers for at once. */
+export const DAY_LIMIT = 100;
+
+/** The 24-hour bars of these monitors by id. The list shows without them while they load, or when they cannot. */
+export function useMonitorDays(ids: string[]) {
+  const { projectId } = useProject();
+  // Sorted, so another order of the same list is the same question.
+  const wanted = [...ids].sort().join(",");
+  return useQuery({
+    queryKey: ["project", projectId, "monitor-days", wanted],
+    queryFn: async ({ signal }) => new Map((await api<{ monitors: MonitorDay[] }>(`/api/mobile/monitors/day?ids=${wanted}`, { projectId, signal })).monitors.map((day) => [day.id, day])),
+    enabled: Boolean(projectId && wanted),
+    refetchInterval: (query) => (query.state.data ? 60_000 : false),
+  });
+}
 
 export type RunFilter = "all" | "failed" | "error" | "running" | "passed";
 

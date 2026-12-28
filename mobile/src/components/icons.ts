@@ -2,6 +2,8 @@
 export { default as Activity } from "lucide-react-native/icons/activity";
 export { default as AppWindow } from "lucide-react-native/icons/app-window";
 export { default as ArrowLeftRight } from "lucide-react-native/icons/arrow-left-right";
+export { default as ArrowRightLeft } from "lucide-react-native/icons/arrow-right-left";
+export { default as Bell } from "lucide-react-native/icons/bell";
 export { default as BellRing } from "lucide-react-native/icons/bell-ring";
 export { default as Bot } from "lucide-react-native/icons/bot";
 export { default as CalendarClock } from "lucide-react-native/icons/calendar-clock";
@@ -12,7 +14,9 @@ export { default as ChevronRight } from "lucide-react-native/icons/chevron-right
 export { default as ChevronsUpDown } from "lucide-react-native/icons/chevrons-up-down";
 export { default as CircleAlert } from "lucide-react-native/icons/circle-alert";
 export { default as CircleCheck } from "lucide-react-native/icons/circle-check";
+export { default as CircleDot } from "lucide-react-native/icons/circle-dot";
 export { default as CircleHelp } from "lucide-react-native/icons/circle-help";
+export { default as CircleMinus } from "lucide-react-native/icons/circle-minus";
 export { default as CircleX } from "lucide-react-native/icons/circle-x";
 export { default as ClipboardList } from "lucide-react-native/icons/clipboard-list";
 export { default as Clock } from "lucide-react-native/icons/clock";
@@ -30,6 +34,7 @@ export { default as MessageSquare } from "lucide-react-native/icons/message-squa
 export { default as Minus } from "lucide-react-native/icons/minus";
 export { default as Moon } from "lucide-react-native/icons/moon";
 export { default as Pause } from "lucide-react-native/icons/pause";
+export { default as Pencil } from "lucide-react-native/icons/pencil";
 export { default as PhoneCall } from "lucide-react-native/icons/phone-call";
 export { default as Play } from "lucide-react-native/icons/play";
 export { default as Plus } from "lucide-react-native/icons/plus";
@@ -41,7 +46,9 @@ export { default as SlidersHorizontal } from "lucide-react-native/icons/sliders-
 export { default as Sparkles } from "lucide-react-native/icons/sparkles";
 export { default as Square } from "lucide-react-native/icons/square";
 export { default as TriangleAlert } from "lucide-react-native/icons/triangle-alert";
+export { default as UserCheck } from "lucide-react-native/icons/user-check";
 export { default as UserRound } from "lucide-react-native/icons/user-round";
 export { default as UserX } from "lucide-react-native/icons/user-x";
 export { default as WifiOff } from "lucide-react-native/icons/wifi-off";
 export { default as Wrench } from "lucide-react-native/icons/wrench";
+export { default as X } from "lucide-react-native/icons/x";
