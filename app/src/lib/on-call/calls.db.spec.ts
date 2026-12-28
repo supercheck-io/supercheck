@@ -507,6 +507,28 @@ describe("calling someone who does not answer", () => {
     expect(dialled[0]!.twiml).not.toContain("First");
   });
 
+  it("calls for a page that went out quietly when its maintenance ends after the call it was left out of", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(60);
+    const over = await maintain(second);
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).not.toContain("Second");
+    await ended(dialled[0]!);
+    await over();
+    await tickAfter(15);
+    expect(dialled).toHaveLength(2);
+    expect(dialled[1]!.twiml).toContain("Second");
+    await ended(dialled[1]!);
+    await tickAfter(125);
+    expect(dialled).toHaveLength(2);
+  });
+
   it("still calls when the page it was quiet for has a policy that never calls", async () => {
     await phone("you");
     await addPhone(people.you);
