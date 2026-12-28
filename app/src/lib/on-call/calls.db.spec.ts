@@ -1009,7 +1009,8 @@ describe("the number of a person", () => {
   const start = async (value: string) => {
     const response = await add(value);
     expect(response.status).toBe(200);
-    return { call: dialled.at(-1)!, key: ((await response.json()) as { key: string }).key };
+    const { call: id, key } = (await response.json()) as { call: string; key: string };
+      return { call: dialled.at(-1)!, id, key };
   };
   const wrong = (key: string) => (key === "9" ? "2" : "9");
   const mine = async () => (await readNumber(request("GET"))).json();
@@ -1021,18 +1022,18 @@ describe("the number of a person", () => {
 
   it("is confirmed with the key on the screen, and can be tested and removed", async () => {
     expect(await mine()).toEqual({ available: true, number: null });
-    const { call, key } = await start("0049 151 123 456 78");
+    const { call, id, key } = await start("0049 151 123 456 78");
     expect(call.to).toBe(NUMBER.you);
     expect(key).toMatch(/^[2-9]$/);
     // Whoever picks up is not told the key.
     expect(call.twiml.replaceAll(call.url, "")).not.toContain(`>${key}`);
     expect(call.twiml).toContain("press the key shown on your screen");
     expect(call.twiml.match(/<Say>[^<]*<\/Say>/g)!.join("")).not.toMatch(/\d/);
-    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: false, calling: true } });
+    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: false, calling: id } });
     const [row] = await client`SELECT * FROM on_call_phone_numbers`;
     expect(JSON.stringify(row)).not.toContain("15112345678");
     expect(await press(call, key)).toContain("This number is confirmed");
-    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: true, calling: false } });
+    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: true, calling: null } });
     // The same request again changes nothing.
     expect(await press(call, key)).not.toContain("confirmed");
     expect((await testNumber(request("POST"))).status).toBe(200);
@@ -1048,9 +1049,18 @@ describe("the number of a person", () => {
     const { call, key } = await start(NUMBER.you);
     expect(await press(call, wrong(key))).toContain("did not match");
     expect(await press(call, key)).not.toContain("confirmed");
-    expect(await mine()).toMatchObject({ number: { verified: false, calling: false } });
+    expect(await mine()).toMatchObject({ number: { verified: false, calling: null } });
     const next = await start(NUMBER.you);
     expect(await press(next.call, next.key)).toContain("confirmed");
+  });
+
+  it("ends the older call when a new one starts", async () => {
+    const old = await start(NUMBER.you);
+    const next = await start(NUMBER.you);
+    expect(await mine()).toMatchObject({ number: { calling: next.id } });
+    expect(await press(old.call, next.key)).not.toContain("confirmed");
+    expect(await press(next.call, wrong(next.key))).toContain("did not match");
+    expect(await mine()).toMatchObject({ number: { verified: false, calling: null } });
   });
 
   it("does not accept a key after the call ended or the time is up", async () => {
@@ -1066,9 +1076,10 @@ describe("the number of a person", () => {
 
   it("never confirms a number with a call to another one", async () => {
     const own = await start(NUMBER.you);
-    const { key } = await start(NUMBER.sam);
+    const { id, key } = await start(NUMBER.sam);
+    await client`UPDATE on_call_calls SET ended_at = NULL`;
     expect(await press(own.call, key)).toContain("did not match");
-    expect(await mine()).toEqual({ available: true, number: { lastDigits: "21", verified: false, calling: true } });
+    expect(await mine()).toEqual({ available: true, number: { lastDigits: "21", verified: false, calling: id } });
   });
 
   it("does not accept the key of another person, or of an older call to the same number", async () => {

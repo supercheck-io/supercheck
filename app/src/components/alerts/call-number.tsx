@@ -22,7 +22,7 @@ const PATH = "/api/me/call-number";
 
 async function send(method: "POST" | "PATCH" | "DELETE", path = PATH, body?: object) {
   const response = await fetch(path, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-  const answer = (await response.json().catch(() => null)) as { error?: string; key?: string } | null;
+  const answer = (await response.json().catch(() => null)) as { error?: string; call?: string; key?: string } | null;
   if (!response.ok) throw new Error(answer?.error ?? "Something went wrong. Try again.");
   return answer;
 }
@@ -43,7 +43,7 @@ export function CallNumber() {
     refetchInterval: ({ state }) => (state.data?.number?.calling ? 2000 : false),
   });
   const [number, setNumber] = useState("");
-  const [key, setKey] = useState<string>();
+  const [asked, setAsked] = useState<{ call?: string; key?: string } | null>(null);
   const [again, setAgain] = useState(false);
   const [removing, setRemoving] = useState(false);
   const { mutate, isPending, variables } = useMutation({
@@ -57,10 +57,12 @@ export function CallNumber() {
 
   const busy = (name: string) => isPending && variables?.name === name && <Loader2 className="size-4 animate-spin" aria-hidden />;
   const saved = data.number;
+  // Another tab may have started a newer call, with another key.
+  const key = saved?.calling && saved.calling === asked?.call ? asked.key : undefined;
   const entering = !saved || (!saved.verified && again);
   const call = (event: React.FormEvent) => {
     event.preventDefault();
-    mutate({ name: "call", run: async () => setKey((await send("POST", PATH, { number }))?.key), after: () => setAgain(false) });
+    mutate({ name: "call", run: async () => setAsked(await send("POST", PATH, { number })), after: () => setAgain(false) });
   };
 
   return (
@@ -71,7 +73,7 @@ export function CallNumber() {
       </div>
       {/* Not around the card: a live region stays reachable behind an open dialog, with its buttons. */}
       <p role="status" className="sr-only">
-        {!key || !saved ? "" : saved.verified ? "Your number is confirmed." : saved.calling ? `We are calling you. The key to press is ${key}.` : "The call ended without a confirmation."}
+        {!asked || !saved ? "" : saved.verified ? "Your number is confirmed." : key ? `We are calling you. The key to press is ${key}.` : saved.calling ? "" : "The call ended without a confirmation."}
       </p>
       <div className="rounded-lg border bg-card p-4">
         {!data.available && !saved ? (
@@ -106,7 +108,7 @@ export function CallNumber() {
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
-              {saved.calling && key && <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-2xl font-semibold tabular-nums"><span className="sr-only">Key </span>{key}</span>}
+              {key && <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-2xl font-semibold tabular-nums"><span className="sr-only">Key </span>{key}</span>}
               <div className="space-y-1">
                 <p className="font-medium leading-tight">{!saved.calling ? "This number is not confirmed yet" : key ? `Press ${key} on your phone` : "We are calling you"}</p>
                 <p className="text-sm text-muted-foreground">
@@ -134,7 +136,7 @@ export function CallNumber() {
             <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction disabled={isPending} onClick={(event) => {
               event.preventDefault();
-              mutate({ name: "remove", run: () => send("DELETE"), done: "Number removed", after: () => { setRemoving(false); setAgain(false); setNumber(""); setKey(undefined); } });
+              mutate({ name: "remove", run: () => send("DELETE"), done: "Number removed", after: () => { setRemoving(false); setAgain(false); setNumber(""); setAsked(null); } });
             }}>{isPending ? "Removing…" : "Remove"}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

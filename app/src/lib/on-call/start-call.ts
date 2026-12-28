@@ -34,8 +34,8 @@ export type CallRequest = {
   /** Looked at once more in the moment before the call. */
   stillNeeded?: SQL;
   twiml: (callbackUrl: string) => string;
-  /** After the call was counted and before it starts. */
-  before?: () => Promise<void>;
+  /** After the call was counted and before it starts. Gets its id here, not the provider's. */
+  before?: (id: string) => Promise<void>;
 };
 /** `limit`: the calls of the month are used up. `plan`: it has none. `often`: too many calls to one's own number. `busy`: try again soon. The organization is locked, another call to this person is still going on, or one that may not be made after all has the last of the month. */
 export type CallRefusal = "limit" | "plan" | "often" | "busy" | "not_needed";
@@ -88,7 +88,7 @@ export async function placeCall(request: CallRequest): Promise<{ callId: string;
     if (page && counted.refused === "limit") void tellCallsUsed(organizationId);
     return counted;
   }
-  await request.before?.();
+  await request.before?.(counted.id);
   const url = callbackUrl(token);
   try {
     return { callId: await startCall({ to: request.number, twiml: request.twiml(url), callbackUrl: url }), startedAt: counted.startedAt };

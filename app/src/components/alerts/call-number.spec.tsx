@@ -8,7 +8,7 @@ import { toast } from "sonner";
 let view: unknown;
 let failure: { status: number; error: string } | null;
 const fetchMock = jest.fn(async (_url: string, init?: RequestInit) =>
-  init?.method && failure ? { ok: false, status: failure.status, json: async () => ({ error: failure!.error }) } : { ok: true, status: 200, json: async () => (init?.method ? { success: true, ...(init.method === "POST" && init.body ? { key: "7" } : {}) } : view) });
+  init?.method && failure ? { ok: false, status: failure.status, json: async () => ({ error: failure!.error }) } : { ok: true, status: 200, json: async () => (init?.method ? { success: true, ...(init.method === "POST" && init.body ? { call: "call-1", key: "7" } : {}) } : view) });
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CallNumber /></QueryClientProvider>);
 const button = (name: string) => screen.findByRole("button", { name });
 
@@ -38,11 +38,11 @@ it("says what confirming agrees to, shows the key to press and notices when it w
   const input = await screen.findByLabelText("Phone number, with country code");
   expect(input).toHaveAccessibleDescription(/you agree that Supercheck calls it when you are on call/);
   fireEvent.change(input, { target: { value: "+15005550006" } });
-  view = { available: true, number: { lastDigits: "06", verified: false, calling: true } };
+  view = { available: true, number: { lastDigits: "06", verified: false, calling: "call-1" } };
   fireEvent.click(await button("Call me to confirm"));
   expect(await screen.findByText("Press 7 on your phone")).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledWith("/api/me/call-number", expect.objectContaining({ method: "POST", body: JSON.stringify({ number: "+15005550006" }) }));
-  view = { available: true, number: { lastDigits: "06", verified: true, calling: false } };
+  view = { available: true, number: { lastDigits: "06", verified: true, calling: null } };
   expect(await screen.findByText("Verified", {}, { timeout: 4000 })).toBeInTheDocument();
   expect(screen.queryByText(/Press 7/)).toBeNull();
 });
@@ -51,7 +51,7 @@ it("says when nobody confirmed, and keeps the number for another try", async () 
   view = { available: true, number: null };
   show();
   fireEvent.change(await screen.findByLabelText("Phone number, with country code"), { target: { value: "+15005550006" } });
-  view = { available: true, number: { lastDigits: "06", verified: false, calling: false } };
+  view = { available: true, number: { lastDigits: "06", verified: false, calling: null } };
   fireEvent.click(await button("Call me to confirm"));
   expect(await screen.findByText("This number is not confirmed yet")).toBeInTheDocument();
   expect(screen.queryByText("7")).toBeNull();
@@ -60,10 +60,20 @@ it("says when nobody confirmed, and keeps the number for another try", async () 
 });
 
 it("does not invent a key after a reload", async () => {
-  view = { available: true, number: { lastDigits: "06", verified: false, calling: true } };
+  view = { available: true, number: { lastDigits: "06", verified: false, calling: "call-1" } };
   show();
   expect(await screen.findByText("We are calling you")).toBeInTheDocument();
   expect(await button("Call again")).toBeEnabled();
+});
+
+it("hides its key when another tab started a newer call", async () => {
+  view = { available: true, number: null };
+  show();
+  fireEvent.change(await screen.findByLabelText("Phone number, with country code"), { target: { value: "+15005550006" } });
+  view = { available: true, number: { lastDigits: "07", verified: false, calling: "call-2" } };
+  fireEvent.click(await button("Call me to confirm"));
+  expect(await screen.findByText("We are calling you")).toBeInTheDocument();
+  expect(screen.queryByText(/Press 7/)).toBeNull();
 });
 
 it("shows why a call could not be made", async () => {
@@ -76,7 +86,7 @@ it("shows why a call could not be made", async () => {
 });
 
 it("calls to test, and removes the number after a confirmation", async () => {
-  view = { available: true, number: { lastDigits: "06", verified: true, calling: false } };
+  view = { available: true, number: { lastDigits: "06", verified: true, calling: null } };
   show();
   fireEvent.click(await button("Call me to test"));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("We are calling you"));
@@ -91,7 +101,7 @@ it("calls to test, and removes the number after a confirmation", async () => {
 });
 
 it("can still remove a number after the plan ended, but not test it", async () => {
-  view = { available: false, number: { lastDigits: "06", verified: true, calling: false } };
+  view = { available: false, number: { lastDigits: "06", verified: true, calling: null } };
   show();
   expect(await button("Call me to test")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();

@@ -1,6 +1,6 @@
 /** The number someone can be phoned on. Callers pass the id of the signed-in person, never one from a request. */
 import { randomInt } from "node:crypto";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 
 import { member, onCallCalls, onCallPhoneNumbers } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -39,8 +39,8 @@ export function parsePhoneNumber(raw: string): string | null {
   return digits[0] === "1" && (digits.length !== 11 || NOT_NORTH_AMERICA.test(digits)) ? null : number;
 }
 
-export type CallNumberView = { /** They can be on call in an organization whose plan has phone calls. */ available: boolean; number: { lastDigits: string; verified: boolean; /** The call that asks for the key is still going on. */ calling: boolean } | null };
-export type CallNumberResult = { ok: true; /** The key to press in the call. Only for the screen of the person who asked for it. */ key?: string } | { ok: false; status: 400 | 403 | 409 | 429 | 502; error: string };
+export type CallNumberView = { /** They can be on call in an organization whose plan has phone calls. */ available: boolean; number: { lastDigits: string; verified: boolean; /** The call that asks for the key and is still going on. */ calling: string | null } | null };
+export type CallNumberResult = { ok: true; /** The call, and the key to press in it. Only for the screen of the person who asked for it. */ call?: string; key?: string } | { ok: false; status: 400 | 403 | 409 | 429 | 502; error: string };
 const fail = (status: 400 | 403 | 409 | 429 | 502, error: string): CallNumberResult => ({ ok: false, status, error });
 
 /** Organizations in which this person can be on call and whose plan has phone calls, the first one they joined first. */
@@ -58,11 +58,11 @@ export async function getCallNumber(userId: string): Promise<CallNumberView | nu
   const [[row], organizations] = await Promise.all([
     db.select({
       lastDigits: onCallPhoneNumbers.lastDigits, verifiedAt: onCallPhoneNumbers.verifiedAt,
-      calling: sql<boolean>`EXISTS (SELECT 1 FROM on_call_calls c WHERE c.user_id = ${userId}::uuid AND c.kind = 'verify' AND NOT c.refused AND c.ended_at IS NULL AND c.started_at > now() - ${BUSY})`,
+      calling: sql<string | null>`(SELECT c.id FROM on_call_calls c WHERE c.user_id = ${userId}::uuid AND c.kind = 'verify' AND NOT c.refused AND c.ended_at IS NULL AND c.started_at > now() - ${BUSY} ORDER BY c.started_at DESC LIMIT 1)`,
     }).from(onCallPhoneNumbers).where(eq(onCallPhoneNumbers.userId, userId)).limit(1),
     organizationsWithCalls(userId),
   ]);
-  return { available: organizations.length > 0, number: row ? { lastDigits: row.lastDigits, verified: row.verifiedAt !== null, calling: row.verifiedAt === null && row.calling } : null };
+  return { available: organizations.length > 0, number: row ? { lastDigits: row.lastDigits, verified: row.verifiedAt !== null, calling: row.verifiedAt === null ? row.calling : null } : null };
 }
 
 const NO_PLAN = "Phone calls are not part of your organization's plan, or you cannot be on call there.";
@@ -103,9 +103,13 @@ export async function startVerification(userId: string, raw: string): Promise<Ca
   if (current?.verifiedAt) return fail(409, "Remove your number first, then add the new one.");
   // Never 1, the key people press without thinking.
   const key = String(randomInt(2, 10));
+  let call = "";
   const placed = await callThem(userId, {
     number, kind: "verify", twiml: confirmCall,
-    before: async () => {
+    before: async (id) => {
+      call = id;
+      // Only the newest call can confirm: the screen shows its key.
+      await db.update(onCallCalls).set({ endedAt: sql`now()` }).where(and(eq(onCallCalls.userId, userId), eq(onCallCalls.kind, "verify"), isNull(onCallCalls.endedAt), ne(onCallCalls.id, id)));
       const values = {
         number: encryptJson(number), lastDigits: number.slice(-2), verifiedAt: null, codeHash: keyHash(userId, keyedHash("number", number), key),
         codeExpiresAt: sql`now() + make_interval(mins => ${KEY_MINUTES})`, updatedAt: sql`now()`,
@@ -113,7 +117,7 @@ export async function startVerification(userId: string, raw: string): Promise<Ca
       await db.insert(onCallPhoneNumbers).values({ userId, ...values }).onConflictDoUpdate({ target: onCallPhoneNumbers.userId, set: values, setWhere: isNull(onCallPhoneNumbers.verifiedAt) });
     },
   });
-  return placed.ok ? { ok: true, key } : placed;
+  return placed.ok ? { ok: true, call, key } : placed;
 }
 
 /** The key someone pressed in the call. One try for each call. */
