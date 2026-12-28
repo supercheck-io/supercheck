@@ -115,7 +115,7 @@ type Person = { id: string; name: string };
 type ScheduleRow = typeof onCallSchedules.$inferSelect;
 type PolicyRow = typeof escalationPolicies.$inferSelect;
 
-export type ShiftView = { person: Person; startsAt: Date; endsAt: Date; cover: boolean };
+export type ShiftView = { person: Person; startsAt: Date; endsAt: Date; cover: boolean; coverId: string | null };
 export type ScheduleView = {
   id: string; name: string; timezone: string; rotation: "daily" | "weekly"; handoffTime: string; handoffWeekday: number | null;
   members: Person[];
@@ -133,7 +133,7 @@ export type ScheduleView = {
   canCover: boolean;
   onCallNow: ShiftView | null;
   next: ShiftView | null;
-  /** The next 30 days on a single schedule, the next 14 in the list. */
+  /** The next 30 days on a single schedule, the next 15 in the list. */
   shifts?: ShiftView[];
   /** What follows the last of `shifts`, only where it is asked for. Null when nobody does. */
   afterShifts?: ShiftView | null;
@@ -223,7 +223,7 @@ async function toScheduleView(row: ScheduleRow, { days, after }: ShiftOptions, c
   const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
-  const view = (shift: Shift): ShiftView => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override });
+  const view = (shift: Shift): ShiftView => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override, coverId: shift.coverId ?? null });
   // 30 days even when fewer are sent: the next shift can be that far away.
   const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map(view);
   const last = shifts.at(-1);
@@ -827,25 +827,24 @@ async function pageRows(where: ReturnType<typeof and>, limit: number, showReason
 /** One person or channel paged at one step, however many ways it went out. No `methods`: it could not be sent. */
 export type RecentPage = Pick<PageView, "id" | "at" | "step" | "person" | "channel"> & { incident: NonNullable<PageView["incident"]>; methods: string[]; acknowledged: boolean | null };
 
-/** The last pages of the project for incidents: no tests, shift notices, questions or updates without an alarm. */
+/** The last pages of the project for incidents: no tests, shift notices, questions or updates without an alarm, and none that is still on its way. */
 export async function recentPages(actor: OnCallActor, limit = 10): Promise<OnCallResult<{ pages: RecentPage[] }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const rows = await pageRows(and(
     eq(onCallDeliveries.projectId, actor.project.id), eq(onCallDeliveries.organizationId, actor.organizationId),
-    inArray(onCallDeliveries.kind, ["page", "fallback"]), inArray(onCallDeliveries.status, ["pending", "sent", "failed"]),
+    inArray(onCallDeliveries.kind, ["page", "fallback"]), inArray(onCallDeliveries.status, ["sent", "failed"]),
   ), limit * 6);
   const groups = new Map<string, RecentPage>();
   for (const row of rows) {
     const target = row.person ?? row.channel;
     if (!target || !row.incident || row.quiet || row.kind === "question") continue;
-    const key = [row.runId, row.kind, row.step, target.id].join(":");
+    // Repeats of a step are one entry. A page from before an answer is another one than a page after it, when paging started again.
+    const key = [row.runId, row.kind, row.step, target.id, row.acknowledged].join(":");
     const { id, at, step, person, channel, incident, acknowledged } = row;
     const page = groups.get(key) ?? { id, at, step, person, channel, incident, methods: [], acknowledged };
     // The rows come newest first, so the group keeps the time of the last one.
-    if (row.method && row.status !== "failed" && !page.methods.includes(row.method)) page.methods.push(row.method);
-    // Repeats of a step are one entry: acknowledged once any of them was.
-    page.acknowledged = page.acknowledged || acknowledged;
+    if (row.method && row.status === "sent" && !page.methods.includes(row.method)) page.methods.push(row.method);
     groups.set(key, page);
   }
   return { ok: true, pages: [...groups.values()].slice(0, limit) };

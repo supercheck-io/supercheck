@@ -153,7 +153,7 @@ export function useOnCall() {
 export const useSchedules = (projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
   useQuery({
     queryKey: ["on-call", "schedules", projectId],
-    queryFn: ({ signal }) => api<{ schedules: Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers">[] }>("/api/on-call/schedules", { projectId, signal }),
+    queryFn: ({ signal }) => api<{ schedules: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { usedBy: { id: string; skipped: Person[] }[] })[] }>("/api/on-call/schedules", { projectId, signal }),
     enabled: Boolean(projectId) && enabled,
     // No polling behind another tab; coming back reads it again.
     subscribed: onScreen,

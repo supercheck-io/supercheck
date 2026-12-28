@@ -130,7 +130,7 @@ async function addWaiting(organizationId: string, projectId: string, userId: str
 describe("myShifts", () => {
   const person = (id: string) => ({ id, name: id[0]!.toUpperCase() + id.slice(1) });
   const shift = (userId: string, from: number, to: number): ShiftView => ({
-    person: person(userId), startsAt: new Date(from), endsAt: new Date(to), cover: false,
+    person: person(userId), startsAt: new Date(from), endsAt: new Date(to), cover: false, coverId: null,
   });
 
   it("joins a person's shifts that follow each other at once, and names who follows", () => {

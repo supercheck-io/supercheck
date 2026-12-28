@@ -1641,7 +1641,9 @@ describe("On-call on the phone", () => {
     const page = (change: object) => ({ id: "d1", at: now, step: 1, person: { id: "me", name: "Maya" }, channel: null, incident: { id: "i1", number: 142, title: "Checkout fails" }, methods: ["push", "email"], acknowledged: true, ...change });
     serve(ALL, {
       "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] },
+      "/api/on-call/schedules": { schedules: [{ ...scheduleData(), usedBy: [{ id: "p1", name: "Shop", skipped: [] }] }] },
       "/api/on-call/policies": { policies: [
+        { id: "e3", name: "Unused", repeatCount: 0, wholeProject: false, services: [], steps: [{ targetType: "channel", targetId: "c", waitMinutes: 5, targetName: "Slack" }] },
         { id: "e2", name: "Search only", repeatCount: 0, wholeProject: false, services: [{ id: "v", name: "Search" }], steps: [{ targetType: "channel", targetId: "c", waitMinutes: 5, targetName: "Slack" }] },
         { id: "e1", name: "Production", repeatCount: 1, wholeProject: true, services: [], steps: [{ targetType: "schedule", targetId: "s1", waitMinutes: 5, targetName: "Payments" }, { targetType: "user", targetId: "sam", waitMinutes: 10, targetName: "Sam" }] },
       ] },
@@ -1661,6 +1663,17 @@ describe("On-call on the phone", () => {
     expect(channel.props.accessibilityLabel).not.toMatch(/cknowledged/);
     await fireEvent.press(channel);
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/incident/[id]", params: { id: "i1" } });
+  });
+
+  it("does not name who is on call as paged in a project they cannot respond in", async () => {
+    const schedule = scheduleData();
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [schedule] },
+      "/api/on-call/schedules": { schedules: [{ ...schedule, usedBy: [{ id: "p1", name: "Shop", skipped: [schedule.onCallNow!.person] }] }] },
+      "/api/on-call/policies": { policies: [{ id: "e1", name: "Production", repeatCount: 0, wholeProject: true, services: [], steps: [{ targetType: "schedule", targetId: "s1", waitMinutes: 5, targetName: "Payments" }] }] },
+    });
+    await show(<OnCallScreen />);
+    expect(await screen.findByLabelText("Step 1, Payments, At once")).toBeTruthy();
   });
 
   it("leaves the steps and recent pages out on a server that does not know them", async () => {

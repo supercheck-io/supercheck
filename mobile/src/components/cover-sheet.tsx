@@ -14,7 +14,7 @@ import type { Person } from "@/lib/types";
 
 type Props = {
   schedule: { id: string; name: string; projectId: string };
-  shift: { person: Person | null; startsAt: string; endsAt: string; /** Unknown on the On-call tab. */ coverId?: string | null };
+  shift: { person: Person | null; startsAt: string; endsAt: string; /** Missing from an older server. */ coverId?: string | null };
   /** The day picked in the calendar, to change only that one. */
   day?: { start: Date; end: Date };
   userId: string;

@@ -46,8 +46,8 @@ const me = { id: "me", name: "Maya" };
 const sam = { id: "sam", name: "Sam" };
 const schedule: Schedule = {
   id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [], noPhone: [], quietPhone: [], usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }], usedByOthers: false, canCover: true,
-  onCallNow: { person: me, startsAt: "2099-01-05T08:00:00.000Z", endsAt: "2099-01-12T08:00:00.000Z", cover: false },
-  next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
+  onCallNow: { person: me, startsAt: "2099-01-05T08:00:00.000Z", endsAt: "2099-01-12T08:00:00.000Z", cover: false, coverId: null },
+  next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false, coverId: null },
 };
 const policy: Policy = {
   id: "pol-1", name: "Production", repeatCount: 1, askAgainMinutes: null, callUnanswered: false, wholeProject: true, services: [],
@@ -299,6 +299,17 @@ describe("cover", () => {
     await pick("Who covers", "Sam");
     fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Cover added"));
+  });
+
+  it("keeps the exact end of the shift in the hour that comes twice when clocks go back", async () => {
+    // 02:30 in Berlin for the second time; the first was at 00:30 UTC.
+    const endsAt = "2099-10-25T01:30:00.000Z";
+    const shift = { ...schedule.onCallNow!, startsAt: "2099-10-19T07:00:00.000Z", endsAt, coverId: "00000000-0000-4000-8000-000000000001" };
+    show(<CoverDialog schedule={schedule} shift={shift} onClose={jest.fn()} />);
+    await pick("Who covers", "Sam");
+    fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
+    await waitFor(() => expect(sent("POST")).toHaveLength(1));
+    expect(sent("POST")[0]).toMatchObject({ url: expect.stringContaining(`shownCoverId=${shift.coverId}`), body: { userId: "sam", startsAt: shift.startsAt, endsAt } });
   });
 
   it("prefills in the schedule's zone, midnight included", () => {
@@ -827,7 +838,7 @@ describe("the strip of the next 14 days", () => {
   const now = Date.parse("2027-01-04T12:00:00.000Z");
   const on = (days: number) => new Date(now + days * 86_400_000).toISOString();
   it("says who is on call when, with the time nobody has", () => {
-    show(<ShiftStrip schedule={{ ...schedule, shifts: [{ person: me, startsAt: on(-3), endsAt: on(4), cover: false }, { person: sam, startsAt: on(9), endsAt: on(20), cover: false }] }} now={now} currentUserId="me" />);
+    show(<ShiftStrip schedule={{ ...schedule, shifts: [{ person: me, startsAt: on(-3), endsAt: on(4), cover: false, coverId: null }, { person: sam, startsAt: on(9), endsAt: on(20), cover: false, coverId: null }] }} now={now} currentUserId="me" />);
     expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/^Next 14 days: You, Nobody from .*8.*, Sam from .*13/);
     expect(screen.getByText("Nobody")).toBeInTheDocument();
   });
@@ -840,7 +851,7 @@ describe("the strip of the next 14 days", () => {
 describe("a schedule's side panel", () => {
   const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   it("lists who follows without the running shift, and the time nobody has", async () => {
-    const running = { person: me, startsAt: ahead(-1), endsAt: ahead(6), cover: false };
+    const running = { person: me, startsAt: ahead(-1), endsAt: ahead(6), cover: false, coverId: null };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, onCallNow: running, shifts: [running, { person: sam, startsAt: ahead(8), endsAt: ahead(40), cover: true }] } };
     show(<ScheduleDetail id="sch-1" canManage />);
     const next = within(await screen.findByRole("list", { name: "Next shifts" })).getAllByRole("listitem").map((row) => row.textContent);

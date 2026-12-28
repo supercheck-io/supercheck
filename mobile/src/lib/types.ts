@@ -156,7 +156,7 @@ export type Alert = {
   createdAt: string;
 };
 export type Person = { id: string; name: string };
-export type ShiftView = { person: Person; startsAt: string; endsAt: string; cover: boolean };
+export type ShiftView = { person: Person; startsAt: string; endsAt: string; cover: boolean; /** Missing from an older server. */ coverId?: string | null };
 /** One schedule this person is on. `endsAt` is null while no end is in sight. */
 export type OnCallSchedule = {
   id: string;

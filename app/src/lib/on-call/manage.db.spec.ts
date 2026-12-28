@@ -1001,6 +1001,15 @@ describe("recent pages", () => {
     expect((await read()).map((page) => page.acknowledged)).toEqual([null, null]);
   });
 
+  it("shows a new page to the same person as unanswered when paging started again, and leaves out one still on its way", async () => {
+    const { incidentId, run } = await opened();
+    await delivery(run);
+    await client`UPDATE sre_incidents SET acknowledged_at = ${ago(30)}::timestamptz WHERE id = ${incidentId}`;
+    await delivery(run, { minutes: 10 });
+    await delivery(run, { method: "email", status: "pending", minutes: 9 });
+    expect((await read()).map((page) => [page.person!.name, page.methods, page.acknowledged])).toEqual([["you", ["push"], false], ["you", ["push"], true]]);
+  });
+
   it("never shows pages of another project or organization, and needs the right to see incidents", async () => {
     const { run } = await opened();
     await delivery(run);

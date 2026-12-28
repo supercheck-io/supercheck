@@ -57,7 +57,8 @@ function NowOnCall({ schedule, currentUserId }: { schedule: Schedule; currentUse
 function NextShifts({ schedule, currentUserId }: { schedule: Schedule; currentUserId: string | undefined }) {
   const now = useNow();
   const look = personLook(schedule);
-  const next = withGaps<Schedule["members"][number], NonNullable<Schedule["shifts"]>[number]>(schedule.shifts ?? [], now, now + 30 * 86_400_000).filter((shift) => Date.parse(shift.startsAt) > now);
+  // A day less than the server sends, so that time passing on an open page is not shown as "Nobody".
+  const next = withGaps<Schedule["members"][number], NonNullable<Schedule["shifts"]>[number]>(schedule.shifts ?? [], now, now + 29 * 86_400_000).filter((shift) => Date.parse(shift.startsAt) > now);
   return (
     <>
       <SectionTitle id="oc-shifts" as="h2" icon={RefreshCw} tone="slate">Next shifts</SectionTitle>
@@ -184,7 +185,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
           />
 
           {open === "edit" && <ScheduleForm schedule={schedule} onClose={close} />}
-          {open === "cover" && <CoverDialog schedule={schedule} onClose={close} />}
+          {open === "cover" && <CoverDialog schedule={schedule} shift={schedule.onCallNow ?? undefined} onClose={close} />}
           {removing && <RemoveCover scheduleId={schedule.id} cover={removing} currentUserId={currentUserId} onClose={() => setRemoving(null)} />}
           {open === "delete" && (
             <ConfirmDelete

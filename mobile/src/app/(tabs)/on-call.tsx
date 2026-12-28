@@ -37,7 +37,7 @@ export default function OnCallScreen() {
   const pages = useRecentPages(projectId, Boolean(data && !data.off), focused);
   const policies = usePolicies(projectId, Boolean(data && !data.off), focused);
   // The whole project's policy first: a service's own is the exception.
-  const steps = [...(policies.data?.policies ?? [])].sort((a, b) => Number(b.wholeProject) - Number(a.wholeProject));
+  const steps = (policies.data?.policies ?? []).filter((policy) => policy.wholeProject || policy.services.length).sort((a, b) => Number(b.wholeProject) - Number(a.wholeProject));
   const recent = pages.data?.pages ?? [];
   const online = useOnline();
   // On old data a change could replace what a colleague did meanwhile.
@@ -58,8 +58,11 @@ export default function OnCallScreen() {
   ];
   const toneOf = (id: string) => toneOn(listed.find((schedule) => [...(schedule.members ?? []), ...(schedule.covers ?? []).map((cover) => cover.person)].some((person) => person.id === id)))(id);
   const nowOn = (id: string) => {
-    const schedule = listed.find((item) => item.id === id);
-    return schedule && (schedule.onCallNow?.person ?? null);
+    const schedule = all.data?.schedules.find((item) => item.id === id);
+    const person = schedule?.onCallNow?.person;
+    // They cannot respond in this project, so its pages go to someone else: no name is better than a wrong one.
+    if (person && schedule.usedBy.find((use) => use.id === projectId)?.skipped.some((away) => away.id === person.id)) return undefined;
+    return schedule && (person ?? null);
   };
   // Both are about the project on screen, which only needs a name where there are more.
   const inProject = project && me.data && me.data.projects.length > 1 ? ` in ${project.name}` : "";
@@ -147,6 +150,7 @@ export default function OnCallScreen() {
           <RecentPages pages={recent.slice(0, 5)} userId={userId} toneOf={toneOf} onOpen={(id) => router.push({ pathname: "/incident/[id]", params: { id } })} />
         </>
       ) : null}
+      {policies.isError || pages.isError ? <Empty title={`Paging${inProject} could not be loaded`} text={policies.data || pages.data ? "What is shown may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
       {data?.off ? <Empty title="On-call is not available" text="This server does not offer on-call." /> : null}
       {all.isError ? <Empty title="Schedules could not be loaded" text={all.data ? "Who is on call may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
       {me.isError && !me.data ? <Empty title="This could not be loaded" text="Pull down to try again." /> : null}
