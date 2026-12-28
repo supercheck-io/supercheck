@@ -47,7 +47,7 @@ export default function AlertsScreen() {
                   key={alert.id}
                   first={index === 0}
                   title={alert.title}
-                  detail={[alert.body, `${clock(alert.createdAt)}${alert.projectId === projectId || alert.body?.includes(alert.projectName) ? "" : `, ${alert.projectName}`}`].filter(Boolean).join("\n")}
+                  detail={[alert.body, `${clock(alert.createdAt)}${alert.projectId === projectId || `${alert.body}.`.includes(` in ${alert.projectName}.`) ? "" : `, ${alert.projectName}`}`].filter(Boolean).join("\n")}
                   lines={4}
                   left={icon(alert)}
                   onPress={open(alert)}

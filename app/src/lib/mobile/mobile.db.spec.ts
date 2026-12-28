@@ -360,7 +360,7 @@ describe("incident alerts", () => {
     const incident = await addIncident();
     const sent = await deliverIncidentPush(push(incident.id, "created"));
     expect(sent).toHaveLength(2);
-    expect(sentTo().find((message) => message.to === phone.device.pushToken)).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. Severity 2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
+    expect(sentTo().find((message) => message.to === phone.device.pushToken)).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. SEV2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
     expect(await deliverIncidentPush(push(incident.id, "created"))).toEqual([]);
     expect(mockSend).toHaveBeenCalledTimes(1);
     const alerts = await mockDatabase.select().from(schema.mobileAlerts);
