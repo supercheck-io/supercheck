@@ -55,7 +55,8 @@ export async function findRecipients(
     // Real membership only: a super admin is not told about every customer's incidents.
     const context = await resolveProjectPermissionContext(userId, scope.projectId, { requireMembership: true });
     if (context && !context.orgPendingDeletion && context.organizationId === scope.organizationId && checkPermissionWithContext(resource, "view", context)) {
-      recipients.push({ userId, devices: own });
+      const canAcknowledge = checkPermissionWithContext("sre_incident", "update", context);
+      recipients.push({ userId, devices: own.map((device) => ({ ...device, canAcknowledge })) });
     }
   }
   return recipients;
