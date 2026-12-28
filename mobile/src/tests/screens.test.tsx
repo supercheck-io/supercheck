@@ -992,7 +992,7 @@ describe("Web links", () => {
     Object.assign(mockParams, { kind: "run", id: ID });
     serve(ALL, {});
     await show(<OpenLinkScreen />);
-    expect(await screen.findByText("This run cannot be opened")).toBeTruthy();
+    expect(await screen.findByText("This link cannot be opened")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
     expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
     expect(mockRouter.replace).not.toHaveBeenCalled();
