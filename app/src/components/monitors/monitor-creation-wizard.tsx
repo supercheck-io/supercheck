@@ -56,6 +56,15 @@ const storageKeys = (projectId: string | undefined) => ({
  * The wizard starts from a draft in sessionStorage and from saved locations, neither of which the server has,
  * so it renders only after hydration; the server HTML and the first client render show the same loader (#418).
  */
+// shortcut: can go once no tab is left open from before 1.9.0.
+/** Before alerts started on, the form stored its switched-off default without anyone choosing it: every type, MCP server, heartbeat. */
+const OLD_DEFAULT = { enabled: false, notificationProviders: [], alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false };
+const OLD_DEFAULTS = [
+  { ...OLD_DEFAULT, failureThreshold: 2, recoveryThreshold: 1 },
+  { ...OLD_DEFAULT, failureThreshold: 2, recoveryThreshold: 1, incidentEnabled: true, incidentSeverity: "sev2" },
+  { ...OLD_DEFAULT, failureThreshold: 1, recoveryThreshold: 1, incidentEnabled: true, incidentSeverity: "sev2", autoResolveIncident: true, warnings: { heartbeat_late: false } },
+].map((config) => JSON.stringify(config));
+
 export function MonitorCreationWizard() {
   const hydrated = useHydrated();
   const type = useSearchParams()?.get("type") || "http_request";
@@ -149,8 +158,7 @@ function MonitorCreationWizardContent() {
       if (saved) {
         try {
           const { edited, ...draft } = JSON.parse(saved) as AlertConfig & { edited?: boolean };
-          // Before alerts started on, the form stored its switched-off default here without anyone choosing it.
-          return edited || draft.enabled !== false || draft.notificationProviders?.length ? draft : null;
+          return edited || !OLD_DEFAULTS.includes(saved) ? draft : null;
         } catch {
           // Start from the defaults
         }

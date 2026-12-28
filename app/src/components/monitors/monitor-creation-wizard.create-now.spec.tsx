@@ -228,7 +228,7 @@ it("offers no alert settings to edit before the channels are known", async () =>
 });
 
 it("starts on although the form before stored its switched-off default, and keeps a choice made since", async () => {
-  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, notificationProviders: [] }));
+  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, notificationProviders: [], alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, failureThreshold: 2, recoveryThreshold: 1 }));
   const first = render(<MonitorCreationWizard />);
   expect(await line()).toHaveTextContent("Team mail");
   first.unmount();
@@ -249,8 +249,8 @@ it("sets no certificate alert when the target turned the SSL check off", async (
   expect(posts("/api/monitors")[0].alertConfig.alertOnSslExpiration).toBe(false);
 });
 
-it("keeps a draft from before in which someone picked channels and then switched alerts off", async () => {
-  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, notificationProviders: ["c1"] }));
+it.each([{ notificationProviders: ["c1"] }, { notificationProviders: [], runbookUrl: "https://example.com" }, { notificationProviders: [], failureThreshold: 4 }])("keeps an alerts-off draft from before that someone had changed: %j", async (changed) => {
+  sessionStorage.setItem("monitor-draft-alert:p1:website", JSON.stringify({ enabled: false, alertOnFailure: true, alertOnRecovery: true, ...changed }));
   render(<MonitorCreationWizard />);
   expect(await line()).toHaveTextContent("Nobody is told");
 });
