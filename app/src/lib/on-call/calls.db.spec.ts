@@ -44,7 +44,7 @@ jest.mock("@/lib/mobile/push-client", () => ({ ...jest.requireActual("@/lib/mobi
 jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 
 import { POST as reportCall } from "@/app/api/on-call/calls/[token]/route";
-import { DELETE as removeNumber, GET as readNumber, PATCH as enterCode, POST as addNumber } from "@/app/api/me/call-number/route";
+import { DELETE as removeNumber, GET as readNumber, POST as addNumber } from "@/app/api/me/call-number/route";
 import { POST as testNumber } from "@/app/api/me/call-number/test/route";
 import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
 import { encryptJson } from "@/lib/security/secret-crypto";
@@ -92,7 +92,7 @@ beforeAll(async () => {
     await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${people[name]}, 'project_editor', now())`;
   }
   await client`INSERT INTO plan_limits (id, plan, max_monitors, min_check_interval_minutes, playwright_minutes_included, k6_vu_minutes_included, ai_credits_included, running_capacity, queued_capacity, max_team_members, max_organizations, max_projects, max_status_pages, data_retention_days, max_on_call_calls)
-    SELECT gen_random_uuid(), p, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, m FROM (VALUES ('plus', 0), ('pro', 100)) AS v(p, m) ON CONFLICT (plan) DO UPDATE SET max_on_call_calls = EXCLUDED.max_on_call_calls`;
+    SELECT gen_random_uuid(), p, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, m FROM (VALUES ('plus', 10), ('pro', 100)) AS v(p, m) ON CONFLICT (plan) DO UPDATE SET max_on_call_calls = EXCLUDED.max_on_call_calls`;
 }, 120_000);
 
 afterAll(async () => {
@@ -955,7 +955,7 @@ describe("the calls of the month", () => {
     expect(await calls()).toMatchObject([{ status: "cancelled", call_result: null }]);
   });
 
-  it.each([["plus", "active", null], ["pro", "canceled", "-1 day"]])("makes no call on %s (%s)", async (plan, status, ends) => {
+  it.each([["plus", "none", null], ["pro", "canceled", "-1 day"]])("makes no call on %s (%s)", async (plan, status, ends) => {
     mockPolar = true;
     await client`UPDATE organization SET polar_customer_id = 'c', subscription_plan = ${plan}, subscription_status = 'active' WHERE id = ${org}`;
     await phone("you");
@@ -1004,9 +1004,14 @@ describe("the number of a person", () => {
     mockSession = { user: { id: people[name] }, session: { token, userId: people[name] } };
   };
   const request = (method: string, body?: unknown, headers: Record<string, string> = {}) => new NextRequest(`${PUBLIC_URL}/api/me/call-number`, { method, ...(body ? { body: JSON.stringify(body) } : {}), headers: { "content-type": "application/json", origin: PUBLIC_URL, ...headers } });
-  const codeOf = (call: Dialled) => /code is ([\d, ]+)\./.exec(call.twiml)![1]!.replace(/\D/g, "");
   const add = (value: string) => addNumber(request("POST", { number: value }));
-  const enter = (code: string) => enterCode(request("PATCH", { code }));
+  /** Starts a call to the number and returns it with the key on the screen. */
+  const start = async (value: string) => {
+    const response = await add(value);
+    expect(response.status).toBe(200);
+    return { call: dialled.at(-1)!, key: ((await response.json()) as { key: string }).key };
+  };
+  const wrong = (key: string) => (key === "9" ? "2" : "9");
   const mine = async () => (await readNumber(request("GET"))).json();
   /** So that the hourly and daily limits do not get in the way. */
   const forget = () => client`DELETE FROM on_call_calls`;
@@ -1014,49 +1019,80 @@ describe("the number of a person", () => {
   beforeEach(() => signIn("you"));
   afterEach(() => { mockSession = null; });
 
-  it("is verified with the code from the call, and can be tested and removed", async () => {
+  it("is confirmed with the key on the screen, and can be tested and removed", async () => {
     expect(await mine()).toEqual({ available: true, number: null });
-    expect((await add("0049 151 123 456 78")).status).toBe(200);
-    expect(dialled[0]).toMatchObject({ to: NUMBER.you });
-    const code = codeOf(dialled[0]!);
-    expect(dialled[0]!.twiml.split(`code is ${[...code].join(", ")}.`)).toHaveLength(3);
-    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: false } });
+    const { call, key } = await start("0049 151 123 456 78");
+    expect(call.to).toBe(NUMBER.you);
+    expect(key).toMatch(/^[2-9]$/);
+    // Whoever picks up is not told the key.
+    expect(call.twiml.replaceAll(call.url, "")).not.toContain(`>${key}`);
+    expect(call.twiml).toContain("press the key shown on your screen");
+    expect(call.twiml.match(/<Say>[^<]*<\/Say>/g)!.join("")).not.toMatch(/\d/);
+    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: false, calling: true } });
     const [row] = await client`SELECT * FROM on_call_phone_numbers`;
-    expect(JSON.stringify(row)).not.toMatch(new RegExp(`${code}|15112345678`));
-    expect((await enter(code)).status).toBe(200);
-    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: true } });
-    // A code works once.
-    expect((await enter(code)).status).toBe(400);
+    expect(JSON.stringify(row)).not.toContain("15112345678");
+    expect(await press(call, key)).toContain("This number is confirmed");
+    expect(await mine()).toEqual({ available: true, number: { lastDigits: "78", verified: true, calling: false } });
+    // The same request again changes nothing.
+    expect(await press(call, key)).not.toContain("confirmed");
     expect((await testNumber(request("POST"))).status).toBe(200);
     expect(dialled[1]!.twiml).toContain("This is a test call");
-    // Another number needs its own code.
+    // Another number needs its own call.
     expect((await add(NUMBER.sam)).status).toBe(409);
     expect((await removeNumber(request("DELETE"))).status).toBe(200);
     expect(await mine()).toEqual({ available: true, number: null });
     expect((await testNumber(request("POST"))).status).toBe(409);
   });
 
-  it("allows five tries for a code and ten minutes", async () => {
-    await add(NUMBER.you);
-    const code = codeOf(dialled[0]!);
-    const wrong = code === "000000" ? "111111" : "000000";
-    const tries = await Promise.all(Array.from({ length: 5 }, () => enter(wrong)));
-    expect(tries.map((response) => response.status)).toEqual([400, 400, 400, 400, 400]);
-    expect((await enter(code)).status).toBe(400);
-    await forget();
-    await add(NUMBER.you);
+  it("allows one try for each call", async () => {
+    const { call, key } = await start(NUMBER.you);
+    expect(await press(call, wrong(key))).toContain("did not match");
+    expect(await press(call, key)).not.toContain("confirmed");
+    expect(await mine()).toMatchObject({ number: { verified: false, calling: false } });
+    const next = await start(NUMBER.you);
+    expect(await press(next.call, next.key)).toContain("confirmed");
+  });
+
+  it("does not accept a key after the call ended or the time is up", async () => {
+    const first = await start(NUMBER.you);
+    await ended(first.call);
+    expect(await press(first.call, first.key)).not.toContain("confirmed");
+    const second = await start(NUMBER.you);
     await client`UPDATE on_call_phone_numbers SET code_expires_at = now() - interval '1 second'`;
-    expect((await enter(codeOf(dialled[1]!))).status).toBe(400);
+    expect(await press(second.call, second.key)).toContain("did not match");
     expect(await mine()).toMatchObject({ number: { verified: false } });
     expect(keyedHash("code", "a")).not.toBe(keyedHash("number", "a"));
   });
 
-  it("does not accept the code of another person", async () => {
-    await add(NUMBER.you);
+  it("never confirms a number with a call to another one", async () => {
+    const own = await start(NUMBER.you);
+    const { key } = await start(NUMBER.sam);
+    expect(await press(own.call, key)).toContain("did not match");
+    expect(await mine()).toEqual({ available: true, number: { lastDigits: "21", verified: false, calling: true } });
+  });
+
+  it("does not accept the key of another person, or of an older call to the same number", async () => {
+    const yours = await start(NUMBER.you);
     await signIn("sam");
-    await add(NUMBER.sam);
-    if (codeOf(dialled[0]!) !== codeOf(dialled[1]!)) expect((await enter(codeOf(dialled[0]!))).status).toBe(400);
+    let sams = await start(NUMBER.sam);
+    await press(yours.call, yours.key);
     expect(await mine()).toMatchObject({ number: { lastDigits: "21", verified: false } });
+    const old = sams;
+    // Until the new call has another key than the old one.
+    do { await forget(); sams = await start(NUMBER.sam); } while (sams.key === old.key);
+    await client`UPDATE on_call_calls SET ended_at = NULL`;
+    expect(await press(sams.call, old.key)).toContain("did not match");
+    expect(await mine()).toMatchObject({ number: { verified: false } });
+  });
+
+  it("does nothing else with the call that confirms, and confirms with no other call", async () => {
+    const id = await incident();
+    const { call, key } = await start(NUMBER.you);
+    await press(call, "1");
+    expect(await state(id)).toEqual({ by: null, done: false });
+    await client`UPDATE on_call_calls SET ended_at = NULL, kind = 'test'`;
+    expect(await press(call, key)).not.toContain("confirmed");
+    expect(await mine()).toMatchObject({ number: { verified: false } });
   });
 
   it("limits calls for each person, organization and number, also when they come at once", async () => {
@@ -1085,15 +1121,15 @@ describe("the number of a person", () => {
   it("is closed to API keys, tokens, impersonation, other sites and people without a session", async () => {
     await phone("you");
     const all = async (headers: Record<string, string>) => [
-      await readNumber(request("GET", undefined, headers)), await addNumber(request("POST", { number: NUMBER.sam }, headers)), await enterCode(request("PATCH", { code: "123456" }, headers)),
+      await readNumber(request("GET", undefined, headers)), await addNumber(request("POST", { number: NUMBER.sam }, headers)),
       await removeNumber(request("DELETE", undefined, headers)), await testNumber(request("POST", undefined, headers)),
     ].map((response) => response.status);
-    expect(await all({ authorization: "Bearer sck_live_x" })).toEqual([401, 401, 401, 401, 401]);
-    expect((await all({ origin: "https://evil.example" })).slice(1)).toEqual([403, 403, 403, 403]);
+    expect(await all({ authorization: "Bearer sck_live_x" })).toEqual([401, 401, 401, 401]);
+    expect((await all({ origin: "https://evil.example" })).slice(1)).toEqual([403, 403, 403]);
     await signIn("you", people.priya);
-    expect(await all({})).toEqual([403, 403, 403, 403, 403]);
+    expect(await all({})).toEqual([403, 403, 403, 403]);
     mockSession = null;
-    expect(await all({})).toEqual([401, 401, 401, 401, 401]);
+    expect(await all({})).toEqual([401, 401, 401, 401]);
     expect(dialled).toHaveLength(0);
     expect(await client`SELECT 1 FROM on_call_phone_numbers`).toHaveLength(1);
   });

@@ -35,6 +35,7 @@ export function pageCall(incidents: SpokenIncident[], callbackUrl: string): stri
 export const askAgain = (callbackUrl: string, incidents: number) => waitForKey(callbackUrl, prompt(incidents));
 export const sayAndEnd = (text: string) => response(say(text));
 export const testCall = () => response(twice("This is a test call from Supercheck. We call you like this when you are on call and do not answer a page. There is nothing to do."));
-export const codeCall = (code: string) => response(`${twice(`Your Supercheck code is ${[...code].join(", ")}.`)}${say("If you did not ask for it, hang up.")}`);
+/** Never says the key: only who sees the screen knows it. */
+export const confirmCall = (callbackUrl: string) => waitForKey(callbackUrl, twice("This is Supercheck. To get calls on this number when you are on call, press the key shown on your screen. If you did not ask for this call, hang up."));
 /** For the provider when there is nothing more to say. */
 export const nothing = () => response("");

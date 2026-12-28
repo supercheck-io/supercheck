@@ -27,4 +27,4 @@ export function self(work: (userId: string, request: NextRequest) => Promise<Nex
   };
 }
 
-export const answer = (result: CallNumberResult) => (result.ok ? NextResponse.json({ success: true }) : NextResponse.json({ error: result.error }, { status: result.status }));
+export const answer = (result: CallNumberResult) => (result.ok ? NextResponse.json({ success: true, ...(result.key ? { key: result.key } : {}) }, { headers: { "Cache-Control": "no-store" } }) : NextResponse.json({ error: result.error }, { status: result.status }));

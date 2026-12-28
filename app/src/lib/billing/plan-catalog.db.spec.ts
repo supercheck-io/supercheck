@@ -92,6 +92,32 @@ describe("0123 Pro member limit", () => {
   });
 });
 
+describe("0124 Plus phone calls", () => {
+  const migrate = () => client.unsafe(readFileSync(path.join(__dirname, "../../db/migrations/0124_plus_phone_calls.sql"), "utf8"));
+  const calls = async (plan: "plus" | "pro") =>
+    (await database.select().from(schema.planLimits).where(eq(schema.planLimits.plan, plan)))[0].maxOnCallCalls;
+  afterEach(async () => {
+    await client`UPDATE plan_limits SET max_on_call_calls = 10, max_projects = 10 WHERE plan = 'plus'`;
+  });
+
+  it("moves a stock Plus row to the catalog value, also when run twice, and leaves Pro alone", async () => {
+    await client`UPDATE plan_limits SET max_on_call_calls = 0 WHERE plan = 'plus'`;
+    await migrate();
+    await migrate();
+    expect(await calls("plus")).toBe(catalog.plus.limits.maxOnCallCalls);
+    expect(await calls("pro")).toBe(catalog.pro.limits.maxOnCallCalls);
+  });
+
+  it("keeps a custom contract", async () => {
+    await client`UPDATE plan_limits SET max_on_call_calls = 0, max_projects = 80 WHERE plan = 'plus'`;
+    await migrate();
+    expect(await calls("plus")).toBe(0);
+    await client`UPDATE plan_limits SET max_on_call_calls = 40, max_projects = 10 WHERE plan = 'plus'`;
+    await migrate();
+    expect(await calls("plus")).toBe(40);
+  });
+});
+
 it("0098 corrects historical organization limits and AI credit rates", async () => {
   await client`UPDATE plan_limits SET max_organizations = CASE plan WHEN 'plus' THEN 2 ELSE 10 END, max_team_members = CASE plan WHEN 'plus' THEN 5 ELSE 25 END WHERE plan IN ('plus', 'pro')`;
   await client`UPDATE overage_pricing SET ai_credit_price_cents = CASE plan WHEN 'plus' THEN 5 ELSE 3 END WHERE plan IN ('plus', 'pro')`;

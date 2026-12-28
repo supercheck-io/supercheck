@@ -189,7 +189,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                   <div className="space-y-1">
                     <Label htmlFor="ep-calls">Call people who don&apos;t answer</Label>
                     <p id="ep-calls-hint" className="text-xs text-muted-foreground">
-                      {calls.included ? "For SEV1 and SEV2. Two minutes after a page, whoever has not acknowledged gets a phone call and can press 1 to acknowledge." : "Phone calls are not included in your plan. Upgrade to Pro to use them."}
+                      {calls.included ? "For SEV1 and SEV2. Two minutes after a page, whoever has not acknowledged gets a phone call and can press 1 to acknowledge." : "Phone calls are not included in your plan. Upgrade to Plus or Pro to use them."}
                     </p>
                   </div>
                   <Switch id="ep-calls" aria-describedby="ep-calls-hint" checked={callUnanswered} disabled={!calls.included && !callUnanswered} onCheckedChange={setCallUnanswered} />

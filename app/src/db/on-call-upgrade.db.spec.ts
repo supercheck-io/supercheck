@@ -41,7 +41,7 @@ async function leftBy(db: ReturnType<typeof postgres>, before: string[]) {
       (gen_random_uuid(), 'pro', 200, 1, 10000, 100000, 3000, 500, 30000, 10, 100, 25, 1, 50, 20, 10000, true, 30, 90, 90)`;
   await db`
     INSERT INTO overage_pricing (id, plan, playwright_minute_price_cents, k6_vu_minute_price_cents, k6_vu_minute_price_cents_override, ai_credit_price_cents, sre_investigation_unit_price_cents)
-    VALUES (gen_random_uuid(), 'pro', 0.5, 1, 0.1, 0, 25)`;
+    VALUES (gen_random_uuid(), 'plus', 1, 1, 0.2, 0, 25), (gen_random_uuid(), 'pro', 0.5, 1, 0.1, 0, 25)`;
   await db`INSERT INTO organization (id, name, slug, created_at) VALUES (${randomUUID()}, 'Before', 'before', now())`;
 }
 
@@ -86,7 +86,7 @@ it("ends the same from an empty database, the last release and a canary that alr
   const empty = await upgraded(null);
   expect(empty.applied).toBe(files.length);
   expect(empty.result.plans).toEqual([
-    { plan: "plus", max_team_members: 5, max_on_call_schedules: 1, max_escalation_policies: 1, max_on_call_calls: 0 },
+    { plan: "plus", max_team_members: 5, max_on_call_schedules: 1, max_escalation_policies: 1, max_on_call_calls: 10 },
     { plan: "pro", max_team_members: 10, max_on_call_schedules: null, max_escalation_policies: null, max_on_call_calls: 100 },
     { plan: "unlimited", max_team_members: 999, max_on_call_schedules: null, max_escalation_policies: null, max_on_call_calls: null },
   ]);
