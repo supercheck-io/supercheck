@@ -4,20 +4,36 @@ description: "Monitor cron jobs, backups and scheduled agents: your job calls a 
 icon: HeartPulse
 ---
 
+import { heartbeatWalkthrough } from "../../../src/lib/walkthroughs";
+
 A heartbeat monitor watches work that runs on its own schedule, such as cron jobs, backups and scheduled AI agents. Your job calls a secret **ping URL** when it finishes, and the monitor goes down when a ping is late. It waits for the first ping before it can go down. Supercheck never calls your service.
+
+<Walkthrough {...heartbeatWalkthrough} />
 
 ## How it works
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Heartbeat monitor states diagram" tabIndex={0}>
+<div className="min-w-[49rem]">
+
 ```mermaid
 stateDiagram-v2
+    direction LR
     [*] --> Pending: monitor created
     Pending --> Up: first ping
-    Up --> Late: no ping after the interval
+    Up --> Late: no ping after interval
     Late --> Up: ping arrives
-    Late --> Down: no ping after interval + grace
+    Late --> Down: no ping after deadline
     Up --> Down: /fail ping
-    Down --> Up: ping arrives (recovery)
+    Down --> Up: ping arrives
+    class Pending start
+    class Up ok
+    class Down bad
 ```
+
+</div>
+</div>
 
 | State | Meaning | Alerts |
 |---|---|---|

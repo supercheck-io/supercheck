@@ -25,6 +25,7 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { user } from "./auth";
 import { notificationProviders } from "./notification";
+import { escalationPolicies } from "./on-call";
 import { organization, projects } from "./organization";
 import { incidents as statusPageIncidents } from "./statusPage";
 import { inValues } from "./types";
@@ -196,6 +197,10 @@ export const sreServices = pgTable(
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
     status: varchar("status", { length: 20 }).$type<SreServiceStatus>().notNull().default("active"),
     mergedIntoServiceId: uuid("merged_into_service_id").references((): AnyPgColumn => sreServices.id, { onDelete: "set null" }),
+    /** Pages for this service's incidents instead of the project's escalation policy. */
+    escalationPolicyId: uuid("escalation_policy_id").references((): AnyPgColumn => escalationPolicies.id, { onDelete: "set null" }),
+    /** When paging was last switched on here; incidents opened before it are never paged. */
+    escalationPolicySince: timestamp("escalation_policy_since", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -210,6 +215,7 @@ export const sreServices = pgTable(
     sreServicesOwnerUserIdIdx: index("sre_services_owner_user_id_idx").on(table.ownerUserId),
     sreServicesRunbookIdIdx: index("sre_services_runbook_id_idx").on(table.runbookId),
     sreServicesMergedIntoServiceIdIdx: index("sre_services_merged_into_service_id_idx").on(table.mergedIntoServiceId),
+    sreServicesEscalationPolicyIdIdx: index("sre_services_escalation_policy_id_idx").on(table.escalationPolicyId),
     sreServicesStatusCheck: check("sre_services_status_check", sql`${table.status} IN ('active', 'deprecated', 'merged')`),
     sreServicesTierCheck: check("sre_services_tier_check", inValues(table.tier, SRE_TIER_VALUES)),
   })
@@ -582,6 +588,12 @@ export const notificationPolicies = pgTable(
     autoInvestigateOnOpen: boolean("auto_investigate_on_open").notNull().default(false),
     /** When auto-investigate was last switched on; incidents opened before it are never auto-run. */
     autoInvestigateEnabledAt: timestamp("auto_investigate_enabled_at", { withTimezone: true }),
+    /** On-call: who is paged for this project's incidents. Null = nobody is paged. */
+    escalationPolicyId: uuid("escalation_policy_id").references((): AnyPgColumn => escalationPolicies.id, { onDelete: "set null" }),
+    /** When paging was last switched on; incidents opened before it are never paged. */
+    escalationPolicySince: timestamp("escalation_policy_since", { withTimezone: true }),
+    /** Null = the organization's default. */
+    pageSeverities: text("page_severities").array().$type<SreSeverity[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -591,6 +603,8 @@ export const notificationPolicies = pgTable(
     // Channel and user deletes set these to null.
     escalateChannelIdIdx: index("notification_policies_escalate_channel_id_idx").on(table.escalateChannelId),
     escalateUserIdIdx: index("notification_policies_escalate_user_id_idx").on(table.escalateUserId),
+    escalationPolicyIdIdx: index("notification_policies_escalation_policy_id_idx").on(table.escalationPolicyId),
+    pageSeveritiesCheck: check("notification_policies_page_severities_check", sql`${table.pageSeverities} <@ '{sev1,sev2,sev3,sev4}'::text[]`),
     renotifyRangeCheck: check("notification_policies_renotify_range_check", sql`${table.renotifyUnackedMinutes} IS NULL OR (${table.renotifyUnackedMinutes} BETWEEN 5 AND 1440)`),
     renotifyRepeatRangeCheck: check("notification_policies_renotify_repeat_range_check", sql`${table.renotifyRepeatMinutes} IS NULL OR (${table.renotifyRepeatMinutes} BETWEEN 5 AND 1440)`),
     renotifyMaxRangeCheck: check("notification_policies_renotify_max_range_check", sql`${table.renotifyMax} BETWEEN 1 AND 10`),

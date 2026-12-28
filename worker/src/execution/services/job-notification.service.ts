@@ -260,7 +260,9 @@ export class JobNotificationService {
         deletingAt?: Date | null;
         alertConfig?: {
           enabled: boolean;
+          incidentEnabled?: boolean;
           notificationProviders: string[];
+          runbookUrl?: string;
           failureThreshold: number;
           recoveryThreshold: number;
           alertOnFailure: boolean;
@@ -303,12 +305,11 @@ export class JobNotificationService {
         projectId,
       );
 
-      if (!providers || providers.length === 0) {
-        this.logger.debug(
-          `No notification providers configured for job ${jobId}`,
-        );
+      if (
+        providers.length === 0 &&
+        (alertConfig.incidentEnabled === false || finalStatus === 'passed')
+      )
         return;
-      }
 
       let projectName: string | undefined;
       let effectiveJobType = jobType;
@@ -323,7 +324,7 @@ export class JobNotificationService {
       }
 
       const recentRunsLimit = Math.max(
-        alertConfig.recoveryThreshold,
+        alertConfig.recoveryThreshold || 1,
         // +1 so the count can pass the last alert point (otherwise it saturates there).
         maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
       );
@@ -405,7 +406,7 @@ export class JobNotificationService {
       }
 
       const shouldNotifyFailure =
-        alertConfig.alertOnFailure &&
+        alertConfig.alertOnFailure !== false &&
         normalizedStatus === 'failed' &&
         shouldAlertOnStreak(alertState);
 
@@ -528,9 +529,43 @@ export class JobNotificationService {
           consecutiveSuccesses,
           type: effectiveJobType,
           location: location ?? undefined,
+          runbookUrl:
+            alertType === 'job_success' ? undefined : alertConfig.runbookUrl,
           errorMessage: publicJobFailureReason(errorMessage, hasReport),
         },
       };
+
+      if (providers.length === 0 && alertType !== 'job_success') {
+        const claimed = await this.dbService.claimJobIncident({
+          jobId,
+          runId,
+          observedAt: currentAt,
+          redelivery: !!redeliveredFor,
+          shouldAlert: shouldAlertOnStreak,
+        });
+        if (!claimed) return;
+        try {
+          const queued =
+            await this.sreAlertTriageQueueService.enqueueSourceFailure({
+              sourceType: 'job',
+              sourceId: jobId,
+              type: alertType,
+              message: payload.message.slice(0, 2000),
+              firedAt: currentAt.toISOString(),
+            });
+          if (!queued) throw new Error('Job incident was not queued');
+        } catch (error) {
+          try {
+            await this.dbService.releaseJobIncident(jobId, runId);
+          } catch (releaseError) {
+            this.logger.error(
+              `Failed to release incident claim for job ${jobId} run ${runId}: ${getErrorMessage(releaseError)}`,
+            );
+          }
+          throw error;
+        }
+        return;
+      }
 
       // Failure alerts reserve their (run, provider) slot before sending, under a per-job lock that re-checks
       // the cap, so concurrent or retried runs cannot over-send. Other alerts, and failure alerts when the

@@ -3,7 +3,11 @@ title: CI/CD integration
 description: Run the Supercheck CLI in GitHub Actions, GitLab CI and Docker pipelines to trigger jobs, wait for results, gate deployments and record deploys.
 ---
 
+import { ciCdWalkthrough } from "../../../src/lib/walkthroughs";
+
 Trigger jobs, wait for results and gate deployments from your pipeline.
+
+<Walkthrough {...ciCdWalkthrough} />
 
 <Brands names={["github-actions", "gitlab", "docker"]} labels={{ gitlab: "GitLab CI" }} />
 

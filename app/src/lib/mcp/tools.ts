@@ -1,4 +1,5 @@
 import { getMaintenanceWindow, listMaintenanceWindows } from "@/lib/maintenance/windows";
+import { incidentPaging, listOnCallPeople, listPolicies, listSchedules } from "@/lib/on-call/manage";
 import { WEBHOOK_PRESET_IDS } from "@/lib/notification-providers/webhook-presets";
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { RUN_STATUS_FILTERS, runCancelledSql, runStatusCondition } from "@/lib/run-status-filter";
@@ -43,9 +44,9 @@ import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } fro
 import { getServiceHealth } from "@/lib/sre/service-health";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
-import { safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
+import { redactedJson, safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
 import { listDeployments, DEPLOYMENT_LIST_LIMIT } from "@/lib/sre/deployments";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { incidentsEnabled, jobIncidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
 import { heartbeatSummary, monitorStatusForRead } from "@/lib/heartbeat/state";
@@ -465,16 +466,16 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
 
   tool("get_incident", "Get one incident with its root-cause summary, post-mortem sections (null until written), assignment, acknowledgement, resolution summary and number of alerts (the opening alert plus repeats while it stayed open) and when the latest one fired." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
     const [i] = await db
-      .select({ id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, rootCauseSummary: sreIncidents.rootCauseSummary, resolutionSummary: sreIncidents.resolutionSummary, createdAt: sreIncidents.createdAt, updatedAt: sreIncidents.updatedAt, resolvedAt: sreIncidents.resolvedAt, alertCount: sreIncidents.alertCount, lastAlertAt: sreIncidents.lastAlertAt, postmortem: sreIncidents.postmortem, ...incidentLifecycle })
+      .select({ id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, primaryServiceId: sreIncidents.primaryServiceId, primaryServiceName: sreServices.name, rootCauseSummary: sreIncidents.rootCauseSummary, resolutionSummary: sreIncidents.resolutionSummary, createdAt: sreIncidents.createdAt, reopenedAt: sreIncidents.reopenedAt, updatedAt: sreIncidents.updatedAt, resolvedAt: sreIncidents.resolvedAt, alertCount: sreIncidents.alertCount, lastAlertAt: sreIncidents.lastAlertAt, postmortem: sreIncidents.postmortem, ...incidentLifecycle })
       .from(sreIncidents)
       .leftJoin(sreServices, and(eq(sreIncidents.primaryServiceId, sreServices.id), eq(sreServices.organizationId, ctx.organizationId), eq(sreServices.projectId, ctx.projectId)))
       .where(scope(sreIncidents, [eq(sreIncidents.id, id)]))
       .limit(1);
     if (!i) throw new NotFoundError("Incident not found or access denied");
-    const { postmortem, ...rest } = i;
+    const { postmortem, reopenedAt, ...rest } = i;
     return { incident: { ...rest, ...lifecycleDto(i),
       postmortem: postmortem ? { sections: Object.fromEntries(Object.entries(postmortem.sections).map(([k, v]) => [k, safeText(v) ?? ""])), generatedAt: postmortem.generatedAt ?? null, updatedAt: postmortem.updatedAt ?? null } : null, lastAlertAt: iso(i.lastAlertAt), title: safeText(i.title, 500), primaryServiceName: safeText(i.primaryServiceName, 255), rootCauseSummary: safeText(storedRootCause(i.rootCauseSummary)), // A reopen clears the resolution; the guard also hides one on an open incident that predates that.
-      resolutionSummary: i.status === "resolved" ? safeText(i.resolutionSummary) : null, createdAt: iso(i.createdAt), updatedAt: iso(i.updatedAt), resolvedAt: iso(i.resolvedAt) } };
+      resolutionSummary: i.status === "resolved" ? safeText(i.resolutionSummary) : null, createdAt: iso(i.createdAt), openingAt: iso(reopenedAt ?? i.createdAt), updatedAt: iso(i.updatedAt), resolvedAt: iso(i.resolvedAt) } };
   });
 
   tool("get_incident_timeline", "Get an incident's timeline: the newest 500 events, oldest first. `data` is the event payload as redacted JSON text, cut at 1000 characters (so it may not parse); null for investigation evidence (findings, tool calls, evidence, recommendations, verifications)." + UNTRUSTED, "sre_incident", { incidentId: idArg }, async ({ incidentId }) => {
@@ -516,6 +517,22 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { policy: { ...policy, autoInvestigateEnabledAt: iso(autoInvestigateEnabledAt) } };
   });
 
+  const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
+  tool("get_on_call", "Get on-call: each schedule with who is on call now, who is next, any cover and the projects that use it (schedules are shared by the organization), the project's escalation policies (steps, repeats, askAgainMinutes until whoever acknowledged is asked if they are still on it, what they are used for; a step with next true pages the next person in turn of its schedule, not whoever is on call), which severities page people, and who can be on call (inProject false: not paged for this project's incidents), and for owners and admins the number of organization viewers who cannot be on call and of pending invitations for people who could be." + UNTRUSTED, "sre_incident", {}, async () => {
+    const [schedules, policies, roster] = await Promise.all([listSchedules(onCallActor), listPolicies(onCallActor), listOnCallPeople(onCallActor)]);
+    if (!schedules.ok) throw new McpToolFailure(schedules.code, schedules.error);
+    if (!policies.ok) throw new McpToolFailure(policies.code, policies.error);
+    if (!roster.ok) throw new McpToolFailure(roster.code, roster.error);
+    return redactedJson({
+      schedules: schedules.schedules, policies: policies.policies, severities: policies.severities, people: roster.people,
+      viewersNotOnCall: roster.viewersNotOnCall, pendingInvitations: roster.pendingInvitations,
+    });
+  });
+  tool("get_incident_paging", "Get who is being paged for an incident, who is next and when, and every page so far. question: whoever acknowledged is being asked if they are still on it, and without an answer next is paged. When nobody was paged, notPaged.reason says why: not_in_plan, no_policy, opened_before_policy, severity_not_paged, acknowledged, resolved, severity_lowered (each came before a page), too_old, nobody_reachable, or while the page waits, maintenance or checks_off. Both null: nobody was paged yet or the reason is not known. Sent means the message left Supercheck, not that someone saw it." + UNTRUSTED, "sre_incident", { id: idArg }, async ({ id }) => {
+    const result = await incidentPaging(onCallActor, id);
+    if (!result.ok) throw new McpToolFailure(result.code, result.error);
+    return redactedJson({ paging: result.paging, notPaged: result.notPaged });
+  });
   tool("list_maintenance_windows", "List maintenance windows: during one, covered monitors keep running but send no alerts, open no incidents and are left out of uptime. Omit state for every window; filter by state (active, scheduled, past) only when asked, or by a monitor or a service it covers." + UNTRUSTED, "monitor",
     { state: z.enum(["active", "scheduled", "past"]).optional(), monitorId: z.string().guid().optional(), serviceId: z.string().guid().optional() },
     async ({ state, monitorId, serviceId }) => {
@@ -546,9 +563,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     } };
   });
 
-  // Incident settings of an alert config; both switches default to on.
   const incidentSettings = (alert: { incidentEnabled?: boolean; incidentSeverity?: string; autoResolveIncident?: boolean } | null | undefined) => ({
-    incidentEnabled: alert?.incidentEnabled !== false,
     incidentSeverity: alert?.incidentSeverity && ["sev1", "sev2", "sev3", "sev4"].includes(alert.incidentSeverity) ? alert.incidentSeverity : "auto",
     autoResolveIncident: alert?.autoResolveIncident !== false,
   });
@@ -586,6 +601,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
           alertOnSuccess: alert?.alertOnSuccess === true,
           alertOnTimeout: alert?.alertOnTimeout === true,
           ...incidentSettings(alert),
+          incidentEnabled: jobIncidentsEnabled(alert),
         },
       },
     };

@@ -63,6 +63,13 @@ describe("status page incidents route", () => {
     expect(createStatusPageIncident.mock.calls[1]![1]).toMatchObject({ deliverNotifications: true, componentStatus: "major_outage" });
   });
 
+  it("links the post to the team's own incident", async () => {
+    const sreIncidentId = "00000000-0000-4000-8000-0000000000d1";
+    expect((await post({ ...base, sreIncidentId })).status).toBe(201);
+    expect(createStatusPageIncident.mock.calls[0]![1]).toMatchObject({ sreIncidentId });
+    expect((await post({ ...base, sreIncidentId: "nope" })).status).toBe(400);
+  });
+
   it("requires an explicit componentStatus for impact none", async () => {
     expect((await post({ ...base, impact: "none" })).status).toBe(400);
     expect((await post({ ...base, impact: "none", componentStatus: "operational" })).status).toBe(201);

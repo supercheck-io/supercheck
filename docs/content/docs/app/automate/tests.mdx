@@ -4,7 +4,11 @@ description: Create and manage Supercheck tests of every type, and use AI featur
 icon: Code
 ---
 
+import { testsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Tests are reusable scripts that validate your application. Create [browser](/docs/app/automate/browser-test), [API](/docs/app/automate/api-test), [database](/docs/app/automate/database-test), [custom](/docs/app/automate/custom-test), [agent](/docs/app/automate/agent-test) or [performance](/docs/app/automate/performance-test) tests.
+
+<Walkthrough {...testsWalkthrough} />
 
 ![Tests List](/screenshots/tests-list.webp)
 
@@ -30,36 +34,6 @@ Select **Save**. You can save a draft before it passes, but validate it before a
 </Steps>
 
 Titles must be unique per project (ignoring case and surrounding spaces). A duplicate is refused; existing duplicates can still be saved unchanged.
-
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Tests workflow diagram" tabIndex={0}>
-<div className="min-w-[36rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Create and reuse a test
-    accDescr: Write, run, review, and save a reusable test.
-    autonumber
-    participant You as You
-    participant App as Supercheck
-
-    rect rgba(139, 92, 246, 0.08)
-        You->>App: Create test and write script
-        You->>App: Run the test
-        App-->>You: Result and available artifacts
-    end
-    opt Test needs changes
-        You->>App: Edit and run again
-        App-->>You: Updated result
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Save for reuse
-    end
-```
-
-</div>
-</div>
 
 ## AI features
 

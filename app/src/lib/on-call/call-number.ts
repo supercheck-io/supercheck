@@ -1,0 +1,128 @@
+/** The number someone can be phoned on. Callers pass the id of the signed-in person, never one from a request. */
+import { randomInt, timingSafeEqual } from "node:crypto";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+
+import { member, onCallPhoneNumbers } from "@/db/schema";
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
+import { decryptJson, encryptJson } from "@/lib/security/secret-crypto";
+import { db } from "@/utils/db";
+
+import { codeCall, testCall } from "./call-text";
+import { listResponders } from "./people";
+import { callsConfigured, CallNotStarted } from "./phone-provider";
+import { monthlyCallLimit } from "./plan";
+import { keyedHash, placeCall, type CallRefusal, type CallRequest } from "./start-call";
+
+const CODE_MINUTES = 10;
+const MAX_TRIES = 5;
+
+/**
+ * Country codes with ordinary phone numbers. Anything else is refused: satellite, premium, shared-cost and other
+ * international services (870, 881 to 883, 979 and so on), and countries nobody has asked for yet.
+ * shortcut: only the well-known premium ranges inside them are refused, and page calls are bounded by the calls of the month alone; also block high-risk numbers at the provider, and add ranges here if they are misused.
+ */
+const COUNTRIES = new Set(("1 20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 54 55 56 57 60 61 62 63 64 65 66 81 82 84 86 90 91 92 94 "
+  + "212 233 234 254 255 256 351 352 353 354 356 357 358 359 370 371 372 380 381 385 386 387 389 420 421 502 503 505 506 507 591 593 595 598 852 853 855 880 886 "
+  + "961 962 965 966 968 971 972 973 974 977 994 995 998").split(" "));
+/** Area codes of +1 outside the US and Canada, and its premium numbers: calls there cost many times more. */
+const NOT_NORTH_AMERICA = /^1(?:242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876|500|700|900|976|[01]\d\d)/;
+/** Premium, shared-cost and personal numbers, which cost many times more or pay the person called. */
+const PREMIUM = /^(?:31(?:90|84|87)|3290|338|34(?:80[367]|90[57])|39(?:89|199)|4190|439(?:0|3)|44(?:70|84|87|9)|46(?:900|939|944)|4870|49(?:137|180|700|900)|61190|64900|358(?:600|700)|37190)/;
+
+/** The number in international format, or null. */
+export function parsePhoneNumber(raw: string): string | null {
+  // "+49 (0)30": the zero is only for calls inside the country.
+  const number = raw.trim().replace(/^00/, "+").replace("(0)", "").replace(/[\s().\-/]/g, "");
+  const digits = /^\+([1-9]\d{7,14})$/.exec(number)?.[1];
+  // No country code is the start of another, so at most one of the three matches.
+  if (!digits || ![1, 2, 3].some((length) => COUNTRIES.has(digits.slice(0, length))) || PREMIUM.test(digits)) return null;
+  return digits[0] === "1" && (digits.length !== 11 || NOT_NORTH_AMERICA.test(digits)) ? null : number;
+}
+
+export type CallNumberView = { /** They can be on call in an organization whose plan has phone calls. */ available: boolean; number: { lastDigits: string; verified: boolean } | null };
+export type CallNumberResult = { ok: true } | { ok: false; status: 400 | 403 | 409 | 429 | 502; error: string };
+const fail = (status: 400 | 403 | 409 | 429 | 502, error: string): CallNumberResult => ({ ok: false, status, error });
+
+/** Organizations in which this person can be on call and whose plan has phone calls, the first one they joined first. */
+async function organizationsWithCalls(userId: string): Promise<string[]> {
+  if (!callsConfigured()) return [];
+  const rows = await db.select({ id: member.organizationId }).from(member).where(and(eq(member.userId, userId), notInPendingOrganization(member.organizationId))).orderBy(asc(member.createdAt), asc(member.id));
+  const found: string[] = [];
+  for (const { id } of rows) if ((await monthlyCallLimit(id)) !== 0 && (await listResponders(id, [userId])).length) found.push(id);
+  return found;
+}
+
+/** Null when this installation makes no phone calls. */
+export async function getCallNumber(userId: string): Promise<CallNumberView | null> {
+  if (!callsConfigured()) return null;
+  const [[row], organizations] = await Promise.all([
+    db.select({ lastDigits: onCallPhoneNumbers.lastDigits, verifiedAt: onCallPhoneNumbers.verifiedAt }).from(onCallPhoneNumbers).where(eq(onCallPhoneNumbers.userId, userId)).limit(1),
+    organizationsWithCalls(userId),
+  ]);
+  return { available: organizations.length > 0, number: row ? { lastDigits: row.lastDigits, verified: row.verifiedAt !== null } : null };
+}
+
+const NO_PLAN = "Phone calls are not part of your organization's plan, or you cannot be on call there.";
+const REFUSED: Record<CallRefusal, [403 | 409 | 429, string]> = {
+  plan: [403, NO_PLAN], limit: [409, "Your organization has used all its code and test calls for this month."],
+  often: [429, "Too many calls. Try again later."], busy: [409, "A call cannot be made right now. Try again in a moment."], not_needed: [409, "This call is not needed any more."],
+};
+
+/** Calls the person themselves, on the account of the first of their organizations that has a call left. */
+async function callThem(userId: string, call: Pick<CallRequest, "number" | "kind" | "twiml" | "before">): Promise<CallNumberResult> {
+  let refused: CallRefusal = "plan";
+  try {
+    for (const organizationId of await organizationsWithCalls(userId)) {
+      const placed = await placeCall({ organizationId, userId, ...call });
+      if ("callId" in placed) return { ok: true };
+      refused = placed.refused;
+      if (refused !== "limit" && refused !== "plan") break;
+    }
+  } catch (error) {
+    if (!(error instanceof CallNotStarted)) throw error;
+    console.warn("A phone call someone asked for did not start:", error.message);
+    return fail(502, "We could not call this number. Check it and try again.");
+  }
+  return fail(...REFUSED[refused]);
+}
+
+/** Saves the number and calls it with a code. Nobody is paged on it before the code was entered. */
+export async function startVerification(userId: string, raw: string): Promise<CallNumberResult> {
+  const number = parsePhoneNumber(raw);
+  if (!number) return fail(400, "Enter the number with its country code, for example +49 30 1234567. Some countries and special numbers cannot be called.");
+  const [current] = await db.select({ verifiedAt: onCallPhoneNumbers.verifiedAt }).from(onCallPhoneNumbers).where(eq(onCallPhoneNumbers.userId, userId)).limit(1);
+  if (current?.verifiedAt) return fail(409, "Remove your number first, then add the new one.");
+  const code = String(randomInt(1_000_000)).padStart(6, "0");
+  return callThem(userId, {
+    number, kind: "verify", twiml: () => codeCall(code),
+    before: async () => {
+      const values = {
+        number: encryptJson(number), lastDigits: number.slice(-2), verifiedAt: null, codeHash: keyedHash("code", `${userId}:${code}`),
+        codeExpiresAt: sql`now() + make_interval(mins => ${CODE_MINUTES})`, codeAttempts: 0, updatedAt: sql`now()`,
+      };
+      await db.insert(onCallPhoneNumbers).values({ userId, ...values }).onConflictDoUpdate({ target: onCallPhoneNumbers.userId, set: values, setWhere: isNull(onCallPhoneNumbers.verifiedAt) });
+    },
+  });
+}
+
+export async function confirmCode(userId: string, code: string): Promise<CallNumberResult> {
+  // Counted before it is compared, so many tries at once are still five.
+  const [row] = await db.update(onCallPhoneNumbers).set({ codeAttempts: sql`${onCallPhoneNumbers.codeAttempts} + 1` })
+    .where(and(eq(onCallPhoneNumbers.userId, userId), isNull(onCallPhoneNumbers.verifiedAt), sql`${onCallPhoneNumbers.codeHash} IS NOT NULL AND ${onCallPhoneNumbers.codeExpiresAt} > now() AND ${onCallPhoneNumbers.codeAttempts} < ${MAX_TRIES}`))
+    .returning({ codeHash: onCallPhoneNumbers.codeHash });
+  if (!row) return fail(400, "This code is no longer valid. Get a new call.");
+  if (!timingSafeEqual(Buffer.from(row.codeHash!, "hex"), Buffer.from(keyedHash("code", `${userId}:${code.replace(/\s/g, "")}`), "hex"))) return fail(400, "This code is not right.");
+  const saved = await db.update(onCallPhoneNumbers).set({ verifiedAt: sql`now()`, codeHash: null, codeExpiresAt: null, codeAttempts: 0, updatedAt: sql`now()` })
+    .where(and(eq(onCallPhoneNumbers.userId, userId), eq(onCallPhoneNumbers.codeHash, row.codeHash!))).returning({ userId: onCallPhoneNumbers.userId });
+  return saved.length ? { ok: true } : fail(400, "This code is no longer valid. Get a new call.");
+}
+
+export async function callToTest(userId: string): Promise<CallNumberResult> {
+  const [row] = await db.select({ number: onCallPhoneNumbers.number }).from(onCallPhoneNumbers).where(and(eq(onCallPhoneNumbers.userId, userId), sql`${onCallPhoneNumbers.verifiedAt} IS NOT NULL`)).limit(1);
+  if (!row) return fail(409, "Verify a phone number first.");
+  return callThem(userId, { number: decryptJson<string>(row.number), kind: "test", twiml: testCall });
+}
+
+export async function removeCallNumber(userId: string): Promise<void> {
+  await db.delete(onCallPhoneNumbers).where(eq(onCallPhoneNumbers.userId, userId));
+}

@@ -280,7 +280,7 @@ const collect = (value: string, previous: string[] = []) => [...previous, value]
 // Same percentages as Aggregation Strategy in the app: every location up, more than half, or at least one.
 const LOCATION_THRESHOLDS = { all: 100, majority: 50, any: 1 } as const
 /** True when any request, SSL or alert flag was given, so `monitor update` loads the monitor to check them against its type. */
-const MONITOR_FLAG_KEYS = ['sslCheck', 'sslWarningDays', 'sslAlert', 'requestHeader', 'body', 'bodyFile', 'expectedStatus', 'keyword', 'keywordAbsent', 'alerts', 'failureThreshold', 'recoveryThreshold', 'notify', 'incident', 'incidentSeverity'] as const satisfies readonly (keyof MonitorFlagOptions)[]
+const MONITOR_FLAG_KEYS = ['sslCheck', 'sslWarningDays', 'sslAlert', 'requestHeader', 'body', 'bodyFile', 'expectedStatus', 'keyword', 'keywordAbsent', 'alerts', 'failureThreshold', 'recoveryThreshold', 'notify', 'incident', 'incidentSeverity', 'runbookUrl'] as const satisfies readonly (keyof MonitorFlagOptions)[]
 const usesMonitorFlags = (options: MonitorFlagOptions) => MONITOR_FLAG_KEYS.some((key) => options[key] !== undefined)
 
 type LocationOptions = { location?: string[]; locationStrategy?: string }
@@ -396,6 +396,7 @@ monitorCommand
   .option('--incident', 'Open an incident when this monitor alerts')
   .option('--no-incident', 'Do not open incidents for this monitor')
   .option('--incident-severity <severity>', 'Incident severity: sev1, sev2, sev3 or sev4')
+  .option('--runbook-url <url>', 'https link shown as Open runbook in alerts and on the incident ("" removes it)')
   .option('--dry-run', 'Show what would be sent without creating')
   .action(async (options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name: string; url?: string; type: string; intervalMinutes: string; interval?: string; timeout?: string; method?: string; testId?: string; port?: string; protocol?: string; dryRun?: boolean; preset?: string; model?: string; secret?: string; keyHeader?: string; prompt?: string; expect?: string; maxTokens?: string; firstTokenTimeout?: string; warnFirstTokenMs?: string; warnTokens?: string; header?: string; requireTool?: string[]; callTool?: string; callArgs?: string; slowMs?: string; every?: string; grace?: string; cron?: string; timezone?: string }) => {
     // The server rejects a missing or blank name with a 400.
@@ -678,6 +679,7 @@ monitorCommand
   .option('--incident', 'Open an incident when this monitor alerts')
   .option('--no-incident', 'Do not open incidents for this monitor')
   .option('--incident-severity <severity>', 'Incident severity: sev1, sev2, sev3 or sev4')
+  .option('--runbook-url <url>', 'https link shown as Open runbook in alerts and on the incident ("" removes it)')
   .option('--dry-run', 'Show what would be sent without updating')
   .action(async (id: string, options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; testId?: string; port?: string; dryRun?: boolean } & UpdateCheckOptions) => {
     if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)

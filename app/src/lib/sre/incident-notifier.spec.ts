@@ -44,6 +44,8 @@ jest.mock("@/lib/notification-providers/crypto", () => ({
 }));
 const renderIncidentUpdateEmail = jest.fn();
 jest.mock("@/lib/email-renderer", () => ({ renderIncidentUpdateEmail: (...args: unknown[]) => renderIncidentUpdateEmail(...args) }));
+const mockEnqueuePush = jest.fn();
+jest.mock("@/lib/mobile/push-queue", () => ({ enqueueIncidentPush: (...args: unknown[]) => mockEnqueuePush(...args) }));
 const mockWarn = jest.fn();
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: (...a: unknown[]) => mockWarn(...a) }) }));
 
@@ -64,6 +66,9 @@ jest.mock("./incident-watchers", () => ({
   listWatchers: (...a: unknown[]) => mockWatchers(...a),
   listProjectAdmins: (...a: unknown[]) => mockAdmins(...a),
 }));
+
+const mockRunbooks = jest.fn();
+jest.mock("./incident-runbooks", () => ({ listIncidentRunbooks: (...a: unknown[]) => mockRunbooks(...a) }));
 
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { buildIncidentUrl, notifyIncidentEvent, type IncidentFallback } from "./incident-notifier";
@@ -92,6 +97,7 @@ beforeEach(() => {
   mockPolicyProviders.mockResolvedValue([]);
   mockWatchers.mockResolvedValue([]);
   mockAdmins.mockResolvedValue([]);
+  mockRunbooks.mockResolvedValue([]);
   // Default: template fails, so the plain fallback email is what most tests check.
   renderIncidentUpdateEmail.mockRejectedValue(new Error("render unavailable"));
   process.env.NEXT_PUBLIC_APP_URL = "https://app.example.com/";
@@ -340,6 +346,47 @@ describe("chat payloads", () => {
       await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
       expect(mockWarn).not.toHaveBeenCalledWith(expect.anything(), "Incident notification delivery failed");
     }
+  });
+
+  const channel = {
+    slack: { type: "slack", config: { envelope: { webhookUrl: "https://hooks.slack.com/services/x" } } },
+    teams: { type: "teams", config: { envelope: { teamsWebhookUrl: "https://example.webhook.office.com/x" } } },
+    discord: { type: "discord", config: { envelope: { discordWebhookUrl: "https://discord.com/api/webhooks/1/x" } } },
+    telegram: { type: "telegram", config: { envelope: { botToken: "1:abc", chatId: "2" } } },
+    webhook: { type: "webhook", config: { envelope: { url: "https://example.com/hook" } } },
+  };
+  const links = [{ name: "Orders <!channel>", url: "https://wiki.example.com/a_(b)?x=1&y=2|z" }, { name: "Checkout", url: "https://wiki.example.com/c" }];
+
+  it("links each check's runbook on every chat channel, escaped for that channel", async () => {
+    mockRunbooks.mockResolvedValue(links);
+    const slack = await send(channel.slack);
+    expect(slack.attachments[1]).toMatchObject({ text: "<https://wiki.example.com/a_%28b%29?x=1&amp;y=2%7Cz|Open runbook: Orders &lt;!channel&gt;>\n<https://wiki.example.com/c|Open runbook: Checkout>", mrkdwn_in: ["text"] });
+    fetchPublicEndpoint.mockClear();
+    const teams = await send(channel.teams);
+    expect(teams.attachments[0].content.actions.slice(1)).toEqual(links.map((link) => ({ type: "Action.OpenUrl", title: `Open runbook: ${link.name}`, url: link.url })));
+    fetchPublicEndpoint.mockClear();
+    const discord = await send(channel.discord);
+    expect(discord.embeds[0].fields.at(-1)).toEqual({ name: "Runbook", value: "[Open runbook: Checkout](https://wiki.example.com/c)", inline: false });
+    expect(discord.embeds[0].fields.at(-2).value).toContain("(https://wiki.example.com/a_%28b%29?x=1&y=2%7Cz)");
+    fetchPublicEndpoint.mockClear();
+    const telegram = await send(channel.telegram);
+    expect(telegram.text).toContain(`\nOpen runbook: Checkout: ${links[1].url}`);
+    fetchPublicEndpoint.mockClear();
+    const webhook = await send(channel.webhook);
+    expect(webhook.runbooks).toEqual(links);
+  });
+
+  it("keeps a single runbook link whole when Telegram clips a long message", async () => {
+    mockRunbooks.mockResolvedValue([{ name: "Checkout", url: `https://wiki.example.com/${"a".repeat(400)}` }]);
+    const body = await send(channel.telegram, "x".repeat(300));
+    expect(body.text.length).toBeLessThanOrEqual(4096);
+    expect(body.text).toMatch(/\nOpen runbook: https:\/\/wiki\.example\.com\/a{400}$/);
+  });
+
+  it("asks for no runbook once the incident is resolved", async () => {
+    selectQueue.push([incident], people, source, []);
+    await notifyIncidentEvent({ ...base, event: "resolved", assigneeUserId: null });
+    expect(mockRunbooks).not.toHaveBeenCalled();
   });
 
   it("sends Discord an embed that cannot mention everyone", async () => {
@@ -669,6 +716,24 @@ describe("one message per event for alert-triggered incidents", () => {
       .find((p: unknown[]) => p.includes("monitor_failure"));
     expect(params).toContainEqual(lastAlertAt.toISOString());
     expect(params).not.toContainEqual(reopenedAt.toISOString());
+  });
+
+  it.each([
+    ["the check that failed, not the one that opened the incident", { monitorId: "mon-2", outageKey: "o-9", runId: null }, "mon-2", "mon-1", /"outage_key" = /],
+    ["every channel told about that failure, also just before this row, but not about an earlier one", { monitorId: "mon-1", outageKey: null, runId: null, observedAt: new Date("2026-01-01T10:00:00.000Z"), sentAt: new Date("2026-01-01T10:00:09.000Z") }, "2026-01-01T10:00:00.000Z", "2026-01-01T10:00:09.000Z", /"observed_at" = /],
+  ])("judges a new outage's delivery by %s", async (_, row, looksAt, notAt, exactly) => {
+    chains.length = 0;
+    selectQueue.push([incident], people, [{ ...source[0], dedupKey: "project-1:monitor:mon-1:monitor_failure" }], [row], [{ status: "sent" }], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "reopened", automatic: true, triggerAlertHistoryId: "018f0000-0000-7000-8000-0000000000aa", triggerAlertType: "monitor_failure" } as never);
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    const { sql, params } = chains
+      .filter((node) => node.where.mock.calls.length)
+      .map((node) => new PgDialect().sqlToQuery(node.where.mock.calls[0][0]))
+      .find((query) => query.params.includes("monitor_failure"))!;
+    expect(sql).toMatch(exactly);
+    expect(params).toContainEqual(looksAt);
+    expect(params).not.toContainEqual(notAt);
+    expect(fetchPublicEndpoint).not.toHaveBeenCalled();
   });
 
   it("posts created to channels when every alert delivery failed", async () => {
@@ -1044,7 +1109,8 @@ describe("reminders, escalation and paging fallback", () => {
     const escalatee = { id: "018f0000-0000-7000-8000-0000000000e1", name: "Priya", email: "priya@example.com" };
     mockAssignable = [{ id: escalatee.id }];
     selectQueue.push([incident], people, [escalatee]);
-    expect(await notifyIncidentEvent({ ...base, event: "escalated", actorUserId: null, assigneeUserId: null, targets: { userIds: [escalatee.id] } })).toBe(true);
+    expect(await notifyIncidentEvent({ ...base, event: "escalated", actorUserId: null, assigneeUserId: null, targets: { userIds: [escalatee.id] }, pageId: "opened:1" })).toBe(true);
+    expect(mockEnqueuePush).toHaveBeenLastCalledWith(expect.objectContaining({ event: "escalated", escalatedToUserIds: [escalatee.id] }), "opened:1");
     expect(sendEmailToMultiple.mock.calls.flatMap((call) => call[0].recipients)).toEqual(["priya@example.com"]);
     expect(inserted[0].eventData).toEqual({ kind: "escalation", channels: [], emailed: 1, reached: 1 });
 
@@ -1076,6 +1142,29 @@ describe("reminders, escalation and paging fallback", () => {
     expect(report.fallback).toBe("policy_channels");
     // Recorded, so the automatic resolve reaches the same channels.
     expect(inserted).toContainEqual(expect.objectContaining({ eventData: { kind: "fallback", channels: [{ providerId: "s1", type: "slack", ok: true }] } }));
+  });
+
+  it.each([
+    ["reaches the policy channels", [], 1],
+    ["stays silent when the worker's own alert was delivered", [{ status: "sent" }], 0],
+  ])("an automatic reopen by a job failure without an alert row %s", async (_label, delivered, posts) => {
+    mockPolicy.mockResolvedValue({ ...opsPolicy, channelIds: ["s1"] });
+    mockPolicyProviders.mockResolvedValue([slack]);
+    selectQueue.push([incident], people, [{ sourceType: "job", sourceId: "job-1", dedupKey: "project-1:job:job-1:job_failed" }], delivered, []);
+    await notifyIncidentEvent({ ...base, event: "reopened", automatic: true, actorUserId: null, triggerAlertType: "job_failed" });
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(posts);
+  });
+
+  it("judges a reopen's delivery by the reopening alert's type, not the type that opened the incident", async () => {
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    chains.length = 0;
+    selectQueue.push([incident], people, [{ sourceType: "job", sourceId: "job-1", dedupKey: "project-1:job:job-1:job_failed" }], [{ outageKey: null, runId: "run-2" }], [{ status: "sent" }]);
+    await notifyIncidentEvent({ ...base, event: "reopened", automatic: true, actorUserId: null, triggerAlertHistoryId: "018f0000-0000-7000-8000-0000000000a2", triggerAlertType: "job_timeout" });
+    const { params } = chains
+      .flatMap((node) => node.where.mock.calls.map(([where]) => new PgDialect().sqlToQuery(where)))
+      .find((query: { sql: string }) => query.sql.includes('"alert_history"."type" in'));
+    expect(params).toContain("job_timeout");
+    expect(params).not.toContain("job_failed");
   });
 
   it("an automatic reopen whose page was delivered sends no channel message", async () => {

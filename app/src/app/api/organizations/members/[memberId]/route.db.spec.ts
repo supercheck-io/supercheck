@@ -14,11 +14,15 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
+let mockPolar = false;
+jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/security/same-origin", () => ({ ...jest.requireActual("@/lib/security/same-origin"), requireSessionSameOrigin: () => null }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }) }));
 import { requireUserAuthContext } from "@/lib/auth-context";
+import { DELETE as leaveProject, PUT as setProjectRole } from "@/app/api/projects/[id]/members/route";
+import { GET as preview } from "./on-call/route";
 import { DELETE, PUT } from "./route";
 
 const name = `member_role_${randomUUID().replaceAll("-", "")}`;
@@ -183,4 +187,230 @@ it("removes a member from this organization only", async () => {
   expect(await remove()).toBe(200);
   expect(await memberships()).toEqual([{ organizationId: other.id, role: "project_editor" }]);
   expect(await assignments()).toEqual({ [otherProject.id]: "project_editor" });
+});
+
+describe("a member on call", () => {
+  let owner: string;
+  let other: string;
+  let shiftEnds: Date;
+  /** Weekly, with the first of `people` on call for four more days. */
+  const schedule = async (name: string, people: string[], usedBy: string[], org = organizationId) => {
+    const day = new Date();
+    day.setUTCHours(0, 0, 0, 0);
+    const [row] = await mockDatabase.insert(schema.onCallSchedules).values({
+      organizationId: org, name, timezone: "UTC", rotation: "weekly", handoffTime: "00:00",
+      anchorDate: new Date(day.getTime() - 3 * 86_400_000).toISOString().slice(0, 10), nextCheckAt: new Date(Date.now() + 3_600_000),
+    }).returning();
+    shiftEnds = new Date(day.getTime() + 4 * 86_400_000);
+    await mockDatabase.insert(schema.onCallScheduleMembers).values(people.map((userId, position) => ({ scheduleId: row.id, userId, position })));
+    for (const projectId of usedBy) {
+      await mockDatabase.insert(schema.escalationPolicies).values({ organizationId: org, projectId, name: `${name} policy`, steps: [{ targetType: "schedule", targetId: row.id, waitMinutes: 5 }] });
+    }
+    return row.id;
+  };
+  const notices = async () => (await mockDatabase.select().from(schema.onCallDeliveries)).map(({ kind, userId, method, scheduleId, shiftEndsAt }) => ({ kind, userId, method, scheduleId, shiftEndsAt }));
+  /** Without an end: their access ended, not a shift. */
+  const removedNotice = (scheduleId: string, userId = memberId) => ({ kind: "removed", userId, method: "email", scheduleId, shiftEndsAt: null });
+  const ask = async (query = "", id = memberId) => {
+    const response = await preview(new NextRequest(`http://localhost/api/organizations/members/${id}/on-call?${query}`), { params: Promise.resolve({ memberId: id }) });
+    return { status: response.status, offCall: (await response.json()).offCall };
+  };
+  const save = async (role: string, selectedProjects: string[] = [], id = memberId) =>
+    (await (await PUT(new NextRequest(`http://localhost/api/organizations/members/${id}`, { method: "PUT", body: JSON.stringify({ role, selectedProjects }) }), { params: Promise.resolve({ memberId: id }) })).json()).data.offCall;
+  /** Due at once, so the timer tells whoever takes over. */
+  const dueNow = async (id: string) => (await mockDatabase.select().from(schema.onCallSchedules).where(eq(schema.onCallSchedules.id, id)))[0].nextCheckAt.getTime() <= Date.now() + 1000;
+
+  beforeEach(async () => {
+    owner = (await mockDatabase.select().from(schema.user).where(eq(schema.user.email, "owner@example.com")))[0].id;
+    other = (await mockDatabase.insert(schema.user).values({ name: "Other", email: "other@example.com" }).returning())[0].id;
+    await mockDatabase.insert(schema.member).values({ userId: other, organizationId, role: "project_editor", createdAt: new Date() });
+    await mockDatabase.insert(schema.projectMembers).values({ userId: other, projectId: first, role: "project_editor" });
+  });
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    ["is made a viewer", "role=project_viewer", () => change("project_viewer")],
+    ["loses the project", "role=project_admin&project=SECOND", () => change("project_admin", [second])],
+    ["is removed from the organization", "", () => remove()],
+  ])("is named in the warning, told once and replaced when they are on shift and %s", async (_name, query, act) => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    expect(await ask(query.replace("SECOND", second))).toEqual({ status: 200, offCall: [{ id, name: "Primary", projects: ["First"], nobodyLeft: [] }] });
+    expect(await notices()).toEqual([]);
+    expect(await act()).toBe(200);
+    expect(await notices()).toEqual([removedNotice(id)]);
+    expect(await dueNow(id)).toBe(true);
+    await act();
+    expect(await notices()).toHaveLength(1);
+  });
+
+  it.each<[string, (init: { url: string; params: { params: Promise<{ id: string }> } }) => Promise<Response>]>([
+    ["their role in the project is lowered", ({ url, params }) => setProjectRole(new NextRequest(url, { method: "PUT", body: JSON.stringify({ userId: memberId, role: "project_viewer" }) }), params)],
+    ["they are taken out of the project", ({ url, params }) => leaveProject(new NextRequest(`${url}?userId=${memberId}`, { method: "DELETE" }), params)],
+  ])("is told when %s", async (_name, act) => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    expect((await act({ url: `http://localhost/api/projects/${first}/members`, params: { params: Promise.resolve({ id: first }) } })).status).toBe(200);
+    expect(await notices()).toEqual([removedNotice(id)]);
+  });
+
+  it("says nobody is left when the others on the schedule cannot be paged for the project", async () => {
+    const id = await schedule("Primary", [memberId, other], [first, second]);
+    await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: second, role: "project_admin" });
+    const lost = [{ id, name: "Primary", projects: ["First", "Second"], nobodyLeft: [{ project: "Second", coveredUntil: null }] }];
+    expect((await ask("role=project_viewer")).offCall).toEqual(lost);
+    expect(await save("project_viewer")).toEqual(lost);
+  });
+
+  it("warns about the one project they stop covering, without a notice while they stay on call for another", async () => {
+    const id = await schedule("Primary", [memberId], [first, second]);
+    await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: second, role: "project_admin" });
+    expect(await save("project_admin", [second])).toEqual([{ id, name: "Primary", projects: ["First"], nobodyLeft: [{ project: "First", coveredUntil: null }] }]);
+    expect(await notices()).toEqual([]);
+  });
+
+  it("warns without a notice when it is not their shift", async () => {
+    const id = await schedule("Primary", [other, memberId], [first]);
+    expect(await save("project_viewer")).toEqual([{ id, name: "Primary", projects: ["First"], nobodyLeft: [] }]);
+    expect(await notices()).toEqual([]);
+  });
+
+  it("counts cover they gave someone", async () => {
+    const id = await schedule("Primary", [other], [first]);
+    await mockDatabase.insert(schema.onCallOverrides).values({ scheduleId: id, userId: memberId, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 3_600_000) });
+    expect(await save("project_viewer")).toEqual([{ id, name: "Primary", projects: ["First"], nobodyLeft: [] }]);
+    expect(await notices()).toMatchObject([{ kind: "removed", userId: memberId }]);
+  });
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    ["a lower role that can still be on call", "role=project_editor&project=FIRST", () => save("project_editor", [first])],
+    ["a role for every project", "role=org_admin", () => save("org_admin")],
+  ])("stays on call without a word with %s", async (_name, query, act) => {
+    const id = await schedule("Primary", [memberId], [first]);
+    expect((await ask(query.replace("FIRST", first))).offCall).toEqual([]);
+    expect(await act()).toEqual([]);
+    expect(await notices()).toEqual([]);
+    expect(await dueNow(id)).toBe(false);
+  });
+
+  it("says nothing about a person on no schedule, or on one that pages nobody", async () => {
+    await schedule("Primary", [other], [first]);
+    await schedule("Not used", [memberId], []);
+    expect((await ask("role=project_viewer")).offCall).toEqual([]);
+    expect(await save("project_viewer")).toEqual([]);
+    expect(await notices()).toEqual([]);
+  });
+
+  it("sends nothing to someone who takes themselves out of a project", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    await mockDatabase.update(schema.member).set({ role: "project_admin" }).where(eq(schema.member.userId, memberId));
+    await mockDatabase.update(schema.projectMembers).set({ role: "project_admin" }).where(eq(schema.projectMembers.userId, memberId));
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: memberId, organizationId, projectId: null, isCliAuth: false });
+    const response = await leaveProject(new NextRequest(`http://localhost/api/projects/${first}/members?userId=${memberId}`, { method: "DELETE" }), { params: Promise.resolve({ id: first }) });
+    expect(response.status).toBe(200);
+    expect(await notices()).toEqual([]);
+    expect(await dueNow(id)).toBe(true);
+  });
+
+  it("finds that nobody is left when two people lose access at the same time", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    const results = await Promise.all([save("project_viewer"), save("project_viewer", [], other)]);
+    expect(results.map((lost) => lost[0].nobodyLeft.length).sort()).toEqual([0, 1]);
+    expect((await notices()).filter((notice) => notice.userId === memberId)).toEqual([removedNotice(id)]);
+  });
+
+  it("tells who takes over a project once when the person stays on call for another", async () => {
+    const [third] = await mockDatabase.insert(schema.projects).values({ organizationId, name: "Third" }).returning();
+    const id = await schedule("Primary", [memberId, other], [first, second, third.id]);
+    await mockDatabase.insert(schema.projectMembers).values([
+      { userId: memberId, projectId: second, role: "project_admin" }, { userId: memberId, projectId: third.id, role: "project_admin" },
+      { userId: other, projectId: third.id, role: "project_editor" },
+    ]);
+    expect(await save("project_admin", [second])).toMatchObject([{ projects: ["First", "Third"], nobodyLeft: [] }]);
+    expect(await notices()).toEqual([{ kind: "shift", userId: other, method: "email", scheduleId: id, shiftEndsAt: shiftEnds }]);
+    // With that gone too, the timer finds a new person for the whole schedule and tells them.
+    await save("project_viewer");
+    expect((await notices()).filter((notice) => notice.userId === other)).toHaveLength(1);
+  });
+
+  it("sends the email about lost access after many changes to their shifts", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    await mockDatabase.insert(schema.onCallDeliveries).values([1, 2, 3].map((minutes) => ({
+      organizationId, projectId: first, scheduleId: id, userId: memberId, method: "email" as const, kind: "removed" as const, status: "sent" as const,
+      shiftStartsAt: new Date(), shiftEndsAt: shiftEnds, createdAt: new Date(Date.now() - minutes * 60_000),
+    })));
+    await save("project_viewer");
+    expect(await notices()).toContainEqual(removedNotice(id));
+  });
+
+  it("sends the email about lost access when earlier ones were cancelled before they went out", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    await mockDatabase.insert(schema.onCallDeliveries).values([1, 2, 3].map((minutes) => ({
+      organizationId, projectId: first, scheduleId: id, userId: memberId, method: "email" as const, kind: "removed" as const, status: "cancelled" as const, createdAt: new Date(Date.now() - minutes * 60_000),
+    })));
+    await save("project_viewer");
+    expect((await mockDatabase.select().from(schema.onCallDeliveries)).filter((row) => row.kind === "removed" && row.status === "pending").map((row) => row.userId)).toEqual([memberId]);
+  });
+
+  it("drops what was still to be said about their shifts, and nobody else's", async () => {
+    const id = await schedule("Primary", [memberId, other], [first]);
+    const row = { organizationId, projectId: first, scheduleId: id, method: "email" as const };
+    await mockDatabase.insert(schema.onCallDeliveries).values([{ ...row, userId: memberId, kind: "upcoming" }, { ...row, userId: memberId, kind: "removed", shiftStartsAt: new Date(), shiftEndsAt: shiftEnds }, { ...row, userId: other, kind: "upcoming" }]);
+    await save("project_viewer");
+    const rows = await mockDatabase.select().from(schema.onCallDeliveries);
+    expect(rows.filter((one) => one.status === "pending").map((one) => [one.kind, one.userId, one.shiftEndsAt])).toEqual(expect.arrayContaining([["upcoming", other, null], ["removed", memberId, null]]));
+    expect(rows.filter((one) => one.status === "cancelled").map((one) => one.userId)).toEqual([memberId, memberId]);
+  });
+
+  it("says until when someone else's cover lasts when nobody is left after it", async () => {
+    const id = await schedule("Primary", [memberId], [first]);
+    const endsAt = new Date(Date.now() + 7_200_000);
+    await mockDatabase.insert(schema.onCallOverrides).values([
+      { scheduleId: id, userId: other, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 3_600_000) },
+      { scheduleId: id, userId: other, startsAt: new Date(Date.now() + 3_600_000 - 1000), endsAt },
+      // After a gap: nobody is on call before it.
+      { scheduleId: id, userId: other, startsAt: new Date(Date.now() + 86_400_000), endsAt: new Date(Date.now() + 90_000_000) },
+    ]);
+    const lost = [{ id, name: "Primary", projects: ["First"], nobodyLeft: [{ project: "First", coveredUntil: endsAt.toISOString() }] }];
+    expect((await ask("role=project_viewer")).offCall).toEqual(lost);
+    expect(await save("project_viewer")).toEqual(lost);
+    // The cover has the shift, so nothing changes for anyone now.
+    expect(await notices()).toEqual([]);
+  });
+
+  it("leaves out the schedules of another organization", async () => {
+    const [elsewhere] = await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: elsewhere.id, name: "Elsewhere" }).returning();
+    await mockDatabase.insert(schema.member).values({ userId: memberId, organizationId: elsewhere.id, role: "org_admin", createdAt: new Date() });
+    await schedule("Theirs", [memberId], [project.id], elsewhere.id);
+    expect((await ask()).offCall).toEqual([]);
+    expect(await remove()).toBe(200);
+    expect(await notices()).toEqual([]);
+  });
+
+  it("neither warns nor tells anyone when the plan has no on-call: nobody is paged", async () => {
+    await schedule("Primary", [memberId], [first]);
+    mockPolar = true;
+    try {
+      expect(await ask()).toEqual({ status: 200, offCall: [] });
+      expect(await remove()).toBe(200);
+    } finally {
+      mockPolar = false;
+    }
+    expect(await notices()).toEqual([]);
+  });
+
+  it("shows the schedules to owners and admins only", async () => {
+    await schedule("Primary", [memberId], [first]);
+    expect((await ask("role=nonsense")).status).toBe(400);
+    expect((await ask("role=project_editor")).status).toBe(400);
+    expect((await ask("", randomUUID())).status).toBe(404);
+    expect((await ask("", "not-an-id")).status).toBe(404);
+    for (const [role, status] of [["org_admin", 200], ["project_admin", 403], ["project_viewer", 403]] as const) {
+      await mockDatabase.update(schema.member).set({ role }).where(eq(schema.member.userId, other));
+      jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: other, organizationId, projectId: null, isCliAuth: false });
+      const answer = await ask();
+      expect(answer.status).toBe(status);
+      if (status === 403) expect(answer.offCall).toBeUndefined();
+    }
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: owner, organizationId, projectId: null, isCliAuth: true });
+    expect((await ask()).status).toBe(403);
+  });
 });

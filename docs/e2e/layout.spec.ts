@@ -118,8 +118,9 @@ test("home: canonical and accessible names for the search and video buttons", as
 test("home: the tool logos and AI SRE come before the rest of the platform, and the incident is labelled as an example", async ({ page }) => {
   await page.goto("/");
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
-  expect(headings.slice(0, 4)).toEqual([
+  expect(headings.slice(0, 5)).toEqual([
     "Works with the tools you already use",
+    "Page the right person, then the next if they don’t answer",
     "From alert to likely cause, with the evidence",
     "One place for the work between deploy and incident",
     "Check your site for free",
@@ -150,7 +151,7 @@ test("home hero: the headline has its own row, on one line from 1024px, with one
 test("home on a sharp desktop screen: the hero image loads first and the three small screenshots use the small files", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   await page.goto("/");
-  await expect(page.getByRole("img", { name: "Supercheck dashboard with monitors" })).toHaveAttribute("fetchpriority", "high");
+  await expect(page.getByRole("img", { name: "Supercheck monitor page" })).toHaveAttribute("fetchpriority", "high");
   for (const name of ["Monitors list with", "Playground editor with", "Public status page with"]) {
     const image = page.getByRole("img", { name });
     await image.scrollIntoViewIfNeeded();

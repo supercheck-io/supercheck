@@ -1,10 +1,14 @@
 ---
 title: Self-hosted deployment
-description: Install Supercheck on one Linux server with a single command, check its health, upgrade it and back it up.
+description: Install Supercheck on one Linux server, check its health, configure HTTPS, email and AI, and back it up.
 icon: Container
 ---
 
-One command installs Docker, the isolated test sandbox and every Supercheck service on one Linux server, then checks that it is healthy.
+import { selfHostedWalkthrough } from "../../../../src/lib/walkthroughs";
+
+One command installs Docker, the isolated test sandbox and every Supercheck service on one Linux server, then checks that it is healthy. Self-hosted installs have no billing or plan limits.
+
+<Walkthrough {...selfHostedWalkthrough} />
 
 ## Architecture
 
@@ -56,9 +60,9 @@ flowchart TB
 | Requirement | Details |
 |-------------|---------|
 | OS | Ubuntu 22.04+ or Debian 12+ (x86_64 or arm64). Linux only: macOS, Windows, WSL2 and Docker Desktop are not supported |
-| Resources | 2 vCPU and 4 GB RAM minimum; 10 GB free disk minimum, 15 GB to start, 30–50 GB for regular use |
+| Resources | 2 vCPU, 4 GB RAM and 10 GB free disk minimum (15 GB or more recommended) |
 | Access | `sudo` and outbound internet. Docker and Compose are installed for you |
-| Public HTTPS only | A domain pointing at the server, inbound ports 80 and 443, and an email address for certificate notices. Status pages on subdomains also need a wildcard DNS record and a [wildcard certificate](#status-page-https) |
+| Public HTTPS | A domain pointing at the server, inbound ports 80 and 443, and an email address for certificate notices. Status page subdomains also need a wildcard DNS record and a [wildcard certificate](#status-page-https) |
 
 ## Install
 
@@ -78,194 +82,127 @@ Use the same release in the URL and `--version`. Add `--dry-run` to preview the 
 
 ### Run it
 
-<Tabs items={['Guided', 'Local, no prompts', 'Public HTTPS, no prompts']}>
-  <Tab value="Guided">
-    ```bash
-    sudo bash install.sh --version 1.8.1
-    ```
-
-    The installer asks for the domain and the certificate email on a public install, and confirms before it starts.
-  </Tab>
-  <Tab value="Local, no prompts">
-    ```bash
-    sudo bash install.sh --version 1.8.1 --local --yes
-    ```
-  </Tab>
-  <Tab value="Public HTTPS, no prompts">
-    ```bash
-    sudo bash install.sh --version 1.8.1 --domain app.example.com --email you@example.com --yes
-    ```
-  </Tab>
-</Tabs>
+```bash
+# Guided: asks for the domain and certificate email on a public install, and confirms before starting
+sudo bash install.sh --version 1.8.1
+# Local, no prompts
+sudo bash install.sh --version 1.8.1 --local --yes
+# Public HTTPS, no prompts
+sudo bash install.sh --version 1.8.1 --domain app.example.com --email you@example.com --yes
+```
 
 This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secrets. Run `sudo bash install.sh --help` for every option.
 
 </Step>
 <Step>
 
-### Open Supercheck
+### Open Supercheck and sign in
 
-Open the URL the installer prints: `https://<your-domain>`, or `http://localhost:3000` for a local install (from your laptop: `ssh -L 3000:localhost:3000 <user>@<server>`). The HTTPS certificate can take a minute on first visit.
+Open the URL it prints: `https://<your-domain>`, or `http://localhost:3000` for a local install. The HTTPS certificate can take a minute on first visit. To open a local install from your laptop, run `ssh -L 3000:localhost:3000 <user>@<server>` first.
 
-A local install accepts sign-in only from the URL the installer prints (`http://localhost:3000` unless you set `APP_HOST_PORT`). To serve it on another hostname or IP, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` in `.env` to that URL, then run `sudo docker compose up -d --force-recreate app worker`. For a public HTTPS install, use `--domain`.
+<Callout type="warn">
+On a public server anyone who can reach the URL can sign up. Create your account, then set `SIGNUP_ENABLED=false` in `.env` and run `sudo docker compose up -d --force-recreate app`.
+</Callout>
+
+To make an account a super admin, run this from `/opt/supercheck/deploy/docker` after they sign up:
+
+```bash
+sudo docker compose exec app node scripts/bootstrap-admin.js you@example.com
+```
 
 </Step>
 </Steps>
 
-<Callout type="warn">
-On a public server, sign-up is open to anyone who can reach the URL. Create your account, then set `SIGNUP_ENABLED=false` in `.env` (or restrict it with `ALLOWED_EMAIL_DOMAINS`) and recreate the app. See [Optional configuration](#optional-configuration).
-</Callout>
-
 ## Verify
 
-Run from `/opt/supercheck/deploy/docker` (or `<your --dir>/deploy/docker`):
+From `/opt/supercheck/deploy/docker`:
 
 ```bash
 sudo docker compose ps
 curl --fail --silent --show-error http://localhost:3000/api/health
 ```
 
-All services should be healthy and the endpoint should return `{"status":"ok"...`. For HTTPS, also open `https://<your-domain>/api/health`.
+Every service should be healthy and the address should return `{"status":"ok"...`.
 
-<Accordions>
-<Accordion title="What gets installed" id="what-gets-installed">
-
-| Service | Purpose | Host port |
-|---------|---------|-----------|
-| `app` | Next.js UI and API | `127.0.0.1:3000` (`APP_HOST_PORT`) |
-| `worker` | Test execution in the gVisor sandbox | none |
-| `postgres` | Database | `127.0.0.1:5432` (`DB_BIND_ADDR`, `DB_HOST_PORT`) |
-| `redis` | Job queues | `127.0.0.1:6379` (`REDIS_BIND_ADDR`, `REDIS_HOST_PORT`) |
-| `rustfs` | S3-compatible artifact storage | `127.0.0.1:9000` (`RUSTFS_BIND_ADDR`, `RUSTFS_HOST_PORT`) |
-| `traefik` | HTTPS reverse proxy (HTTPS profile only) | `80`, `443` |
-
-Never publish Postgres, Redis or RustFS on a public IP: keep the default `127.0.0.1` binds and firewall their ports.
-
-Test runs reach public addresses, not private networks. Use a [Private Agent](/docs/app/deployment/private-agent) for services inside another network.
-
-</Accordion>
-</Accordions>
+Postgres, Redis and RustFS listen only on `127.0.0.1`. Never publish them on a public IP. To check services inside another network, use a [Private Agent](/docs/app/deployment/private-agent).
 
 ## Optional configuration
 
-Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recreate app worker`. There is no subscription, billing or plan limit on self-hosted installs.
-
-<Accordions>
-<Accordion title="Common settings" id="common-settings">
+Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recreate app worker`.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `SIGNUP_ENABLED` | `true` | `false` disables open registration (invited users still work) |
-| `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated signup allowlist, for example `acme.com,acme.org` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations. `SMTP_FROM_EMAIL` is required; set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication |
-| `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, empty (each provider's default, such as `gpt-6-luna` for OpenAI or `deepseek/deepseek-v4.1-flash-1214` for OpenRouter), unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.8.1/deploy/docker/README.md#environment-variables) |
-| `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses, and lets webhook notifications go to private addresses (cloud metadata and link-local addresses stay blocked) |
-| `SRE_ENABLED` | `true` | Turns AI SRE on or off |
+| `SIGNUP_ENABLED` | `true` | `false` stops open sign-up. Invited users can still join |
+| `ALLOWED_EMAIL_DOMAINS` | empty | Email domains that may sign up, for example `acme.com,acme.org` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset, port `587` | Email for alerts and invitations. Without it, you copy and share invite links yourself |
+| `OPENAI_API_KEY` | unset | Turns on AI features |
+| `AI_PROVIDER`, `AI_MODEL` | `openai`, provider default | Use another AI provider or model |
+| `MCP_SERVER_ENABLED` | `false` | `true` lets [AI tools connect](/docs/mcp) at `https://<your-domain>/api/mcp` |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | unset | Phone calls for on-call. Calls stay hidden until all three are set |
+| `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors and webhooks reach private addresses |
 
-Invited users verify their email before joining when SMTP is configured; without SMTP, they sign up from the invite link and join directly. When no invitation email is sent, the invite dialog gives you a link to copy and share.
+Every other setting is explained in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example). It works only when `docker-compose.yml` passes it to the service.
 
-Every other setting is commented in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example) and [`worker/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/worker/.env.example). A key from these examples only works when `docker-compose.yml` passes it to the service; for example, `SUPER_ADMIN_EMAIL` and `TRUSTED_ORIGINS` are not forwarded. To add another setting, add it under that service's `environment:`.
+<Callout type="warn">
+Never replace `SECRET_ENCRYPTION_KEY` on its own: saved secrets can no longer be read. To change it, set `NEW_KEY,OLD_KEY` on the app and every worker.
+</Callout>
 
-</Accordion>
-<Accordion title="Super Admin access" id="super-admin-access">
+To use another hostname or IP for a local install, set `NEXT_PUBLIC_APP_URL`, `APP_URL` and `BETTER_AUTH_URL` to it.
 
-```bash
-sudo docker compose exec app node scripts/bootstrap-admin.js your-email@example.com
-```
+### Status page HTTPS
 
-</Accordion>
-<Accordion title="Connecting AI tools (MCP)" id="connecting-ai-tools-mcp-off-by-default">
+Your app domain gets a certificate automatically. Status pages on subdomains (`<id>.STATUS_PAGE_DOMAIN`) need a wildcard certificate:
 
-Off by default. Set `MCP_SERVER_ENABLED=true` and recreate the app to let [MCP clients](/docs/mcp) such as Claude, Cursor and VS Code connect over OAuth. Connect them to `https://<your-domain>/api/mcp`.
+1. Point `*.STATUS_PAGE_DOMAIN` at the server. It defaults to your app domain.
+2. Put your DNS provider's credentials in `traefik-dns.env`. Names are in the [Traefik provider list](https://doc.traefik.io/traefik/https/acme/#providers).
 
-</Accordion>
-<Accordion title="CLI and recorder" id="cli-and-recorder">
+   ```bash
+   sudo install -m 600 /dev/null traefik-dns.env
+   sudoedit traefik-dns.env    # for example: CF_DNS_API_TOKEN=...
+   ```
 
-**CLI.** Point it at your server with `SUPERCHECK_URL=https://<your-domain>` or `supercheck login --url https://<your-domain>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`; without it, use `supercheck login --token`.
+3. Add these lines to `.env`, then run `sudo docker compose up -d`.
 
-**Recorder.** Open the extension's **Options**, expand **Self-hosted instance**, enter your HTTPS URL (`http://localhost` also works) and select **Save**, then sign in to that instance in the same browser profile.
+   ```dotenv
+   COMPOSE_FILE=docker-compose.yml:compose.dns01.yml
+   ACME_DNS_PROVIDER=cloudflare
+   ```
 
-</Accordion>
-<Accordion title="Changing the encryption key" id="encryption-key">
+**Custom domain:** add the CNAME and TXT records from the status page's **Settings → Custom domain**, with the CNAME on **DNS only** until **Verify DNS** succeeds. Then add a certificate to Traefik, or proxy through Cloudflare with SSL **Full** (**Flexible** causes a redirect loop).
 
-Set `OLD_KEY,NEW_KEY` in `SECRET_ENCRYPTION_KEY` on the app and every worker and restart them, then set `NEW_KEY,OLD_KEY` everywhere and restart again. The first key encrypts; the second only decrypts. At most two keys are accepted.
+### CLI and recorder
 
-Keep the old key listed until you have re-saved every secret: project variable secrets (enter each value again, because saving a secret without a new value keeps its old encryption), connector credentials, notification channels, status page webhooks, heartbeat URLs and the MCP endpoint secret. Emailed unsubscribe links are signed with the key, so older links stop working once you drop it. If you drop it too early, existing secrets can no longer be decrypted and runs that use them fail.
-
-</Accordion>
-<Accordion title="Status page HTTPS" id="status-page-https">
-
-The app domain gets its certificate automatically (HTTP-01). Status pages are different:
-
-| Status page URL | Certificate |
-|---|---|
-| `<id>.STATUS_PAGE_DOMAIN` (default) | Needs a wildcard certificate for `*.STATUS_PAGE_DOMAIN`. HTTP-01 cannot issue wildcards, so until you enable DNS-01 below, browsers warn on these pages |
-| Custom domain (`status.example.net`) | Not issued automatically. See **Custom domains** below |
-
-To issue the wildcard certificate with DNS-01, work from `deploy/docker`:
-
-<Steps>
-<Step>
-
-Add a wildcard DNS record `*.STATUS_PAGE_DOMAIN` pointing at the server (`STATUS_PAGE_DOMAIN` defaults to your app domain).
-
-</Step>
-<Step>
-
-Find your DNS provider's code and credential variables in the [Traefik provider list](https://doc.traefik.io/traefik/https/acme/#providers), and put the credentials in `traefik-dns.env`, which only Traefik reads:
-
-```bash
-sudo install -m 600 /dev/null traefik-dns.env
-sudoedit traefik-dns.env    # for example: CF_DNS_API_TOKEN=...
-```
-
-</Step>
-<Step>
-
-Add to `.env`, then apply with `sudo docker compose up -d`:
-
-```dotenv
-COMPOSE_FILE=docker-compose.yml:compose.dns01.yml
-ACME_DNS_PROVIDER=cloudflare
-```
-
-</Step>
-<Step>
-
-Check `sudo docker compose logs traefik | grep -i acme`, then open `https://<id>.STATUS_PAGE_DOMAIN`.
-
-</Step>
-</Steps>
-
-Remove both lines from `.env` and run `sudo docker compose up -d` to turn it off.
-
-**Custom domains.** Add the CNAME and TXT records shown in the status page's **Settings → Custom domain**. The CNAME target shown there must already resolve to this server (your app or wildcard DNS record covers it). Keep the CNAME on **DNS only** until **Verify DNS** succeeds. For HTTPS, either add a certificate for the hostname to Traefik, or turn on the Cloudflare proxy for it and set SSL **Full** for that hostname (**Flexible** causes a redirect loop).
-
-</Accordion>
-</Accordions>
+- **CLI:** run `supercheck login --url https://<your-domain> --token <token>`. Browser sign-in needs `DEVICE_AUTH_ENABLED=true`.
+- **Recorder:** open the extension's **Options**, expand **Self-hosted instance**, enter your URL and select **Save**. Then sign in to it in the same browser.
 
 ## Upgrade
 
-Run the installer of the release you want with `--upgrade`:
+Run the target release's installer with `--upgrade`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh
 sudo bash install.sh --upgrade
 ```
 
-Replace `v1.8.1` with the target release. The upgrade backs up the database, updates Supercheck and checks health, with a few minutes of downtime. Keep your settings in `.env`. If the upgrade log says two tests or two jobs in a project share a name, rename one of them in the app and run `sudo docker compose restart app` from the install directory. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers).
-
-Run `sudo bash backup.sh` before the upgrade. A backup restores only onto the release it was taken on (the `release=` line in its `manifest` file), so to roll back, put the install back on that release first: from `/opt/supercheck` run `sudo git fetch --depth 1 origin refs/tags/v<release>:refs/tags/v<release>` and `sudo git checkout v<release>`, set `SUPERCHECK_VERSION=<release>` in `deploy/docker/.env`, then run `sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>` from `deploy/docker`. Upgrading from a release before 1.6.0? Follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first.
+Replace `v1.8.1` with the release you want. The upgrade backs up the database, keeps your `.env` and takes a few minutes of downtime. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers) if you have any.
 
 <Callout type="warn">
-Never run `docker compose down -v`: it deletes the database and stored reports. Upgrading to 1.7.0 or later turns data retention on: the first cleanup deletes run results, job runs, alert history and telemetry older than the fixed retention windows, so back up first if you need that history.
+Run `sudo bash backup.sh` first. Coming from before 1.7.0, history older than the retention windows is deleted. Coming from before 1.6.0, follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first. Never run `docker compose down -v`: it deletes your data.
 </Callout>
+
+**To go back to the old release,** restore the backup you took on it:
+
+```bash
+cd /opt/supercheck
+sudo git fetch --depth 1 origin refs/tags/v<release>:refs/tags/v<release>
+sudo git checkout v<release>
+cd deploy/docker    # set SUPERCHECK_VERSION=<release> in .env here
+sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
+```
 
 ### Upgrade K3s
 
-`install.sh --upgrade` and `setup-k3s.sh` keep the K3s version that is already installed. Check it with `k3s --version`. If it is older than v1.37, upgrade it when no tests are running. Kubernetes has to go through every version in between, so this starts from v1.32, the version earlier releases installed, installs the rest one after another and skips the ones you already have. If you installed an older K3s yourself, bring it to v1.32 first.
-
-Run `stat -fc %T /sys/fs/cgroup` before you start. It must print `cgroup2fs`: K3s v1.35 and later do not start on a server that still uses cgroup v1, and you cannot simply go back to the old version.
+Only needed when `k3s --version` is older than v1.37. Run it when no tests are running. It goes through every version in between, starting from v1.32. First run `stat -fc %T /sys/fs/cgroup`: it must print `cgroup2fs`, or newer K3s versions will not start.
 
 ```bash
 HOST_IP=$(ip route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i+1)}')
@@ -279,89 +216,37 @@ for version in v1.33.13+k3s2 v1.34.13+k3s1 v1.35.12+k3s1 v1.36.8+k3s1 v1.37.4+k3
 done
 ```
 
-Each version prints one `Ready` line; the upgrade is complete when you see the one for v1.37.4. If you installed K3s with other options, add them to the `install-k3s.sh` line, because the K3s installer replaces the saved ones. If a version does not become ready within a few minutes, stop with Ctrl+C and see [k3s is not ready](#k3s-not-ready). Once K3s is ready again, run the same commands to continue.
-
-Then run `sudo bash setup-k3s.sh` from `deploy/docker` (on a [remote worker](/docs/app/deployment/multi-server#upgrade-workers), from `~/supercheck-worker`). It checks that sandboxed tests still start.
+It is done when the v1.37.4 `Ready` line appears. If a version is not ready after a few minutes, press Ctrl+C and check `sudo journalctl -u k3s -n 100`. If you installed K3s with your own options, add them to the `install-k3s.sh` line. Then run `sudo bash setup-k3s.sh` from `deploy/docker` (on a remote worker, from `~/supercheck-worker`).
 
 ## Backups
 
 From `deploy/docker`:
 
 ```bash
+# Back up now, to /var/backups/supercheck/<UTC time>/. Pauses Supercheck for about a minute
 sudo bash backup.sh
-```
-
-This saves the database, storage, Private Agent state (when enabled), `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data (and Traefik while certificates are copied) for about a minute. Copy backups off the server and keep them private: they contain your secrets.
-
-To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current settings, storage, Private Agent state and database:
-
-```bash
+# Restore. Replaces all current data and settings
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
-```
-
-The server keeps its own project name, addresses and ports (`COMPOSE_PROJECT_NAME`, `*_BIND_ADDR` and `*_HOST_PORT` in `.env`), and the restore lists the values it did not take from the backup. If you have [remote workers](/docs/app/deployment/multi-server#configure-the-main-server) and moved to a new server, set `*_BIND_ADDR` to its private address and update the address in each worker's `.env`.
-
-Nothing changes until every check passes, and you can run a failed restore again. The restore asks you to type `restore` unless you pass `--yes`. Redis is not part of the backup: on a new server, runs that were queued when the backup was taken do not resume.
-
-For daily backups (old backups are not deleted; prune them so the disk does not fill):
-
-```bash
+# Back up every day at 03:00
 echo '0 3 * * * root cd /opt/supercheck/deploy/docker && bash backup.sh >>/var/log/supercheck/backup.log 2>&1' | sudo tee /etc/cron.d/supercheck-backup
 ```
 
-External PostgreSQL, Redis or S3 are not covered; use your provider's backups.
+- Copy backups off the server and keep them private: they contain your secrets. Old ones are not deleted for you.
+- Restore onto the same release the backup was taken on, and stop remote workers first.
+- Runs waiting in the queue are not in the backup. External PostgreSQL, Redis or S3 are not either.
+- After a move to a new server with [remote workers](/docs/app/deployment/multi-server#configure-the-main-server), set `*_BIND_ADDR` to its private address and update each worker's `.env`.
 
 ## Troubleshooting
 
 <Accordions>
-<Accordion title="Installer exit codes" id="exit-codes">
-
-| Code | Meaning | Next step |
-|---|---|---|
-| `0` | Installed and healthy | Open the printed URL |
-| `1` | A step failed | The installer prints the last log lines; the full log is `/var/log/supercheck/install.log`. Fix the cause and re-run. A large upgrade can take several minutes to start. If the installer stops with "app is unhealthy", wait until `sudo docker compose ps` shows the app as healthy, then run the same command again |
-| `2` | Bad usage | Check the options with `bash install.sh --help` |
-| `3` | Running, but a final check reports a problem | If the worker cannot reach the test sandbox, run the command the installer prints (see [Test runs cannot start](#sandbox-blocked)). Otherwise run `curl http://localhost:3000/api/health` (or your `APP_HOST_PORT`) to see which dependency fails, then `sudo docker compose logs --tail=100 app worker` |
-| `130` | Interrupted (Ctrl+C or a termination signal) | Re-run the same command to resume |
-
-</Accordion>
 <Accordion title="Test runs cannot start" id="sandbox-blocked">
 
-A firewall on the server, such as `ufw`, can keep the worker from reaching the test sandbox while everything else works. Check it from `deploy/docker`:
-
-```bash
-sudo bash setup-k3s.sh --check-worker
-```
-
-If the worker is blocked, this prints the firewall rule to add. Check again after `docker compose down`, because Docker can then give the worker a different network.
+A firewall such as `ufw` can keep the worker from reaching the test sandbox while everything else works. From `deploy/docker`, run `sudo bash setup-k3s.sh --check-worker`. If the worker is blocked, it prints the firewall rule to add. Check again after `docker compose down`, because Docker can then give the worker a different network.
 
 </Accordion>
 <Accordion title="HTTPS certificate is not issued" id="acme-failure">
 
-Let's Encrypt must reach the server on port 80 at your domain's A record.
-
-- Check that the domain resolves to this server: `getent ahostsv4 app.example.com`.
-- Allow inbound 80 and 443 in your cloud firewall or security group.
-- With Cloudflare's proxy on, switch the record to DNS-only until the certificate is issued.
-- Read the reason: `sudo docker compose logs --tail=100 traefik | grep -i acme`.
-
-Repeated failures hit Let's Encrypt rate limits; fix the cause before restarting Traefik again. Browser warnings on status-page subdomains mean the wildcard certificate is missing: see [Status page HTTPS](#status-page-https).
-
-</Accordion>
-<Accordion title="Container logs are cut off or take too much space" id="container-logs">
-
-Each container keeps its last 50 MB of logs (5 files of 10 MB). To keep more, change `max-size` or `max-file` in a [Compose override file](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/), or send the logs to your own log system. Installs from before this limit get it the next time `sudo docker compose up -d` recreates the containers.
-
-</Accordion>
-<Accordion title="k3s is not ready" id="k3s-not-ready">
-
-```bash
-sudo k3s kubectl get nodes
-sudo systemctl status k3s --no-pager
-sudo journalctl -u k3s -n 100 --no-pager
-```
-
-Re-running `sudo bash setup-k3s.sh` is safe. It does not change the installed K3s version; see [Upgrade K3s](#upgrade-k3s).
+Let's Encrypt must reach the server on port 80 at your domain's A record. Check that the domain resolves to this server (`getent ahostsv4 app.example.com`), allow inbound 80 and 443 in your cloud firewall, and switch Cloudflare's proxy to DNS-only until the certificate is issued. Read the reason with `sudo docker compose logs --tail=100 traefik | grep -i acme`; repeated failures hit Let's Encrypt rate limits, so fix the cause before restarting Traefik again.
 
 </Accordion>
 <Accordion title="Compose says a secret is missing from .env" id="missing-secret">
@@ -370,11 +255,3 @@ Re-running `sudo bash setup-k3s.sh` is safe. It does not change the installed K3
 
 </Accordion>
 </Accordions>
-
-## Related
-
-<Cards>
-  <Card title="Multi-server deployment" href="/docs/app/deployment/multi-server" description="Add execution workers on separate servers" />
-  <Card title="AI SRE setup" href="/docs/app/admin/ai-sre-setup" description="Add services and read-only evidence sources" />
-  <Card title="Private Agent" href="/docs/app/deployment/private-agent" description="Reach sources inside another network" />
-</Cards>

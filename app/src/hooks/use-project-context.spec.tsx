@@ -47,6 +47,21 @@ describe("project switching", () => {
   });
 });
 
+describe("refreshing projects", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { jest.restoreAllMocks(); global.fetch = originalFetch; clearProjectsCache(); });
+
+  it("keeps the current list and reports the error when a refresh fails", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    global.fetch = jest.fn().mockRejectedValue(new Error("offline"));
+    const { result } = renderHook(() => useProjectContextState({ initialProjects: [project], initialCurrentProject: project }));
+    await act(async () => { await result.current.refreshProjects(); });
+    expect(result.current.error).toBe("offline");
+    expect(result.current.projects).toEqual([project]);
+    expect(result.current.currentProject).toEqual(project);
+  });
+});
+
 describe("useOpenedProjectId", () => {
   const originalFetch = global.fetch;
   afterEach(() => { global.fetch = originalFetch; clearProjectsCache(); });

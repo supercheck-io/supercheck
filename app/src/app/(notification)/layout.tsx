@@ -1,5 +1,3 @@
-import { getCachedAuthSession } from "@/lib/session-cache";
-import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -7,20 +5,15 @@ export const metadata: Metadata = {
   description: "Supercheck alert notification",
 };
 
-export default async function NotificationLayout({
+// Each page asks for a sign-in itself (requireSignIn), so it can come back to its own address.
+export default function NotificationLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getCachedAuthSession();
-
-  if (!session) {
-    redirect("/sign-in?from=notification");
-  }
-
   return (
     <div className="min-h-screen bg-background">
-      <main className="w-full px-8 py-4 max-w-screen-2xl mx-auto">
+      <main className="w-full px-4 sm:px-8 py-4 max-w-screen-2xl mx-auto">
         {children}
       </main>
     </div>

@@ -22,7 +22,7 @@ export async function continueAfterSignIn({
       const acceptResult = await acceptResponse.json();
       if (acceptResponse.ok && acceptResult.success) {
         announceProjectChange();
-        // Same landing as every other invite path: the persona question first.
+        // Same landing as every other invite path: the first screen.
         reloadProjectContext(clearProjectsCache, "/setup/welcome");
         return;
       }

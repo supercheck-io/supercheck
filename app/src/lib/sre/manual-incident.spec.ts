@@ -48,7 +48,8 @@ function mockTransaction(incidentNumber = 7) {
       insert: () => ({
         values: (row: Record<string, unknown>) => {
           values.push(row);
-          return { returning: async () => [{ id: id(9), incidentNumber, title: row.title }] };
+          const returning = async () => [{ id: id(9), incidentNumber, title: row.title }];
+          return { onConflictDoNothing: () => ({ returning }) };
         },
       }),
     }),

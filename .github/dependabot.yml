@@ -129,6 +129,19 @@ updates:
       tools-minor-patch:
         update-types: ["minor", "patch"]
 
+  # Expo pins the React Native packages of each SDK, so those move together with
+  # `npx expo install --fix` during an SDK upgrade.
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
   # The recorder vendors upstream Playwright under recorder/playwright/**, which
   # is reviewed through the upstream security process. Only the recorder
   # workspace's own dependencies are maintained here.

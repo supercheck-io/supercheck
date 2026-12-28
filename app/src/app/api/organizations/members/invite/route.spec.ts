@@ -22,11 +22,12 @@ import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
 jest.mock("@/lib/email-recipient-policy", () => ({ isUndeliverableRecipient: jest.fn(() => false) }));
-jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), insert: jest.fn(), update: jest.fn(), transaction: jest.fn(), query: { organization: { findFirst: jest.fn(async () => ({ name: "Host team" })) } } } }));
+jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), insert: jest.fn(), update: jest.fn(), transaction: jest.fn(), query: { organization: { findFirst: jest.fn(async () => ({ name: "Host team" })) }, user: { findFirst: jest.fn(async () => ({ name: "Priya", email: "priya@acme.io" })) } } } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(async () => ({ userId: "inviter", organizationId: "host" })), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => null) }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn(() => ({ sendEmail: jest.fn(async () => ({ success: true })) })) } }));
+jest.mock("@/lib/on-call/plan", () => ({ hasOnCall: jest.fn(async () => true) }));
 jest.mock("@/lib/email-renderer", () => ({ renderOrganizationInvitationEmail: jest.fn(async () => ({ subject: "Invitation", text: "", html: "" })) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkTeamMemberLimit: jest.fn(async () => ({ allowed: true })) }));
@@ -65,7 +66,7 @@ it("invites an existing account owner into the host's project with only the requ
   const where = mockSelect.mock.results[3].value.where.mock.calls[0][0];
   expect(new PgDialect().sqlToQuery(where).params).toContain("host");
   expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({
-    projectInfo: expect.stringContaining("Other projects in the organization stay hidden"),
+    projectNames: ["Project"], inviterName: "Priya", inviterEmail: "priya@acme.io", expiresAt: values.mock.calls[0][0].expiresAt, onCall: true,
   }));
 });
 it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never 'undefined/invite/...')", async () => {
@@ -391,4 +392,13 @@ it("releases the reservation token when the limiter call fails", async () => {
   (getRedisConnection as jest.Mock).mockResolvedValue({ status: "ready", eval: jest.fn().mockRejectedValue(new Error("x")), zrem });
   expect((await POST(request())).status).toBe(503);
   expect(zrem).toHaveBeenCalledWith(expect.stringContaining("invite:ratelimit"), expect.any(String));
+});
+
+it("answers 409 with its own code when the form was opened for another organization", async () => {
+  const response = await POST(new NextRequest("https://app.supercheck.io/api/organizations/members/invite", {
+    method: "POST", body: JSON.stringify({ organizationId: "other", email: "owner@example.com", role: "project_viewer", selectedProjects: [] }),
+  }));
+  expect(response.status).toBe(409);
+  expect((await response.json()).code).toBe("organization_changed");
+  expect(mockInsert).not.toHaveBeenCalled();
 });

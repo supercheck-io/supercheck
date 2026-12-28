@@ -4,7 +4,11 @@ description: Check endpoints, ports, MCP servers and browser journeys on a sched
 icon: Globe
 ---
 
-Monitors check your services on a schedule and alert you when they fail.
+import { maintenanceExplainer, monitorExplainer } from "../../../src/lib/page-explainers";
+
+Monitors check your services on a schedule and alert you when they fail. The form waits for two failures in a row by default.
+
+<Explainer {...monitorExplainer} />
 
 ![Monitors List](/screenshots/monitors-list.webp)
 
@@ -13,19 +17,15 @@ Monitors check your services on a schedule and alert you when they fail.
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Monitor setup workflow" tabIndex={0}>
-<div className="min-w-[72rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    Create[Create a monitor] --> Target[Set endpoint or select a saved test]
-    Target --> Schedule[Choose check interval]
-    Schedule --> Alerts[Select channel and alert thresholds]
-    Alerts --> Save[Save and review the first result]
-    Save --> Review[Compare results and investigate failures]
-
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    class Create,Target,Schedule,Alerts,Save,Review action
+    Create[Create a<br/>monitor] --> Target[Set endpoint<br/>or test]
+    Target --> Schedule[Choose check<br/>interval]
+    Schedule --> Alerts[Select channel<br/>and thresholds]
+    Alerts --> Save[Save, review<br/>first result]
+    Save --> Review[Compare and<br/>investigate]
 ```
 
 </div>
@@ -159,6 +159,13 @@ The **SSL Check** toggle needs an `https://` target. A new monitor lets you turn
 
 ![Create Website Monitor](/screenshots/create-website-monitor.webp)
 
+### Allow Supercheck [#allow-supercheck]
+
+An answer such as `401`, `403` or `429` often means a firewall or bot protection stopped the check, while people can still open the page. You can:
+
+- **Allow our checks.** HTTP and website checks send the header `User-Agent: Supercheck-Monitor/1.0`. Allow it in your firewall or bot protection. If anyone could copy that header, add a secret **custom header** to the monitor and allow that instead.
+- **Count the answer as working.** Set **Expected Status Codes** to include it, for example `200-299,403`.
+
 ## Ping monitor
 
 Checks TCP reachability and latency for hosts without an HTTP endpoint, such as servers and VPN endpoints.
@@ -284,7 +291,7 @@ If one location has returned no result for three check intervals while the other
 | **Enable Alerts** | Turns notifications on or off for this monitor |
 | **Alert on failure** | At most 3 failure alerts per failure streak: the first when the failure threshold is reached, then reminders |
 | **Alert on recovery** | One alert per outage once the recovery threshold is reached |
-| **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). 2–3 suits most monitors |
+| **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
 | **Recovery Threshold** | Consecutive healthy checks before the recovery alert (1–5 in the app; API: 1–100). 2 suits most monitors |
 | **Alert on SSL certificate expiration** | Website monitors with **SSL Check** on. Warns when a certificate is within **Alert in _N_ days** (1–365, default 30), at most once per 24 hours |
 | **Notification Channels** | Where alerts go. Channels linked through the notifications API appear here too |
@@ -294,7 +301,7 @@ If one location has returned no result for three check intervals while the other
 | Setting | What it does | Default |
 |---------|-------------|---------|
 | **Open an incident when this alerts** | Opens an incident, or joins the open one for this monitor | On |
-| **Severity** | *Auto* derives SEV1 to SEV4 from the alert, or pick a fixed level | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
+| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. The line below it says [who is paged](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
 | **Resolve automatically on recovery if nobody acknowledged it** | Resolves the incident when the monitor recovers, even if recovery alerts are off. With recovery alerts off, the channels that got the failure alert are told the incident resolved | On |
 
 The first check of a new monitor sets its status (down if it fails) but never alerts, even with a threshold of 1. Counting starts at that check, so the alert comes with the next failing check.
@@ -305,11 +312,13 @@ See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-bec
 
 ![Monitor Details Page](/screenshots/monitor-details.webp)
 
-The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for Pause, Declare incident, Schedule maintenance, Edit, Delete and **AI Analyze**. While a window covers the monitor, **In maintenance until …** sits under the name.
+The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for **Check now**, Pause, Declare incident, Schedule maintenance, Edit, Delete and **AI Analyze**. While a window covers the monitor, **In maintenance until …** sits under the name.
+
+**Check now** runs a check without waiting for the schedule, for example after a fix. It counts like a scheduled check, and is not offered for heartbeat monitors. While an incident is open for the monitor, a link to it replaces **Declare incident**.
 
 ### Delete a monitor
 
-Deleting takes effect at once: the monitor leaves lists, dashboards, status page pickers, plan counts and alerts, and no more checks run. Alerts it already sent stay in [alert history](/docs/app/communicate/alerts), marked as a deleted monitor. Results, reports and artifacts are removed in the background. There is no undo. To stop checks temporarily, pause the monitor instead.
+Deleting takes effect at once: the monitor leaves lists, the Command Center, status page pickers, plan counts and alerts, and no more checks run. Alerts it already sent stay in [alert history](/docs/app/communicate/alerts), marked as a deleted monitor. Results, reports and artifacts are removed in the background. There is no undo. To stop checks temporarily, pause the monitor instead.
 
 ### AI Analyze
 
@@ -394,6 +403,8 @@ A failed synthetic check keeps a detailed report once its upload succeeds. Passi
 
 Schedule a window before planned work so nobody is paged for expected downtime. Open **Monitors → Maintenance**, or use **Schedule maintenance** on a monitor or service page, the **Create** menu or Cmd+K.
 
+<Explainer {...maintenanceExplainer} />
+
 ![Maintenance windows](/screenshots/maintenance-windows.webp)
 
 | Setting | Detail |
@@ -406,7 +417,7 @@ During a window:
 
 - Checks keep running and results are stored, marked as maintenance. The monitors list shows a **Maintenance** badge next to the real status.
 - No alerts are sent and no incidents open. Incidents declared by a person still page.
-- Uptime on monitor pages, the dashboard and status pages leaves those checks out.
+- Uptime on monitor pages, the Command Center and status pages leaves those checks out.
 - Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that fails and recovers during the window sends nothing. One that alerted before the window and recovers in it is reported as recovered when the window ends.
 
 **End now** stops the active occurrence at once (a recurring window moves to its next one). **Extend** adds time. **Cancel** stops a scheduled window or the rest of a series. **Delete** removes a window that is not active.

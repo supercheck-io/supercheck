@@ -1,0 +1,1 @@
+ALTER TABLE "organization" ADD COLUMN "on_call_ended_notified_at" timestamp with time zone;

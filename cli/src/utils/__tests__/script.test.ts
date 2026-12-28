@@ -3,6 +3,7 @@ import {
   decodeStoredTestScript,
   encodeStoredTestScript,
   sanitizeTestScript,
+  terminalText,
 } from '../script.js'
 
 describe('script encoding', () => {
@@ -39,5 +40,9 @@ describe('script encoding', () => {
   it('does not treat raw TypeScript as Base64', () => {
     const source = "import { test } from '@playwright/test';\ntest('ok', async () => {});\n"
     expect(decodeStoredTestScript(source)).toBe(source)
+  })
+
+  it('keeps newlines and tabs while flattening terminal control characters', () => {
+    expect(terminalText('a\r\nb\tc\x1b[31m\x1b]52;c;ZGF0YQ==\x07\x07')).toBe('a\nb\tc [31m ]52;c;ZGF0YQ==  ')
   })
 })

@@ -3,6 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { loginLockoutBefore, loginLockoutHooks } from "@/lib/security/login-lockout-hooks";
 import { guardProfileUpdate } from "@/lib/security/profile-update-guard";
+import { APPLE_ORIGIN, appleProvider, isAppleSignInEnabled } from "@/lib/auth/apple-sign-in";
 import { allowSessionForTwoFactorUser, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "@/lib/auth/two-factor";
 import { assertNewUserAllowedForCreate } from "@/lib/auth/signup-gate";
 import { twoFactorSocialGate } from "@/lib/auth/two-factor-gate";
@@ -205,6 +206,9 @@ export const auth = betterAuth({
               .forEach((o) => origins.push(o));
           }
 
+          // Apple finishes a sign-in with a form post from its own site
+          if (isAppleSignInEnabled()) origins.push(APPLE_ORIGIN);
+
           return origins.length > 0 ? origins : undefined;
         })()
       : undefined,
@@ -228,6 +232,7 @@ export const auth = betterAuth({
       accessType: "offline",
       prompt: "select_account consent",
     },
+    apple: appleProvider,
   },
   // Invitation acceptance requires a verified mailbox in every hosting mode.
   emailVerification: {

@@ -4,7 +4,11 @@ description: Send alerts through notification channels when a monitor or job fai
 icon: BellRing
 ---
 
+import { communicateWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Tell your team when something breaks and your users how services are doing.
+
+<Walkthrough {...communicateWalkthrough} />
 
 <Cards>
 <Card icon={<BellRing className="text-communicate" />} title="Notifications" href="/docs/app/communicate/alerts">

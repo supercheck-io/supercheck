@@ -290,6 +290,17 @@ export async function checkMaintenanceWriteRateLimit(userId: string): Promise<Sr
   return result.unavailable ? { allowed: true, remaining: 1 } : result;
 }
 
+/** On-call changes: 30 per minute per user. Fails open: moving a page on must work while Redis is down. */
+export async function checkOnCallWriteRateLimit(userId: string): Promise<SreRateLimitResult> {
+  const result = await checkSreRateLimit(`on-call-write:${userId}`, 30, 60 * 1000);
+  return result.unavailable ? { allowed: true, remaining: 1 } : result;
+}
+
+/** Test pages email real people: 5 per 10 minutes per project. Closed while Redis is down. */
+export async function checkOnCallTestRateLimit(projectId: string): Promise<SreRateLimitResult> {
+  return checkSreRateLimit(`on-call-test:${projectId}`, 5, 10 * 60 * 1000);
+}
+
 /**
  * Rate limit investigation feedback submissions.
  * Per-user, per-investigation run: max 20 per 10 minutes.
@@ -348,6 +359,8 @@ export { checkSreRateLimit as checkSlidingWindowRateLimit };
 export const checkSetupReadRateLimit = (userId: string) => checkSreRateLimit(`setup-read:${userId}`, 120, 60 * 1000);
 export const checkSetupWriteRateLimit = (userId: string) => checkSreRateLimit(`setup-write:${userId}`, 60, 60 * 1000);
 export const checkSetupLockRateLimit = (userId: string) => checkSreRateLimit(`setup-lock:${userId}`, 12, 60 * 1000);
+/** Each address check does a DNS lookup. */
+export const checkSetupAddressRateLimit = (userId: string) => checkSreRateLimit(`setup-address:${userId}`, 20, 60 * 1000);
 /** Release has its own, generous budget so a spent claim budget never leaves a lock stuck. */
 export const checkSetupReleaseRateLimit = (userId: string) => checkSreRateLimit(`setup-release:${userId}`, 120, 60 * 1000);
 export const checkSetupPersonaRateLimit = (userId: string) => checkSreRateLimit(`setup-persona:${userId}`, 20, 60 * 1000);

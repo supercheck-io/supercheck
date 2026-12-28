@@ -2,6 +2,7 @@ import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import {
+  escalationPolicies,
   notificationProviders,
   notificationProvidersInsertSchema,
   monitorNotificationSettings,
@@ -425,6 +426,11 @@ export async function DELETE(
 
     const monitorUsageCount = monitorUsage[0]?.usageCount ?? 0;
     const jobUsageCount = jobUsage[0]?.usageCount ?? 0;
+    // A deleted channel would leave an on-call step that pages nobody.
+    const [onCallUsage] = await db
+      .select({ usageCount: count() })
+      .from(escalationPolicies)
+      .where(and(eq(escalationPolicies.projectId, project.id), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "channel", targetId: existingProvider.id }])}::text::jsonb`));
 
     if (monitorUsageCount > 0 || jobUsageCount > 0) {
       return NextResponse.json(
@@ -432,6 +438,12 @@ export async function DELETE(
           error: "Cannot delete notification provider",
           details: `This provider is currently used by ${monitorUsageCount} monitor(s) and ${jobUsageCount} job(s). Please remove it from all monitors and jobs before deleting.`,
         },
+        { status: 400 }
+      );
+    }
+    if (onCallUsage?.usageCount) {
+      return NextResponse.json(
+        { error: "Cannot delete notification provider", details: "An on-call policy pages this channel. Remove it from the policy before deleting." },
         { status: 400 }
       );
     }

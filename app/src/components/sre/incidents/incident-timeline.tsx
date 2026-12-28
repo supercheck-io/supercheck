@@ -37,47 +37,30 @@ import { useSreIncidentTimeline } from "@/hooks/use-sre";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { getSreIncidentDetailQueryKey, getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 import { describeTimelineEvent } from "@/lib/sre/incident-timeline-format";
-import { describeNotificationEvent } from "@/lib/sre/incident-notification-event";
+import { timelineVisual, type TimelineIcon } from "@/lib/sre/incident-timeline-visual";
 
 export { aiFindingHeadline, describeTimelineEvent } from "@/lib/sre/incident-timeline-format";
 
-const STATE_VISUAL: Record<string, { icon: LucideIcon; tone: IconTone }> = {
-  acknowledged: { icon: UserCheck, tone: "amber" },
-  resolved: { icon: CircleCheck, tone: "emerald" },
-  recovered: { icon: HeartPulse, tone: "emerald" },
-  source_recovered: { icon: HeartPulse, tone: "slate" },
-  reopened: { icon: RotateCcw, tone: "rose" },
-  failure_returned: { icon: RotateCcw, tone: "rose" },
-  assigned: { icon: ArrowRightLeft, tone: "slate" },
-  commander_changed: { icon: ArrowRightLeft, tone: "slate" },
-  alert_correlated: { icon: Bell, tone: "amber" },
-  incident_updated: { icon: Pencil, tone: "slate" },
-  manual_incident_created: { icon: Siren, tone: "rose" },
-  resources_affected: { icon: Activity, tone: "slate" },
-  status_page_post_failed: { icon: TriangleAlert, tone: "rose" },
-  paging_suppressed_maintenance: { icon: Bell, tone: "slate" },
-  created_from_alert_history: { icon: Siren, tone: "rose" },
-  created_from_background_alert_triage: { icon: Siren, tone: "rose" },
-  triage_failed: { icon: TriangleAlert, tone: "rose" },
-  triage_skipped: { icon: TriangleAlert, tone: "amber" },
+const TIMELINE_ICONS: Record<TimelineIcon, LucideIcon> = {
+  activity: Activity,
+  arrows: ArrowRightLeft,
+  bell: Bell,
+  check: CircleCheck,
+  dot: CircleDot,
+  heart: HeartPulse,
+  message: MessageSquare,
+  pencil: Pencil,
+  reopen: RotateCcw,
+  siren: Siren,
+  sparkles: Sparkles,
+  "user-check": UserCheck,
+  warning: TriangleAlert,
 };
 
-/** Icon and colour for a timeline row, so the kind of event reads before its text. */
+/** Icon and colour for a timeline row. The phone app draws the same names. */
 export function timelineEventVisual(event: Pick<SreIncidentTimelineItem, "eventType" | "eventData">): { icon: LucideIcon; tone: IconTone } {
-  const data = event.eventData ?? {};
-  if (event.eventType === "comment") return { icon: MessageSquare, tone: "blue" };
-  if (event.eventType === "ai_finding") {
-    return typeof data.type === "string" && data.type.endsWith("_failed")
-      ? { icon: TriangleAlert, tone: "rose" }
-      : { icon: Sparkles, tone: "violet" };
-  }
-  if (event.eventType === "notification") {
-    return describeNotificationEvent(data).warning ? { icon: TriangleAlert, tone: "amber" } : { icon: Bell, tone: "slate" };
-  }
-  if (event.eventType === "state_change" && typeof data.state === "string" && STATE_VISUAL[data.state]) {
-    return STATE_VISUAL[data.state]!;
-  }
-  return { icon: CircleDot, tone: "slate" };
+  const { icon, tone } = timelineVisual(event);
+  return { icon: TIMELINE_ICONS[icon], tone };
 }
 
 const TIMELINE_COLLAPSED = 20;

@@ -6,6 +6,7 @@ import { clearRequestCache } from "@/lib/session-cache";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { disableTriggerKeysForMember } from "@/lib/security/disable-trigger-keys";
 import { cancelPendingInvitesByInviter } from "@/lib/security/cancel-pending-invites";
+import { watchAccess } from "@/lib/on-call/off-call";
 import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 
 export class LeaveOrganizationError extends Error {
@@ -27,6 +28,7 @@ export async function leaveOrganization(expectedOrganizationId: string) {
   }
 
   await db.transaction(async (tx) => {
+    const tellOnCall = await watchAccess(tx, { organizationId, userId }, userId);
     // Lock the membership so a simultaneous owner promotion cannot race this check.
     const [membership] = await tx.select({ id: member.id, role: member.role })
       .from(member).where(and(eq(member.userId, userId), eq(member.organizationId, organizationId)))
@@ -45,6 +47,7 @@ export async function leaveOrganization(expectedOrganizationId: string) {
       ));
     }
     await tx.delete(member).where(eq(member.id, membership.id));
+    await tellOnCall();
     // Clear every affected session, including legacy sessions with only a project selected.
     await tx.update(session).set({ activeOrganizationId: null, activeProjectId: null, updatedAt: new Date() })
       .where(and(eq(session.userId, userId), or(

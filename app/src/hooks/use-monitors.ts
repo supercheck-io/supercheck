@@ -16,6 +16,7 @@ export interface MonitorAlertConfig {
   incidentEnabled?: boolean;
   incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
   autoResolveIncident?: boolean;
+  runbookUrl?: string;
   warnings?: Record<string, boolean>;
 }
 

@@ -2,10 +2,13 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Loader2, ArrowRight } from "lucide-react";
+import { ArrowRight, Folder, Loader2 } from "lucide-react";
 import { FieldGroup, Field } from "@/components/ui/field";
 import { AuthCallout, AuthCard, AuthHeader, AuthLegal, AuthLoading, InviteBanner, formatInviteRole } from "@/components/auth/auth-shell";
+import { AccessRow, ROLE_ICONS } from "@/components/first-run/member-screen";
+import { isFirstScreenRole, roleWords } from "@/lib/first-run/role-words";
 import { useSession } from "@/utils/auth-client";
 import { parseInviteToken } from "@/lib/validations/auth";
 import { signOutAndClear } from "@/lib/auth/sign-out";
@@ -22,7 +25,35 @@ interface InvitationData {
   expiresAt: string;
   inviterName?: string;
   inviterEmail?: string;
-  projectsCount?: number;
+  /** Only for the invited account, and only for roles that are limited to projects. */
+  projectNames?: string[];
+  /** Whether this installation pages people. */
+  onCall?: boolean;
+}
+
+/** What the invitation gives, in the words of the first screen that follows it. */
+function InviteAccess({ invitation }: { invitation: InvitationData }) {
+  const role = invitation.role.toLowerCase();
+  if (!isFirstScreenRole(role)) return <InviteBanner organizationName={invitation.organizationName} role={invitation.role} />;
+  const names = invitation.projectNames ?? [];
+  const viewer = role === "project_viewer";
+  const everywhere = viewer || role === "org_admin";
+  const { label, can } = roleWords(role, names);
+  const access = viewer ? "See everything and change nothing." : `${can.charAt(0).toUpperCase()}${can.slice(1)}.`;
+  const onCall = viewer ? "Viewers are never on call." : `You can be put on call${everywhere ? "" : names.length === 1 ? " for it" : " for them"}.`;
+  return (
+    <ul className="divide-y rounded-lg border" data-testid="invite-access">
+      <AccessRow icon={ROLE_ICONS[role]} tone="text-monitor" title={`Your role: ${label}`}>
+        {access}
+        {invitation.onCall ? ` ${onCall}` : ""}
+      </AccessRow>
+      {everywhere || names.length ? (
+        <AccessRow icon={Folder} tone="text-muted-foreground" title="Projects">
+          {everywhere ? (viewer ? "All projects, read only" : "All projects") : names.join(", ")}
+        </AccessRow>
+      ) : null}
+    </ul>
+  );
 }
 
 interface AcceptedData {
@@ -41,6 +72,9 @@ export default function InvitePage({
   const [accepted, setAccepted] = useState<AcceptedData | null>(null);
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  const [declineError, setDeclineError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorTitle, setErrorTitle] = useState("Invalid invitation");
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -48,7 +82,7 @@ export default function InvitePage({
   // Only a dead invitation drops the token from the recovery links; a transient failure keeps it.
   const [inviteDead, setInviteDead] = useState(false);
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { data: session } = useSession();
+  const { data: session, isPending: sessionPending } = useSession();
   const router = useRouter();
   const { isCloudHosted, isFetched, error: configError } = useAppConfig();
   const shouldShowLegalFooter = isFetched && !configError && isCloudHosted;
@@ -114,7 +148,7 @@ export default function InvitePage({
       if (data.success) {
         announceProjectChange();
         setAccepted(data.data);
-        // An invitee picks a persona first, then lands on the dashboard (after 3 seconds)
+        // Opens the first screen after 3 seconds
         redirectTimer.current = setTimeout(() => {
           reloadProjectContext(clearProjectsCache, INVITEE_LANDING_PATH);
         }, 3000);
@@ -161,6 +195,30 @@ export default function InvitePage({
     }
   };
 
+  const handleDecline = async () => {
+    setDeclining(true);
+    setDeclineError(null);
+    try {
+      const response = await fetch(`/api/invite/${token}`, { method: "DELETE" });
+      const data = await response.json();
+      if (data.success) {
+        setDeclined(true);
+      } else if (data.code === "INVITE_UNAVAILABLE") {
+        setInviteDead(true);
+        setInvitation(null);
+        setErrorTitle("Invitation is no longer open");
+        setError(data.error);
+      } else {
+        setDeclineError(data.error || "Failed to decline invitation");
+      }
+    } catch (error) {
+      console.error("Error declining invitation:", error);
+      setDeclineError("Failed to decline invitation");
+    } finally {
+      setDeclining(false);
+    }
+  };
+
   const handleSignOut = async () => {
     setSignOutError(null);
     try {
@@ -198,6 +256,18 @@ export default function InvitePage({
             </Button>
           </Field>
         </FieldGroup>
+      </AuthCard>
+    );
+  }
+
+  if (declined) {
+    return (
+      <AuthCard footer={shouldShowLegalFooter ? <AuthLegal /> : undefined}>
+        <AuthHeader
+          status="success"
+          title="Invitation declined"
+          description={`You won't join ${invitation?.organizationName ?? "the organization"}. If you change your mind, an organization admin can send you a new invitation.`}
+        />
       </AuthCard>
     );
   }
@@ -253,12 +323,12 @@ export default function InvitePage({
 
           <div role="status" className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            <span>Redirecting to setup…</span>
+            <span>Opening Supercheck…</span>
           </div>
 
           <Field>
             <Button size="lg" onClick={() => reloadProjectContext(clearProjectsCache, INVITEE_LANDING_PATH)} className="w-full">
-              Continue to setup
+              Continue
               <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </Field>
@@ -280,16 +350,13 @@ export default function InvitePage({
         <FieldGroup>
           <AuthHeader
             logoHref="/"
-            title="You're invited"
-            description={`Join ${invitation.organizationName} on Supercheck`}
+            title={invitation.inviterName ? `${invitation.inviterName} invited you to ${invitation.organizationName}` : `You're invited to ${invitation.organizationName}`}
+            description={
+              session?.user?.email ? <>You are signed in as {session.user.email}.</> : sessionPending ? null : "Accept to sign in or create your account."
+            }
           />
 
-          <InviteBanner
-            organizationName={invitation.organizationName}
-            role={invitation.role}
-            email={invitation.email}
-            invitedBy={invitation.inviterName}
-          />
+          <InviteAccess invitation={invitation} />
 
           {isExpiringSoon && (
             <AuthCallout variant="warning">
@@ -297,8 +364,10 @@ export default function InvitePage({
             </AuthCallout>
           )}
 
+          {declineError && <AuthCallout variant="error">{declineError}</AuthCallout>}
+
           <Field className="flex gap-3">
-            <Button size="lg" onClick={handleAcceptInvitation} disabled={accepting} className="flex-1">
+            <Button size="lg" onClick={handleAcceptInvitation} disabled={accepting || declining} className="flex-1">
               {accepting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -311,9 +380,25 @@ export default function InvitePage({
                 </>
               )}
             </Button>
-            <Button size="lg" variant="outline" onClick={() => router.push("/")} className="flex-1">
-              Decline
-            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button size="lg" variant="outline" disabled={accepting || declining} className="flex-1">
+                  {declining ? "Declining..." : "Decline"}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Decline this invitation?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This link will stop working. To join {invitation.organizationName} later, you will need a new invitation.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep invitation</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void handleDecline()}>Decline invitation</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </Field>
         </FieldGroup>
       </AuthCard>

@@ -290,7 +290,7 @@ claude mcp add --transport http supercheck \\
     role: "For engineering leaders",
     metaTitle: "Supercheck for engineering leaders",
     metaDescription:
-      "Requirement coverage, a project dashboard, role-based access and an audit log for your teams' tests, monitors and incidents.",
+      "Requirement coverage, a Command Center for each project, role-based access and an audit log for your teams' tests, monitors and incidents.",
     title: "See what is tested, monitored and who owns it",
     intro:
       "Supercheck keeps tests, monitors, incidents and status pages in one organization, with a project for each team, role-based access and an audit log.",
@@ -311,16 +311,16 @@ claude mcp add --transport http supercheck \\
     ],
     steps: [
       {
-        title: "One dashboard per project",
-        body: "See test runs, job results, monitor status and uptime trends for a project at a glance.",
+        title: "One Command Center per project",
+        body: "See at a glance whether something needs you, who has it, and what to do next.",
         bullets: [
-          "Requirements coverage, test, job and monitor counts",
-          "Monitor status and a 30-day uptime trend",
-          "Failed runs and open incidents that need attention",
+          "The worst open incident, who was paged and who is next",
+          "Service health and 30-day uptime",
+          "Failed jobs, on-call gaps and status page reminders",
         ],
         href: "/docs/app/communicate/dashboard",
-        linkLabel: "Dashboard",
-        visual: shot("dashboard", "Project dashboard with test, job and monitor metrics and charts"),
+        linkLabel: "Command Center",
+        visual: shot("dashboard", "Command Center with the state of the project, open incidents, services and who is on call"),
       },
       {
         title: "Coverage you can export",
@@ -371,7 +371,7 @@ supercheck login`,
     ],
     closing: {
       title: "Review coverage, not status reports",
-      body: "Start a free trial to see projects, requirements and the dashboard.",
+      body: "Start a free trial to see projects, requirements and the Command Center.",
     },
   },
 ];

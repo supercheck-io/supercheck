@@ -10,7 +10,7 @@ jest.mock("./heartbeat-format", () => {
 
 const invalidateQueries = jest.fn();
 jest.mock("./monitor-tags-field", () => ({ MonitorTagList: () => null }));
-jest.mock("@/components/sre/incidents/new-incident-action", () => ({ NewIncidentAction: () => null }));
+jest.mock("@/components/sre/incidents/new-incident-action", () => ({ NewIncidentAction: () => <button>Declare incident</button> }));
 jest.mock("@/components/maintenance/maintenance-windows-panel", () => ({
   MonitorMaintenanceBar: () => null,
   ServiceMaintenanceAction: () => null,
@@ -51,12 +51,13 @@ jest.mock("@/hooks/use-monitor-details", () => ({
   MONITOR_HISTORY_KEY: ["monitor-history"],
   useMonitorStats: () => ({ stats: mockStats }),
   useMonitorResults: () => ({ results: mockResults, pagination: mockPagination, isFetching: mockFetching, isPlaceholderData: mockPlaceholder, error: mockResultsError, refetch: mockRefetch }),
-  useMonitorPermissions: () => ({ canEdit: true, canDelete: true, canToggle: true, isLoading: false }),
+  useMonitorPermissions: () => ({ canEdit: mockCanEdit, canDelete: true, canToggle: true, isLoading: false }),
   useMonitorHistory: (...args: unknown[]) => {
     historyArgs = args;
     return { history: mockHistory, isLoading: false, isPlaceholderData: mockHistoryStale, error: mockHistoryError, refetch: jest.fn() };
   },
 }));
+let mockCanEdit = true;
 let mockHistory: unknown = undefined;
 let mockHistoryError: Error | null = null;
 let mockResultsError: Error | null = null;
@@ -1059,5 +1060,80 @@ describe("time range", () => {
     render(<MonitorDetailClient monitor={{ ...(monitor as object), type: "heartbeat", recentResults: [] } as never} />);
     expect(historyArgs[3]).toBe(false);
     expect(screen.queryByRole("group", { name: "Time range" })).toBeNull();
+  });
+});
+
+describe("Check now and the open incident", () => {
+  const incident = (extra: object = {}) => ({ id: "i1", title: "Site is down", severity: "sev2", assignee: null, ...extra });
+  const show = (extra: object = {}, props: object = {}) => render(<MonitorDetailClient monitor={{ ...(monitor as object), ...extra } as never} {...props} />);
+  afterEach(() => { mockCanEdit = true; });
+
+  it("offers Check now to people who may update the monitor", () => {
+    show();
+    expect(screen.getByRole("button", { name: "Check now" })).toBeEnabled();
+  });
+
+  it("reloads the page's monitor data once the new result is in", async () => {
+    jest.useFakeTimers();
+    let reads = 0;
+    global.fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({ data: url.includes("/results") && reads++ ? [{ checkedAt: "2026-12-01T00:00:00Z" }] : [] }),
+    })) as never;
+    try {
+      show();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Check now" })));
+      invalidateQueries.mockClear();
+      mockRefresh.mockClear();
+      await act(() => jest.advanceTimersByTimeAsync(3_000));
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(invalidateQueries).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["monitor-results", "m1"] }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a viewer", {}, false],
+    ["a heartbeat", { type: "heartbeat" }, true],
+  ])("leaves Check now out for %s", (_who, extra, canEdit) => {
+    mockCanEdit = canEdit;
+    show(extra);
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+  });
+
+  it.each([{ status: "paused" }, { enabled: false }])("says why a paused monitor (%p) cannot be checked, and stays focusable", (extra) => {
+    show(extra);
+    const button = screen.getByRole("button", { name: "Check now" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAccessibleDescription("This monitor is paused. Resume it first.");
+  });
+
+  it("offers Declare incident when none is open", () => {
+    show({ openIncidents: [] });
+    expect(screen.getByRole("button", { name: "Declare incident" })).toBeInTheDocument();
+  });
+
+  it("links the open incident in place of Declare incident", () => {
+    show({ openIncidents: [incident({ assignee: { id: "u1", name: "Ada Lovelace", image: null } })] });
+    expect(screen.queryByRole("button", { name: "Declare incident" })).toBeNull();
+    expect(screen.getByRole("link", { name: /sev2\s*Site is down/i })).toHaveAttribute("href", "/incidents/i1");
+    expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
+    expect(screen.queryByText(/more/)).toBeNull();
+  });
+
+  it("shows the first of several and links the rest to the list", () => {
+    show({ openIncidents: [incident(), incident({ id: "i2", title: "Second" }), incident({ id: "i3", title: "Third" })] });
+    expect(screen.getByRole("link", { name: /Site is down/ })).toBeInTheDocument();
+    expect(screen.getByText("Unassigned")).toBeInTheDocument();
+    expect(screen.queryByText("Second")).toBeNull();
+    expect(screen.getByRole("link", { name: "+2 more" })).toHaveAttribute("href", "/incidents");
+  });
+
+  it("shows neither to someone who may not view incidents", () => {
+    show({ openIncidents: null });
+    expect(screen.queryByRole("button", { name: "Declare incident" })).toBeNull();
+    expect(screen.queryByTestId("monitor-open-incident")).toBeNull();
   });
 });

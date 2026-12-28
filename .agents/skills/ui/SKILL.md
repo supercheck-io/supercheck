@@ -23,7 +23,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 |---|---|
 | `app/src/components/ui/` | Primitives (button, card, dialog, alert-dialog, form, field, table, data-table-*, chart, skeleton, tooltip, sidebar, ...) |
 | `DESIGN.md` | Colour roles, typography, layout and the agent checklist |
-| `app/src/app/globals.css` | Design tokens (oklch CSS variables incl. area tokens `automate`/`monitor`/`respond`/`communicate`/`ai`, `@theme inline` mappings, `.dark` overrides) |
+| `app/src/app/globals.css` | Design tokens (oklch CSS variables incl. area tokens `automate`/`respond`/`communicate`/`ai`, `@theme inline` mappings, `.dark` overrides) |
 | `app/src/app/(main)/monitors/page.tsx` | Reference page layout |
 | `app/src/components/app-sidebar.tsx` | Sidebar navigation entries |
 | `app/src/hooks/` | React Query hooks the UI reads from |
@@ -31,7 +31,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 ## Page structure
 
 - Pages render `<PageBreadcrumbs items={...} />` (`components/page-breadcrumbs.tsx`) followed by a `Card` with `CardContent` holding the feature component.
-- The title row is `PageHeader` (`components/shared/page-header.tsx`) with `icon` and `tone` set to the page's product area (`automate`, `monitor`, `respond`, `communicate`, `ai`; `slate` for settings and admin).
+- The title row is `PageHeader` (`components/shared/page-header.tsx`) with `icon` and `tone` from `NAV` (one colour per sidebar group; `slate` for pages outside Check, Respond and Communicate).
 - Keep `page.tsx` a Server Component and put interactive parts in a `"use client"` feature component.
 - Route-level loading uses `app/(main)/loading.tsx` (`components/shared/supercheck-loading.tsx`). Tables use `ui/data-table-skeleton.tsx` or `ui/table-skeleton.tsx`; generic placeholders use `ui/skeleton.tsx`.
 - Every list or panel needs explicit loading, empty, and error states. Reference empty state: `components/dashboard/dashboard-empty-state.tsx`. App-level errors: `app/error.tsx`, `not-found.tsx`. Its **Try Again** must call `retry`, which loads the server data again; `reset` only renders the same failure once more.

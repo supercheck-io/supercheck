@@ -4,7 +4,11 @@ description: Run tests, monitors, jobs and incident workflows from the terminal,
 icon: Terminal
 ---
 
+import { cliWalkthrough } from "../../../src/lib/walkthroughs";
+
 The Supercheck CLI ([`@supercheck/cli`](https://www.npmjs.com/package/@supercheck/cli)) runs tests, monitors, jobs and incident workflows from the terminal, CI and coding agents.
+
+<Walkthrough {...cliWalkthrough} />
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<Bot className="text-automate" />} title="Agent guidance" href="/docs/cli/agent-quickstart">
@@ -17,7 +21,7 @@ Run Playwright and k6 tests with no account or server validation
 Trigger jobs, wait for results, gate deployments
 </Card>
 <Card icon={<FileCode className="text-automate" />} title="Monitoring-as-Code" href="/docs/cli/configuration">
-Define monitors, tests, jobs, requirements, notification providers, variables, tags and status pages in `supercheck.config.ts`
+Define monitors, tests, jobs, requirements, notification providers, variables, tags, status pages, and on-call schedules and escalation policies in `supercheck.config.ts`
 </Card>
 <Card icon={<Sparkles className="text-ai" />} title="AI SRE" href="/docs/cli/commands#ai-sre">
 Triage incidents, investigate, ask Copilot, inspect service dependencies

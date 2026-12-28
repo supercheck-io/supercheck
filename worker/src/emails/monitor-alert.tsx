@@ -1,6 +1,6 @@
 import { Link, Section, Text } from "@react-email/components";
 import * as React from "react";
-import { BaseLayout, DetailsTable, EmailButton, StatusBadge, type DetailField } from "./base-layout";
+import { BaseLayout, DetailsTable, EmailButton, RunbookLinks, StatusBadge, type DetailField } from "./base-layout";
 
 interface MonitorAlertEmailProps {
   title: string;
@@ -19,6 +19,7 @@ interface MonitorAlertEmailProps {
   resourceLabel?: string;
   /** Absolute link to the notification channel settings, shown in the footer. */
   manageUrl?: string;
+  runbooks?: { label: string; url: string }[];
   /** Public app origin, for the header logo. */
   appUrl?: string;
 }
@@ -80,6 +81,7 @@ export const MonitorAlertEmail = ({
   resourceLabel = "Open in Supercheck",
   manageUrl,
   appUrl,
+  runbooks,
 }: MonitorAlertEmailProps) => {
   const tone = TONE[type] ?? "neutral";
   const showIncidents = (type === "failure" || type === "warning") && Boolean(incidentsUrl);
@@ -116,9 +118,10 @@ export const MonitorAlertEmail = ({
 
       <DetailsTable heading="Alert details" fields={fields} />
 
-      {(resourceUrl || showIncidents) && (
+      {(resourceUrl || showIncidents || runbooks?.length) && (
         <Section style={actionSection}>
           {resourceUrl && <EmailButton href={resourceUrl}>{resourceLabel}</EmailButton>}
+          <RunbookLinks links={runbooks} />
           {showIncidents && (
             <Text style={incidentText}>
               Ongoing failures are tracked as incidents.{" "}

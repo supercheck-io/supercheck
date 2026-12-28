@@ -7,11 +7,12 @@ import { eq, and, inArray, sql, gte, lt } from "drizzle-orm";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { Role } from "@/lib/rbac/permissions";
-import { buildInvitationProjectInfo } from "@/lib/invitation-project-info";
 import { EmailService } from "@/lib/email-service";
 import { inviteMemberSchema } from "@/lib/validations/member";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
+import { hasOnCall } from "@/lib/on-call/plan";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { countSeatsInUse } from "@/lib/billing/member-seats";
@@ -23,17 +24,10 @@ import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { emailAppUrl } from "@/emails/base-layout";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { getInviteRateLimitMax } from "@/lib/invite-rate-limit";
 // Redis-based rate limiting for distributed/serverless environments
 const INVITE_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:ratelimit";
-const configuredInviteRateLimitMax = Number.parseInt(
-  process.env.INVITE_RATE_LIMIT_MAX ?? "10",
-  10,
-);
-const INVITE_RATE_LIMIT_MAX =
-  Number.isSafeInteger(configuredInviteRateLimitMax) &&
-  configuredInviteRateLimitMax > 0
-    ? configuredInviteRateLimitMax
-    : 10;
+const INVITE_RATE_LIMIT_MAX = getInviteRateLimitMax();
 const INVITE_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 const INVITE_RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS = 30;
@@ -155,7 +149,14 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON in request body" }, { status: 400 });
     }
-    const { email, role, selectedProjects } = body;
+    const { email, role, selectedProjects, organizationId: openedFor } = body;
+    // Optional: clients that send it are refused once the session has moved to another organization.
+    if (openedFor !== undefined && openedFor !== organizationId) {
+      return NextResponse.json(
+        { error: "You switched organizations since you opened this form. Reload the page and try again.", code: "organization_changed" },
+        { status: 409 },
+      );
+    }
     const normalizedEmail =
       typeof email === "string" ? email.toLowerCase().trim() : "";
     const normalizedSelectedProjects = Array.isArray(selectedProjects)
@@ -381,22 +382,25 @@ export async function POST(request: NextRequest) {
     const emailService = EmailService.getInstance();
     const inviteUrl = `${emailAppUrl()}/invite/${newInvitation.id}`;
 
-    const projectInfo = buildInvitationProjectInfo(role, selectedProjectDetails.map((p) => p.name));
-
-    // Fetch org name for email
+    // Fetch org and inviter names for email
     const { organization } = await import("@/db/schema");
     const orgRecord = await db.query.organization.findFirst({
       where: eq(organization.id, organizationId),
       columns: { name: true },
     });
     const orgName = orgRecord?.name ?? "Your Organization";
+    const inviter = await db.query.user.findFirst({ where: eq(userTable.id, userId), columns: { name: true, email: true } });
 
     // Render email using react-email template
     const emailContent = await renderOrganizationInvitationEmail({
       inviteUrl,
       organizationName: orgName,
       role,
-      projectInfo,
+      projectNames: selectedProjectDetails.map((p) => p.name),
+      inviterName: inviter?.name,
+      inviterEmail: inviter?.email,
+      expiresAt,
+      onCall: isSreEnabled() && (await hasOnCall(organizationId)),
     });
 
     const emailResult = await emailService.sendEmail({

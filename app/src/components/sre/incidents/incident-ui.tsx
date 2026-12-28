@@ -2,6 +2,9 @@ import type { LucideIcon } from "lucide-react";
 
 import { InfoPopover } from "@/components/ui/info-popover";
 import { IconChip, type IconTone } from "@/components/ui/icon-chip";
+import type { TableBadgeTone } from "@/components/ui/table-badge";
+import type { SreSeverity } from "@/lib/sre/alert-severity";
+import { cn } from "@/lib/utils";
 
 export type { IconTone };
 
@@ -20,6 +23,9 @@ export const PANEL_CARD = "flex flex-col gap-3 py-4 shadow-none";
 export const PANEL_HEADER = "px-4 pt-0 pb-0";
 export const PANEL_CONTENT = "px-4 pb-0";
 
+/** The colour of a severity, the same wherever one shows. */
+export const SEVERITY_TONES: Record<SreSeverity, TableBadgeTone> = { sev1: "danger", sev2: "warning", sev3: "warning", sev4: "slate" };
+
 /** Kept for the incident components; new code uses `IconChip` from `@/components/ui/icon-chip`. */
 export const IconTile = IconChip;
 
@@ -30,11 +36,11 @@ export const COLUMN_SCROLL = "lg:min-h-0 lg:overflow-y-auto lg:overscroll-contai
 export const TAB_TRIGGER = "gap-2 [&_svg]:size-4 [&_svg]:text-muted-foreground data-[state=active]:[&_svg]:text-primary";
 
 /** One figure: small label above a prominent value, for a `<dl>` grid. */
-export function Metric({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
+export function Metric({ label, children, title, icon: Icon, iconClassName }: { label: string; children: React.ReactNode; title?: string; icon?: LucideIcon; iconClassName?: string }) {
   return (
     <div className="min-w-0 rounded-md bg-muted/50 px-2.5 py-2" title={title}>
       <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 truncate text-sm font-semibold tabular-nums" suppressHydrationWarning>{children}</dd>
+      <dd className="mt-0.5 truncate text-sm font-semibold tabular-nums" suppressHydrationWarning>{Icon && <Icon className={cn("mr-1.5 inline size-4 align-[-3px]", iconClassName)} aria-hidden />}{children}</dd>
     </div>
   );
 }
@@ -54,8 +60,8 @@ export function SectionTitle({
   icon: LucideIcon;
   tone: IconTone;
   count?: number | null;
-  /** One or two sentences shown from a small info button beside the heading, outside it. */
-  hint?: string;
+  /** One or two sentences, or a few bullets, shown from a small info button beside the heading, outside it. */
+  hint?: string | string[];
   action?: React.ReactNode;
   as?: "h2" | "h3";
   children: React.ReactNode;
@@ -75,7 +81,7 @@ export function SectionTitle({
           <InfoPopover
             label={`About ${typeof children === "string" ? children.toLowerCase() : "this section"}`}
             title={typeof children === "string" ? children : "About this section"}
-            description={hint}
+            {...(Array.isArray(hint) ? { bullets: hint } : { description: hint })}
             className="size-5"
           />
         )}

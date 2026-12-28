@@ -31,12 +31,15 @@ export const OPEN_POSTMORTEM_EVENT = "incident:open-postmortem";
 
 export function ResolveSreIncidentDialog({
   incidentId,
+  opening,
   defaultSummary = "",
   open: controlledOpen,
   onOpenChange,
   statusPages = [],
 }: {
   incidentId: string;
+  /** When the outage began that this form was opened for, so it never closes a newer one. */
+  opening?: string;
   /** Pre-fills the summary, for example from the AI root cause. The user still confirms it. */
   defaultSummary?: string;
   /** Controlled mode: the caller owns the open state and supplies its own trigger. */
@@ -72,7 +75,7 @@ export function ResolveSreIncidentDialog({
     startTransition(async () => {
       try {
         const response = await fetch(
-          `/api/sre/incidents/${incidentId}/resolve`,
+          `/api/sre/incidents/${incidentId}/resolve${opening ? `?opening=${encodeURIComponent(opening)}` : ""}`,
           {
             method: "POST",
             headers: {
@@ -96,6 +99,8 @@ export function ResolveSreIncidentDialog({
           setError(
             body?.error ?? "Could not resolve the incident. Please try again.",
           );
+          // It opened again: behind this form the page shows the new outage.
+          if (response.status === 409) void queryClient.invalidateQueries({ queryKey: getSreIncidentDetailQueryKey(projectId, incidentId) });
           return;
         }
         setOpen(false);

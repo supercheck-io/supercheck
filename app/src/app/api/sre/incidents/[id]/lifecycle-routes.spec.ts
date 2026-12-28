@@ -86,15 +86,29 @@ describe("incident lifecycle routes", () => {
     }
   });
 
+  it("says who has an incident that is acknowledged already", async () => {
+    lifecycle.acknowledgeIncident.mockResolvedValueOnce({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: false, autoAssigned: false, acknowledgedBy: "Sam" });
+    expect(await (await acknowledge(post(), params)).json()).toMatchObject({ success: true, alreadyAcknowledged: true, acknowledgedBy: "Sam", message: "Already acknowledged by Sam" });
+  });
+
   it("lowercases the incident id and assignee id before calling the lifecycle", async () => {
     const upper = { params: Promise.resolve({ id: id.toUpperCase() }) };
     lifecycle.acknowledgeIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true, autoAssigned: false });
     lifecycle.resolveIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true });
     lifecycle.assignIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true });
     await acknowledge(post(), upper);
-    expect(lifecycle.acknowledgeIncident).toHaveBeenCalledWith(scope, id);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenCalledWith(scope, id, undefined, undefined);
+    const run = "018f0000-0000-7000-8000-0000000000f1";
+    await acknowledge(new NextRequest(`https://example.com/x?runId=${run}`, { method: "POST" }), params);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenLastCalledWith(scope, id, run, undefined);
+    await acknowledge(new NextRequest("https://example.com/x?opening=2026-01-02T10%3A00%3A00.654Z", { method: "POST" }), params);
+    expect(lifecycle.acknowledgeIncident).toHaveBeenLastCalledWith(scope, id, undefined, "2026-01-02T10:00:00.654Z");
+    lifecycle.acknowledgeIncident.mockClear();
+    expect((await acknowledge(new NextRequest("https://example.com/x?runId=nope", { method: "POST" }), params)).status).toBe(400);
+    expect((await acknowledge(new NextRequest("https://example.com/x?opening=nope", { method: "POST" }), params)).status).toBe(400);
+    expect(lifecycle.acknowledgeIncident).not.toHaveBeenCalled();
     await resolve(post({ comment: "ok" }), upper);
-    expect(lifecycle.resolveIncident).toHaveBeenCalledWith(scope, id, "ok");
+    expect(lifecycle.resolveIncident).toHaveBeenCalledWith(scope, id, "ok", undefined);
     await assign(post({ assigneeUserId: id.toUpperCase() }), upper);
     expect(lifecycle.assignIncident).toHaveBeenCalledWith(scope, id, id, "assignee");
   });
@@ -112,9 +126,22 @@ describe("incident lifecycle routes", () => {
   it("resolve accepts the legacy comment field and the new resolutionSummary field", async () => {
     lifecycle.resolveIncident.mockResolvedValue({ ok: true, incident: { id, incidentNumber: 3, title: "t" }, changed: true });
     expect((await resolve(post({ comment: " fixed " }), params)).status).toBe(200);
-    expect(lifecycle.resolveIncident).toHaveBeenLastCalledWith(scope, id, "fixed");
+    expect(lifecycle.resolveIncident).toHaveBeenLastCalledWith(scope, id, "fixed", undefined);
     await resolve(post({ resolutionSummary: "rolled back" }), params);
-    expect(lifecycle.resolveIncident).toHaveBeenLastCalledWith(scope, id, "rolled back");
+    expect(lifecycle.resolveIncident).toHaveBeenLastCalledWith(scope, id, "rolled back", undefined);
+  });
+
+  it("resolve is for the opening the form shows, and says when the incident opened again", async () => {
+    const send = (opening: string) => resolve(new NextRequest(`https://example.com/x?opening=${encodeURIComponent(opening)}`, { method: "POST", body: JSON.stringify({ comment: "fixed", publishToStatusPages: true }) }), params);
+    lifecycle.resolveIncident.mockResolvedValueOnce({ ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" });
+    const refused = await send("2026-01-02T10:00:00.654Z");
+    expect(lifecycle.resolveIncident).toHaveBeenLastCalledWith(scope, id, "fixed", "2026-01-02T10:00:00.654Z");
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "This incident opened again. Refresh to see it" });
+    expect(publishSreResolutionToStatusPages).not.toHaveBeenCalled();
+    lifecycle.resolveIncident.mockClear();
+    expect((await send("nope")).status).toBe(400);
+    expect(lifecycle.resolveIncident).not.toHaveBeenCalled();
   });
 
   it("resolve publishes to linked status pages only when the body asks and the call resolved it", async () => {

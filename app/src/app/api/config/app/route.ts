@@ -5,13 +5,13 @@ import {
   isSignupEnabled,
   isStatusPageBrandingHidden,
 } from "@/lib/feature-flags";
+import { isAppleSignInEnabled } from "@/lib/auth/apple-sign-in";
 import { isMcpServerEnabled } from "@/lib/mcp/config";
 import { isEmailConfigured } from "@/lib/email-service";
-import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
-import { resolveSetupFeatures } from "@/lib/setup/features";
 import {
   getStatusPageRuntimeConfig,
 } from "@/lib/status-page-domain";
+import { getInviteRateLimitMax } from "@/lib/invite-rate-limit";
 
 // This endpoint exposes runtime configuration sourced from environment
 // variables. Force dynamic evaluation so Compose env changes are reflected
@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
       google: {
         enabled: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
       },
+      apple: { enabled: isAppleSignInEnabled() },
     },
 
     // Registration settings
@@ -60,9 +61,6 @@ export async function GET(request: NextRequest) {
     // Remote MCP server (off by default): lets the UI offer "Connected apps" only where it exists
     mcp: { enabled: isMcpServerEnabled() },
 
-    // Project setup (onboarding) flags: code registry, AI steps need a configured provider
-    setup: resolveSetupFeatures({ aiConfigured: isAIProviderConfigured() }),
-
     // Monitor target rule the form mirrors: http MCP targets are accepted only when internal targets are allowed
     monitors: { allowInternalTargets: process.env.ALLOW_INTERNAL_TARGETS === "true" },
 
@@ -72,6 +70,7 @@ export async function GET(request: NextRequest) {
 
     // Application limits
     limits: {
+      maxInvitationsPerHour: getInviteRateLimitMax(),
       maxJobNotificationChannels: parseInt(
         process.env.MAX_JOB_NOTIFICATION_CHANNELS || "10",
         10

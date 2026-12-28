@@ -4,7 +4,7 @@ import { test } from '../../fixtures';
 import { createJob, createMonitor, deleteJob, deleteMonitor, deleteTest } from '../../utils/test-data';
 
 test.describe('Dashboard contracts @dashboard', () => {
-  test('API totals and visible metric cards include exact seeded resources @critical @positive', async ({ projectAdminPage, cleanup }) => {
+  test('API totals include the seeded resources, and the Command Center shows the project @critical @positive', async ({ projectAdminPage, cleanup }) => {
     const page = projectAdminPage;
     const request = projectAdminPage.request;
     const monitor = await createMonitor(request, { name: `E2E dashboard monitor ${Date.now()}` });
@@ -36,37 +36,24 @@ test.describe('Dashboard contracts @dashboard', () => {
     expect(Number.isNaN(Date.parse(dashboard.system.timestamp))).toBe(false);
 
     await page.goto('/');
-    const testsCard = page.getByTestId('metric-tests');
-    try {
-      await expect(testsCard).toBeVisible({ timeout: 15_000 });
-    } catch {
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(testsCard).toBeVisible({ timeout: 20_000 });
-    }
-    await expect(page.getByTestId('metric-jobs')).toContainText('Jobs');
-    await expect(page.getByTestId('metric-monitors')).toContainText('Monitors');
-    await expect(page.getByTestId('metric-requirements')).toContainText('Requirements coverage');
-    await expect(page.getByTestId('metric-browser-minutes')).toContainText('Browser minutes');
-    await expect(page.getByTestId('metric-k6-vu-minutes')).toContainText('k6 VU-minutes');
-    await expect(page.getByTestId('panel-needs-attention')).toBeVisible();
-    // Open incidents take the panel first, so pick the Runs tab before reading it.
-    await page.getByTestId('panel-needs-attention').getByRole('tab', { name: 'Runs' }).click();
-    await expect(page.getByTestId('panel-needs-attention')).toContainText('by trigger, last 7 days');
-    await expect(page.getByRole('tab', { name: /Alerts/ })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Learn how project status is calculated' })).toBeVisible();
-    await expect(page.getByText('Test Types', { exact: true })).toHaveCount(0);
-    // The k6 / Playwright analytics tabs moved to the Runs page.
-    await expect(page.getByRole('tab', { name: /K6 Job Analytics/ })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Tests', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^Monitors( \(|$)/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Command Center' })).toBeVisible();
+    // What the line says depends on what other tests leave open, so only its presence is checked.
+    await expect(page.getByTestId('top-line')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('what-we-watch')).toBeVisible();
+    await expect(page.getByText(/^Updated /)).toBeVisible();
+    const live = await request.get('/api/command-center');
+    expect(live.status(), await live.text()).toBe(200);
+    const home = await live.json() as { monitors: { data: { counts: Record<string, number> } } };
+    expect(Object.values(home.monitors.data.counts).reduce((sum, count) => sum + count, 0)).toBeGreaterThanOrEqual(1);
   });
 });
 
 test.describe('Dashboard authentication @dashboard @security', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
-  test('rejects dashboard API and redirects dashboard UI @critical @security @negative', async ({ page, request }) => {
+  test('rejects the API and redirects the page @critical @security @negative', async ({ page, request }) => {
     const response = await request.get('/api/dashboard');
     expect(response.status()).toBe(401);
+    expect((await request.get('/api/command-center')).status()).toBe(401);
     expect(await response.json()).toMatchObject({ error: expect.any(String) });
     await page.goto('/');
     await expect(page).toHaveURL(/\/sign-in(?:\?|$)/);

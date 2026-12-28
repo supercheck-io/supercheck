@@ -18,6 +18,8 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => mockParams,
 }));
 jest.mock("@/components/alerts/delivery-history", () => ({ DeliveryHistory: () => <div>delivery-history</div> }));
+jest.mock("@/components/alerts/phones", () => ({ Phones: () => <div>app-phones</div> }));
+jest.mock("@/components/alerts/call-number", () => ({ CallNumber: () => <div>call-number</div> }));
 jest.mock("@/components/page-breadcrumbs", () => ({ PageBreadcrumbs: () => null }));
 const mockFormProps = jest.fn();
 jest.mock("@/components/alerts/notification-provider-form", () => ({
@@ -66,6 +68,16 @@ it("edits with the fetched provider, so hidden secrets keep their maskedFields",
   fireEvent.click(screen.getByRole("button", { name: "edit-first" }));
   const edit = mockFormProps.mock.calls.map(([props]) => props as { initialData?: { maskedFields?: string[] } }).find((props) => props.initialData);
   expect(edit?.initialData?.maskedFields).toEqual(["url", "headers"]);
+});
+
+it("opens My phones from ?tab=phones, with the number to call", () => {
+  useProvidersMock.mockReturnValue({ providers: [], isLoading: false, error: null, refetch: jest.fn() });
+  mockParams = new URLSearchParams("tab=phones");
+  render(<NotificationsPage />);
+  expect(screen.getByRole("tab", { name: "My phones", selected: true })).toBeInTheDocument();
+  expect(screen.getByText("app-phones")).toBeInTheDocument();
+  expect(screen.getByText("call-number")).toBeInTheDocument();
+  mockParams = new URLSearchParams();
 });
 
 it("names the channel by its current name in the delete dialog", () => {

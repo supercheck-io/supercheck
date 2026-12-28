@@ -56,6 +56,11 @@ export const planLimits = pgTable('plan_limits', {
     .notNull()
     .default(500), // Per status page subscriber limit
 
+  // On-call, per organization. Null: no plan limit.
+  maxOnCallSchedules: integer('max_on_call_schedules').default(0),
+  maxEscalationPolicies: integer('max_escalation_policies').default(0),
+  maxOnCallCalls: integer('max_on_call_calls').default(0),
+
   // Feature flags
   customDomains: boolean('custom_domains').default(false).notNull(),
 

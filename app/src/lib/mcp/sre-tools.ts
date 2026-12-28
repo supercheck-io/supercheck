@@ -9,6 +9,7 @@ import { checkSreEvidenceBriefRateLimit, checkSreIncidentUpdateRateLimit, checkS
 import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-incident";
 import { findOpenSimilarIncidents } from "@/lib/sre/similar-incidents";
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
+import { addCover, escalateNow, passTo } from "@/lib/on-call/manage";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { editIncident, INCIDENT_EDITABLE_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
@@ -26,7 +27,7 @@ import { STALE_RUN_AFTER_MS } from "@/sre/lib/stale-run-recovery";
 import { db } from "@/utils/db";
 import { assertCan, type McpCallContext } from "./context";
 import { MCP_INCIDENTS_WRITE_SCOPE, MCP_SRE_SCOPE, UNTRUSTED } from "./config";
-import { safeText } from "./redact";
+import { redactedJson, safeText } from "./redact";
 
 const logger = createLogger({ module: "mcp-sre-tools" }) as { error: (data: unknown, message?: string) => void };
 
@@ -128,14 +129,36 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   async function lifecycle<T extends { ok: boolean }>(incidentId: string, run: () => Promise<T>) {
     const limit = await checkSreIncidentUpdateRateLimit(ctx.userId, incidentId);
     if (!limit.allowed) throw new McpToolFailure("rate_limited", "Too many incident updates. Try again shortly.");
-    const result = (await run()) as unknown as { ok: true; incident: { id: string; incidentNumber: number }; changed: boolean } | { ok: false; code: string; error: string };
+    const result = (await run()) as unknown as { ok: true; incident: { id: string; incidentNumber: number }; changed: boolean; acknowledgedBy?: string; stillOnIt?: true } | { ok: false; code: string; error: string };
     if (!result.ok) throw new McpToolFailure(result.code === "not_found" ? "not_found" : result.code, result.error);
-    return { incidentNumber: result.incident.incidentNumber, changed: result.changed };
+    return { incidentNumber: result.incident.incidentNumber, changed: result.changed, ...(result.stillOnIt ? { stillOnIt: true } : {}), ...(result.acknowledgedBy ? { acknowledgedBy: result.acknowledgedBy } : {}) };
   }
 
   tool("assign_incident", "Assign an incident, or set its commander. Pass assigneeUserId null to unassign. The assignee must be someone who can act on the incident." + UNTRUSTED, notifying,
     { id: idArg, assigneeUserId: idArg.nullable(), role: z.enum(["assignee", "commander"]).default("assignee") },
     ({ id, assigneeUserId, role }) => lifecycle(id, () => assignIncident(actor, id, assigneeUserId, role)));
+  const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
+  tool("escalate_incident", "Page the next step of the incident's escalation policy now instead of waiting. Reaches a real person: only when the user asked. Pass the position from get_incident_paging, so a step that ran in between is not skipped. A conflict means nobody is being paged, or paging already moved on." + UNTRUSTED, notifying,
+    { id: idArg, position: z.number().int().min(1).max(32_767) },
+    async ({ id, position }) => {
+      const result = await escalateNow(onCallActor, id, position);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return { escalated: true };
+    });
+  tool("pass_incident_page", "Page someone else for this incident now. Reaches a real person: only when the user asked. Take the user id from the people in get_on_call." + UNTRUSTED, notifying,
+    { id: idArg, userId: idArg },
+    async ({ id, userId }) => {
+      const result = await passTo(onCallActor, id, userId);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return { passed: true };
+    });
+  tool("add_on_call_cover", "Put someone on call for a while instead of the schedule's rotation. They are paged during that time. Take the ids from get_on_call." + UNTRUSTED, notifying,
+    { scheduleId: idArg, userId: idArg, startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }) },
+    async ({ scheduleId, ...cover }) => {
+      const result = await addCover(onCallActor, scheduleId, cover);
+      if (!result.ok) throw new McpToolFailure(result.code, result.error);
+      return redactedJson({ schedule: result.schedule });
+    });
   tool("create_incident", "Declare an incident by hand, for an outage no monitor caught (for example a user report). Sends the project's incident notifications. Optionally list affected services and monitors: their next alerts join this incident. It never posts to a public status page." + UNTRUSTED,
     { resource: "sre_incident", action: "create", scope: MCP_INCIDENTS_WRITE_SCOPE, openWorld: true, destructive: true },
     {
@@ -283,8 +306,8 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       if (!result.ok) throw new McpToolFailure(result.code, result.error);
       return { id, saved: true };
     });
-  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned." + UNTRUSTED, notifying, { id: idArg },
-    ({ id }) => lifecycle(id, () => acknowledgeIncident(actor, id)));
+  tool("acknowledge_incident", "Acknowledge an incident. Claims it for you if it is unassigned. When the user has it already, or it is asking \"Still working on this?\", it means \"still on it\", which puts off paging again: only when the user says so. When someone else has it, nothing changes and acknowledgedBy names them. `stillOnIt` says that the answer counted, although `changed` is false. Pass the openingAt you read from get_incident to be refused with a conflict when it opened again since." + UNTRUSTED, notifying, { id: idArg, opening: z.string().datetime().optional() },
+    ({ id, opening }) => lifecycle(id, () => acknowledgeIncident(actor, id, undefined, opening)));
   tool("resolve_incident", "Resolve an incident with a resolution summary." + UNTRUSTED, notifying,
     { id: idArg, resolutionSummary: z.string().trim().min(1).max(MAX_RESOLUTION_SUMMARY_LENGTH) },
     ({ id, resolutionSummary }) => lifecycle(id, () => resolveIncident(actor, id, resolutionSummary)));

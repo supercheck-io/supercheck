@@ -13,6 +13,7 @@ import { normalizeWarningToggles } from "@/lib/alerts/warning-kinds";
 import { HEARTBEAT_MAX_INTERVAL_MINUTES } from "@/lib/heartbeat/state";
 import { isExecutionQueueError } from "@/lib/execution-errors";
 import { buildExecutionQueueErrorResponse } from "@/lib/execution-api-responses";
+import { parseRunbookUrl, RUNBOOK_URL_ERROR, safeRunbookUrl } from "@/lib/runbook-url";
 
 /** Config keys the worker writes. A client replacing `config` must not wipe or forge them. */
 export const WORKER_OWNED_CONFIG_KEYS = ["aggregatedAlertState", "sslLastCheckedAt", "sslCertificate", "sslProbeFailure", "sslAlertState", "aiEndpointState", "mcpState", "staleLocations"] as const;
@@ -127,6 +128,9 @@ export function normalizeMonitorAlertConfig(
   if (severity != null && severity !== "" && !["sev1", "sev2", "sev3", "sev4"].includes(severity as string)) {
     return { ok: false, error: "incidentSeverity must be one of sev1, sev2, sev3, sev4" };
   }
+  // Omitted keeps the stored link; null or "" clears it.
+  const runbookUrl = parseRunbookUrl(raw.runbookUrl !== undefined ? raw.runbookUrl : safeRunbookUrl(prior.runbookUrl));
+  if (runbookUrl === null) return { ok: false, error: RUNBOOK_URL_ERROR };
   if (providers.some((id) => typeof id !== "string" || !isUuid(id))) {
     return { ok: false, error: "Notification provider IDs must be valid UUIDs" };
   }
@@ -155,6 +159,7 @@ export function normalizeMonitorAlertConfig(
           ? (prior.incidentSeverity as AlertConfig["incidentSeverity"])
           : undefined,
       autoResolveIncident: optionalBool("autoResolveIncident"),
+      ...(runbookUrl ? { runbookUrl } : {}),
       ...(warnings ? { warnings } : {}),
     },
   };

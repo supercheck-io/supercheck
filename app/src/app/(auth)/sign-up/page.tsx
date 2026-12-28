@@ -322,10 +322,9 @@ function SignUpPageContent() {
         const acceptResult = await acceptResponse.json();
 
         if (acceptResponse.ok && acceptResult.success) {
-          // Success - continue to the persona question
+          // Success - continue to the first screen
           console.log(`✅ Auto-accepted invitation to ${acceptResult.data?.organizationName}`);
           announceProjectChange();
-          // Invited members answer the persona question only (setup spec D18).
           reloadProjectContext(clearProjectsCache, "/setup/welcome");
           return;
         } else {

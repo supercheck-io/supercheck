@@ -10,6 +10,7 @@ import { logAuditEvent } from '@/lib/audit-logger';
 import { disableTriggerKeysForMember } from '@/lib/security/disable-trigger-keys';
 import { cancelPendingInvitesByInviter } from '@/lib/security/cancel-pending-invites';
 import { updateMemberSchema } from '@/lib/validations/member';
+import { watchAccess } from '@/lib/on-call/off-call';
 import { unassignableProjectIds, unassignRevokedUser } from '@/lib/sre/incident-lifecycle';
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -185,7 +186,8 @@ export async function PUT(
 
     // SECURITY: Wrap all role update operations in a transaction
     // to prevent partial state (e.g., role updated but project assignments not changed)
-    await db.transaction(async (tx) => {
+    const offCall = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: resolvedParams.memberId }, userId);
       // Serialize membership changes with leave so a departed user cannot regain assignments.
       const [lockedMember] = await tx.select({ role: member.role }).from(member)
         .where(and(eq(member.userId, resolvedParams.memberId), eq(member.organizationId, organizationId)))
@@ -280,6 +282,7 @@ export async function PUT(
         const revokedProjectIds = await unassignableProjectIds(organizationId, organizationProjects.map(({ id }) => id), resolvedParams.memberId, tx);
         if (revokedProjectIds.length) await unassignRevokedUser(tx, { organizationId, projectIds: revokedProjectIds, userId: resolvedParams.memberId });
       }
+      return tellOnCall();
     });
 
     // Get new project assignments after update for audit logging
@@ -356,7 +359,8 @@ export async function PUT(
       data: {
         memberId: resolvedParams.memberId,
         newRole: role,
-        oldRole
+        oldRole,
+        offCall
       }
     });
   } catch (error) {
@@ -463,7 +467,8 @@ export async function DELETE(
     }
 
     // Remove member and their project assignments in a transaction
-    const removed = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId: delOrgId, userId: resolvedParams.memberId }, currentUserId);
       // Lock the membership first so a concurrent role/assignment update cannot
       // re-insert project assignments after this delete (the PUT handler locks too).
       const [locked] = await tx
@@ -508,13 +513,13 @@ export async function DELETE(
       // Their job trigger keys must not outlive the membership.
       await disableTriggerKeysForMember(tx, resolvedParams.memberId, delOrgId);
       await cancelPendingInvitesByInviter(tx, resolvedParams.memberId, delOrgId);
-      return 'removed' as const;
+      return { offCall: await tellOnCall() };
     });
 
-    if (removed === 'gone') {
+    if (outcome === 'gone') {
       return NextResponse.json({ error: 'Member not found' }, { status: 404 });
     }
-    if (removed === 'forbidden') {
+    if (outcome === 'forbidden') {
       return await permissionDeniedResponse(delOrgId, 'Insufficient permissions to remove this member');
     }
 
@@ -538,7 +543,8 @@ export async function DELETE(
       message: 'Member removed from organization',
       data: {
         memberId: resolvedParams.memberId,
-        removedRole: existingMember[0].role
+        removedRole: existingMember[0].role,
+        offCall: outcome.offCall
       }
     });
   } catch (error) {

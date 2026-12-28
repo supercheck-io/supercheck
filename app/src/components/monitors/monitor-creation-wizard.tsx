@@ -26,7 +26,7 @@ import { useAvailableLocations } from "@/hooks/use-locations";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateMonitorCaches } from "./monitor-actions";
 import { Loader2, SaveIcon } from "lucide-react";
-import { presetFailureThreshold } from "./ai-endpoint-fields";
+import { newMonitorFailureThreshold } from "@/lib/alert-thresholds";
 import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -52,6 +52,7 @@ const storageKeys = (projectId: string | undefined) => ({
  */
 export function MonitorCreationWizard() {
   const hydrated = useHydrated();
+  const type = useSearchParams()?.get("type") || "http_request";
   if (!hydrated) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -59,7 +60,8 @@ export function MonitorCreationWizard() {
       </div>
     );
   }
-  return <MonitorCreationWizardContent />;
+  // The Create menu can switch the type while the wizard is open: start over.
+  return <MonitorCreationWizardContent key={type} />;
 }
 
 function MonitorCreationWizardContent() {
@@ -96,9 +98,7 @@ function MonitorCreationWizardContent() {
         try {
           // An explicit hand-off ("Monitor this") wins over an older draft for another target.
           const handoff = draftForHandoff(JSON.parse(saved), searchParams?.get("url"));
-          // AI Endpoint and HTTP share the stored type; drop a draft made for the other one.
-          const wantsAi = searchParams?.get("type") === "ai_endpoint";
-          const draft = draftForUiType(handoff, wantsAi);
+          const draft = draftForUiType(handoff, searchParams?.get("type") || "http_request");
           if (!draft) sessionStorage.removeItem(STORAGE_KEYS.MONITOR_DATA);
           return draft;
         } catch {
@@ -154,7 +154,7 @@ function MonitorCreationWizardContent() {
       alertOnFailure: true,
       alertOnRecovery: true,
       alertOnSslExpiration: false,
-      failureThreshold: 1,
+      failureThreshold: newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
       recoveryThreshold: 1,
       ...(isHeartbeat && {
         incidentEnabled: true,
@@ -168,13 +168,15 @@ function MonitorCreationWizardContent() {
   // Restore the monitor draft and its API payload together: when the draft is dropped (another UI type
   // or another hand-off target), its payload goes too and the wizard starts at the monitor step.
   const [initialDraft] = useState(() => {
+    const saved = typeof window !== "undefined" && sessionStorage.getItem(STORAGE_KEYS.MONITOR_DATA) !== null;
     const monitor = getInitialMonitorData();
-    if (!monitor && typeof window !== "undefined") sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
-    return { monitor, api: monitor ? getInitialApiData() : undefined };
+    if (!monitor && typeof window !== "undefined") {
+      sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
+      sessionStorage.removeItem(STORAGE_KEYS.LOCATION);
+    }
+    return { monitor, api: monitor ? getInitialApiData() : undefined, dropped: saved && !monitor };
   });
-  // Same initial step on server and client (sessionStorage is client-only); Create sends a step
-  // without a restored payload back to the monitor step.
-  const [currentStep, setCurrentStep] = useState<WizardStep>(stepFromUrl || "monitor");
+  const [currentStep, setCurrentStep] = useState<WizardStep>((!initialDraft.dropped && stepFromUrl) || "monitor");
   const [monitorData, setMonitorData] = useState<FormValues | undefined>(initialDraft.monitor);
   const [apiData, setApiData] = useState<Record<string, unknown> | undefined>(initialDraft.api);
   const [locationConfig, setLocationConfig] = useState<LocationConfig>(
@@ -185,9 +187,8 @@ function MonitorCreationWizardContent() {
   );
   const [isCreating, setIsCreating] = useState(false);
   // Restored wizard state (sessionStorage) already carries the preset default, so it is not applied again.
-  // MCP monitors start with a 2-failure threshold and sev2 incidents; applied once, later edits are never overwritten.
+  // MCP monitors start with sev2 incidents; applied once, later edits are never overwritten.
   const mcpDefaultsAppliedRef = useRef((monitorData as { type?: string } | undefined)?.type === "mcp_server");
-  const presetThresholdAppliedRef = useRef((monitorData as { preset?: string } | undefined)?.preset === "ai_endpoint");
 
   // Cleanup on unmount - only if not creating
   useEffect(() => {
@@ -303,9 +304,6 @@ function MonitorCreationWizardContent() {
     monitorTypes.find((monitorType) => monitorType.value === (isAiEndpoint ? "ai_endpoint" : type))?.label ??
     "Monitor";
 
-  // Don't clear monitor data when URL changes - preserve form state
-  // This was causing the form to lose data when navigating between pages
-
   const handleMonitorNext = (data: Record<string, unknown>) => {
     // Extract form data and API data from the passed object
     const { formData, apiData: monitorApiData } = data as {
@@ -317,19 +315,10 @@ function MonitorCreationWizardContent() {
     setMonitorData(formData);
     setApiData(monitorApiData);
 
-    const preset = presetFailureThreshold({
-      aiPreset: (formData as { preset?: string }).preset === "ai_endpoint",
-      applied: presetThresholdAppliedRef.current,
-      threshold: alertConfig.failureThreshold,
-    });
-    presetThresholdAppliedRef.current = preset.applied;
-    if (preset.threshold !== alertConfig.failureThreshold) setAlertConfig({ ...alertConfig, failureThreshold: preset.threshold });
-
     if (formData.type === "mcp_server" && !mcpDefaultsAppliedRef.current) {
       mcpDefaultsAppliedRef.current = true;
       setAlertConfig((current) => ({
         ...current,
-        failureThreshold: current.failureThreshold === 1 ? 2 : current.failureThreshold,
         incidentEnabled: current.incidentEnabled ?? true,
         incidentSeverity: current.incidentSeverity ?? "sev2",
       }));
@@ -597,6 +586,7 @@ function MonitorCreationWizardContent() {
               incidentEnabled: config.incidentEnabled,
               incidentSeverity: config.incidentSeverity,
               autoResolveIncident: config.autoResolveIncident,
+              runbookUrl: config.runbookUrl,
               warnings: config.warnings,
               })
             }

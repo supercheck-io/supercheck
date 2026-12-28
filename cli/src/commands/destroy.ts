@@ -7,7 +7,7 @@ import { loadConfig } from '../config/loader.js'
 import { logger } from '../utils/logger.js'
 import { discoverFiles } from '../utils/discovery.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
-import { getApiEndpoint, fetchAllPages, fetchRemoteRequirements } from '../utils/resources.js'
+import { getApiEndpoint, fetchAllPages, fetchRemoteRequirements, fetchOnCallSchedules, fetchEscalationPolicies } from '../utils/resources.js'
 import { withSpinner } from '../utils/spinner.js'
 import { extractUuidFromFilename } from '../utils/slug.js'
 import { testPatterns, type SupercheckConfig } from '../config/schema.js'
@@ -158,6 +158,13 @@ async function fetchManagedResources(
     }
   } catch (err) { logDestroyFetchError('status-pages', err) }
 
+  for (const [type, label, fetch] of [['onCallSchedule', 'on-call schedules', fetchOnCallSchedules], ['escalationPolicy', 'escalation policies', fetchEscalationPolicies]] as const) {
+    if (![...managedIds].some((key) => key.startsWith(`${type}:`))) continue
+    try {
+      for (const { id, name } of await fetch(client)) if (managedIds.has(`${type}:${id}`)) resources.push({ id, type, name })
+    } catch (err) { logDestroyFetchError(label, err) }
+  }
+
   return resources
 }
 
@@ -174,10 +181,10 @@ function logDestroyFetchError(resourceType: string, err: unknown): void {
 }
 
 /**
- * Dependents before what they reference: status pages -> monitors; requirements and jobs -> tests; synthetic
+ * Dependents before what they reference: escalation policies -> notification providers; status pages -> monitors; requirements and jobs -> tests; synthetic
  * monitors -> tests; jobs and monitors -> notification providers; tests, monitors and requirements -> tags (409 "tag in use").
  */
-export const DELETE_ORDER = ['statusPage', 'requirement', 'job', 'monitor', 'test', 'notificationProvider', 'variable', 'tag']
+export const DELETE_ORDER = ['escalationPolicy', 'statusPage', 'requirement', 'job', 'monitor', 'test', 'notificationProvider', 'variable', 'tag']
 
 export const destroyCommand = new Command('destroy')
   .description('Tear down managed resources from the Supercheck project')
@@ -197,11 +204,14 @@ export const destroyCommand = new Command('destroy')
 
       logger.newline()
 
-      const managed = await withSpinner(
+      const resources = await withSpinner(
         'Scanning for managed resources...',
         () => fetchManagedResources(client, config, state.apply(buildLocalResources(config, cwd))),
         { successText: 'Scan complete' },
       )
+
+      const managed = resources.filter((resource) => resource.type !== 'onCallSchedule')
+      if (managed.length < resources.length) logger.warn('Keeping on-call schedules because they are shared across the organization.')
 
       if (managed.length === 0) {
         if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'no_change', context, results: [] }))

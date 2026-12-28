@@ -1,5 +1,6 @@
 "use client";
 
+import { channelsOptional } from "@/lib/incident-settings";
 import React, { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Test } from "./schema";
@@ -73,6 +74,7 @@ interface AlertConfiguration {
   incidentEnabled?: boolean;
   incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
   autoResolveIncident?: boolean;
+  runbookUrl?: string;
 }
 
 const jobFormSchema = z.object({
@@ -239,6 +241,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       alertConfigData.incidentEnabled = ac.incidentEnabled;
       alertConfigData.incidentSeverity = ac.incidentSeverity;
       alertConfigData.autoResolveIncident = ac.autoResolveIncident;
+      alertConfigData.runbookUrl = ac.runbookUrl;
     }
 
     setAlertConfig(alertConfigData);
@@ -286,10 +289,9 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
     try {
       // Validate alert configuration before proceeding
       if (alertConfig.enabled) {
-        // Check if at least one notification provider is selected
-        if (!alertConfig.notificationProviders || alertConfig.notificationProviders.length === 0) {
+        if (!alertConfig.notificationProviders?.length && !channelsOptional(alertConfig, "job")) {
           toast.error("Validation Error", {
-            description: "At least one notification channel must be selected when alerts are enabled",
+            description: "Select a notification channel or enable incidents for failures or timeouts",
           });
           return;
         }
@@ -475,8 +477,10 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                 incidentEnabled: config.incidentEnabled,
                 incidentSeverity: config.incidentSeverity,
                 autoResolveIncident: config.autoResolveIncident,
+                runbookUrl: config.runbookUrl,
               })}
               context="job"
+              sourceId={jobId}
             />
             <div className="flex justify-end space-x-4 mt-6">
               <Button

@@ -4,6 +4,9 @@ import React, { useEffect, useState, useMemo, useCallback, useRef } from "react"
 import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NewIncidentAction } from "@/components/sre/incidents/new-incident-action";
+import { CheckNowButton } from "@/components/monitors/check-now-button";
+import { OpenIncidentLink } from "@/components/monitors/open-incident-link";
+import type { OpenMonitorIncident } from "@/lib/sre/incident-resources";
 import { MonitorMaintenanceBar, maintenanceEndLabel } from "@/components/maintenance/maintenance-windows-panel";
 import { useMaintenanceWindows, type MaintenanceWindowItem } from "@/hooks/use-maintenance-windows";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -157,11 +160,15 @@ export type MonitorWithResults = Monitor & {
   recentResults?: MonitorResultItem[];
   /** Days of raw check results the organization keeps; undefined when unknown. `onPlan` is false when billing is off. */
   resultRetention?: { days: number; onPlan: boolean };
+  /** Open incidents of this monitor, most severe first; null when the person may not view incidents. */
+  openIncidents?: OpenMonitorIncident[] | null;
 };
 
 interface MonitorDetailClientProps {
   monitor: MonitorWithResults;
   isNotificationView?: boolean;
+  /** Execution id of a check whose report is open from the start. */
+  openReportOf?: string | null;
 }
 
 /** string, Date or epoch ms to a Date; null when it is none of those or not a valid date. */
@@ -346,7 +353,7 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
         />
         <div className="space-y-3 p-3">
           <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/30 p-3 sm:grid-cols-[1fr_1fr_1.4fr]">
-            <DetailStat icon={Zap} iconClass="text-monitor" label="First token" testId="ai-stat-first-token"
+            <DetailStat icon={Zap} iconClass="text-automate" label="First token" testId="ai-stat-first-token"
               value={typeof latest?.firstTokenMs === "number" ? formatResponseTime(latest.firstTokenMs) : null} />
             <DetailStat icon={Coins} iconClass="text-ai" label="Tokens per call" testId="ai-stat-tokens" value={naToNull(formatTokens(latest))} />
             <DetailStat icon={ArrowRightLeft} iconClass="text-muted-foreground" label="Prompt / completion" testId="ai-stat-token-split"
@@ -371,9 +378,12 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
   );
 }
 
+const reportViewUrl = (executionId: string) => `/api/test-results/${executionId}/report/index.html?forceIframe=true`;
+
 export function MonitorDetailClient({
   monitor: initialMonitor,
   isNotificationView = false,
+  openReportOf = null,
 }: MonitorDetailClientProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -387,10 +397,10 @@ export function MonitorDetailClient({
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [failuresOnly, setFailuresOnly] = useState(false);
-  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(Boolean(openReportOf));
   const [hasHydrated, setHasHydrated] = useState(false);
   const [selectedReportUrl, setSelectedReportUrl] = useState<string | null>(
-    null
+    openReportOf && reportViewUrl(openReportOf)
   );
   const [selectedLocation, setSelectedLocation] = useState<"all" | string>(
     "all"
@@ -1283,6 +1293,7 @@ export function MonitorDetailClient({
                       </button>
                     )}
                 </div>
+                {!isNotificationView && monitor.openIncidents && <OpenIncidentLink incidents={monitor.openIncidents} />}
                 {/* Needs project context, which the notification view has none of. */}
                 {!isNotificationView && <MonitorTagList monitorId={monitor.id} />}
               </div>
@@ -1322,7 +1333,7 @@ export function MonitorDetailClient({
                       monitor.type === "website" &&
                       monitor.config?.enableSslCheck && (
                         <IconHint label="SSL expiration alert">
-                          <Shield className="h-4 w-4 text-monitor" />
+                          <Shield className="h-4 w-4 text-automate" />
                         </IconHint>
                       )}
                   </div>
@@ -1399,6 +1410,18 @@ export function MonitorDetailClient({
               {/* Action buttons - only show if user has manage permissions and not notification view */}
               {!isNotificationView && (
                 <>
+                  {permissionsReady && canEditMonitor && !isHeartbeat && (
+                    <CheckNowButton
+                      key={monitor.id}
+                      monitorId={monitor.id}
+                      disabledReason={monitor.status === "paused" || monitor.enabled === false ? "This monitor is paused. Resume it first." : undefined}
+                      onResult={() => {
+                        invalidateMonitorCaches(queryClient, monitor.id);
+                        router.refresh();
+                      }}
+                    />
+                  )}
+
                   <Button
                     variant="outline"
                     size="sm"
@@ -1431,7 +1454,10 @@ export function MonitorDetailClient({
                     <span className="hidden 2xl:inline">{monitor.status === "paused" ? "Resume" : "Pause"}</span>
                   </Button>
 
-                  <NewIncidentAction variant="detail" defaults={{ monitorId: monitor.id }} />
+                  {/* An open incident is shown under the name instead; null means the person may not view incidents. */}
+                  {monitor.openIncidents === null || monitor.openIncidents?.length ? null : (
+                    <NewIncidentAction variant="detail" defaults={{ monitorId: monitor.id }} />
+                  )}
                   {/* Its "In maintenance" banner is shown under the name instead. */}
                   <div className="shrink-0 empty:hidden [&_[data-testid=maintenance-banner]]:hidden">
                     <MonitorMaintenanceBar monitorId={monitor.id} />
@@ -1511,14 +1537,14 @@ export function MonitorDetailClient({
           <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3" data-testid="heartbeat-overview">
             <MetricGroup title="Pings">
               <MetricStat
-                icon={<Clock className="h-4 w-4 text-monitor" />}
+                icon={<Clock className="h-4 w-4 text-automate" />}
                 label="Last ping"
                 valueTestId="heartbeat-stat-last-ping"
                 value={heartbeat.lastPingAt ? (hydrated ? formatPingAgo(new Date(heartbeat.lastPingAt), clockNow) : null) : "No pings yet"}
                 tooltip={heartbeat.lastPingAt ? formatStampInZone(new Date(heartbeat.lastPingAt), heartbeatZone) : undefined}
               />
               <MetricStat
-                icon={<CalendarClock className="h-4 w-4 text-monitor" />}
+                icon={<CalendarClock className="h-4 w-4 text-automate" />}
                 label="Next ping"
                 valueTestId="heartbeat-stat-next"
                 value={heartbeat.state === "paused" ? "Paused" : nextPingAt && hydrated ? formatPingDue(nextPingAt, clockNow) : null}
@@ -1535,7 +1561,7 @@ export function MonitorDetailClient({
               )}
               {tracksRunDuration && (
                 <MetricStat
-                  icon={<Timer className="h-4 w-4 text-monitor" />}
+                  icon={<Timer className="h-4 w-4 text-automate" />}
                   label="Last run"
                   valueTestId="heartbeat-stat-duration"
                   value={runningSince ? (hydrated ? formatRunningFor(runningSince, clockNow) : null) : lastRunDuration}
@@ -1588,14 +1614,14 @@ export function MonitorDetailClient({
                 }
               />
               <MetricStat
-                icon={<Clock className="h-4 w-4 text-monitor" />}
+                icon={<Clock className="h-4 w-4 text-automate" />}
                 label="Interval"
                 value={
                   monitor.frequencyMinutes ? `${monitor.frequencyMinutes}m` : null
                 }
               />
               <MetricStat
-                icon={<Activity className="h-4 w-4 text-monitor" />}
+                icon={<Activity className="h-4 w-4 text-automate" />}
                 label="Resp Time"
                 valueTestId="monitor-stat-resp-time"
                 value={currentResponseTime === "N/A" ? null : currentResponseTime}
@@ -1603,7 +1629,7 @@ export function MonitorDetailClient({
                 tooltip={respTimeTooltip}
               />
               <MetricStat
-                icon={<CalendarClock className="h-4 w-4 text-monitor" />}
+                icon={<CalendarClock className="h-4 w-4 text-automate" />}
                 label="Last checked"
                 valueTestId="monitor-stat-last-checked"
                 value={hydrated && lastCheckAt ? formatCheckedAgo(lastCheckAt, clockNow) : null}
@@ -1631,14 +1657,14 @@ export function MonitorDetailClient({
                   tooltip={rangeErrorTip ?? (rangeSummary ? "Failed checks out of all checks in this range" : undefined)}
                 />
                 <MetricStat
-                  icon={<Zap className="h-4 w-4 text-monitor" />}
+                  icon={<Zap className="h-4 w-4 text-automate" />}
                   label="Avg Resp"
                   loading={historyLoading || historyStale}
                   value={rangeSummary?.avgResponseTimeMs != null ? formatResponseTime(rangeSummary.avgResponseTimeMs) : null}
                   tooltip={rangeErrorTip}
                 />
                 <MetricStat
-                  icon={<ChartNoAxesCombined className="h-4 w-4 text-monitor" />}
+                  icon={<ChartNoAxesCombined className="h-4 w-4 text-automate" />}
                   label="P95 Resp"
                   loading={historyLoading || historyStale}
                   value={rangeSummary?.p95ResponseTimeMs != null ? formatResponseTime(rangeSummary.p95ResponseTimeMs) : null}
@@ -2007,7 +2033,7 @@ export function MonitorDetailClient({
                                         const runTestId = result.testExecutionId;
                                         if (runTestId) {
                                           // Use API proxy route like playground does
-                                          setSelectedReportUrl(`/api/test-results/${runTestId}/report/index.html?forceIframe=true`);
+                                          setSelectedReportUrl(reportViewUrl(runTestId));
                                           setReportModalOpen(true);
                                         } else {
                                           console.error("[Monitor Report] No testExecutionId in monitor result:", result.id);
@@ -2184,7 +2210,7 @@ export function MonitorDetailClient({
         {/* Playwright Report Modal - Full Screen Overlay */}
         {reportModalOpen && selectedReportUrl && (
           <div className="fixed inset-0 z-50 bg-card/80 backdrop-blur-sm">
-            <div className="fixed inset-8 bg-card rounded-lg shadow-lg flex flex-col overflow-hidden border">
+            <div className="fixed inset-2 bg-card rounded-lg sm:inset-8 shadow-lg flex flex-col overflow-hidden border">
               <div className="p-4 border-b flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <PlaywrightLogo width={36} height={36} />

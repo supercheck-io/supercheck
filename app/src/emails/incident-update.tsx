@@ -1,7 +1,8 @@
 import { Section, Text } from "@react-email/components";
 import * as React from "react";
 import { PALETTE, type PaletteTone } from "./palette";
-import { BaseLayout, DetailsTable, EmailButton, formatEmailTime, StatusBadge, type DetailField } from "./base-layout";
+import { BaseLayout, DetailsTable, EmailButton, RunbookLinks, formatEmailTime, StatusBadge, type DetailField } from "./base-layout";
+import { runbookLabel, type RunbookLink } from "../lib/runbook-url";
 
 export type IncidentUpdateEvent =
   | "created"
@@ -15,7 +16,8 @@ export type IncidentUpdateEvent =
   | "commented"
   | "severity_changed"
   | "unacknowledged"
-  | "escalated";
+  | "escalated"
+  | "paged";
 
 export type IncidentUpdateSeverity = "sev1" | "sev2" | "sev3" | "sev4";
 
@@ -35,6 +37,8 @@ export interface IncidentUpdateEmailProps {
   assigneeName?: string;
   /** When the event happened; defaults to now. */
   occurredAt?: Date;
+  /** Runbook links of the checks behind the incident. */
+  runbooks?: RunbookLink[];
 }
 
 const SEVERITY: Record<IncidentUpdateSeverity, { label: string; tone: PaletteTone }> = {
@@ -58,6 +62,7 @@ export const INCIDENT_EVENT_COLOR: Record<IncidentUpdateEvent, string> = {
   severity_changed: PALETTE.warning,
   unacknowledged: PALETTE.failure,
   escalated: PALETTE.failure,
+  paged: PALETTE.failure,
 };
 
 export function incidentSeverityLabel(severity: string): string {
@@ -97,6 +102,8 @@ export function incidentUpdateHeadline(
       return "Incident still needs acknowledging";
     case "escalated":
       return "Incident escalated: still unacknowledged";
+    case "paged":
+      return "On-call page: please acknowledge";
   }
 }
 
@@ -147,6 +154,7 @@ export const INCIDENT_EVENT_MESSAGE: Record<IncidentUpdateEvent, string> = {
   severity_changed: "The severity of this incident changed.",
   unacknowledged: "Nobody has acknowledged this incident yet. Acknowledge it so the team knows someone is on it.",
   escalated: "Nobody acknowledged this incident in time, so it was escalated to you. Acknowledge it so the team knows someone is on it.",
+  paged: "You are being paged for this incident. Acknowledge it to stop the next page.",
 };
 
 export function incidentUpdateFields(
@@ -190,6 +198,7 @@ export const IncidentUpdateEmail = ({
   actorName,
   assigneeName,
   occurredAt,
+  runbooks,
 }: IncidentUpdateEmailProps) => {
   const sev = SEVERITY[severity] ?? SEVERITY.sev3;
   const headline = incidentUpdateHeadline(event, actorName, assigneeName);
@@ -232,6 +241,7 @@ export const IncidentUpdateEmail = ({
         <EmailButton href={incidentUrl}>
           {`Open incident #${incidentNumber}`}
         </EmailButton>
+        <RunbookLinks links={runbooks?.map((link) => ({ url: link.url, label: runbookLabel(link, runbooks.length) }))} />
       </Section>
     </BaseLayout>
   );

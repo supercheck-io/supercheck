@@ -179,7 +179,10 @@ describe('EmailTemplateService (local render)', () => {
       footer: 'f',
       type: 'failure',
       resource: { url: 'https://app.io/runs/"x"', label: 'Open run' },
+      runbookUrl: 'https://wiki.example.com/fix',
     });
+    expect(r.html).toContain('href="https://wiki.example.com/fix"');
+    expect(r.text).toContain('Open runbook: https://wiki.example.com/fix');
     expect(r.subject).toBe('[Supercheck] T <b>');
     expect(r.html).toContain('&lt;script&gt;');
     expect(r.html).toContain(

@@ -4,7 +4,11 @@ description: Open an incident, run a read-only AI SRE investigation, review cite
 icon: Siren
 ---
 
+import { investigateWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Open an incident, run a read-only investigation, review cited findings, then confirm recovery with tests or monitors. You apply fixes with your own tools.
+
+<Walkthrough {...investigateWalkthrough} />
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
 <Card icon={<ShieldCheck className="text-respond" />} title="Read-only">
@@ -19,39 +23,6 @@ Findings link to evidence. Weak evidence gives **Inconclusive**, not a guess
 </Cards>
 
 ## Investigation workflow
-
-<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
-
-<div className="overflow-x-auto" role="region" aria-label="Investigate Overview workflow diagram" tabIndex={0}>
-<div className="min-w-[48rem]">
-
-```mermaid
-sequenceDiagram
-    accTitle: Incident investigation
-    accDescr: Open an incident, investigate, apply your own fix, verify recovery, and resolve.
-    autonumber
-    participant You as Responder
-    participant App as Supercheck
-    participant Environment as Your systems
-
-    rect rgba(59, 130, 246, 0.08)
-        You->>App: Open or create an incident
-        You->>App: Select Run investigation
-        App-->>You: Conclusion, confidence, ranked hypotheses, cited evidence
-        You->>App: Mark Right or Wrong, or re-run with a note
-    end
-    opt A fix is needed
-        You->>Environment: Apply fix with your own tools
-    end
-    rect rgba(16, 185, 129, 0.08)
-        You->>App: Re-run tests and review monitors
-        App-->>You: New check results
-        You->>App: Resolve and record recovery checks
-    end
-```
-
-</div>
-</div>
 
 ## Native evidence
 

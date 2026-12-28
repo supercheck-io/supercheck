@@ -54,6 +54,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       resolvedAt: sreIncidents.resolvedAt,
       verifiedAt: sreIncidents.verifiedAt,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
       updatedAt: sreIncidents.updatedAt,
     })
     .from(sreIncidents)

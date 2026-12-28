@@ -3,12 +3,7 @@ import { NextRequest } from "next/server";
 
 const mockLimit = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: mockLimit }) }) }) } }));
-jest.mock("@/lib/services/subscription-service", () => ({
-  SubscriptionAccessDeniedError: class SubscriptionAccessDeniedError extends Error {},
-  subscriptionService: { blockUntilSubscribed: jest.fn() },
-}));
 jest.mock("@/lib/execution/trial-limits", () => ({ trialCheckIntervalViolation: jest.fn() }));
-jest.mock("@/lib/ai/ai-provider", () => ({ isAIProviderConfigured: () => false }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: jest.fn(async (_org: string, message: string) => {
@@ -27,25 +22,23 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({
 }));
 jest.mock("@/lib/setup/setup-state", () => ({
   getSetupState: jest.fn(),
-  getChecklistCounts: jest.fn(),
+  isProjectEmpty: jest.fn(),
   monitorsRemaining: jest.fn(),
   updateSetupState: jest.fn(),
 }));
 
 import { GET, PUT } from "./route";
-import { subscriptionService } from "@/lib/services/subscription-service";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireAuth, resolveProjectPermissionContext, checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { checkSetupReadRateLimit, checkSetupWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { trialCheckIntervalViolation } from "@/lib/execution/trial-limits";
-import { getChecklistCounts, getSetupState, monitorsRemaining, updateSetupState } from "@/lib/setup/setup-state";
+import { isProjectEmpty, getSetupState, monitorsRemaining, updateSetupState } from "@/lib/setup/setup-state";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const ctx = { userId: "u1", organizationId: ORG, orgPendingDeletion: false, project: { id: PROJECT, userRole: "project_editor" } };
 const state = { status: "not_started", currentStep: null, draft: {}, skipped: [], statusPageOptOut: false, lock: null, lastAiRunAt: null, scanResult: null, completedAt: null, dismissedAt: null, updatedAt: null };
-const counts = { monitors: 1, heartbeatMonitors: 0, notificationProviders: 0, statusPages: 0, requirements: 0, tests: 0, jobs: 0, connectorsOrAgents: 0, services: 0, membersAndInvites: 1, cliTokens: 0, pushDevices: 0 };
 
 const params = (id = PROJECT) => ({ params: Promise.resolve({ id }) });
 const req = (method: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -61,63 +54,31 @@ beforeEach(() => {
   (checkSetupReadRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (checkSetupWriteRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (getSetupState as jest.Mock).mockResolvedValue(state);
-  (getChecklistCounts as jest.Mock).mockResolvedValue(counts);
+  (isProjectEmpty as jest.Mock).mockResolvedValue(false);
   (monitorsRemaining as jest.Mock).mockResolvedValue(7);
-  (subscriptionService.blockUntilSubscribed as jest.Mock).mockResolvedValue(undefined);
   (trialCheckIntervalViolation as jest.Mock).mockResolvedValue(null);
   mockLimit.mockResolvedValue([{ name: "Acme" }]);
   allow();
 });
 
 describe("GET /api/projects/[id]/setup", () => {
-  it("returns state, checklist, features, permissions and monitorsRemaining", async () => {
+  it("returns state, permissions, emptiness and monitorsRemaining", async () => {
     const res = await GET(req("GET"), params());
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ projectId: PROJECT, projectName: "Acme", monitorsRemaining: 7, state });
-    expect(body.checklist.items.find((i: { key: string }) => i.key === "monitors").done).toBe(true);
-    expect(body.features.aiSre).toBe(false); // no AI provider configured
-    expect(body.permissions).toEqual({
-      canEdit: true, canUpdateProject: true, canConfigureConnectors: true, canCreateServices: true, canInvite: true,
-      canCreateTests: true, canCreateStatusPage: true, canCreateNotification: true,
-    });
+    expect(body).toMatchObject({ projectId: PROJECT, projectName: "Acme", monitorsRemaining: 7, projectEmpty: false, state });
+    expect(body.permissions).toEqual({ canEdit: true, canUpdateProject: true });
     expect(getSetupState).toHaveBeenCalledWith(ORG, PROJECT, "u1");
-    expect(getChecklistCounts).toHaveBeenCalledWith(ORG, PROJECT);
+    expect(isProjectEmpty).toHaveBeenCalledWith(ORG, PROJECT);
   });
 
-  it("reports aiTestsLocked for an org that is not on a paid plan", async () => {
-    expect((await (await GET(req("GET"), params())).json()).aiTestsLocked).toBe(false);
-    const { SubscriptionAccessDeniedError } = jest.requireMock("@/lib/services/subscription-service");
-    (subscriptionService.blockUntilSubscribed as jest.Mock).mockRejectedValueOnce(new SubscriptionAccessDeniedError("trial"));
-    expect((await (await GET(req("GET"), params())).json()).aiTestsLocked).toBe(true);
-  });
-  it("reports aiTestsLocked as unknown (null) when the plan lookup fails, so the UI does not lock", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => undefined);
-    (subscriptionService.blockUntilSubscribed as jest.Mock).mockRejectedValueOnce(new Error("db down"));
-    expect((await (await GET(req("GET"), params())).json()).aiTestsLocked).toBeNull();
-  });
-  it("does not look up the plan on the summary read or on a PUT", async () => {
-    await GET(new NextRequest(`http://localhost/api/projects/${PROJECT}/setup?summary=1`), params());
-    (updateSetupState as jest.Mock).mockResolvedValue({ kind: "ok", previousStatus: "not_started", state });
-    const put = await PUT(req("PUT", { expectedUpdatedAt: null, currentStep: "app" }), params());
-    expect((await put.json()).aiTestsLocked).toBeNull();
-    expect(subscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
-  });
   it("reports the trial's shortest interval and whether the project is empty", async () => {
     (trialCheckIntervalViolation as jest.Mock).mockResolvedValue({ minimumMinutes: 5 });
-    (getChecklistCounts as jest.Mock).mockResolvedValue({ ...counts, monitors: 0 });
+    (isProjectEmpty as jest.Mock).mockResolvedValue(true);
     const body = await (await GET(req("GET"), params())).json();
     expect(body).toMatchObject({ minIntervalMinutes: 5, projectEmpty: true });
     (trialCheckIntervalViolation as jest.Mock).mockResolvedValue(null);
     expect((await (await GET(req("GET"), params())).json()).minIntervalMinutes).toBe(1);
-  });
-
-  it("?summary=1 returns only status, counts and emptiness, without the plan lookups", async () => {
-    const res = await GET(new NextRequest(`http://localhost/api/projects/${PROJECT}/setup?summary=1`), params());
-    expect(await res.json()).toEqual({ status: "not_started", done: 1, total: expect.any(Number), projectEmpty: false });
-    expect(monitorsRemaining).not.toHaveBeenCalled();
-    expect(trialCheckIntervalViolation).not.toHaveBeenCalled();
-    expect(checkSetupReadRateLimit).toHaveBeenCalled();
   });
 
   it("resolves the project from the path, not the active project", async () => {
@@ -125,14 +86,13 @@ describe("GET /api/projects/[id]/setup", () => {
     (resolveProjectPermissionContext as jest.Mock).mockResolvedValue({ ...ctx, project: { ...ctx.project, id: other } });
     await GET(req("GET"), params(other));
     expect(resolveProjectPermissionContext).toHaveBeenCalledWith("u1", other);
-    expect(getChecklistCounts).toHaveBeenCalledWith(ORG, other);
+    expect(isProjectEmpty).toHaveBeenCalledWith(ORG, other);
   });
 
   it("lets a viewer read, with canEdit false", async () => {
-    allow(["monitor:create", "test:create"]);
+    allow(["monitor:create"]);
     const body = await (await GET(req("GET"), params())).json();
     expect(body.permissions.canEdit).toBe(false);
-    expect(body.permissions.canCreateTests).toBe(false);
   });
 
   it("401 when unauthenticated", async () => {

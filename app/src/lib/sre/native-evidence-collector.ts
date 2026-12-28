@@ -24,6 +24,9 @@ import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
+/** The runbook link is the team's own address: it never goes into an AI prompt. */
+const alertConfigForAi = <T extends { runbookUrl?: string } | null | undefined>(config: T) => config && { ...config, runbookUrl: undefined };
+
 const DEFAULT_LOOKBACK_MINUTES = 120;
 const DEFAULT_FORWARD_BUFFER_MINUTES = 10;
 /** Deploys are a cause, not a symptom: look back a full day from the incident start, wider than the telemetry window. */
@@ -400,7 +403,7 @@ export async function collectNativeEvidence(input: {
             type: monitor.type,
             target: monitorTargetForRead(monitor.target, false),
             status: monitor.status,
-            alertConfig: monitor.alertConfig,
+            alertConfig: alertConfigForAi(monitor.alertConfig),
             // Evidence is readable by viewers; keep request credentials out of it.
             config: monitorConfigForRead(monitor.config, false),
           }),
@@ -456,7 +459,7 @@ export async function collectNativeEvidence(input: {
           sourceUri: `/jobs/${job.id}`,
           title: `Job configuration: ${job.name}`,
           summary: `${job.jobType} job is currently ${job.status}.`,
-          rawContentExcerpt: excerpt({ name: job.name, jobType: job.jobType, status: job.status, alertConfig: job.alertConfig }),
+          rawContentExcerpt: excerpt({ name: job.name, jobType: job.jobType, status: job.status, alertConfig: alertConfigForAi(job.alertConfig) }),
           evidenceType: "event",
           severity: job.status === "failed" || job.status === "error" ? "sev2" : alert.severity,
           confidence: 0.8,

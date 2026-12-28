@@ -24,7 +24,7 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TableBadge } from "@/components/ui/table-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
+import { SEVERITY_TONES } from "@/components/sre/incidents/incident-ui";
 import { TIER_TONES } from "@/components/sre/services/service-style";
 import { phoneFocusIds, type ServiceMapGraph, type ServiceMapNode } from "@/lib/sre/service-map-graph";
 import {

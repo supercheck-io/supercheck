@@ -2,7 +2,7 @@
 
 **Open-source testing, monitoring, and AI SRE — as code.**
 
-Supercheck brings Playwright test automation, k6 performance testing, uptime and synthetic monitoring, incident investigation, and public status communication into one platform. Use the web application, manage resources from the CLI, record browser tests with the Supercheck Recorder, and connect AI tools such as Claude, Cursor and VS Code over MCP.
+Supercheck brings Playwright test automation, k6 performance testing, uptime and synthetic monitoring, on-call, incident investigation, and public status communication into one platform. Use the web application, manage resources from the CLI, record browser tests with the Supercheck Recorder, and connect AI tools such as Claude, Cursor and VS Code over MCP.
 
 [![Website](https://img.shields.io/badge/Website-supercheck.io-orange?logo=firefox)](https://supercheck.io)
 [![Documentation](https://img.shields.io/badge/Docs-supercheck.io-blue)](https://supercheck.io/docs/app/welcome)
@@ -18,6 +18,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
 - **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
+- **On-call:** rotating schedules, cover, and escalation policies that page the next person when nobody acknowledges an incident.
 - **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and configured connectors.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, webhooks and paging service presets, plus public status pages and subscriber notifications.
 - **AI tools (MCP):** a remote MCP server with OAuth that lets Claude, Cursor, VS Code and other clients read a project, work incidents and maintenance windows, and start AI SRE analysis, with permissions you grant per project.
@@ -97,11 +98,11 @@ Link requirements to tests and track which ones are covered.
 </td>
 <td width="50%" valign="top">
 
-### [Dashboard](https://supercheck.io/docs/app/communicate/dashboard)
+### [Command Center](https://supercheck.io/docs/app/communicate/dashboard)
 
-See test, job and monitor health for a project in one place.
+See whether something needs you, who has it, and what to do next.
 
-<img src="docs/public/screenshots/site/dashboard.webp" alt="Project dashboard with test, job and monitor metrics and charts" width="100%">
+<img src="docs/public/screenshots/site/dashboard.webp" alt="Command Center with the state of the project, open incidents, services and who is on call" width="100%">
 
 </td>
 </tr>
@@ -214,6 +215,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 | [`worker/`](worker/) | NestJS orchestration and execution worker | AGPL-3.0-only |
 | [`cli/`](cli/) | `@supercheck/cli` source and documentation | Apache-2.0 |
 | [`recorder/`](recorder/) | Browser recorder based on Playwright CRX | Apache-2.0 |
+| [`mobile/`](mobile/) | iPhone and Android app for Supercheck Cloud (not in the stores yet) | AGPL-3.0-only |
 | [`docs/`](docs/) | Product and deployment documentation | AGPL-3.0-only |
 | [`deploy/`](deploy/) | Docker Compose deployment assets | AGPL-3.0-only |
 
@@ -251,7 +253,7 @@ Community integrations are maintained outside the core Supercheck repository. If
 
 ## License
 
-The Supercheck app, worker (including Private Agent mode), documentation, and deployment assets are licensed under [AGPL-3.0-only](LICENSE). The [CLI](cli/LICENSE), from version 0.3.1, and [recorder](recorder/LICENSE) are Apache-2.0. Third-party licenses and notices remain in effect; earlier releases retain their original terms.
+The Supercheck app, worker (including Private Agent mode), mobile app, documentation, and deployment assets are licensed under [AGPL-3.0-only](LICENSE). The [CLI](cli/LICENSE), from version 0.3.1, and [recorder](recorder/LICENSE) are Apache-2.0. Third-party licenses and notices remain in effect; earlier releases retain their original terms.
 
 The Supercheck name and logo are covered by the [trademark policy](TRADEMARKS.md).
 

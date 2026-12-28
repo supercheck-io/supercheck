@@ -235,6 +235,37 @@ describe("processSreBackgroundAlertTriageJob", () => {
       }
     });
 
+    it.each(["job_failed", "job_timeout"])("opens a job incident from %s without a delivery", async (type) => {
+      selectQueue.push([monitorRow({ enabled: true })]);
+      freshIncidentQueue();
+      const sourceFailure = { ...FAILURE_JOB.sourceFailure, sourceType: "job", type };
+      expect(await processSreBackgroundAlertTriageJob({ sourceFailure })).toMatchObject({ reason: "ai_disabled" });
+      expect(insertedIncident()).toMatchObject({ status: "triggered", alertCount: 1 });
+      expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "created" }));
+    });
+
+    it.each([null, { enabled: false }, { enabled: true, incidentEnabled: false }])("ignores job failures with settings %j", async (alertConfig) => {
+      selectQueue.push([monitorRow(alertConfig)]);
+      const sourceFailure = { ...FAILURE_JOB.sourceFailure, sourceType: "job", type: "job_failed" };
+      expect(await processSreBackgroundAlertTriageJob({ sourceFailure })).toMatchObject({ reason: "alert_not_found" });
+      expect(insertedIncident()).toBeUndefined();
+    });
+
+    it.each([true, false])("uses the job's auto-resolve setting (%s) without a recovery alert", async (autoResolveIncident) => {
+      selectQueue.push([monitorRow({ enabled: true, autoResolveIncident })]);
+      (applySourceRecovery as jest.Mock).mockResolvedValueOnce({ resolved: [], recovered: [] });
+      const sourceRecovery = { sourceType: "job", sourceId: FAILURE_JOB.sourceFailure.sourceId, recoveredAt: "2026-01-01T00:05:00.000Z" };
+      expect(await processSreBackgroundAlertTriageJob({ sourceRecovery })).toMatchObject({ reason: "recovery_handled" });
+      expect(applySourceRecovery).toHaveBeenCalledWith(tx, expect.objectContaining({
+        sourceType: "job", sourceId: sourceRecovery.sourceId, autoResolve: autoResolveIncident,
+      }));
+    });
+
+    it("rejects a monitor failure labelled as a job", async () => {
+      const sourceFailure = { ...FAILURE_JOB.sourceFailure, sourceType: "job" };
+      expect(await processSreBackgroundAlertTriageJob({ sourceFailure })).toMatchObject({ reason: "invalid_job" });
+    });
+
     it("opens an incident for a monitor with alerts off and incidents opted in, with one alert counted", async () => {
       selectQueue.push([monitorRow({ enabled: false, incidentEnabled: true })]);
       freshIncidentQueue();

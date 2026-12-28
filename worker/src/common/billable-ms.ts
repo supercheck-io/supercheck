@@ -87,3 +87,39 @@ export function createK6AllocationTracker() {
     value: () => maximum,
   };
 }
+
+/**
+ * True when k6 itself reports that it stopped before the load: the script did not load, its options were refused, or
+ * setup() threw. Missing progress lines alone prove nothing, because log lines can be lost. Lines a script prints
+ * carry a `source`, so they cannot pass for k6's own.
+ */
+export function k6StoppedBeforeLoad(output: string): boolean {
+  return output.split('\n').some((line) => {
+    if (!line.startsWith('{')) return false;
+    try {
+      const entry = JSON.parse(line) as Record<string, unknown>;
+      if (
+        entry.level !== 'error' ||
+        entry.source !== undefined ||
+        typeof entry.msg !== 'string'
+      )
+        return false;
+      if (
+        /^(could not initialize '|There were problems with the specified script configuration)/.test(
+          entry.msg,
+        )
+      )
+        return true;
+      // The last frame is the function k6 called. It has no name while the script loads, but neither has an unnamed
+      // teardown(): k6 prints its scenarios only after the script loaded.
+      const frame = entry.msg.trimEnd().split('\n').pop() ?? '';
+      return (
+        entry.hint === 'script exception' &&
+        (/^\s*at setup \(/.test(frame) ||
+          (/^\s*at file:\/\//.test(frame) && !/^ *scenarios: \(/m.test(output)))
+      );
+    } catch {
+      return false;
+    }
+  });
+}

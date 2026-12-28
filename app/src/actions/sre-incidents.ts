@@ -1,6 +1,7 @@
 "use server";
 
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
+import { currentRunId } from "@/lib/on-call/still-needed";
 import { createHash } from "crypto";
 import { revalidatePath } from "next/cache";
 import {
@@ -97,6 +98,8 @@ import { db } from "@/utils/db";
 import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { listIncidentRunbooks } from "@/lib/sre/incident-runbooks";
+import type { RunbookLink } from "@/lib/runbook-url";
 const logger = createLogger({ module: "sre-incidents" }) as {
   error: (data: unknown, message?: string) => void;
   warn: (data: unknown, message?: string) => void;
@@ -240,12 +243,15 @@ export type SreIncidentDetail = {
   publicIncidents?: Array<{ id: string; statusPageId: string; statusPageName: string; status: string; resolvedAt?: Date | null; deliverNotifications: boolean }>;
   /** Services and monitors a person listed as affected (deleted ones left out). */
   affectedResources?: IncidentResourceView[];
+  /** Runbook links of the checks behind the incident, only for checks this person may view. */
+  runbooks?: RunbookLink[];
   incident: SreIncidentListItem & {
     rootCauseSummary: string | null;
     confidenceScore: string | null;
     resolutionSummary: string | null;
     mitigatedAt: Date | null;
     reopenedAt?: Date | null;
+    runId?: string | null;
     acknowledgedByName: string | null;
     commanderUserId: string | null;
     commanderName: string | null;
@@ -332,6 +338,8 @@ export type SreIncidentDetail = {
     canUseLiveConnectors: boolean;
     /** May publish an incident note to the linked status page incident. */
     canPostToStatusPage?: boolean;
+    /** May change the escalation policies. */
+    canConfigureOnCall?: boolean;
   };
   capabilities: {
     investigationEnabled: boolean;
@@ -893,6 +901,7 @@ export async function getSreIncidentDetails(
         commanderImage: commander.image,
         mitigatedAt: sreIncidents.mitigatedAt,
         reopenedAt: sreIncidents.reopenedAt,
+        runId: currentRunId,
         resolutionSummary: sreIncidents.resolutionSummary,
         createdAt: sreIncidents.createdAt,
         updatedAt: sreIncidents.updatedAt,
@@ -1189,6 +1198,11 @@ export async function getSreIncidentDetails(
     const watching = await isWatchingIncident(incident.id, userId);
     const recoveredAt = await getSourceRecoveredAt(incident.id);
     const affectedResources = await listIncidentResources({ organizationId, projectId: project.id }, incident.id);
+    const viewer = { userId, organizationId, orgPendingDeletion, project };
+    const runbooks = await listIncidentRunbooks({ organizationId, projectId: project.id }, incident.id, {
+      monitor: checkPermissionWithContext("monitor", "view", viewer),
+      job: checkPermissionWithContext("job", "view", viewer),
+    });
 
     return {
       success: true,
@@ -1197,6 +1211,7 @@ export async function getSreIncidentDetails(
         recoveredAt,
         publicIncidents,
         affectedResources,
+        runbooks,
         linkedAlerts,
         currentUserId: userId,
         incident: {
@@ -1247,6 +1262,7 @@ export async function getSreIncidentDetails(
           canInvestigate,
           canUseLiveConnectors,
           canPostToStatusPage,
+          canConfigureOnCall: checkPermissionWithContext("sre_incident", "configure", { userId, organizationId, orgPendingDeletion, project }),
         },
         capabilities: {
           investigationEnabled: isSreInvestigationAgentEnabled(),
@@ -1496,6 +1512,10 @@ export async function createSreIncidentFromAlert(
               .returning({ id: sreAlertEvents.id })
           )[0];
 
+      // An old alert opened by hand is no new outage, and neither is one that no passing check ends.
+      const allowReopen = Date.now() - firedAt.getTime() <= INCIDENT_REOPEN_WINDOW_MS;
+      const failing = sourceId && allowReopen && (RECOVERABLE_ALERT_TYPES as string[]).includes(alert.type) ? { sourceType, sourceId } : undefined;
+
       const [existingIncident] = await tx
         .select({
           id: sreIncidents.id,
@@ -1524,8 +1544,8 @@ export async function createSreIncidentFromAlert(
       if (existingIncident) {
         // A repeat of the failure that is already linked still counts as the failure returning after a recovery note.
         await recordRepeatAlert(tx, existingIncident.id, firedAt);
-        await noteFailureReturned(tx, existingIncident.id, firedAt);
-        return { incident: existingIncident, existing: true };
+        const newOutage = await noteFailureReturned(tx, existingIncident.id, firedAt, failing);
+        return { incident: existingIncident, existing: true, reopened: Boolean(newOutage), reopenedAssigneeUserId: newOutage?.assigneeUserId };
       }
 
       // Same rules as background triage: a recoverable failure re-opens a recently auto-resolved
@@ -1537,7 +1557,7 @@ export async function createSreIncidentFromAlert(
         const reopened = await reopenRecentlyAutoResolved(tx, {
           ...source,
           firedAt,
-          allowReopen: Date.now() - firedAt.getTime() <= INCIDENT_REOPEN_WINDOW_MS,
+          allowReopen,
         });
         const joined = reopened
           ? { id: reopened.incidentId, incidentNumber: reopened.incidentNumber, title: reopened.title }
@@ -1559,12 +1579,12 @@ export async function createSreIncidentFromAlert(
               .onConflictDoNothing();
           }
           await recordRepeatAlert(tx, joined.id, firedAt);
-          if (!reopened) await noteFailureReturned(tx, joined.id, firedAt);
+          const newOutage = reopened ? null : await noteFailureReturned(tx, joined.id, firedAt, failing);
           return {
             incident: { id: joined.id, incidentNumber: joined.incidentNumber, title: joined.title },
             existing: true,
-            reopenedAssigneeUserId: reopened && !reopened.stale ? reopened.assigneeUserId : undefined,
-            reopened: Boolean(reopened && !reopened.stale),
+            reopenedAssigneeUserId: reopened && !reopened.stale ? reopened.assigneeUserId : newOutage?.assigneeUserId,
+            reopened: Boolean(newOutage || (reopened && !reopened.stale)),
           };
         }
       }
@@ -1829,6 +1849,8 @@ export async function createSreIncidentFromAlert(
       void announceSystemTransition(organizationId, project.id, result.incident.id, "reopened", {
         assigneeUserId: result.reopenedAssigneeUserId,
         discriminator: alert.id,
+        triggerAlertHistoryId: alert.id,
+        triggerAlertType: alert.type,
       }).catch((error) => logger.warn({ error, incidentId: result.incident.id }, "Reopen announcement failed"));
     }
 

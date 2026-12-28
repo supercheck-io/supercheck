@@ -1,5 +1,6 @@
 "use client";
 
+import { channelsOptional } from "@/lib/incident-settings";
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateJob } from "./create-job";
@@ -45,6 +46,7 @@ interface JobAlertConfig {
   incidentEnabled?: boolean;
   incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
   autoResolveIncident?: boolean;
+  runbookUrl?: string;
 }
 
 /** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
@@ -208,14 +210,12 @@ function JobCreationSteps() {
   const handleAlertsNext = () => {
     // Validate alert configuration before proceeding
     if (alertConfig.enabled) {
-      // Check if at least one notification provider is selected
       if (
-        !alertConfig.notificationProviders ||
-        alertConfig.notificationProviders.length === 0
+        !alertConfig.notificationProviders?.length && !channelsOptional(alertConfig, "job")
       ) {
         toast.error("Validation Error", {
           description:
-            "At least one notification channel must be selected when alerts are enabled",
+            "Select a notification channel or enable incidents for failures or timeouts",
         });
         return;
       }
@@ -364,6 +364,7 @@ function JobCreationSteps() {
                   incidentEnabled: config.incidentEnabled,
                   incidentSeverity: config.incidentSeverity,
                   autoResolveIncident: config.autoResolveIncident,
+                  runbookUrl: config.runbookUrl,
                 })
               }
               context="job"

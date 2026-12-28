@@ -1,4 +1,3 @@
-import { SETUP_FEATURES } from "@/lib/setup/features";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SubscriptionGuard, hasProductAccess, canBrowseProduct, useAccessPaused } from "./subscription-guard";
@@ -57,10 +56,10 @@ function makeAppConfig(
     isSelfHosted: false,
     isCloudHosted: true,
     isMcpEnabled: false,
-    setupFeatures: SETUP_FEATURES,
     showCommunityLinks: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,
+    isAppleEnabled: false,
     isSignupEnabled: true,
     allowedEmailDomains: [],
     emailVerification: true,

@@ -416,6 +416,7 @@ it("shades status-page scheduled maintenance over the monitor's components, unti
   await scheduled(to - 6 * HOUR, to - 4 * HOUR, { status: "resolved", resolvedAt: new Date(to - 5 * HOUR) });
   const spans = await listMonitorMaintenanceSpans(scope, from, to);
   expect(spans).toContainEqual({ start: to - 10 * HOUR, end: to - 9 * HOUR });
+  expect(await listMonitorMaintenanceSpans({ ...scope, monitorId: monitorId.toUpperCase() }, from, to)).toEqual(spans);
   expect(spans).toContainEqual({ start: to - 6 * HOUR, end: to - 5 * HOUR });
   // Posted an hour after its start: nothing before it existed is shaded.
   await scheduled(to - 16 * HOUR, to - 14 * HOUR, { createdAt: new Date(to - 15 * HOUR) });

@@ -82,6 +82,30 @@ export default defineConfig({
       tests: ['_supercheck_/playwright/homepage-check.019a1234-abcd-7000-8000-000000000001.pw.ts'],
     },
   ],
+  onCallSchedules: [
+    {
+      name: 'Primary',
+      timezone: 'Europe/Berlin',
+      rotation: 'weekly',
+      handoffTime: '09:00',
+      handoffWeekday: 1,
+      memberIds: ['019c22b5-6df9-79b7-b415-db8317b1bd0b', '019c22b5-6df9-79b7-b415-db8317b1bd0c'],
+    },
+  ],
+  escalationPolicies: [
+    {
+      name: 'Production',
+      steps: [
+        { targetType: 'schedule', targetId: 'Primary', waitMinutes: 5 },
+        { targetType: 'user', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0d', waitMinutes: 10 },
+        { targetType: 'channel', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0e', waitMinutes: 15 },
+      ],
+      repeatCount: 1,
+      askAgainMinutes: 60,
+      callUnanswered: true,
+      wholeProject: true,
+    },
+  ],
   statusPages: [
     {
       name: 'Example Status',
@@ -227,7 +251,7 @@ The whole section is optional. Anything you leave out uses the default. CLI 0.9.
 | `jobType` | `string` | Job runner type (`playwright`, `k6`) |
 | `cronSchedule` | `string` | Cron expression |
 | `tests` | `string[]` | Test file paths or IDs (1-50) |
-| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs; at least one when `enabled`), `alertOnFailure` (on by default), `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and timeout alerts). Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
+| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs, optional when failure or timeout alerts open incidents), `alertOnFailure` (on by default), `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and timeout alerts). Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`, `runbookUrl` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
 
 Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value unchanged. Set `cronSchedule: ""` to remove the schedule, or `alertConfig: { enabled: false }` to turn alerts off.
 
@@ -244,7 +268,7 @@ Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value 
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
 | `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds` (at most 300), `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `port` and `protocol` (`tcp` or `udp`) for port checks, both required; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
-| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
+| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold` (1 to 100; default 1, or 2 for `mcp_server`; new monitors in the app start at 2, except `heartbeat`), `recoveryThreshold` (1 to 100; default 1), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`, `runbookUrl` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor (max 10). Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 
 Jobs have no `tags` field; a config containing one fails validation.
@@ -315,6 +339,7 @@ The ping URL is a secret and never part of the config. `deploy` prints it once w
 | `incidentEnabled` | `boolean` | `true` | Open an incident when the check alerts |
 | `incidentSeverity` | `string` | auto | `sev1` to `sev4`. Omit to derive severity from the alert |
 | `autoResolveIncident` | `boolean` | `true` | Resolve the incident when the check recovers, if nobody acknowledged it |
+| `runbookUrl` | `string` | none | `https` address shown as [Open runbook](/docs/app/communicate/alerts#runbook-link). Omit to keep the stored link; `''` removes it |
 
 A monitor created without `alertConfig` gets `incidentEnabled: true`, `incidentSeverity: sev2` and `autoResolveIncident: true`, with alerts off and no channels. Incident notifications still follow the project's incident policy. Add `alertConfig` with `enabled: true` and `notificationProviders` to be notified.
 
@@ -335,6 +360,38 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 | `externalId` | `string` | ID in an external tracker (max 255 characters) |
 | `externalUrl` | `string` | `http://` or `https://` URL in an external tracker |
 | `tests` | `string[]` | Linked tests, referenced like a job's `tests` (file path or UUID, not a bare file name; max 100). Omit to leave remote links unchanged; `[]` unlinks all |
+
+</Accordion>
+<Accordion title="onCallSchedules[] and escalationPolicies[]" id="oncall">
+
+Schedules belong to the organization and every project can use them. Escalation policies belong to the project. `pull` writes the schedules this project's escalation policies use; `deploy --delete` and `destroy` never delete a schedule.
+
+Remote schedules and policies are compared only when the config has an `onCallSchedules` or `escalationPolicies` key. A schedule or channel step in a policy takes the name of a resource in this config or its UUID. A person is a UUID from `supercheck on-call people`, and `serviceIds` are service UUIDs. Cover and the severities that page people are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
+
+**`onCallSchedules[]`**
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Database UUID (present for existing resources, omit for new) |
+| `name` | `string` | Schedule name (1-100 characters, unique in the organization) |
+| `timezone` | `string` | IANA time zone, such as `Europe/Berlin` (max 64 characters) |
+| `rotation` | `string` | `daily` or `weekly` |
+| `handoffTime` | `string` | Local time of the handoff, `HH:MM` (24-hour) |
+| `handoffWeekday` | `number` | Weekly only: `0` (Sunday) to `6` (Saturday). Required for a weekly rotation, not allowed for a daily one |
+| `memberIds` | `string[]` | User UUIDs in the order they take over, 1-50, each person once |
+
+**`escalationPolicies[]`**
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Database UUID (present for existing resources, omit for new) |
+| `name` | `string` | Policy name (1-100 characters) |
+| `steps` | `object[]` | 1-5 steps. `targetType` is `schedule`, `channel` or `user`; `targetId` is the name in this config or UUID for a schedule or channel, or the user UUID for a person; `waitMinutes` is how long the step waits for an acknowledgement before the next, 1-1440. `next: true` on a schedule step pages the next person in turn, after a step for the same schedule |
+| `repeatCount` | `number` | How many more times all steps run after the last one, 0-5. Default 1 on create; omit to leave unchanged on update |
+| `askAgainMinutes` | `number \| null` | Ask whoever acknowledged if they are still on it after 30, 60, 120 or 240 minutes, and page again without an answer. `null` never asks. Default 60 on create; omit to leave unchanged on update |
+| `callUnanswered` | `boolean` | Call people who do not answer a SEV1 or SEV2 page. Default `false` on create; omit to leave unchanged on update |
+| `wholeProject` | `boolean` | Use the policy for every incident whose service has no policy of its own. Only one policy can set it |
+| `serviceIds` | `string[]` | Service UUIDs that use the policy, up to 500, each once and in only one policy |
 
 </Accordion>
 <Accordion title="statusPages[]" id="statuspages">

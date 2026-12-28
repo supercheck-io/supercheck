@@ -4,7 +4,11 @@ description: Review Supercheck run history for tests and jobs, open status, logs
 icon: ClipboardList
 ---
 
+import { runsWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Every test or job execution creates a run with results, logs and artifacts.
+
+<Walkthrough {...runsWalkthrough} />
 
 ![Job Runs](/screenshots/job-runs.webp)
 

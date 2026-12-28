@@ -179,7 +179,7 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
             <h2 id="other-products-heading" className="text-2xl font-semibold tracking-tight">
               More from Supercheck
             </h2>
-            <ul className="mt-6 grid gap-4 sm:grid-cols-3">
+            <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {products
                 .filter((other) => other.slug !== product.slug)
                 .map((other) => (

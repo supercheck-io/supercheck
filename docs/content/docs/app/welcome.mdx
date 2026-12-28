@@ -4,6 +4,12 @@ icon: Hand
 description: "Start with Supercheck testing, uptime monitoring and AI SRE as code: create a test, schedule a job, get alerts and publish a status page."
 ---
 
+import { welcomeExplainer } from "../../../src/lib/page-explainers";
+
+Supercheck checks your apps and tells your team when something breaks.
+
+<Explainer {...welcomeExplainer} />
+
 ## Get started
 
 <Cards>
@@ -27,7 +33,7 @@ Record browser interactions as Playwright code
 
 ### Open a project
 
-Sign in with GitHub or Google, or accept an invitation (email sign-up needs one and a verified email). A new organization gets a 30-day free trial automatically, once per user and with no card; an invitation joins you to that organization's plan instead. See [Pricing](/pricing) for what it includes. [Project setup](/docs/app/project-setup) opens next. You can skip any step.
+Sign in with GitHub or Google, or accept an invitation (email sign-up needs one and a verified email). A new organization gets a 30-day free trial automatically, once per user and with no card; an invitation joins you to that organization's plan instead. See [Pricing](/pricing) for what it includes. A new organization opens [Project setup](/docs/app/project-setup) next: enter your website address and see its first result. Invited teammates see a short welcome screen first.
 
 </Step>
 <Step>
@@ -98,23 +104,17 @@ Requirement coverage, roles, audit log
 <p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Reliability workflow" tabIndex={0}>
-<div className="min-w-[72rem]">
+<div className="min-w-[52rem]">
 
 ```mermaid
-%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
-    Detect[Run tests and monitors] --> Triage[Review an alert and open an incident]
-    Triage --> Investigate[Run a read-only investigation]
-    Investigate --> Review[Review cited findings]
-    Review --> Fix[Apply a fix with your own tools]
-    Fix --> Confirm[Re-run checks and confirm recovery]
+    Detect[Run tests<br/>and monitors] --> Triage[Review alert,<br/>open incident]
+    Triage --> Investigate[Run read-only<br/>investigation]
+    Investigate --> Review[Review cited<br/>findings]
+    Review --> Fix[Apply your<br/>own fix]
+    Fix --> Confirm[Re-run, confirm<br/>recovery]
 
-    classDef action fill:#1d4ed8,stroke:#60a5fa,color:#fff
-    classDef manual fill:#6d28d9,stroke:#a78bfa,color:#fff
-    classDef complete fill:#047857,stroke:#34d399,color:#fff
-    class Detect,Triage,Investigate,Review action
-    class Fix manual
-    class Confirm complete
+    class Confirm ok
 ```
 
 </div>

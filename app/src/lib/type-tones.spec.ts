@@ -47,20 +47,12 @@ describe("type tones", () => {
     expect(new Set(monitors).size).toBe(monitors.length);
     expect(monitors).not.toContain("blue");
     for (const tone of monitors) shared.add(tone);
-    const others = [TYPE_TONE.variable, TYPE_TONE.sre, TYPE_TONE.admin].flatMap((g) => Object.values(g));
+    const others = [TYPE_TONE.variable, TYPE_TONE.admin].flatMap((g) => Object.values(g));
     expect(new Set(others).size).toBe(others.length);
     for (const tone of others) expect(shared.has(tone)).toBe(false);
-    // No tone is defined without a user.
-    const used = new Set<string>([...shared, ...others]);
+    // No tone is defined without a user. The last three tint only the letter tiles of Connected apps.
+    const used = new Set<string>([...shared, ...others, "cobalt", "clay", "olive"]);
     expect([...TYPE_TONES].filter((t) => !used.has(t))).toEqual([]);
-  });
-
-  it("defines the Organization and Super Admin area tokens", () => {
-    for (const token of ["organization", "superadmin"]) {
-      for (const block of [light, dark]) expect(block).toMatch(new RegExp(`--${token}: oklch\\(`));
-    }
-    // Status pages deliberately share the success green of the status page cards.
-    for (const block of [light, dark]) expect(block).toContain("--statuspage: var(--success-strong);");
   });
 
   it("feeds the test and monitor type lists from the registry", () => {

@@ -20,6 +20,8 @@ jest.mock("@/hooks/use-app-config", () => ({
   useAppConfig: () => ({ isCloudHosted: true }),
 }));
 const mockRefetchDetails = jest.fn();
+let mockDialogProps: { onSubmit: (data: object) => Promise<unknown> };
+const mockInvalidateMembers = jest.fn();
 const loadedOrgDetails = { details: { id: "org-1", name: "Test organization" }, isLoading: false, error: null, refetch: mockRefetchDetails };
 let mockOrgDetails: Omit<typeof loadedOrgDetails, "details" | "error"> & { details: { id: string; name: string } | null; error: Error | null } = loadedOrgDetails;
 const loadedOrgMembers = {
@@ -45,7 +47,7 @@ jest.mock("@/hooks/use-organization", () => ({
   useOrgProjects: () => mockOrgProjects,
   useOrgDataInvalidation: () => ({
     invalidateStats: jest.fn(),
-    invalidateMembers: jest.fn(),
+    invalidateMembers: mockInvalidateMembers,
     invalidateProjects: jest.fn(),
     invalidateDetails: jest.fn(),
   }),
@@ -57,7 +59,9 @@ jest.mock("@/components/admin/cli-tokens-table", () => ({
   CliTokensTable: () => null,
 }));
 jest.mock("@/components/org-admin/members-table", () => ({
-  MembersTable: () => <p>Members table</p>,
+  MembersTable: ({ onInviteMember }: { onInviteMember: () => void }) => (
+    <><p>Members table</p><button type="button" onClick={onInviteMember}>Open invite</button></>
+  ),
 }));
 jest.mock("@/components/org-admin/projects-table", () => ({
   ProjectsTable: () => <p>Projects table</p>,
@@ -69,7 +73,10 @@ jest.mock("@/components/org-admin/subscription-tab", () => ({
   SubscriptionTab: () => null,
 }));
 jest.mock("@/components/members/MemberAccessDialog", () => ({
-  MemberAccessDialog: ({ open }: { open: boolean }) => (open ? <p>Invitation dialog</p> : null),
+  MemberAccessDialog: (props: { open: boolean }) => {
+    mockDialogProps = props as unknown as typeof mockDialogProps;
+    return props.open ? <p>Invitation dialog</p> : null;
+  },
 }));
 jest.mock("@/components/sre/private-agents/private-agents-admin-view", () => ({
   PrivateAgentsAdminView: () => null,
@@ -298,3 +305,44 @@ it.each([["members", "Members table"], ["projects", "Projects table"]])(
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   },
 );
+
+it("tells the invite dialog what the server answered for an address", async () => {
+  mockSearchParams = new URLSearchParams("tab=members");
+  renderPage();
+  await screen.findByText("Members table");
+  const answer = (status: number, body: object, headers = new Headers()) =>
+    mockFetch.mockResolvedValueOnce({ status, headers, json: async () => body });
+
+  answer(429, { error: "Rate limit exceeded." }, new Headers({ "Retry-After": "120" }));
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toEqual({ error: "Rate limit exceeded.", status: 429, retryAfter: 120 });
+  answer(200, { success: true, data: { emailSent: false, inviteLink: "https://app.example.com/invite/1" } });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toEqual({ inviteLink: "https://app.example.com/invite/1" });
+});
+
+it("sends the organization the invite dialog was opened for, and re-reads the lists when an invitation may have changed them", async () => {
+  mockSearchParams = new URLSearchParams("tab=members");
+  const invalidate = jest.spyOn(QueryClient.prototype, "invalidateQueries");
+  renderPage();
+  fireEvent.click(await screen.findByRole("button", { name: "Open invite" }));
+  const seatReads = () => invalidate.mock.calls.filter(([filter]) => filter?.queryKey?.[0] === "invite-seats").length;
+
+  mockFetch.mockResolvedValueOnce({ status: 409, headers: new Headers(), json: async () => ({ error: "Changed.", code: "organization_changed" }) });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toEqual({ error: "Changed.", status: 409, code: "organization_changed" });
+  expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body).organizationId).toBe("org-1");
+  expect(seatReads()).toBe(1);
+
+  mockInvalidateMembers.mockClear();
+  mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).rejects.toThrow("Failed to fetch");
+  expect(mockInvalidateMembers).toHaveBeenCalled();
+  expect(seatReads()).toBe(2);
+
+  // A 500 can come after the invitation was saved; a 503 cannot.
+  mockInvalidateMembers.mockClear();
+  mockFetch.mockResolvedValueOnce({ status: 500, headers: new Headers(), json: async () => ({ error: "Failed to send invitation" }) });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).rejects.toThrow("Failed to send invitation");
+  expect(mockInvalidateMembers).toHaveBeenCalled();
+  mockFetch.mockResolvedValueOnce({ status: 503, headers: new Headers(), json: async () => ({ error: "Busy." }) });
+  await expect(mockDialogProps.onSubmit({ email: "a@x.com" })).resolves.toMatchObject({ error: "Busy.", status: 503 });
+  invalidate.mockRestore();
+});

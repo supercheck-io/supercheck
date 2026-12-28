@@ -118,7 +118,7 @@ export type StartSreIncidentInvestigationResult =
       success: false;
       status: 402 | 404 | 409 | 502;
       error: string;
-      reason?: "org_concurrency_limit";
+      reason?: "org_concurrency_limit" | SreInvestigationBillingError["code"];
     };
 
 export { isActiveIncidentRunConflict };
@@ -203,7 +203,7 @@ export async function startSreIncidentInvestigation(
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {
-      return { success: false, status: 402, error: sreBillingErrorMessage(error.code) };
+      return { success: false, status: 402, error: sreBillingErrorMessage(error.code), reason: error.code };
     }
     if (error instanceof SreOrgConcurrencyError) {
       return { success: false, status: 409, error: error.message, reason: "org_concurrency_limit" };

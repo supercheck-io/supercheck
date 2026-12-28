@@ -4,7 +4,11 @@ description: Choose the right Supercheck role for each teammate, compare organiz
 icon: ShieldCheck
 ---
 
+import { rolesWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Pick a role by what a teammate needs to do, then check the matrix for exact permissions.
+
+<Walkthrough {...rolesWalkthrough} />
 
 ## Role overview
 
@@ -24,7 +28,7 @@ Pick a role by what a teammate needs to do, then check the matrix for exact perm
 <p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
 
 <div className="overflow-x-auto" role="region" aria-label="Roles and permissions overview diagram" tabIndex={0}>
-<div className="min-w-[52rem]">
+<div className="min-w-[46rem]">
 
 ```mermaid
 flowchart LR
@@ -34,13 +38,6 @@ flowchart LR
     OA --> PA
     PA --> PE["<b>Project Editor</b><br/>Project"]
     PE --> PV["<b>Project Viewer</b><br/>Read-only"]
-
-    style SA fill:#ef4444,stroke:#b91c1c,color:#fff
-    style OO fill:#f59e0b,stroke:#b45309,color:#fff
-    style OA fill:#d97706,stroke:#92400e,color:#fff
-    style PA fill:#8b5cf6,stroke:#6d28d9,color:#fff
-    style PE fill:#3b82f6,stroke:#1e40af,color:#fff
-    style PV fill:#64748b,stroke:#475569,color:#fff
 ```
 
 </div>
@@ -106,6 +103,17 @@ Super Admin, Org Owner and Org Admin match Project Admin here.
 | **Investigate stored evidence** | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | **Configure and investigate live connectors** | ✓ | ✓ | ✓ | ✓ | — | — |
 | **Approve topology suggestions** | ✓ | ✓ | ✓ | ✓ | — | — |
+
+### On-call
+
+| Action | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |
+|--------|:-----------:|:---------:|:---------:|:-------------:|:--------------:|:--------------:|
+| **Be on call** | — ² | ✓ | ✓ | ✓ (assigned) | ✓ (assigned) | — |
+| **Add or remove cover** | ✓ | ✓ | ✓ | ✓ (schedules its projects use) | ✓ (schedules its projects use) | — |
+| **Manage schedules** | ✓ | ✓ | ✓ | — | — | — |
+| **Manage escalation policies** | ✓ | ✓ | ✓ | ✓ (assigned) | — | — |
+
+² A Super Admin can be on call only in an organization where they also have a member role that allows it. Super Admin adds no on-call eligibility of its own.
 
 ## Variables and secrets
 

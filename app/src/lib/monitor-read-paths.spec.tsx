@@ -3,6 +3,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 
+jest.mock("@/lib/sre/incident-resources", () => ({ findOpenIncidentsByMonitor: jest.fn(async () => new Map()) }));
 jest.mock('@/utils/db', () => ({ db: { select: jest.fn(), query: { monitors: { findFirst: jest.fn() } } } }));
 jest.mock('@/lib/project-context', () => ({
   requireProjectContext: async () => ({ userId: 'user-1', organizationId: 'org-1', project: { id: 'project-1' } }),
@@ -23,6 +24,7 @@ jest.mock('@/lib/middleware/plan-enforcement', () => ({}));
 jest.mock('@/lib/middleware/plan-limit-lock', () => ({}));
 jest.mock('@/lib/services/subscription-service', () => ({}));
 jest.mock('@/lib/location-registry', () => ({}));
+jest.mock('@/lib/session-cache', () => ({ getCachedAuthSession: async () => ({ user: { id: 'user-1' } }) }));
 jest.mock('@/lib/s3-cleanup', () => ({}));
 jest.mock('@/lib/logger/index', () => ({ createLogger: () => ({ error: jest.fn(), debug: jest.fn() }) }));
 
@@ -80,7 +82,7 @@ const readers = {
   paginatedList: async () => JSON.stringify(await (await list(new Request('http://localhost/api/monitors?page=1'))).json()),
   detail: async () => JSON.stringify(await (await detail(new NextRequest('http://localhost/api/monitors/5a4ace5e-24bb-5359-8883-a64501912226'), scope)).json()),
   mainPage: async () => renderToStaticMarkup(await MainPage(scope)),
-  notificationPage: async () => renderToStaticMarkup(await NotificationPage(scope)),
+  notificationPage: async () => renderToStaticMarkup(await NotificationPage({ ...scope, searchParams: Promise.resolve({}) })),
 };
 
 it.each(Object.entries(readers))('%s hides credentials and URL secrets from viewers and preserves editor payloads', async (_name, read) => {

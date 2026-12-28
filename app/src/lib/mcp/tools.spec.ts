@@ -21,6 +21,16 @@ const logAuditEvent = jest.fn();
 const getServiceHealth = jest.fn();
 jest.mock("@/lib/sre/service-health", () => ({ getServiceHealth: (...a: unknown[]) => getServiceHealth(...a) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAuditEvent(...a) }));
+const listOnCallSchedules = jest.fn();
+const listOnCallPolicies = jest.fn();
+const listOnCallPeople = jest.fn();
+const getIncidentPaging = jest.fn();
+jest.mock("@/lib/on-call/manage", () => ({
+  listSchedules: (...a: unknown[]) => listOnCallSchedules(...a),
+  listPolicies: (...a: unknown[]) => listOnCallPolicies(...a),
+  listOnCallPeople: (...a: unknown[]) => listOnCallPeople(...a),
+  incidentPaging: (...a: unknown[]) => getIncidentPaging(...a),
+}));
 
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
@@ -63,6 +73,10 @@ beforeEach(() => {
   queue.length = 0;
   logAuditEvent.mockClear();
   assertCanView.mockReset();
+  listOnCallSchedules.mockReset().mockResolvedValue({ ok: true, schedules: [] });
+  listOnCallPolicies.mockReset().mockResolvedValue({ ok: true, policies: [], severities: [] });
+  listOnCallPeople.mockReset().mockResolvedValue({ ok: true, people: [], viewersNotOnCall: 0, pendingInvitations: 0 });
+  getIncidentPaging.mockReset().mockResolvedValue({ ok: true, paging: null, notPaged: null });
 });
 
 /** Renders the most recent top-level WHERE clause to SQL text and bound params. */
@@ -115,6 +129,66 @@ describe("MCP tools", () => {
     const res = await handlers.get("get_incident_policy")!({});
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "forbidden" } });
     expect(calls.length).toBe(before);
+  });
+
+  const onCallActor = { userId: ctx.userId, organizationId: ctx.organizationId, orgPendingDeletion: ctx.orgPendingDeletion, project: { id: ctx.projectId, userRole: ctx.role } };
+
+  it("get_on_call returns on-call schedules, policies, paged severities and people", async () => {
+    const schedules = [{ id: id(1), name: "Primary", timezone: "UTC" }];
+    const policies = [{ id: id(2), name: "Production", repeatCount: 1, wholeProject: true, steps: [], services: [] }];
+    const people = [{ id: id(3), name: "Maya" }];
+    listOnCallSchedules.mockResolvedValue({ ok: true, schedules });
+    listOnCallPolicies.mockResolvedValue({ ok: true, policies, severities: ["sev1", "sev2"] });
+    listOnCallPeople.mockResolvedValue({ ok: true, people, viewersNotOnCall: 2, pendingInvitations: 1 });
+    const res = await handlers.get("get_on_call")!({});
+    expect(assertCanView).toHaveBeenCalledWith(ctx, "sre_incident");
+    expect(res.structuredContent).toEqual({ schedules, policies, severities: ["sev1", "sev2"], people, viewersNotOnCall: 2, pendingInvitations: 1 });
+    expect(listOnCallSchedules).toHaveBeenCalledWith(onCallActor);
+    expect(listOnCallPolicies).toHaveBeenCalledWith(onCallActor);
+    expect(listOnCallPeople).toHaveBeenCalledWith(onCallActor);
+  });
+
+  it("get_on_call is denied without incident view permission and reads nothing", async () => {
+    const { McpAccessDeniedError } = jest.requireActual("./context");
+    assertCanView.mockImplementation(() => {
+      throw new McpAccessDeniedError("forbidden");
+    });
+    const res = await handlers.get("get_on_call")!({});
+    expect(assertCanView).toHaveBeenCalledWith(ctx, "sre_incident");
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "forbidden" } });
+    expect(listOnCallSchedules).not.toHaveBeenCalled();
+    expect(listOnCallPolicies).not.toHaveBeenCalled();
+    expect(listOnCallPeople).not.toHaveBeenCalled();
+  });
+
+  it("get_incident_paging returns who is paged, who is next and every page", async () => {
+    const paging = {
+      status: "paging",
+      position: 1,
+      pagedNow: { id: id(4), kind: "page", method: "email", status: "sent", step: 1, person: { id: id(3), name: "Maya" }, channel: null, incident: null },
+      next: { at: "2026-01-01T09:05:00.000Z", type: "user", name: "Sam" },
+      pages: [{ id: id(4), kind: "page", method: "email", status: "sent", step: 1, person: { id: id(3), name: "Maya" }, channel: null, incident: null }],
+    };
+    getIncidentPaging.mockResolvedValue({ ok: true, paging, notPaged: null });
+    const res = await handlers.get("get_incident_paging")!({ id: id(1) });
+    expect(assertCanView).toHaveBeenCalledWith(ctx, "sre_incident");
+    expect(res.structuredContent).toEqual({ paging, notPaged: null });
+    expect(getIncidentPaging).toHaveBeenCalledWith(onCallActor, id(1));
+
+    const notPaged = { reason: "severity_not_paged", severity: "sev3" };
+    getIncidentPaging.mockResolvedValue({ ok: true, paging: null, notPaged });
+    expect((await handlers.get("get_incident_paging")!({ id: id(1) })).structuredContent).toEqual({ paging: null, notPaged });
+  });
+
+  it("get_incident_paging is denied without incident view permission and reads nothing", async () => {
+    const { McpAccessDeniedError } = jest.requireActual("./context");
+    assertCanView.mockImplementation(() => {
+      throw new McpAccessDeniedError("forbidden");
+    });
+    const res = await handlers.get("get_incident_paging")!({ id: id(1) });
+    expect(assertCanView).toHaveBeenCalledWith(ctx, "sre_incident");
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "forbidden" } });
+    expect(getIncidentPaging).not.toHaveBeenCalled();
   });
 
   it("paginates with nextCursor and strips the extra row", async () => {
@@ -286,6 +360,12 @@ describe("MCP tools", () => {
     const res = await handlers.get(name)!({ limit: 5, ...args });
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "forbidden" } });
     expect(queue).toHaveLength(1); // no query ran
+  });
+
+  it.each([null, { enabled: false }, { enabled: true, incidentEnabled: false }])("get_job reports incidents off for %j", async (alertConfig) => {
+    queue.push([{ id: id(1), name: "J", alertConfig }], []);
+    const res = await handlers.get("get_job")!({ id: id(1) });
+    expect(res.structuredContent.job).toMatchObject({ alerts: { incidentEnabled: false } });
   });
 
   it("get_job returns schedule, test ids and alert flags only", async () => {
@@ -538,9 +618,9 @@ describe("MCP tools", () => {
   });
 
   it("get_incident adds the display status and linked alert count", async () => {
-    queue.push([{ id: id(1), number: 3, title: "t", severity: "sev2", status: "investigating", rootCauseSummary: null, resolutionSummary: null, createdAt: null, resolvedAt: null, assigneeUserId: null, commanderUserId: null, acknowledgedAt: null, acknowledgedByUserId: null, mitigatedAt: null, alertCount: 2, lastAlertAt: null }]);
+    queue.push([{ id: id(1), number: 3, title: "t", severity: "sev2", status: "investigating", rootCauseSummary: null, resolutionSummary: null, createdAt: new Date("2026-01-01T00:00:00Z"), reopenedAt: new Date("2026-01-02T00:00:00Z"), resolvedAt: null, assigneeUserId: null, commanderUserId: null, acknowledgedAt: null, acknowledgedByUserId: null, mitigatedAt: null, alertCount: 2, lastAlertAt: null }]);
     const res = await handlers.get("get_incident")!({ id: id(1) });
-    expect(res.structuredContent.incident).toMatchObject({ status: "investigating", statusLabel: expect.any(String), alertCount: 2 });
+    expect(res.structuredContent.incident).toMatchObject({ status: "investigating", statusLabel: expect.any(String), alertCount: 2, openingAt: "2026-01-02T00:00:00.000Z" });
   });
 
   it("list_incidents and get_incident include the primary service, redacted, null when none", async () => {

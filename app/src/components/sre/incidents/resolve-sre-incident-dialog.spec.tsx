@@ -134,6 +134,18 @@ describe("ResolveSreIncidentDialog", () => {
     },
   );
 
+  it("sends the outage it was opened for, and refreshes the page behind it when that opened again", async () => {
+    jest.mocked(fetch).mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: "This incident opened again. Refresh to see it" }) } as Response);
+    const onOpenChange = jest.fn();
+    render(<ResolveSreIncidentDialog incidentId="incident-1" opening="2026-06-24T12:00:00.000Z" defaultSummary="Rolled back." open onOpenChange={onOpenChange} />);
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Resolve incident" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This incident opened again");
+    expect(fetch).toHaveBeenCalledWith("/api/sre/incidents/incident-1/resolve?opening=2026-06-24T12%3A00%3A00.000Z", expect.anything());
+    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("ties the note field to its error text", async () => {
     jest
       .mocked(fetch)

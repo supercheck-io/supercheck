@@ -89,6 +89,10 @@ describe('alert flags', () => {
   it.each([[{ failureThreshold: '0' }, '--failure-threshold'], [{ recoveryThreshold: '101' }, '--recovery-threshold'], [{ notify: ['nope'] }, '--notify takes notification provider IDs'], [{ incidentSeverity: 'sev9' }, '--incident-severity']])('refuses %j', (options, message) => {
     expect(() => buildAlertConfig(options, 'create')).toThrow(configError(message))
   })
+  it('sends the runbook link, and an empty one to remove it', () => {
+    expect(buildAlertConfig({ runbookUrl: ' https://wiki.example.com/fix ' }, 'update')).toEqual({ runbookUrl: 'https://wiki.example.com/fix' })
+    expect(buildAlertConfig({ runbookUrl: '' }, 'update')).toEqual({ runbookUrl: '' })
+  })
   it('refuses thresholds on a heartbeat', () => {
     expect(() => buildAlertConfig({ failureThreshold: '2' }, 'create', 'heartbeat')).toThrow(configError('do not apply to heartbeat'))
     expect(buildAlertConfig({ alerts: true }, 'create', 'heartbeat')).toEqual({ enabled: true })

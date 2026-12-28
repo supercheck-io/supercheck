@@ -64,6 +64,7 @@ import { Switch } from "@/components/ui/switch";
 import { canCreateMonitors } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { newMonitorFailureThreshold } from "@/lib/alert-thresholds";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useAvailableLocations } from "@/hooks/use-locations";
@@ -86,7 +87,6 @@ import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 
 // Defaults a new AI Endpoint Monitor starts with.
 const AI_PRESET_INTERVAL = "300";
-const AI_PRESET_FAILURE_THRESHOLD = 2;
 
 // Define presets for Expected Status Codes
 function ipv6Parses(target: string): boolean {
@@ -571,6 +571,7 @@ interface AlertConfiguration {
   incidentEnabled?: boolean;
   incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
   autoResolveIncident?: boolean;
+  runbookUrl?: string;
   warnings?: Record<string, boolean>;
 }
 
@@ -663,11 +664,12 @@ export function MonitorForm({
       alertOnFailure: true,
       alertOnRecovery: true,
       alertOnSslExpiration: false,
-      failureThreshold: 1,
+      // A saved monitor without alert settings alerts after 1 failure.
+      failureThreshold: editMode ? 1 : newMonitorFailureThreshold(monitorType ?? ""),
       recoveryThreshold: 1,
       customMessage: "" as string,
     };
-  }, [initialAlertConfig]);
+  }, [initialAlertConfig, editMode, monitorType]);
 
   const [alertConfig, setAlertConfig] = useState(initialAlertConfigValue);
 
@@ -857,14 +859,6 @@ export function MonitorForm({
   const preset = form.watch("preset");
   const aiPreset = type === "http_request" && preset === "ai_endpoint";
   const aiLocationCount = locationConfig.enabled ? Math.max(1, locationConfig.locations.length) : 1;
-
-  // A new AI Endpoint Monitor takes the preset's alert threshold once (the form defaults carry the rest).
-  useEffect(() => {
-    if (aiEndpoint && !editMode && !initialData) {
-      setAlertConfig((current) => ({ ...current, failureThreshold: AI_PRESET_FAILURE_THRESHOLD }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Auto-adjust interval when switching to synthetic monitor
   useEffect(() => {
@@ -1493,6 +1487,7 @@ export function MonitorForm({
                   incidentEnabled: config.incidentEnabled,
                   incidentSeverity: config.incidentSeverity,
                   autoResolveIncident: config.autoResolveIncident,
+                  runbookUrl: config.runbookUrl,
                   warnings: config.warnings,
                 })
               }
@@ -1500,6 +1495,7 @@ export function MonitorForm({
               monitorType={type}
               aiEndpoint={type === "http_request" && form.watch("preset") === "ai_endpoint"}
               agentTest={agentTest}
+              sourceId={editMode ? id : undefined}
               sslCheckEnabled={
                 type === "website" && form.watch("websiteConfig_enableSslCheck")
               }

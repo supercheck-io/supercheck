@@ -30,31 +30,29 @@ import { NAV } from "@/lib/nav-areas";
 import type { CreateCapabilities } from "@/lib/create-actions";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSidebarBadges, type SidebarBadges } from "@/hooks/use-sidebar-badges";
-import { useAppConfig } from "@/hooks/use-app-config";
-import { useProjectContextSafe } from "@/hooks/use-project-context";
-import { useProjectSetupSummary } from "@/hooks/use-project-setup";
 
-// Sidebar navigation data. Check and More mix areas, so each item carries its own NAV tone.
+// Sidebar navigation data. The current page's icon takes its group's colour (nav-main.tsx).
 const data = {
   Check: [
-    { title: NAV.monitors.title, url: "/monitors", icon: NAV.monitors.icon, tone: NAV.monitors.tone },
-    { title: NAV.tests.title, url: "/tests", icon: NAV.tests.icon, tone: NAV.tests.tone },
-    { title: NAV.jobs.title, url: "/jobs", icon: NAV.jobs.icon, tone: NAV.jobs.tone },
-    { title: NAV.runs.title, url: "/runs", icon: NAV.runs.icon, tone: NAV.runs.tone },
+    { title: NAV.monitors.title, url: "/monitors", icon: NAV.monitors.icon },
+    { title: NAV.tests.title, url: "/tests", icon: NAV.tests.icon },
+    { title: NAV.jobs.title, url: "/jobs", icon: NAV.jobs.icon },
+    { title: NAV.runs.title, url: "/runs", icon: NAV.runs.icon },
   ],
   Respond: [
     { title: NAV.incidents.title, url: "/incidents", icon: NAV.incidents.icon },
-    { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
+    { title: NAV.onCall.title, url: "/on-call", icon: NAV.onCall.icon },
+    { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon },
   ],
   Communicate: [
-    { title: NAV.statusPages.title, url: "/status-pages", icon: NAV.statusPages.icon, tone: NAV.statusPages.tone },
+    { title: NAV.statusPages.title, url: "/status-pages", icon: NAV.statusPages.icon },
     { title: NAV.notifications.title, url: "/notifications", icon: NAV.notifications.icon },
   ],
   // Set once and rarely visited: folded away until you are on one of these pages.
   More: [
-    { title: NAV.services.title, url: "/services", icon: NAV.services.icon, tone: NAV.services.tone },
-    { title: NAV.requirements.title, url: "/requirements", icon: NAV.requirements.icon, tone: NAV.requirements.tone },
-    { title: NAV.variables.title, url: "/variables", icon: NAV.variables.icon, tone: NAV.variables.tone },
+    { title: NAV.services.title, url: "/services", icon: NAV.services.icon },
+    { title: NAV.requirements.title, url: "/requirements", icon: NAV.requirements.icon },
+    { title: NAV.variables.title, url: "/variables", icon: NAV.variables.icon },
   ],
 
   SuperAdmin: [
@@ -78,7 +76,6 @@ type SidebarProps = React.ComponentProps<typeof Sidebar>;
 
 /** Setup progress and live counts. Absent (null, zero) renders the plain sidebar. */
 interface SidebarPrefs {
-  setupBadge: string | null;
   badges: SidebarBadges;
 }
 
@@ -95,22 +92,16 @@ export function AppSidebar(props: AppSidebarProps) {
   return hasQueryClient ? (
     <AppSidebarWithPrefs {...props} />
   ) : (
-    <AppSidebarView {...props} prefs={{ setupBadge: null, badges: NO_BADGES }} />
+    <AppSidebarView {...props} prefs={{ badges: NO_BADGES }} />
   );
 }
 
 function AppSidebarWithPrefs(props: AppSidebarProps) {
-  const { setupFeatures } = useAppConfig();
-  const projectId = useProjectContextSafe()?.currentProject?.id ?? null;
-  const { data: setup } = useProjectSetupSummary(setupFeatures.setup ? projectId : null);
-  // Same rule as the top-bar Setup guide: in progress, or not started on a project that is still empty (so an upgrade does not nag existing projects).
-  const open = setup && (setup.status === "in_progress" || (setup.status === "not_started" && setup.projectEmpty));
   const badges = useSidebarBadges();
   return (
     <AppSidebarView
       {...props}
       prefs={{
-        setupBadge: open ? `${setup.done}/${setup.total}` : null,
         badges,
       }}
     />
@@ -183,17 +174,14 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   }, [isAdmin, isOrgAdmin, isAdminStatusLoaded, superAdminNeedsTwoFactor]);
 
   // On mobile the sidebar is a sheet: close it when a link inside is followed, so the new page is not hidden under it.
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state } = useSidebar();
   const closeOnNavigate = (event: React.MouseEvent) => {
     if (isMobile && (event.target as HTMLElement).closest("a[href]")) setOpenMobile(false);
   };
   const { monitorsDown, openIncidents, activeRuns } = prefs.badges;
-  // Dashboard is the home page, not part of a group: it always sits in the top block, above every group.
+  // Command Center is the home page, not part of a group: it always sits in the top block, above every group.
   const topItems: MenuItem[] = [
-    { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon, tone: NAV.dashboard.tone },
-    ...(prefs.setupBadge
-      ? [{ title: NAV.projectSetup.title, url: "/setup", icon: NAV.projectSetup.icon, tone: NAV.projectSetup.tone, badge: prefs.setupBadge }]
-      : []),
+    { title: NAV.dashboard.title, url: "/", icon: NAV.dashboard.icon },
   ];
   const counted = (items: MenuItem[], url: string, count: MenuItem["count"]) =>
     items.map((item) => (item.url === url ? { ...item, count } : item));
@@ -229,7 +217,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
         {adminItems.length > 0 && <NavMain groupLabel="Settings" items={adminItems} />}
         <SidebarHelpMenu />
         <SidebarFooter>
-          <ImpersonationCard />
+          <ImpersonationCard collapsed={state === "collapsed"} />
         </SidebarFooter>
         <SidebarRail />
       </div>

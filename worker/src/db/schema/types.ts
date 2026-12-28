@@ -329,6 +329,8 @@ export type AlertConfig = {
   incidentEnabled?: boolean;
   /** Severity for new incidents. Undefined = derived from the alert. */
   incidentSeverity?: 'sev1' | 'sev2' | 'sev3' | 'sev4';
+  /** https only; shown as "Open runbook" in alerts and on the incident. */
+  runbookUrl?: string;
   /** Resolve the incident on recovery if unacknowledged. Undefined = true. */
   autoResolveIncident?: boolean;
   /** Warning-only notifications by kind (see monitor/warning-kinds.ts). Never open an incident. */

@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, CircleCheck, FileText, LayoutDashboard, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, CircleCheck, ExternalLink, FileText, LayoutDashboard, Loader2, MoreHorizontal, Sparkles } from "lucide-react";
 
 import type { SreIncidentDetail } from "@/actions/sre-incidents";
 import type { SreServiceListItem } from "@/actions/sre-services";
+import { IncidentPagingCard } from "@/components/on-call/incident-paging-card";
 import { AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { EditSreIncidentDialog } from "@/components/sre/incidents/edit-sre-incident-dialog";
 import { IncidentAiSummaryCard, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
-import { IncidentSidebar, SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
+import { IncidentSidebar } from "@/components/sre/incidents/incident-sidebar";
 import { IncidentTimeline } from "@/components/sre/incidents/incident-timeline";
 import { InvestigationFeedback } from "@/components/sre/incidents/investigation-feedback";
 import { InconclusiveHint, inconclusiveReason } from "@/components/sre/incidents/inconclusive-hint";
@@ -31,7 +32,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TableBadge } from "@/components/ui/table-badge";
 import { isNoEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
-import { COLUMN_SCROLL, TAB_TRIGGER } from "@/components/sre/incidents/incident-ui";
+import { COLUMN_SCROLL, SEVERITY_TONES, TAB_TRIGGER } from "@/components/sre/incidents/incident-ui";
+import { runbookLabel } from "@/lib/runbook-url";
 
 type IncidentTab = "overview" | "investigation" | "postmortem";
 /** The `?tab=` values the page accepts: the three tabs plus the legacy `evidence` and `brief` links. */
@@ -88,7 +90,10 @@ export function SreIncidentDetailView({
     hashTarget ? { target: hashTarget, n: 0 } : FOCUS_FOR_LINK[initialTab] ? { target: FOCUS_FOR_LINK[initialTab]!, n: 0 } : null,
   );
   const [editOpen, setEditOpen] = useState(false);
-  const [resolveOpen, setResolveOpen] = useState(false);
+  /** The opening the resolve form was opened for. Kept while the page refreshes: the form is about that outage only. */
+  const [resolving, setResolving] = useState<string | null>(null);
+  // Resolved by someone else meanwhile: the form must not come back when it opens again.
+  if (resolving && detail.incident.status === "resolved") setResolving(null);
   const [showCommander, setShowCommander] = useState(false);
 
   // The post-mortem tab exists once the incident is resolved; asking for it earlier shows the overview.
@@ -129,6 +134,7 @@ export function SreIncidentDetailView({
     return () => window.removeEventListener(OPEN_POSTMORTEM_EVENT, onOpenPostmortem);
   }, []);
 
+  const opening = new Date(incident.reopenedAt ?? incident.createdAt).toISOString();
   const needsAck = permissions.canUpdate && open && !incident.acknowledgedAt;
   const needsResolve = permissions.canUpdate && open && Boolean(incident.acknowledgedAt);
   const canAddCommander = permissions.canUpdate && open && !incident.commanderUserId && !showCommander;
@@ -204,13 +210,21 @@ export function SreIncidentDetailView({
             </div>
           </div>
           <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
-            {needsAck && <AcknowledgeSreIncidentButton incidentId={incident.id} />}
+            {needsAck && <AcknowledgeSreIncidentButton incident={{ id: incident.id, number: incident.incidentNumber, runId: incident.runId ?? undefined, opening }} />}
             {needsResolve && (
-              <Button size="sm" onClick={() => setResolveOpen(true)}>
+              <Button size="sm" onClick={() => setResolving(opening)}>
                 <Check className="h-4 w-4" />
                 Resolve incident
               </Button>
             )}
+            {detail.runbooks?.map((link) => (
+              <Button key={link.url} asChild variant="outline" size="sm" className="max-w-full">
+                <a href={link.url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  <span className="max-w-64 truncate">{runbookLabel(link, detail.runbooks!.length)}</span>
+                </a>
+              </Button>
+            ))}
             {/* Always offered: every project role may ask Copilot (read-only chat). */}
             <Button asChild variant="outline" size="sm">
               <Link href={`/copilot?incident=${incident.id}`}>
@@ -230,7 +244,7 @@ export function SreIncidentDetailView({
                   {canAddCommander && (
                     <DropdownMenuItem onSelect={() => setShowCommander(true)}>Add commander</DropdownMenuItem>
                   )}
-                  {needsAck && <DropdownMenuItem onSelect={() => setResolveOpen(true)}>Resolve incident</DropdownMenuItem>}
+                  {needsAck && <DropdownMenuItem onSelect={() => setResolving(opening)}>Resolve incident</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -245,7 +259,7 @@ export function SreIncidentDetailView({
             <AlertDescription>
               {publicIncidents.length === 1 ? "The public post is resolved." : "All public posts are resolved."} Resolve this incident too?
             </AlertDescription>
-            <Button size="sm" variant="outline" onClick={() => setResolveOpen(true)}>
+            <Button size="sm" variant="outline" onClick={() => setResolving(opening)}>
               Resolve incident
             </Button>
           </div>
@@ -284,6 +298,7 @@ export function SreIncidentDetailView({
               hidden={activeTab !== "overview"}
               className="mt-0 flex min-w-0 flex-col gap-4 focus-visible:ring-inset focus-visible:ring-offset-0 data-[state=inactive]:hidden"
             >
+              <IncidentPagingCard incidentId={incident.id} number={incident.incidentNumber} runId={incident.runId ?? undefined} open={open} needsSomeone={open && !incident.acknowledgedAt} canUpdate={permissions.canUpdate} canConfigure={permissions.canConfigureOnCall} />
               {/* The resolution is in the Resolved activity row and the post-mortem; the Summary card is the one paragraph here. */}
               <IncidentAiSummaryCard
                 rootCauseSummary={incident.rootCauseSummary ?? detail.triageSummary ?? null}
@@ -373,8 +388,9 @@ export function SreIncidentDetailView({
         <ResolveSreIncidentDialog
           incidentId={incident.id}
           defaultSummary={defaultResolutionNote(detail.recoveredAt, incident.rootCauseSummary)}
-          open={resolveOpen}
-          onOpenChange={setResolveOpen}
+          open={resolving !== null}
+          opening={resolving ?? undefined}
+          onOpenChange={(value) => setResolving(value ? opening : null)}
           statusPages={statusPagePosts.map((post) => post.statusPageName)}
         />
       )}

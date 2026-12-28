@@ -53,3 +53,13 @@ describe("GET /api/config/app: invite email verification", () => {
     expect((await call()).registration.emailVerification).toBe(true);
   });
 });
+
+it("reports the hourly invitation limit the invite route enforces", async () => {
+  const original = process.env.INVITE_RATE_LIMIT_MAX;
+  process.env.INVITE_RATE_LIMIT_MAX = "25";
+  expect((await call()).limits.maxInvitationsPerHour).toBe(25);
+  process.env.INVITE_RATE_LIMIT_MAX = "nope";
+  expect((await call()).limits.maxInvitationsPerHour).toBe(10);
+  if (original === undefined) delete process.env.INVITE_RATE_LIMIT_MAX;
+  else process.env.INVITE_RATE_LIMIT_MAX = original;
+});

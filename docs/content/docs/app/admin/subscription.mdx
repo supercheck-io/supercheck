@@ -4,7 +4,11 @@ description: Check your Supercheck plan, usage and estimated bill, set spending 
 icon: CreditCard
 ---
 
+import { subscriptionWalkthrough } from "../../../../src/lib/walkthroughs";
+
 Open **Settings → Organization → Subscription** to see your plan, usage and estimated bill. Projects in an organization share allowances. Separate organizations don't. See [Pricing](/pricing) for prices, allowances and overage rates.
+
+<Walkthrough {...subscriptionWalkthrough} />
 
 ![Organization subscription with plan, usage and overage controls](/screenshots/org-admin-subscription.webp)
 

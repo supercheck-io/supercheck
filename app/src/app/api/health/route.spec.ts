@@ -11,6 +11,8 @@ jest.mock('@aws-sdk/client-s3', () => ({
 const mockExecute = jest.fn();
 jest.mock('@/utils/db', () => ({ db: { execute: (...args: unknown[]) => mockExecute(...args) } }));
 jest.mock('drizzle-orm', () => ({ sql: jest.fn() }));
+const mockBehind = jest.fn();
+jest.mock('@/lib/on-call/health', () => ({ onCallIsBehind: () => mockBehind() }));
 const mockPing = jest.fn();
 jest.mock('@/lib/queue', () => ({ getRedisConnection: async () => ({ ping: mockPing }) }));
 
@@ -37,6 +39,7 @@ describe('GET /api/health S3 check', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockExecute.mockResolvedValue([]);
+    mockBehind.mockResolvedValue(false);
     process.env = { ...env, S3_ENDPOINT: 'http://s3:9000' };
     unsetEnv('REDIS_HOST');
   });
@@ -222,5 +225,47 @@ describe('GET /api/health Redis check', () => {
     expect(body.status).toBe('degraded');
     expect(body.checks.redis).toEqual({ status: 'error', error: 'Redis connection failed' });
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('GET /api/health on-call check', () => {
+  const env = process.env;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env = { ...env };
+    unsetEnv('REDIS_HOST');
+    unsetEnv('S3_ENDPOINT');
+    mockExecute.mockResolvedValue([]);
+  });
+  afterAll(() => {
+    process.env = env;
+  });
+
+  it('is ok when nothing is overdue, and asks the database once for several requests', async () => {
+    mockBehind.mockResolvedValue(false);
+    const get = await loadGet();
+    expect(await (await get()).json()).toMatchObject({ status: 'ok', checks: { onCall: { status: 'ok' } } });
+    await get();
+    expect(mockBehind).toHaveBeenCalledTimes(1);
+  });
+
+  it('degrades but keeps serving when pages are overdue or the check fails', async () => {
+    mockBehind.mockResolvedValueOnce(true);
+    const response = await (await loadGet())();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: 'degraded', checks: { onCall: { error: 'On-call paging is behind' } } });
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockBehind.mockRejectedValueOnce(new Error('relation missing at 10.0.0.5'));
+    const body = await call();
+    expect(body).toMatchObject({ status: 'degraded', checks: { onCall: { error: 'On-call check failed' } } });
+    expect(JSON.stringify(body)).not.toContain('10.0.0.5');
+  });
+
+  it('is left out when the database is down', async () => {
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+    mockExecute.mockRejectedValueOnce(new Error('down'));
+    const body = await call();
+    expect(body.status).toBe('unhealthy');
+    expect(body.checks.onCall).toBeUndefined();
   });
 });

@@ -16,6 +16,7 @@ import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { DataTableFacetedFilter } from "@/components/ui/data-table-faceted-filter";
 import { DataTable } from "@/components/sre/data-table/data-table";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -214,6 +215,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
         title="Monitors"
         icon={NAV.monitors.icon}
         tone={NAV.monitors.tone}
+        titleAdornment={<PageHelp page="monitors" />}
         description={isEmpty ? undefined : HEADER_DESCRIPTION}
         actions={
           <>

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { invitation, member, organization, projects, user as userTable } from "@/db/schema";
-import { buildInvitationProjectInfo, invitedProjectIds } from "@/lib/invitation-project-info";
+import { invitedProjectIds } from "@/lib/invitation-project-info";
 import { eq, and, gte, inArray, sql } from "drizzle-orm";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
@@ -13,6 +13,8 @@ import { Role } from "@/lib/rbac/permissions";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
+import { hasOnCall } from "@/lib/on-call/plan";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 import { getRedisConnection } from "@/lib/queue";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { randomUUID } from "node:crypto";
@@ -136,9 +138,10 @@ export async function DELETE(
 
     const invite = existingInvitation[0];
 
-    if (invite.status !== "pending") {
+    // A declined one can be cleared from the Members list the same way.
+    if (invite.status !== "pending" && invite.status !== "rejected") {
       return NextResponse.json(
-        { error: "Only pending invitations can be cancelled" },
+        { error: "Only pending or declined invitations can be cancelled" },
         { status: 400 }
       );
     }
@@ -147,7 +150,7 @@ export async function DELETE(
     const [cancelled] = await db
       .update(invitation)
       .set({ status: "cancelled" })
-      .where(and(eq(invitation.id, resolvedParams.invitationId), eq(invitation.status, "pending")))
+      .where(and(eq(invitation.id, resolvedParams.invitationId), eq(invitation.status, invite.status)))
       .returning({ id: invitation.id });
     if (!cancelled) {
       return NextResponse.json(
@@ -166,6 +169,7 @@ export async function DELETE(
       metadata: {
         cancelledEmail: invite.email,
         cancelledRole: invite.role,
+        previousStatus: invite.status,
       },
       success: true,
     });
@@ -240,6 +244,7 @@ export async function POST(
         expiresAt: invitation.expiresAt,
         selectedProjects: invitation.selectedProjects,
         organizationId: invitation.organizationId,
+        inviterId: invitation.inviterId,
         orgName: organization.name,
       })
       .from(invitation)
@@ -362,12 +367,17 @@ export async function POST(
     const emailService = EmailService.getInstance();
     const inviteUrl = `${emailAppUrl()}/invite/${invite.id}`;
 
+    // The person who invited them, not whoever sends it again.
+    const inviter = await db.query.user.findFirst({ where: eq(userTable.id, invite.inviterId), columns: { name: true, email: true } });
     const emailContent = await renderOrganizationInvitationEmail({
       inviteUrl,
       organizationName: invite.orgName,
       role: invite.role ?? "project_viewer",
-
-      projectInfo: buildInvitationProjectInfo(invite.role ?? "project_viewer", assignedProjects.map((p) => p.name)),
+      projectNames: assignedProjects.map((p) => p.name),
+      inviterName: inviter?.name,
+      inviterEmail: inviter?.email,
+      expiresAt: isExpired ? newExpiresAt : invite.expiresAt,
+      onCall: isSreEnabled() && (await hasOnCall(organizationId)),
     });
 
     heldReservation = undefined; // from here the provider may have accepted the message: the slot stays counted

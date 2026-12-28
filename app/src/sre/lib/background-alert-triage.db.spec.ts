@@ -124,6 +124,7 @@ async function incidents() {
     .select({
       id: schema.sreIncidents.id,
       number: schema.sreIncidents.incidentNumber,
+      alertCount: schema.sreIncidents.alertCount,
       status: schema.sreIncidents.status,
       severity: schema.sreIncidents.severity,
       resolvedAt: schema.sreIncidents.resolvedAt,
@@ -207,6 +208,62 @@ it("notes a failure that returns on an acknowledged incident, then notes the nex
   expect((await states(open.id)).slice(1)).toEqual(["recovered", "assigned", "failure_returned", "recovered"]);
 });
 
+it("starts a new outage on an acknowledged incident whose check had passed for over half an hour, and tells people", async () => {
+  await alert("monitor_failure", minutes(-60));
+  const [open] = await incidents();
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: minutes(-59), acknowledgedByUserId: userId, assigneeUserId: userId, severity: "sev4", renotifyStoppedAt: minutes(-58) }).where(eq(schema.sreIncidents.id, open.id));
+  await alert("monitor_recovery", minutes(-50));
+  jest.mocked(notifyIncidentEvent).mockClear();
+  await alert("monitor_failure", minutes(0));
+  // The same failure, reported for a second channel.
+  await alert("monitor_failure", minutes(0), { provider: "email" });
+  const [row, ...others] = await incidents();
+  expect(others).toEqual([]);
+  expect(row).toMatchObject({ id: open.id, status: "triggered", acknowledgedAt: null, alertCount: 1 });
+  expect(row.severity).not.toBe("sev4");
+  expect(await states(row.id)).toEqual(expect.arrayContaining(["recovered", "failure_returned", "incident_updated"]));
+  expect((await states(row.id)).filter((state) => state === "failure_returned")).toHaveLength(1);
+  expect(jest.mocked(notifyIncidentEvent).mock.calls.filter(([input]) => input.event === "reopened")).toEqual([[expect.objectContaining({ incidentId: open.id, assigneeUserId: null, automatic: true })]]);
+});
+
+it.each([["monitor", false], ["job", true]])("tells people about a new outage of a %s when the recovery before it is read last", async (_name, job) => {
+  const [failure, recovery] = job ? ["job_failed", "job_success"] : ["monitor_failure", "monitor_recovery"];
+  await alert(failure, minutes(-60), { job });
+  const [open] = await incidents();
+  await mockDatabase.update(schema.sreIncidents).set({ createdAt: minutes(-60), acknowledgedAt: minutes(-59), acknowledgedByUserId: userId, assigneeUserId: userId, severity: "sev4", renotifyStoppedAt: minutes(-58) }).where(eq(schema.sreIncidents.id, open.id));
+  if (job) await mockDatabase.insert(schema.runs).values({ jobId, projectId, status: "failed", completedAt: minutes(0) } as never);
+  await alert(failure, minutes(0), { job });
+  expect((await incidents())[0].acknowledgedAt).not.toBeNull();
+  jest.mocked(notifyIncidentEvent).mockClear();
+  await alert(recovery, minutes(-50), { job });
+  const [row, ...others] = await incidents();
+  expect([row, others]).toMatchObject([{ id: open.id, status: "triggered", acknowledgedAt: null, alertCount: 1 }, []]);
+  expect(row.severity).not.toBe("sev4");
+  expect(jest.mocked(notifyIncidentEvent).mock.calls.map(([input]) => [input.event, input.assigneeUserId])).toEqual([["reopened", null]]);
+});
+
+it("changes nothing when a job had failed again ten minutes after a recovery that is read last", async () => {
+  await alert("job_failed", minutes(-60), { job: true });
+  const [open] = await incidents();
+  await mockDatabase.update(schema.sreIncidents).set({ createdAt: minutes(-60), acknowledgedAt: minutes(-59), acknowledgedByUserId: userId }).where(eq(schema.sreIncidents.id, open.id));
+  await mockDatabase.insert(schema.runs).values([-40, 0].map((at) => ({ jobId, projectId, status: "failed", completedAt: minutes(at) })) as never);
+  await alert("job_failed", minutes(0), { job: true });
+  await alert("job_success", minutes(-50), { job: true });
+  expect((await incidents())[0].acknowledgedAt).not.toBeNull();
+  expect(await states(open.id)).not.toContain("failure_returned");
+});
+
+it.each([["ten minutes", -40, true], ["forty minutes", -10, false]])("a repeat of a job's failure is judged by when the job began to fail again: after %s", async (_name, began, taken) => {
+  await alert("job_failed", minutes(-60), { job: true });
+  const [open] = await incidents();
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: minutes(-59), acknowledgedByUserId: userId }).where(eq(schema.sreIncidents.id, open.id));
+  await alert("job_success", minutes(-50), { job: true });
+  expect(await states(open.id)).toContain("recovered");
+  await mockDatabase.insert(schema.runs).values([began, 0].map((at) => ({ jobId, projectId, status: "failed", completedAt: minutes(at) })) as never);
+  await alert("job_failed", minutes(0), { job: true });
+  expect((await incidents())[0].acknowledgedAt !== null).toBe(taken);
+});
+
 it("does not reopen on a failure that fired before the automatic recovery", async () => {
   await alert("monitor_failure", minutes(0));
   await alert("monitor_recovery", minutes(10));
@@ -267,6 +324,33 @@ const sourceRecovery = (at: Date, job = false) =>
   processSreBackgroundAlertTriageJob({
     sourceRecovery: { sourceType: job ? "job" : "monitor", sourceId: job ? jobId : monitorId, recoveredAt: at.toISOString() },
   });
+
+it.each([true, false])("counts channel-free job failures once and respects autoResolveIncident=%s", async (autoResolveIncident) => {
+  await mockDatabase.update(schema.jobs).set({
+    alertConfig: { enabled: true, notificationProviders: [], alertOnFailure: true, alertOnTimeout: true, autoResolveIncident },
+  } as never).where(eq(schema.jobs.id, jobId));
+  const signal = (type: string, at: number) => processSreBackgroundAlertTriageJob({
+    sourceFailure: { sourceType: "job", sourceId: jobId, type, message: "failed", firedAt: minutes(at).toISOString() },
+  });
+  await signal("job_failed", 0);
+  await signal("job_failed", 0);
+  await signal("job_timeout", 12);
+  expect(await incidents()).toMatchObject([{ status: "triggered", alertCount: 2 }]);
+  await sourceRecovery(minutes(15), true);
+  expect(await incidents()).toMatchObject([{ status: autoResolveIncident ? "resolved" : "triggered" }]);
+});
+
+it("announces a channel-free job's reopen as raised by an alert", async () => {
+  await mockDatabase.update(schema.jobs).set({ alertConfig: { enabled: true, notificationProviders: [], alertOnFailure: true } } as never).where(eq(schema.jobs.id, jobId));
+  const fail = (at: number) => processSreBackgroundAlertTriageJob({
+    sourceFailure: { sourceType: "job", sourceId: jobId, type: "job_failed", message: "failed", firedAt: minutes(at).toISOString() },
+  });
+  await fail(0);
+  await sourceRecovery(minutes(5), true);
+  await fail(8);
+  expect(await incidents()).toMatchObject([{ status: "triggered" }]);
+  expect(notifyIncidentEvent).toHaveBeenLastCalledWith(expect.objectContaining({ event: "reopened", automatic: true, triggerAlertType: "job_failed" }));
+});
 
 it("auto-resolves on a worker recovery signal with no recovery alert recorded", async () => {
   await alert("monitor_failure", minutes(0));

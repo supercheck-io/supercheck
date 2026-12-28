@@ -4,6 +4,7 @@ import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import React, { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -67,8 +68,9 @@ import {
   type StatusPagesResponse,
 } from "@/hooks/use-status-pages";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
-import { NAV } from "@/lib/nav-areas";
+import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { cn } from "@/lib/utils";
 
 // GET /api/status-pages returns at most this many rows and the list has no pagination.
 const STATUS_PAGES_LIST_CAP = 100;
@@ -121,7 +123,8 @@ export default function StatusPagesList() {
   const projectId = currentProject?.id ?? null;
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const accessPaused = useAccessPaused();
-  const canCreate = !accessPaused && canCreateStatusPages(normalizedRole);
+  const canCreateRole = canCreateStatusPages(normalizedRole);
+  const canCreate = !accessPaused && canCreateRole;
   const canDelete = canDeleteStatusPages(normalizedRole);
 
   // Transform API response to local StatusPage type
@@ -367,7 +370,8 @@ export default function StatusPagesList() {
         title="Status Pages"
         icon={NAV.statusPages.icon}
         tone={NAV.statusPages.tone}
-        description="Create and manage public status pages for your services"
+        description="Public pages that tell your users what is working"
+        titleAdornment={<PageHelp page="statusPages" />}
         actions={isEmpty ? undefined : createButton}
       />
       <Dialog
@@ -439,9 +443,13 @@ export default function StatusPagesList() {
           <DashboardEmptyState
             className="min-h-[420px]"
             title="No status pages yet"
-            description="Create your first status page to communicate service status with your users"
+            description={
+              canCreateRole
+                ? "Create your first status page to communicate service status with your users"
+                : "Status pages tell your users what is working right now. Ask a project editor or administrator to create one."
+            }
             icon={<Tally4 className="h-10 w-10" />}
-            action={createButton}
+            action={canCreateRole ? createButton : undefined}
           />
         ) : (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 pb-4">
@@ -466,7 +474,7 @@ export default function StatusPagesList() {
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-primary/10 flex-shrink-0">
-                          <Tally4 className="h-5 w-5 text-success" />
+                          <Tally4 className={cn("h-5 w-5", AREA_TEXT[NAV.statusPages.tone])} />
                         </div>
                         <div className="min-w-0 flex-1">
                           {/* Two lines before clipping: long names were cut to a few characters next to the badge. */}

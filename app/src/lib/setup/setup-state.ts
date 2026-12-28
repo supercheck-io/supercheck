@@ -8,7 +8,6 @@ import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { checkMonitorLimit, countPlanMonitors } from "@/lib/middleware/plan-enforcement";
 import { parseSetupDraft, type SetupDraft } from "./draft-schema";
 import type { SetupStepKey } from "./persona";
-import type { SetupCounts } from "./checklist";
 import type { SetupLockInfo, SetupStateDto, SetupUpdateRequest, UserPreferencesDto } from "./types";
 
 /** A lock not refreshed for this long is treated as released (heartbeat is every 60 s). */
@@ -224,32 +223,17 @@ export async function releaseLock(organizationId: string, projectId: string, use
     );
 }
 
-/** One round trip: every ticked item is a scalar COUNT filtered by organization and project where the table has both. */
-export async function getChecklistCounts(organizationId: string, projectId: string): Promise<SetupCounts> {
+/** No live monitor or job, no test and no status page (archived ones do not count). */
+export async function isProjectEmpty(organizationId: string, projectId: string, executor: Pick<typeof db, "execute"> = db): Promise<boolean> {
   const o = organizationId;
   const p = projectId;
-  const rows = await db.execute<Record<keyof SetupCounts, number>>(sql`
-    SELECT
-      (SELECT count(*)::int FROM monitors m WHERE m.organization_id = ${o} AND m.project_id = ${p} AND ${liveMonitor("m")}) AS "monitors",
-      (SELECT count(*)::int FROM monitors m WHERE m.organization_id = ${o} AND m.project_id = ${p} AND m.type = 'heartbeat' AND ${liveMonitor("m")}) AS "heartbeatMonitors",
-      (SELECT count(*)::int FROM notification_providers np WHERE np.organization_id = ${o} AND np.project_id = ${p}) AS "notificationProviders",
-      (SELECT count(*)::int FROM status_pages sp WHERE sp.organization_id = ${o} AND sp.project_id = ${p} AND sp.status <> 'archived') AS "statusPages",
-      (SELECT count(*)::int FROM requirements r WHERE r.organization_id = ${o} AND r.project_id = ${p}) AS "requirements",
-      (SELECT count(*)::int FROM tests t WHERE t.organization_id = ${o} AND t.project_id = ${p}) AS "tests",
-      (SELECT count(*)::int FROM jobs j WHERE j.organization_id = ${o} AND j.project_id = ${p} AND ${liveJob("j")}) AS "jobs",
-      (
-        (SELECT count(*)::int FROM external_connectors c WHERE c.organization_id = ${o} AND c.project_id = ${p} AND c.status IN ('configured', 'valid'))
-        + (SELECT count(*)::int FROM private_agents a WHERE a.organization_id = ${o} AND (a.project_id = ${p} OR a.project_id IS NULL) AND a.supports_sre_connectors AND a.status <> 'disabled')
-      ) AS "connectorsOrAgents",
-      (SELECT count(*)::int FROM sre_services s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status <> 'merged') AS "services",
-      (
-        (SELECT count(*)::int FROM member mb WHERE mb.organization_id = ${o})
-        + (SELECT count(*)::int FROM invitation i WHERE i.organization_id = ${o} AND i.status = 'pending' AND i.expires_at > now())
-      ) AS "membersAndInvites",
-      (SELECT count(*)::int FROM apikey k JOIN projects kp ON kp.id = k.project_id AND kp.organization_id = ${o} WHERE k.project_id = ${p} AND k.job_id IS NULL AND COALESCE(k.enabled, true) AND (k.expires_at IS NULL OR k.expires_at > now())) AS "cliTokens",
-      0 AS "pushDevices"
+  const [row] = await executor.execute<{ used: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM monitors m WHERE m.organization_id = ${o} AND m.project_id = ${p} AND ${liveMonitor("m")})
+      OR EXISTS (SELECT 1 FROM tests t WHERE t.organization_id = ${o} AND t.project_id = ${p})
+      OR EXISTS (SELECT 1 FROM jobs j WHERE j.organization_id = ${o} AND j.project_id = ${p} AND ${liveJob("j")})
+      OR EXISTS (SELECT 1 FROM status_pages sp WHERE sp.organization_id = ${o} AND sp.project_id = ${p} AND sp.status <> 'archived') AS used
   `);
-  return rows[0] as SetupCounts;
+  return !row.used;
 }
 
 /** Monitors the org can still add: 0 only when the plan limit is reached; null when uncapped (self-hosted) or the plan could not be read. */
@@ -344,6 +328,19 @@ export async function saveScanResult(organizationId: string, projectId: string, 
         sql`(${projectSetupState.scanResult}->>'scannedAt' IS NULL OR (${projectSetupState.scanResult}->>'scannedAt')::numeric <= ${scannedAt})`,
       ),
     });
+}
+
+/** Notes the id of something setup made in draft.created. Bumps updated_at for the same reason as saveSuggestions below. */
+export async function rememberCreated(executor: Pick<typeof db, "update">, organizationId: string, projectId: string, key: string, id: string): Promise<void> {
+  const rows = await executor
+    .update(projectSetupState)
+    .set({
+      draft: sql`jsonb_set(${projectSetupState.draft}, '{created}', coalesce(${projectSetupState.draft}->'created', '{}'::jsonb) || jsonb_build_object(${key}::text, ${id}::text), true)`,
+      updatedAt: sql`clock_timestamp()`,
+    })
+    .where(and(eq(projectSetupState.organizationId, organizationId), eq(projectSetupState.projectId, projectId)))
+    .returning({ id: projectSetupState.id });
+  if (rows.length === 0) throw new Error("This project has no setup to note it in");
 }
 
 export type SetupSuggestion = NonNullable<NonNullable<SetupDraft["tests"]>["suggestions"]>[number];

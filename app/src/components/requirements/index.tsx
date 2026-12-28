@@ -6,7 +6,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Row } from "@tanstack/react-table";
 import { columns } from "./columns";
 import { DataTable } from "./data-table";
+import { useRequirementsStats } from "@/hooks/use-requirements-stats";
 import { PageHeader } from "@/components/shared/page-header";
+import { PageHelp } from "@/components/shared/page-help";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import {
     FormSheet,
@@ -117,6 +119,7 @@ export default function RequirementsPage() {
 
 
     const [activeTab, setActiveTab] = useState("requirements");
+    const { data: stats } = useRequirementsStats();
 
     const isMounted = useSyncExternalStore(
         () => () => { },
@@ -268,7 +271,8 @@ export default function RequirementsPage() {
                     title="Requirements"
                     icon={NAV.requirements.icon}
                     tone={NAV.requirements.tone}
-                    description="Manage requirements and their test coverage"
+                    titleAdornment={<PageHelp page="requirements" />}
+                    description={stats?.total ? `${stats.coveragePercent}% covered by passing tests${stats.atRiskCount ? `, ${stats.atRiskCount} high priority at risk` : ""}` : "What your product must do, and the tests that prove it"}
                     actions={
                         <>
                             <TabsList>

@@ -13,8 +13,13 @@ describe("sanitizeNextPath", () => {
     ["/device", "/device"],
     ["/org-admin", "/org-admin"],
     ["/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
+    [encodeURIComponent("/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&tab=members"), "/switch-organization?org=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c&tab=members"],
     ["/device?code=BCDF-GHJK", "/device?code=BCDF-GHJK"],
     ["/setup", "/setup"],
+    ["/notification-run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/notification-run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
+    ["/report/run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/report/run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
+    ["/report/monitor/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?report=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/report/monitor/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?report=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
+    ["/notification-monitor/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?report=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/notification-monitor/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?report=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
     ["/setup/welcome", "/setup/welcome"],
     ["/setup?utm_source=X&utm_medium=social&ref=t.co", "/setup?utm_source=x&utm_medium=social&ref=t.co"],
     ["/setup?utm_source=x&next=https://evil.example&evil=1", "/setup?utm_source=x"],
@@ -37,6 +42,10 @@ describe("sanitizeNextPath", () => {
     "/device?code=%0d%0aSet-Cookie:x",
     "/dashboard",
     "/devices",
+    "/notification-run/../admin",
+    "/report/run/../admin",
+    "/notification-run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?next=https://evil.example",
+    "/notification-monitor/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?report=/../x",
     "/setup/other",
     "/setup?utm_source=%3Cscript%3E",
     `/setup?utm_source=x&utm_term=${"a".repeat(1000)}`,
@@ -108,6 +117,15 @@ describe("sanitizeNextPath: pre-filled monitor form from the free tools", () => 
     ["the whole path doubly encoded", encodeURIComponent("/monitors/create?type=website&url=x.com")],
   ])("rejects %s", (_name, input) => {
     expect(sanitizeNextPath(input)).toBeNull();
+  });
+
+  it("resumes the mobile app's sign-in only with a well-formed challenge and state", () => {
+    const path = `/mobile/authorize?code_challenge=${"a".repeat(43)}&state=${"b".repeat(22)}`;
+    expect(sanitizeNextPath(path)).toBe(path);
+    expect(sanitizeNextPath("/account/delete")).toBe("/account/delete");
+    for (const bad of [`${path}&redirect_uri=https://evil.example`, path.replace("a".repeat(43), "short"), "/mobile/authorize", "/account/delete?x=1"]) {
+      expect(sanitizeNextPath(bad)).toBeNull();
+    }
   });
 
   it("keeps the 128 cap for every other path", () => {

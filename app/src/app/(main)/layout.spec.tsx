@@ -16,7 +16,6 @@ import { getSentryDsn } from "@/lib/sentry-gate";
 import { getSentryBrowserConfig } from "@/lib/sentry-client-config";
 import { getImpersonationStatus } from "@/lib/impersonation-status";
 import { getUserPreferences } from "@/lib/setup/setup-state";
-import { getSetupSummary } from "@/lib/setup/summary";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 
 // The layout only needs to run its data fetching here; every UI import is stubbed.
@@ -46,9 +45,6 @@ jest.mock("@/lib/sentry-client-config", () => ({ getSentryBrowserConfig: jest.fn
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers({ host: "app.example.com" })) }));
 jest.mock("@/lib/impersonation-status", () => ({ getImpersonationStatus: jest.fn() }));
 jest.mock("@/lib/setup/setup-state", () => ({ getUserPreferences: jest.fn() }));
-jest.mock("@/lib/setup/summary", () => ({ getSetupSummary: jest.fn() }));
-let mockSetupEnabled = true;
-jest.mock("@/lib/setup/features", () => ({ resolveSetupFeatures: () => ({ setup: mockSetupEnabled }) }));
 jest.mock("@/lib/ai/ai-provider", () => ({ isAIProviderConfigured: () => false }));
 jest.mock("@/lib/feature-flags", () => ({ isSelfHosted: jest.fn(() => true) }));
 jest.mock("@/lib/execution/trial-limits", () => ({ getTrialSummary: jest.fn() }));
@@ -228,24 +224,21 @@ describe("MainLayout data fetching", () => {
     const bootstrapOf = (tree: unknown) => findProps(tree, ShellBootstrapProvider)?.value as Record<string, unknown>;
     const project = { id: "p1", organizationId: "o1", userRole: "project_viewer" };
 
-    it("passes the admin flags, impersonation, preferences and setup summary the shell would request", async () => {
+    it("passes the admin flags, impersonation and preferences the shell would request", async () => {
       signedIn(cloudOrg());
       (getCurrentUser as jest.Mock).mockResolvedValue({ id: "u1", name: "U", email: "u@x", role: "super_admin" });
       (getUserOrgRole as jest.Mock).mockResolvedValue("org_admin");
       (getCurrentProjectContext as jest.Mock).mockResolvedValue(project);
       (checkPermissionWithContext as jest.Mock).mockReturnValue(true);
       (getImpersonationStatus as jest.Mock).mockResolvedValue({ isImpersonating: false });
-      (getSetupSummary as jest.Mock).mockResolvedValue({ status: "in_progress", done: 1, total: 4, projectEmpty: false });
       const value = bootstrapOf(await MainLayout({ children: null }));
       expect(value).toMatchObject({
         adminStatus: { isAdmin: true, isOrgAdmin: true },
         impersonation: { isImpersonating: false, impersonatedUser: undefined },
         preferences: { persona: null, seen: true },
-        setupSummary: { projectId: "p1", summary: { status: "in_progress", done: 1, total: 4, projectEmpty: false } },
       });
       expect(typeof value.readAt).toBe("number");
       expect(value.userId).toBe("u1");
-      expect(getSetupSummary).toHaveBeenCalledWith("o1", "p1", "u1");
     });
 
     it("does not seed impersonation status when its lookup failed", async () => {
@@ -283,34 +276,9 @@ describe("MainLayout data fetching", () => {
       (getUserPreferences as jest.Mock).mockRejectedValue(new Error("db down"));
       (getCurrentProjectContext as jest.Mock).mockResolvedValue(project);
       (checkPermissionWithContext as jest.Mock).mockReturnValue(true);
-      (getSetupSummary as jest.Mock).mockRejectedValue(new Error("db down"));
       const value = bootstrapOf(await MainLayout({ children: null }));
       expect(value.adminStatus).toBeUndefined();
       expect(value.preferences).toBeUndefined();
-      expect(value.setupSummary).toBeUndefined();
-    });
-
-    it("does not read the setup summary when setup is turned off", async () => {
-      mockSetupEnabled = false;
-      try {
-        signedIn(cloudOrg());
-        (getCurrentProjectContext as jest.Mock).mockResolvedValue(project);
-        (checkPermissionWithContext as jest.Mock).mockReturnValue(true);
-        const value = bootstrapOf(await MainLayout({ children: null }));
-        expect(getSetupSummary).not.toHaveBeenCalled();
-        expect(value.setupSummary).toBeUndefined();
-      } finally {
-        mockSetupEnabled = true;
-      }
-    });
-
-    it("does not read the setup summary without project view access", async () => {
-      signedIn(cloudOrg());
-      (getCurrentProjectContext as jest.Mock).mockResolvedValue(project);
-      (checkPermissionWithContext as jest.Mock).mockReturnValue(false);
-      const value = bootstrapOf(await MainLayout({ children: null }));
-      expect(getSetupSummary).not.toHaveBeenCalled();
-      expect(value.setupSummary).toBeUndefined();
     });
 
     it("renders the browser error reporter with its config only when a DSN is set", async () => {

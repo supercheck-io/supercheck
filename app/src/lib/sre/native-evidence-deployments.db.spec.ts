@@ -150,6 +150,27 @@ it("reaches past the reopen when the linked alert is from before it", async () =
   expect(evidence.filter((e) => e.title.startsWith("Monitor result"))).toHaveLength(1);
 });
 
+it("leaves the runbook link out of the evidence an investigation reads", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "OrgB", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const alertConfig = { enabled: true, runbookUrl: "https://wiki.example.com/private-runbook" } as never;
+  const [monitor] = await mockDatabase.insert(schema.monitors).values({ organizationId: org.id, projectId: project.id, name: "API", type: "http_request", target: "https://example.com", status: "down", alertConfig }).returning();
+  const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: org.id, projectId: project.id, name: "Nightly", alertConfig }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+  }).returning();
+  for (const [sourceType, sourceId] of [["monitor", monitor.id], ["job", job.id]] as const) {
+    const [alert] = await mockDatabase.insert(schema.sreAlertEvents).values({
+      organizationId: org.id, projectId: project.id, sourceType, sourceId, title: "Down", severity: "sev2", status: "firing",
+      fingerprintHash: sourceId.replaceAll("-", "").repeat(2), dedupKey: sourceId, firedAt: hoursAgo(1),
+    }).returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: alert.id, role: "trigger" });
+  }
+  const { evidence } = (await collectNativeEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id }))!;
+  expect(evidence.filter((e) => e.title.includes("configuration")).length).toBeGreaterThanOrEqual(2);
+  expect(JSON.stringify(evidence)).not.toContain("private-runbook");
+});
+
 it("lists stored deploy evidence first, so a short newest-first cut for investigations keeps it", async () => {
   const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org2", createdAt: new Date() }).returning();
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();

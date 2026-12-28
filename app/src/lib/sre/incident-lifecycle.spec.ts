@@ -239,6 +239,7 @@ describe("acknowledgeIncident", () => {
   it("is idempotent: a second acknowledgement changes and notifies nothing", async () => {
     selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
+    selectQueue.push([ref]); // incident lock
     updateQueue.push([]);
     selectQueue.push([{ ...ref, status: "investigating", acknowledgedAt: new Date() }]);
     expect(await acknowledgeIncident(actor, incidentId)).toMatchObject({ ok: true, changed: false });
@@ -249,6 +250,7 @@ describe("acknowledgeIncident", () => {
   it("refuses to acknowledge a resolved incident even when it was acknowledged before it resolved", async () => {
     selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
+    selectQueue.push([ref]); // incident lock
     updateQueue.push([]);
     selectQueue.push([{ ...ref, status: "resolved", acknowledgedAt: new Date() }]);
     expect(await acknowledgeIncident(actor, incidentId)).toMatchObject({ ok: false, code: "conflict", error: "Incident is already resolved" });
@@ -257,6 +259,7 @@ describe("acknowledgeIncident", () => {
   it("refuses to acknowledge a resolved incident and reports missing ones", async () => {
     selectQueue.push([], []); // membership share locks
     selectQueue.push([{ id: actor.userId }]);
+    selectQueue.push([ref]); // incident lock
     updateQueue.push([]);
     selectQueue.push([{ ...ref, status: "resolved", acknowledgedAt: null }]);
     expect(await acknowledgeIncident(actor, incidentId)).toMatchObject({ ok: false, code: "conflict" });

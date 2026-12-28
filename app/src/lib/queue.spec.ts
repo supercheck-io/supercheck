@@ -36,6 +36,7 @@ describe("queue location refresh", () => {
   const appShutdowns = {
     statusPage: jest.fn().mockResolvedValue(undefined),
     renotify: jest.fn().mockResolvedValue(undefined),
+    mobilePush: jest.fn().mockResolvedValue(undefined),
     triageWorker: jest.fn().mockResolvedValue(undefined),
     triageQueue: jest.fn().mockResolvedValue(undefined),
     dataLifecycle: jest.fn().mockResolvedValue(undefined),
@@ -143,6 +144,7 @@ describe("queue location refresh", () => {
     }));
     jest.doMock("./status-page-scheduler", () => ({ shutdownStatusPageScheduler: appShutdowns.statusPage }));
     jest.doMock("./sre/incident-renotify", () => ({ shutdownIncidentRenotifyScheduler: appShutdowns.renotify }));
+    jest.doMock("./mobile/push-queue", () => ({ shutdownMobilePush: appShutdowns.mobilePush }));
     jest.doMock("@/sre/lib/background-alert-triage-processor", () => ({ shutdownSreAlertTriageProcessor: appShutdowns.triageWorker }));
     jest.doMock("@/sre/lib/background-alert-triage-queue", () => ({ closeSreAlertTriageQueue: appShutdowns.triageQueue }));
     jest.doMock("./job-scheduler", () => ({ cleanupDataLifecycleService: appShutdowns.dataLifecycle }));

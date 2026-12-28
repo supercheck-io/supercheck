@@ -14,7 +14,7 @@ export const notificationChannelSchema = z.object({
   lastUsed: z.string().optional(),
   health: z.object({ state: z.enum(["ok", "auth_failed", "failing", "unknown"]), at: z.string().nullable() }).optional(),
   lastTest: z.object({ state: z.enum(["ok", "auth_failed", "failing", "unknown"]), at: z.string().nullable() }).nullable().optional(),
-  usage: z.object({ monitors: z.number(), jobs: z.number(), policy: z.boolean() }).optional(),
+  usage: z.object({ monitors: z.number(), jobs: z.number(), policy: z.boolean(), onCall: z.boolean().optional() }).optional(),
 });
 
 export type NotificationChannel = z.infer<typeof notificationChannelSchema>; 

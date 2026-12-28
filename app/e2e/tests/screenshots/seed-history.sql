@@ -23,7 +23,7 @@ BEGIN
   END IF;
 END $$;
 
--- Monitor checks: every 30 minutes for a day, then every 6 hours back to 30 days.
+-- Monitor checks: every 5 minutes for a day, then every 6 hours back to 30 days.
 -- "Marketing site" had a short outage 9 hours ago so the charts show a dip.
 INSERT INTO monitor_results (id, monitor_id, checked_at, location, status, is_up, is_status_change, response_time_ms, details)
 SELECT
@@ -33,20 +33,20 @@ SELECT
   'local',
   CASE WHEN m.name = 'Marketing site' AND t.at BETWEEN now() - interval '9 hours 40 minutes' AND now() - interval '9 hours' THEN 'down' ELSE 'up' END,
   NOT (m.name = 'Marketing site' AND t.at BETWEEN now() - interval '9 hours 40 minutes' AND now() - interval '9 hours'),
-  m.name = 'Marketing site' AND t.at IN (now() - interval '9 hours 30 minutes', now() - interval '8 hours 30 minutes'),
+  m.name = 'Marketing site' AND t.at IN (now() - interval '9 hours 40 minutes', now() - interval '8 hours 55 minutes'),
   120 + (t.n * 37) % 90 + length(m.name),
   CASE WHEN m.name = 'Marketing site' AND t.at BETWEEN now() - interval '9 hours 40 minutes' AND now() - interval '9 hours'
     THEN '{"statusCode": 503, "statusText": "Service Unavailable", "errorMessage": "Expected 200, got 503"}'::jsonb
     ELSE '{"statusCode": 200, "statusText": "OK"}'::jsonb END
 FROM monitors m
 CROSS JOIN (
-  SELECT n, now() - n * interval '30 minutes' AS at FROM generate_series(1, 48) AS n
+  SELECT n, now() - n * interval '5 minutes' AS at FROM generate_series(1, 288) AS n
   UNION ALL
   SELECT n, now() - n * interval '6 hours' AS at FROM generate_series(5, 120) AS n
 ) t;
 
 UPDATE monitors
-SET status = 'up', last_check_at = now() - interval '30 minutes', last_status_change_at = now() - interval '8 hours 30 minutes';
+SET status = 'up', last_check_at = now() - interval '5 minutes', last_status_change_at = now() - interval '8 hours 55 minutes';
 
 -- Job runs: one a day for a week, the third one failing.
 INSERT INTO runs (id, job_id, project_id, status, trigger, started_at, completed_at, duration_ms, error_details, logs, created_at, updated_at)
@@ -100,6 +100,18 @@ SELECT uuidv7(), u.id, p.id, r.role, now()
 FROM seed_roles r JOIN "user" u ON u.email = r.email
 JOIN projects p ON p.organization_id = (SELECT id FROM seed_org)
 WHERE r.role LIKE 'project_%';
+
+-- On-call: one weekly schedule and a policy that is not linked, so nothing pages.
+INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date)
+SELECT uuidv7(), id, 'Primary', 'UTC', 'weekly', '09:00', '2026-01-05' FROM seed_org;
+INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position)
+SELECT uuidv7(), s.id, u.id, CASE u.email WHEN 'reviewer@example.com' THEN 0 WHEN 'project-admin@example.com' THEN 1 ELSE 2 END
+FROM on_call_schedules s JOIN "user" u ON u.email IN ('reviewer@example.com', 'project-admin@example.com', 'editor@example.com');
+INSERT INTO escalation_policies (id, organization_id, project_id, name, steps)
+SELECT uuidv7(), s.organization_id, (SELECT p.id FROM projects p WHERE p.organization_id = s.organization_id ORDER BY p.created_at LIMIT 1), 'Production', jsonb_build_array(
+  jsonb_build_object('targetType', 'schedule', 'targetId', s.id, 'waitMinutes', 5),
+  jsonb_build_object('targetType', 'user', 'targetId', u.id, 'waitMinutes', 10))
+FROM on_call_schedules s JOIN "user" u ON u.email = 'project-admin@example.com';
 
 UPDATE "user" SET role = 'super_admin' WHERE email = 'super-admin@example.com';
 

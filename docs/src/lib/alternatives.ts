@@ -78,7 +78,7 @@ export const alternatives: AlternativesPage[] = [
         // Plans: https://oneuptime.com/pricing
         hosted: "OneUptime Cloud has a free plan and paid plans from $22 a user a month; active monitors cost from $1 each a month",
         checks: "Uptime and API monitors, and synthetic monitors in Chromium and Firefox every 5 minutes or longer",
-        bestFor: "Teams that want on-call, logs and telemetry in the same open-source product",
+        bestFor: "Teams that want logs and telemetry in the same open-source product",
         limits: "A synthetic script is a function body with a ready-made page object, not a Playwright Test file, so existing tests need rewriting",
         source: "https://oneuptime.com/docs/en/monitor/synthetic-monitor",
       },
@@ -324,7 +324,7 @@ export const alternatives: AlternativesPage[] = [
       {
         question: "Which alternative covers on-call?",
         answer:
-          "Supercheck does not schedule on-call. It sends alerts to email, Slack, Discord, Telegram, Microsoft Teams and webhooks, and opens incidents you can acknowledge and assign. For rotations and phone escalation, a webhook can page through a dedicated on-call tool.",
+          "Supercheck has on-call schedules and escalation policies that page by email and to chat channels. For SMS or phone calls, a webhook can page through a dedicated on-call tool.",
       },
     ],
   },

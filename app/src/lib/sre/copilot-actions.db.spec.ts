@@ -18,7 +18,7 @@ let mockScopes: string[] = [];
 jest.mock("@/lib/mcp/tools", () => ({
   registerMcpTools: (server: { registerTool: (name: string, config: unknown, handler: unknown) => void }, ctx: { scopes: string[] }) => {
     mockScopes = ctx.scopes;
-    server.registerTool("acknowledge_incident", { inputSchema: z.strictObject({ id: z.string().uuid() }) }, mockHandler);
+    server.registerTool("acknowledge_incident", { inputSchema: z.strictObject({ id: z.string().uuid(), opening: z.string().datetime() }) }, mockHandler);
     server.registerTool("resolve_incident", { inputSchema: z.strictObject({ id: z.string().uuid(), resolutionSummary: z.string().max(10) }) }, mockHandler);
   },
 }));
@@ -134,7 +134,7 @@ it("confirms once: a second confirm or a parallel click does not run it again", 
   expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
   expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "conflict" } });
   expect(mockHandler).toHaveBeenCalledTimes(1);
-  expect(mockHandler).toHaveBeenCalledWith({ id: incident });
+  expect(mockHandler).toHaveBeenCalledWith({ id: incident, opening: expect.any(String) });
   expect(mockScopes).toEqual(["mcp:read", "mcp:incidents:write"]);
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "succeeded", outcome: "Acknowledged." }));
   // Only tool, target id and status reach the prompt, never titles that alerts can write.
@@ -205,13 +205,22 @@ it("shows a run that never finished as failed after a while", async () => {
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "unknown", outcome: expect.stringMatching(/may or may not have run/) }));
 });
 
+it("says that you are still on it, which is an answer", async () => {
+  await client`DELETE FROM sre_copilot_actions`;
+  const { actionId } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
+  mockHandler.mockResolvedValueOnce({ content: [], structuredContent: { incidentNumber: 7, changed: false, stillOnIt: true } });
+  expect(await decideCopilotAction(ctx(), actionId, "confirm")).toEqual(expect.objectContaining({ status: "succeeded", outcome: "You are still on it. Nobody is paged again for now." }));
+  expect(await recentCopilotActionOutcomes(conversation, alice)).toEqual([`acknowledge_incident ${incident}: succeeded`]);
+});
+
 it.each([
-  ["acknowledge_incident", {}, "Already acknowledged. Nothing was changed."],
-  ["resolve_incident", { resolutionSummary: "Rolled 42" }, "Already resolved. Nothing was changed, and your summary was not saved."],
-] as const)("says when someone else was first: %s", async (tool, extra, outcome) => {
+  ["acknowledge_incident", {}, {}, "Already acknowledged. Nothing was changed."],
+  ["acknowledge_incident", {}, { acknowledgedBy: "Sam" }, "Already acknowledged by Sam. Nothing was changed."],
+  ["resolve_incident", { resolutionSummary: "Rolled 42" }, {}, "Already resolved. Nothing was changed, and your summary was not saved."],
+] as const)("says when someone else was first: %s", async (tool, extra, answer, outcome) => {
   await client`DELETE FROM sre_copilot_actions`;
   const { actionId } = await proposeCopilotAction(ctx(), conversation, tool, { id: incident, ...extra });
-  mockHandler.mockResolvedValueOnce({ content: [], structuredContent: { incidentNumber: 7, changed: false } });
+  mockHandler.mockResolvedValueOnce({ content: [], structuredContent: { incidentNumber: 7, changed: false, ...answer } });
   expect(await decideCopilotAction(ctx(), actionId, "confirm")).toEqual(expect.objectContaining({ status: "succeeded", outcome }));
   // The model must not claim that this action did it.
   expect(await recentCopilotActionOutcomes(conversation, alice)).toEqual([`${tool} ${incident}: changed nothing, it was already done`]);

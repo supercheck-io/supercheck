@@ -36,6 +36,8 @@ const COMPONENT_STATUS_FOR_IMPACT = {
 // Strict: a misspelled field would be dropped and the incident opened without it.
 export const manualIncidentInputSchema = z
   .strictObject({
+    /** Chosen by the caller and used as the incident's id, so sending the same report again never opens a second incident. */
+    requestId: uuid.optional(),
     title: z.string().trim().min(1, "Incident title is required").max(500, "Incident title is too long"),
     severity: z.enum(["sev1", "sev2", "sev3", "sev4"], { message: "severity must be sev1, sev2, sev3 or sev4" }).default("sev3"),
     summary: z.string().trim().max(4000, "Summary is too long").nullish(),
@@ -69,6 +71,8 @@ export type ManualIncidentResult =
   | {
       ok: true;
       incident: { id: string; incidentNumber: number; title: string };
+      /** This `requestId` had already opened the incident; nothing was changed. */
+      existing?: true;
       statusPageIncidentId?: string;
       /** The incident exists; only the public post failed. Retry with "Post to status page" in the incident's properties. */
       warning?: "status_page_failed";
@@ -79,6 +83,16 @@ export type ManualIncidentResult =
   | SubscriptionRequiredResult;
 
 const AUTO_START_WAIT_MS = 3_000;
+
+const incidentRef = { id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, title: sreIncidents.title };
+
+/** The incident this person already opened in this project with the same `requestId`. */
+async function findRepeated(executor: Pick<typeof db, "select">, actor: StatusPageIncidentActor, requestId: string | undefined) {
+  if (!requestId) return undefined;
+  const [incident] = await executor.select(incidentRef).from(sreIncidents)
+    .where(and(eq(sreIncidents.id, requestId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id), eq(sreIncidents.createdByUserId, actor.userId)));
+  return incident;
+}
 
 /**
  * Declares an incident by hand. The one path for the UI, the API (and through it the CLI) and MCP:
@@ -102,6 +116,10 @@ export async function createManualIncident(
   if (!can("sre_incident", "create") || (data.statusPage && (!can("status_page", "update") || !can("sre_incident", "view")))) {
     return { ok: false, code: "forbidden", error: "Insufficient permissions to create incidents" };
   }
+
+  // Before every other refusal: the first send may have used up the limit, or its service may be gone since.
+  const repeated = await findRepeated(db, actor, data.requestId);
+  if (repeated) return { ok: true, incident: repeated, existing: true };
 
   const lapsed = await lapsedWriteBlock(organizationId);
   if (lapsed) return lapsed;
@@ -148,6 +166,7 @@ export async function createManualIncident(
     const [created] = await tx
       .insert(sreIncidents)
       .values({
+        id: data.requestId,
         organizationId,
         projectId,
         incidentNumber: Number(numberRow?.nextIncidentNumber ?? 1),
@@ -162,7 +181,10 @@ export async function createManualIncident(
         createdAt: now,
         updatedAt: now,
       })
-      .returning({ id: sreIncidents.id, incidentNumber: sreIncidents.incidentNumber, title: sreIncidents.title });
+      .onConflictDoNothing({ target: sreIncidents.id })
+      .returning(incidentRef);
+    // The same report, sent twice at once: the other one was first.
+    if (!created) return { repeated: await findRepeated(tx, actor, data.requestId) };
 
     await watchIncident(tx, created.id, userId);
     await tx.insert(sreIncidentTimelineEvents).values({
@@ -191,6 +213,10 @@ export async function createManualIncident(
   if (outcome.refused) {
     const { message, limit } = outcome.refused;
     return { ok: false, code: limit?.unavailable ? "unavailable" : "rate_limited", error: message, retryAfterSeconds: limit?.retryAfter ?? 60 };
+  }
+  if (!outcome.incident) {
+    if (outcome.repeated) return { ok: true, incident: outcome.repeated, existing: true };
+    return { ok: false, code: "invalid", error: "This report was already sent, maybe for another project. Check the incidents there before you start a new one." };
   }
   const { incident, assigneeUserId } = outcome;
 
