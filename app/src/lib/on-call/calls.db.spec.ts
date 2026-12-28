@@ -523,7 +523,8 @@ describe("calling someone who does not answer", () => {
     await over();
     await tickAfter(15);
     expect(dialled).toHaveLength(2);
-    expect(dialled[1]!.twiml).toContain("Second");
+    // Like every call, about the whole group: nobody has answered for the first one either.
+    expect(dialled[1]!.twiml).toContain("2 incidents need you now.");
     await ended(dialled[1]!);
     await tickAfter(125);
     expect(dialled).toHaveLength(2);
