@@ -31,7 +31,7 @@ import { otherIncidents, type OtherIncident } from "./page-group";
 import { monthlyCallLimit, onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
 import { callsConfigured } from "./phone-provider";
-import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
@@ -71,6 +71,9 @@ export const scheduleUpdateSchema = z.strictObject(scheduleFields).partial();
 export const coverInputSchema = z.strictObject({ userId: uuid, startsAt: z.coerce.date(), endsAt: z.coerce.date() })
   .refine((cover) => cover.endsAt > cover.startsAt, "Cover must end after it starts")
   .refine((cover) => cover.endsAt.getTime() - cover.startsAt.getTime() <= 366 * DAY, "Cover can last at most a year");
+
+/** The shift a form was opened from, so that it never replaces one it did not show. An older app sends none. `userId` empty: nobody was on call. */
+export const shownShiftSchema = z.object({ shownUserId: z.union([z.literal("").transform(() => null), uuid]), shownCoverId: z.union([z.literal("").transform(() => null), uuid]).optional(), shownFrom: z.coerce.date(), shownTo: z.coerce.date() });
 
 export const calendarRangeSchema = z.object({ from: z.coerce.date(), to: z.coerce.date() })
   .refine(({ from, to }) => to > from && to.getTime() - from.getTime() <= 62 * DAY, "Ask for at most 62 days, with the end after the start")
@@ -130,8 +133,10 @@ export type ScheduleView = {
   canCover: boolean;
   onCallNow: ShiftView | null;
   next: ShiftView | null;
-  /** The next 30 days, on a single schedule only. */
+  /** The next 30 days on a single schedule, the next 14 in the list. */
   shifts?: ShiftView[];
+  /** What follows the last of `shifts`, only where it is asked for. Null when nobody does. */
+  afterShifts?: ShiftView | null;
 };
 /** `person` is null while nobody is on call. */
 export type CalendarShiftView = { person: Person | null; startsAt: Date; endsAt: Date; coverId: string | null; coveringFor: Person[] };
@@ -207,7 +212,9 @@ async function names(ids: Iterable<string>): Promise<Map<string, string>> {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-async function toScheduleView(row: ScheduleRow, detail: boolean, context: ScheduleContext, now = new Date()): Promise<ScheduleView> {
+type ShiftOptions = { /** Adds the shifts that start within this many days. */ days?: number; after?: boolean };
+
+async function toScheduleView(row: ScheduleRow, { days, after }: ShiftOptions, context: ScheduleContext, now = new Date()): Promise<ScheduleView> {
   const { actor, visible, responders } = context;
   const uses = context.uses.filter((use) => use.scheduleId === row.id);
   const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
@@ -216,7 +223,11 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
   const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
-  const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map((shift) => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override }));
+  const view = (shift: Shift): ShiftView => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override });
+  // 30 days even when fewer are sent: the next shift can be that far away.
+  const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map(view);
+  const last = shifts.at(-1);
+  const following = after && last ? onCallAt(rotation, last.endsAt) : null;
   const current = onCallAt(rotation, now) ? shifts[0]! : null;
   return {
     id: row.id, name: row.name, timezone: row.timezone, rotation: row.rotation, handoffTime: rotation.handoffTime,
@@ -234,21 +245,21 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, context: Schedu
     canCover: checkPermissionWithContext("sre_incident", "update", actor) && (canManageSchedules(actor) || uses.some((use) => use.id === actor.project.id)),
     onCallNow: current,
     next: shifts[current ? 1 : 0] ?? null,
-    ...(detail ? { shifts } : {}),
+    ...(days ? { shifts: shifts.filter((shift) => shift.startsAt.getTime() < now.getTime() + days * DAY) } : {}),
+    ...(after ? { afterShifts: following && view(following) } : {}),
   };
 }
 
-const scheduleDetail = async (actor: OnCallActor, row: ScheduleRow) => toScheduleView(row, true, await scheduleContext(actor, [row.id]));
+const scheduleDetail = async (actor: OnCallActor, row: ScheduleRow) => toScheduleView(row, { days: 30 }, await scheduleContext(actor, [row.id]));
 
-/** `detail` adds the shifts of the next 30 days. */
-export async function listSchedules(actor: OnCallActor, detail = false): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
+export async function listSchedules(actor: OnCallActor, options: ShiftOptions = {}): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const rows = await db.select().from(onCallSchedules).where(eq(onCallSchedules.organizationId, actor.organizationId)).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
   const context = await scheduleContext(actor, rows.map((row) => row.id));
   const schedules: ScheduleView[] = [];
   // One at a time: a long list must not take the database connections that paging needs.
-  for (const row of rows) schedules.push(await toScheduleView(row, detail, context));
+  for (const row of rows) schedules.push(await toScheduleView(row, options, context));
   return { ok: true, schedules };
 }
 
@@ -396,10 +407,24 @@ async function coverRefused(actor: OnCallActor, scheduleId: string): Promise<Fai
   return uses.some((use) => use.id === actor.project.id) ? null : fail("forbidden", "Only organization owners and admins can change cover on a schedule this project does not use");
 }
 
+/** Refuses cover for a shift that someone changed since the form showed it. Only the part of the cover inside that shift counts. */
+async function shiftChanged(tx: Tx, actor: OnCallActor, scheduleId: string, cover: z.output<typeof coverInputSchema>, shown: z.output<typeof shownShiftSchema>): Promise<Failure | null> {
+  const from = new Date(Math.max(cover.startsAt.getTime(), shown.shownFrom.getTime(), Date.now()));
+  const to = new Date(Math.min(cover.endsAt.getTime(), shown.shownTo.getTime()));
+  if (to <= from) return null;
+  const rotation = (await loadRotation(scheduleScope(actor), scheduleId, from, tx))!;
+  const other = calendarShifts(rotation, from, to).find((shift) => shift.userId !== shown.shownUserId || (shown.shownCoverId !== undefined && shift.coverId !== shown.shownCoverId));
+  if (!other) return null;
+  const [person] = other.userId ? await tx.select({ name: user.name }).from(user).where(eq(user.id, other.userId)).limit(1) : [];
+  return fail("conflict", `Someone changed this shift since you opened it. Now ${person ? `${person.name} is` : "nobody is"} on call${other.startsAt <= new Date() ? "" : " for part of it"}. Check the calendar, then try again.`);
+}
+
 /** Someone else takes over for a while. The newest cover wins where two overlap. */
-export async function addCover(actor: OnCallActor, scheduleId: string, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+export async function addCover(actor: OnCallActor, scheduleId: string, input: unknown, shownInput?: Record<string, string>): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = coverInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
+  const shown = shownInput && "shownUserId" in shownInput ? shownShiftSchema.safeParse(shownInput) : null;
+  if (shown && !shown.success) return invalid(shown.error);
   if (parsed.data.endsAt <= new Date()) return fail("invalid", "Cover must end in the future");
   const refused = (await gate(actor, "update")) ?? (await coverRefused(actor, scheduleId));
   if (refused) return refused;
@@ -409,6 +434,8 @@ export async function addCover(actor: OnCallActor, scheduleId: string, input: un
     if (!row) return fail("not_found", "Schedule not found");
     const unknown = await unknownPerson(actor, canManageSchedules(actor) ? null : actor.project.id, [parsed.data.userId], tx);
     if (unknown) return unknown;
+    const changed = shown && (await shiftChanged(tx, actor, scheduleId, parsed.data, shown.data));
+    if (changed) return changed;
     const [upcoming] = await tx.select({ n: count() }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date())));
     if (upcoming!.n >= MAX_UPCOMING_COVERS) return fail("conflict", `A schedule can have at most ${MAX_UPCOMING_COVERS} upcoming covers`);
     const tellShifts = await watchShifts(tx, row, actor.userId, new Date());

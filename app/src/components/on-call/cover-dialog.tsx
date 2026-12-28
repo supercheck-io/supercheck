@@ -22,7 +22,7 @@ const instant = (value: string, timeZone: string) => {
 };
 
 /** Someone else takes over for a while. Times are entered in the schedule's zone, whatever the browser's is. */
-export function CoverDialog({ schedule, shift, onClose }: { schedule: Schedule; /** The times to start from. */ shift?: { startsAt: string; endsAt: string }; onClose: () => void }) {
+export function CoverDialog({ schedule, shift, onClose }: { schedule: Schedule; /** The shift it was opened from: gives the times, and is refused once someone else changed it. */ shift?: { startsAt: string; endsAt: string; person: { id: string } | null; coverId: string | null }; onClose: () => void }) {
   const people = useOnCallPeople();
   const currentUserId = useSession().data?.user?.id;
   const { save, pending } = useOnCallSave();
@@ -35,12 +35,15 @@ export function CoverDialog({ schedule, shift, onClose }: { schedule: Schedule; 
   });
   const startsAt = instant(from, schedule.timezone);
   const endsAt = instant(until, schedule.timezone);
-  const blocker = !userId ? "Pick who covers." : !startsAt || !endsAt ? "Fill in both times." : endsAt <= startsAt ? "The end must be after the start." : endsAt <= now ? "The end must be in the future." : null;
+  // Clocks that go forward skip an hour: the time would be saved as another one.
+  const skipped = [[from, startsAt], [until, endsAt]].some(([value, at]) => at instanceof Date && localInputValue(at, schedule.timezone) !== value);
+  const blocker = !userId ? "Pick who covers." : !startsAt || !endsAt ? "Fill in both times." : skipped ? "That time does not exist on this day, because the clocks go forward. Pick another one." : endsAt <= startsAt ? "The end must be after the start." : endsAt <= now ? "The end must be in the future." : null;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (blocker || pending) return;
-    if (await save("POST", `/api/on-call/schedules/${schedule.id}/covers`, { userId, startsAt: startsAt!.toISOString(), endsAt: endsAt!.toISOString() }, { success: "Cover added" })) onClose();
+    const shown = shift ? `?${new URLSearchParams({ shownUserId: shift.person?.id ?? "", shownCoverId: shift.coverId ?? "", shownFrom: shift.startsAt, shownTo: shift.endsAt })}` : "";
+    if (await save("POST", `/api/on-call/schedules/${schedule.id}/covers${shown}`, { userId, startsAt: startsAt!.toISOString(), endsAt: endsAt!.toISOString() }, { success: "Cover added" })) onClose();
   };
 
   return (

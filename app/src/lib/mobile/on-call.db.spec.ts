@@ -135,24 +135,25 @@ describe("myShifts", () => {
 
   it("joins a person's shifts that follow each other at once, and names who follows", () => {
     const shifts = [shift("me", 0, 10), shift("me", 10, 20), shift("sam", 20, 30)];
-    expect(myShifts(shifts, "me", new Date(15))).toEqual([
+    expect(myShifts(shifts, "me")).toEqual([
       { startsAt: new Date(0), endsAt: new Date(20), then: person("sam") },
     ]);
   });
 
   it("keeps shifts apart when someone else is between them, and leaves a gap as no next person", () => {
-    expect(myShifts([shift("me", 0, 10), shift("sam", 10, 20), shift("me", 20, 30)], "me", new Date(25))).toEqual([
+    expect(myShifts([shift("me", 0, 10), shift("sam", 10, 20), shift("me", 20, 30)], "me", shift("me", 30, 40))).toEqual([
       { startsAt: new Date(0), endsAt: new Date(10), then: person("sam") },
       { startsAt: new Date(20), endsAt: null, then: null },
     ]);
-    expect(myShifts([shift("me", 0, 10), shift("sam", 20, 30)], "me", new Date(5))).toEqual([
+    expect(myShifts([shift("me", 0, 10), shift("sam", 20, 30)], "me")).toEqual([
       { startsAt: new Date(0), endsAt: new Date(10), then: null },
     ]);
   });
 
-  it("leaves no end in sight for a last shift that has started, and skips one that has not", () => {
-    expect(myShifts([shift("me", 0, 10)], "me", new Date(5))).toEqual([{ startsAt: new Date(0), endsAt: null, then: null }]);
-    expect(myShifts([shift("me", 20, 30)], "me", new Date(5))).toEqual([]);
+  it("keeps the last shift that was read, also one that has not started, with who follows", () => {
+    expect(myShifts([shift("sam", 0, 20), shift("me", 20, 30)], "me", shift("sam", 30, 40))).toEqual([{ startsAt: new Date(20), endsAt: new Date(30), then: person("sam") }]);
+    expect(myShifts([shift("me", 0, 10)], "me", null)).toEqual([{ startsAt: new Date(0), endsAt: new Date(10), then: null }]);
+    expect(myShifts([shift("me", 0, 10)], "me", shift("sam", 15, 20))).toEqual([{ startsAt: new Date(0), endsAt: new Date(10), then: null }]);
   });
 });
 
@@ -191,6 +192,21 @@ describe("getMobileOnCall", () => {
       then: { id: priya, name: "Priya" },
     });
     expect(joinedView.mine.length).toBeGreaterThan(1);
+  });
+
+  it("keeps the only coming turn of someone in a long weekly rotation", async () => {
+    const org = await addOrg("Acme");
+    const project = await addProject(org, "One");
+    const team = [];
+    for (const name of ["Ana", "Ben", "Cleo", "Dana"]) team.push(await addUser(name, org, "project_editor", { [project]: "project_editor" }));
+    const me = await addUser("Maya", org, "project_editor", { [project]: "project_editor" });
+    // Ana's week began two days ago, so Maya's begins in 26 days and ends in 33.
+    const anchor = new Date(Date.now() - 2 * DAY).toISOString().slice(0, 10);
+    const schedule = await addSchedule(org, "Long", [...team, me], anchor);
+    await client`UPDATE on_call_schedules SET rotation = 'weekly' WHERE id = ${schedule}`;
+    await addPolicy(org, project, schedule);
+    const start = new Date(Date.parse(`${anchor}T00:00:00.000Z`) + 28 * DAY);
+    expect((await getMobileOnCall(me)).schedules[0]!.mine).toEqual([{ startsAt: start, endsAt: new Date(start.getTime() + 7 * DAY), then: { id: team[0], name: "Ana" } }]);
   });
 
   it("never returns schedules or waiting incidents from a project or organization the person lost access to", async () => {

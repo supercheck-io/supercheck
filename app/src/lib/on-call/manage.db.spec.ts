@@ -145,6 +145,61 @@ describe("schedules", () => {
     expect(await addCover(actor(), schedule.id, { ...cover, endsAt: cover.startsAt })).toMatchObject({ code: "invalid" });
   });
 
+  describe("cover from a form that showed a shift", () => {
+    const shownFor = (shift: { startsAt: Date; endsAt: Date }, userId: string | null, coverId?: string | null) => ({
+      shownUserId: userId ?? "", ...(coverId === undefined ? {} : { shownCoverId: coverId ?? "" }), shownFrom: shift.startsAt.toISOString(), shownTo: shift.endsAt.toISOString(),
+    });
+
+    it("saves only one of two sent at once for the same shift, and names who has it now", async () => {
+      const { schedule } = ok(await createSchedule(actor(), weekly));
+      const shift = schedule.onCallNow!;
+      const cover = (userId: string) => ({ userId, startsAt: new Date().toISOString(), endsAt: shift.endsAt.toISOString() });
+      const results = await Promise.all([addCover(actor(), schedule.id, cover(people.sam), shownFor(shift, people.you, null)), addCover(actor(), schedule.id, cover(otherOnly), shownFor(shift, people.you, null))]);
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      const winner = results[0]!.ok ? "sam" : "other";
+      expect(results.find((result) => !result.ok)).toMatchObject({ code: "conflict", error: `Someone changed this shift since you opened it. Now ${winner} is on call. Check the calendar, then try again.` });
+      expect(ok(await getSchedule(actor(), schedule.id)).schedule.covers).toHaveLength(1);
+    });
+
+    it("refuses when only a later part changed, or the same person's cover is another one", async () => {
+      const { schedule } = ok(await createSchedule(actor(), weekly));
+      const shift = schedule.next!;
+      const middle = new Date((shift.startsAt.getTime() + shift.endsAt.getTime()) / 2);
+      ok(await addCover(actor(), schedule.id, { userId: people.you, startsAt: middle, endsAt: shift.endsAt }));
+      const whole = { userId: otherOnly, startsAt: shift.startsAt, endsAt: shift.endsAt };
+      expect(await addCover(actor(), schedule.id, whole, shownFor(shift, people.sam))).toMatchObject({ code: "conflict", error: expect.stringContaining("Now you is on call for part of it.") });
+      expect(await addCover(actor(), schedule.id, { ...whole, startsAt: middle }, shownFor({ startsAt: middle, endsAt: shift.endsAt }, people.you, null))).toMatchObject({ code: "conflict" });
+      // The first half is still as it was shown, and so is a time outside the shift.
+      ok(await addCover(actor(), schedule.id, { ...whole, endsAt: middle }, shownFor(shift, people.sam, null)));
+      ok(await addCover(actor(), schedule.id, { userId: otherOnly, startsAt: shift.endsAt, endsAt: new Date(shift.endsAt.getTime() + 3_600_000) }, shownFor(shift, people.sam, null)));
+    });
+
+    it("covers time nobody had only while nobody has it, and refuses a shift it cannot read", async () => {
+      const { schedule } = ok(await createSchedule(actor(), { ...weekly, memberIds: [people.you] }));
+      await client`DELETE FROM on_call_schedule_members WHERE schedule_id = ${schedule.id}`;
+      const gap = { startsAt: new Date(Date.now() + 3_600_000), endsAt: new Date(Date.now() + 7_200_000) };
+      expect(await addCover(actor(), schedule.id, { userId: people.sam, ...gap }, { shownUserId: "nope" })).toMatchObject({ code: "invalid" });
+      expect(await addCover(actor(), schedule.id, { userId: people.sam, ...gap }, shownFor(gap, people.you))).toMatchObject({ code: "conflict", error: expect.stringContaining("Now nobody is on call") });
+      ok(await addCover(actor(), schedule.id, { userId: people.sam, ...gap }, shownFor(gap, null, null)));
+      expect(await addCover(actor(), schedule.id, { userId: otherOnly, ...gap }, shownFor(gap, null, null))).toMatchObject({ code: "conflict" });
+      // An older app says nothing about what it showed: the newest cover wins, as before.
+      ok(await addCover(actor(), schedule.id, { userId: otherOnly, ...gap }, {}));
+    });
+  });
+
+  it("sends the shifts of the asked days, and what follows them only when asked", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    const [plain] = ok(await listSchedules(actor())).schedules;
+    expect(plain).not.toHaveProperty("shifts");
+    const [listed] = ok(await listSchedules(actor("project_viewer"), { days: 14 })).schedules;
+    expect(listed!.shifts!.every((shift) => shift.startsAt.getTime() < Date.now() + 14 * 86_400_000)).toBe(true);
+    expect(listed!.shifts!.at(-1)!.endsAt.getTime()).toBeGreaterThanOrEqual(Date.now() + 14 * 86_400_000 - 60_000);
+    expect(listed).not.toHaveProperty("afterShifts");
+    expect(ok(await getSchedule(actor(), schedule.id)).schedule.shifts!.length).toBeGreaterThan(listed!.shifts!.length);
+    const [full] = ok(await listSchedules(actor(), { days: 30, after: true })).schedules;
+    expect(full!.afterShifts).toMatchObject({ startsAt: full!.shifts!.at(-1)!.endsAt });
+  });
+
   it.each([
     ["a weekly rotation without a weekday", { ...weekly, handoffWeekday: null }],
     ["a daily rotation with a weekday", { ...weekly, rotation: "daily" }],
