@@ -123,6 +123,7 @@ it("shows a group as one notification that opens the list and answers for nobody
   expect(several.title).toMatch(/, and 9 more$/);
   expect(several.categoryId).toBeUndefined();
   expect(buildPushMessage(device, page, noon, { count: 1, tag: "first", quiet: false })).toMatchObject({ categoryId: "incident", data: { targetId: page.targetId } });
+  for (const question of [false, true]) expect(buildPushMessage({ ...device, canAcknowledge: false }, page, noon, { count: 1, tag: "first", quiet: false, question }).categoryId).toBeUndefined();
   const joined = buildPushMessage(device, page, noon, { count: 2, tag: "first", quiet: true });
   expect(joined).toMatchObject({ channelId: "quiet", interruptionLevel: "passive" });
   expect(joined.sound).toBeUndefined();

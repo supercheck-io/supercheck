@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { PagingOffNotice } from "@/components/on-call/paging-off-notice";
@@ -582,12 +582,27 @@ describe("incident paging", () => {
   const answer = (value: Paging | null, notPaged: NotPaged | null = null) => { replies["/api/sre/incidents/i-1/paging"] = { paging: value, notPaged }; };
 
   it("escalates from the step on screen", async () => {
-    answer(paging());
+    answer(paging({ runId: "r-1" }));
     card();
     expect(await screen.findByText(/^Paging Sam\. Priya in \d min\.$/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "About paging" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Escalate now" }));
-    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/sre/incidents/i-1/paging", body: { action: "escalate", position: 1 } }]));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/sre/incidents/i-1/paging", body: { action: "escalate", runId: "r-1", position: 1 } }]));
+  });
+
+  // The page moves on by itself: the server refuses the older step instead of passing the newer one.
+  it("passes the step that was on screen when the list was opened", async () => {
+    answer(paging({ runId: "r-1" }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><IncidentPagingCard incidentId="i-1" number={12} open needsSomeone canUpdate /></QueryClientProvider>);
+    await screen.findByText(/^Paging Sam\./);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Pass to..." }), { key: "Enter" });
+    const person = await screen.findByRole("menuitem", { name: "Sam" });
+    answer(paging({ runId: "r-2", position: 2, pagedNow: page({ person: me }) }));
+    await act(async () => { await client.invalidateQueries(); });
+    expect(await screen.findByText(/^Paging you\./)).toBeInTheDocument();
+    fireEvent.click(person);
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/sre/incidents/i-1/paging", body: { action: "pass", userId: "sam", runId: "r-1", position: 1 } }]));
   });
 
   it("says who was told without an alarm, and when it rings", async () => {

@@ -55,7 +55,8 @@ export async function findRecipients(
     // Real membership only: a super admin is not told about every customer's incidents.
     const context = await resolveProjectPermissionContext(userId, scope.projectId, { requireMembership: true });
     if (context && !context.orgPendingDeletion && context.organizationId === scope.organizationId && checkPermissionWithContext(resource, "view", context)) {
-      recipients.push({ userId, devices: own });
+      const canAcknowledge = checkPermissionWithContext("sre_incident", "update", context);
+      recipients.push({ userId, devices: own.map((device) => ({ ...device, canAcknowledge })) });
     }
   }
   return recipients;
@@ -304,7 +305,7 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date(), 
     projectId: push.projectId,
     targetId: push.incidentId,
     title: incident.title,
-    body: `${EVENT_BODY[push.event]} in ${incident.projectName}. Severity ${incident.severity.slice(3)}, #${incident.number}`,
+    body: `${EVENT_BODY[push.event]} in ${incident.projectName}. ${incident.severity.toUpperCase()}, #${incident.number}`,
     severity: incident.severity,
     // Not for something meant for this one person, such as an incident assigned to them.
     calm: onCall.active && !only,

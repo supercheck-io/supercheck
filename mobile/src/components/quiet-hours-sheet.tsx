@@ -34,7 +34,7 @@ export function QuietHoursSheet({ start, end, onSave, onClose }: { start: number
   // The server reads equal times as the whole day.
   const allDay = quietStart === quietEnd;
   return (
-    <Sheet title="Quiet hours" text={allDay ? "It is quiet all day. Only severity 1 and 2 make a sound." : "Only severity 1 and 2 make a sound. Other alerts arrive silently."} onClose={onClose}>
+    <Sheet title="Quiet hours" text={allDay ? "It is quiet all day. Only SEV1 and SEV2 make a sound." : "Only SEV1 and SEV2 make a sound. Other alerts arrive silently."} onClose={onClose}>
       <List>
         <Time first title="From" value={quietStart} onChange={setStart} />
         <Time title="Until" value={quietEnd} onChange={setEnd} />

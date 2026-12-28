@@ -100,6 +100,8 @@ export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeo
   const { save, pending } = useOnCallSave();
   const now = useNow(15_000);
   const [all, setAll] = useState(false);
+  /** The step on screen when the list of people was opened: paging may move on behind it. */
+  const [shown, setShown] = useState<{ runId: string; position: number }>();
   if (!paging && !notPaged) return null;
   if (!paging) {
     return (
@@ -127,17 +129,17 @@ export function IncidentPagingCard({ incidentId, number, runId, open, needsSomeo
           ] : undefined}
           action={live && canUpdate ? (
             <div className="flex flex-wrap gap-2">
-              <DropdownMenu>
+              <DropdownMenu onOpenChange={(opens) => opens && setShown(paging.runId ? { runId: paging.runId, position: paging.position } : undefined)}>
                 <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending || movingOn}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
                   {(people.data?.people ?? []).filter((person) => person.inProject).map((person) => (
-                    <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}{person.emailOnly && <span className="ml-auto pl-3 text-xs text-muted-foreground">Email only</span>}</DropdownMenuItem>
+                    <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id, ...shown }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}{person.emailOnly && <span className="ml-auto pl-3 text-xs text-muted-foreground">Email only</span>}</DropdownMenuItem>
                   ))}
                   {!people.data && <DropdownMenuItem disabled>{people.error ? "People could not be loaded" : "Loading people..."}</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>
               {paging.position > 0 && (
-                <Button type="button" size="sm" variant="outline" disabled={pending || movingOn} onClick={() => void save("POST", path, { action: "escalate", position: paging.position }, { success: "Moving to the next step", incidentId })}>
+                <Button type="button" size="sm" variant="outline" disabled={pending || movingOn} onClick={() => void save("POST", path, { action: "escalate", runId: paging.runId, position: paging.position }, { success: "Moving to the next step", incidentId })}>
                   {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronsRight className="h-4 w-4" />}Escalate now
                 </Button>
               )}

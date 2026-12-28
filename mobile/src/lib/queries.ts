@@ -59,7 +59,6 @@ export function useIncidents(status: "open" | "resolved", mine: boolean) {
       return { rows, truncated };
     },
     enabled: Boolean(projectId),
-    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: status === "open" ? LIVE : false,
   });
 }
@@ -120,7 +119,6 @@ export function useRuns(filter: RunFilter) {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.pagination.hasNextPage ? last.pagination.page + 1 : undefined),
     enabled: Boolean(projectId),
-    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: LIVE,
   });
 }
@@ -301,9 +299,10 @@ export const useAddNote = (id: string) => useProjectMutation((text: string, proj
 export const useInvestigate = (id: string) => useProjectMutation((_: void, projectId) => api("/api/sre/investigate", { method: "POST", projectId, body: { incidentId: id } }));
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */
 export const RESOLVED_TEXT = "This incident is resolved.";
-export const useResolve = (id: string) =>
+/** `opening`: as for useAcknowledge, so an old form never closes a newer outage. */
+export const useResolve = (id: string, opening?: string) =>
   useProjectMutation(({ summary, publish }: { summary: string; publish: boolean }, projectId) =>
-    api<{ warning?: string; alreadyResolved?: boolean }>(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || RESOLVED_TEXT, ...(publish ? { publishToStatusPages: true } : {}) } }),
+    api<{ warning?: string; alreadyResolved?: boolean }>(`${incidentPath(id, "resolve")}${opening ? `?opening=${encodeURIComponent(opening)}` : ""}`, { method: "POST", projectId, body: { resolutionSummary: summary.trim() || RESOLVED_TEXT, ...(publish ? { publishToStatusPages: true } : {}) } }),
   );
 
 /** `live`: it needs someone. While it is `open` whoever took it may be asked if they are still on it. */
@@ -320,9 +319,10 @@ export const usePaging = (id: string, { live, open }: { live: boolean; open: boo
     refetchInterval: open ? 15_000 : false,
   });
 };
-/** Asks the next person now, or someone in particular. `position` stops a second tap from skipping a person. */
+/** Asks the next person now, or someone in particular. `shown`: the step on screen, so nothing happens to a newer one. An older server sends no `runId` and refuses these fields. */
 export const usePassPage = (id: string) =>
-  useProjectMutation((to: { action: "escalate"; position: number } | { action: "pass"; userId: string }, projectId) => api(incidentPath(id, "paging"), { method: "POST", projectId, body: to }));
+  useProjectMutation(({ shown, ...to }: ({ action: "escalate"; position: number } | { action: "pass"; userId: string }) & { shown: Pick<Paging, "runId" | "position"> }, projectId) =>
+    api(incidentPath(id, "paging"), { method: "POST", projectId, body: shown.runId ? { ...to, runId: shown.runId, position: shown.position } : to }));
 
 export const useCheckNow = (id: string) => useProjectMutation((_: void, projectId) => api(`${monitorPath(id)}/check`, { method: "POST", projectId }));
 export const useSetPaused = (id: string) => useProjectMutation((paused: boolean, projectId) => api(`${monitorPath(id)}/status`, { method: "PATCH", projectId, body: { status: paused ? "paused" : "pending" } }));

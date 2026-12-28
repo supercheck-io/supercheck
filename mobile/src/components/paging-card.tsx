@@ -4,10 +4,11 @@ import { StyleSheet, View } from "react-native";
 import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, List, Row, Txt } from "@/components/ui";
-import { errorText } from "@/lib/api";
+import { ApiError, errorText } from "@/lib/api";
 import { notPagedText, pagingText, questionText } from "@/lib/on-call";
 import { acknowledgedText, useAcknowledge, useOnCallPeople, usePaging, usePassPage, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
+import type { Paging } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
 
 /** Who is being alerted for this incident and who is next, with a way to pass it on, until someone acknowledges, and while that person is asked if they are still on it. When nobody was paged it says why, also afterwards. */
@@ -19,7 +20,8 @@ export function PagingCard({ id, runId, open, needsSomeone, userId, canUpdate }:
   const paging = data?.paging;
   const notPaged = data?.notPaged;
   const pass = usePassPage(id);
-  const [choosing, setChoosing] = useState(false);
+  /** The step that was on screen when the list was opened: paging may move on behind it. */
+  const [choosing, setChoosing] = useState<Pick<Paging, "runId" | "position"> | null>(null);
   const answer = useAcknowledge(id);
   const why = notPaged ? notPagedText(notPaged) : "";
   const question = open && !needsSomeone && paging?.question;
@@ -40,17 +42,17 @@ export function PagingCard({ id, runId, open, needsSomeone, userId, canUpdate }:
       {live && canUpdate ? (
         <View style={styles.actions}>
           {name && position > 0 ? (
-            <Button label={`Pass to ${name}`} busy={pass.isPending} disabled={moving} onPress={() => pass.mutate({ action: "escalate", position }, { onSuccess: () => toast.done(`Alerting ${name}`), onError: toast.failed })} share />
+            <Button label={`Pass to ${name}`} busy={pass.isPending} disabled={moving} onPress={() => pass.mutate({ action: "escalate", position, shown: paging }, { onSuccess: () => toast.done(`Alerting ${name}`), onError: toast.failed })} share />
           ) : null}
-          <Button label="Someone else" disabled={pass.isPending} onPress={() => setChoosing(true)} share />
+          <Button label="Someone else" disabled={pass.isPending} onPress={() => setChoosing(paging)} share />
         </View>
       ) : null}
-      {choosing ? <PassSheet id={id} userId={userId} onClose={() => setChoosing(false)} /> : null}
+      {choosing ? <PassSheet id={id} shown={choosing} userId={userId} onClose={() => setChoosing(null)} /> : null}
     </View>
   );
 }
 
-function PassSheet({ id, userId, onClose }: { id: string; userId: string | undefined; onClose: () => void }) {
+function PassSheet({ id, shown, userId, onClose }: { id: string; shown: Pick<Paging, "runId" | "position">; userId: string | undefined; onClose: () => void }) {
   const toast = useToast();
   const { projectId } = useProject();
   const people = useOnCallPeople(projectId);
@@ -68,12 +70,16 @@ function PassSheet({ id, userId, onClose }: { id: string; userId: string | undef
               detail={person.emailOnly ? "Email only, no phone to wake them" : undefined}
               disabled={pass.isPending}
               onPress={() =>
-                pass.mutate({ action: "pass", userId: person.id }, {
+                pass.mutate({ action: "pass", userId: person.id, shown }, {
                   onSuccess: () => {
                     toast.done(`Alerting ${person.name}`);
                     onClose();
                   },
-                  onError: toast.failed,
+                  onError: (error) => {
+                    toast.failed(error);
+                    // Refused for the step this list was opened for, so trying again from here cannot work.
+                    if (error instanceof ApiError && error.status === 409) onClose();
+                  },
                 })
               }
             />

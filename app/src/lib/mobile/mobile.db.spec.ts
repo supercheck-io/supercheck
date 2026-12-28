@@ -37,13 +37,14 @@ import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
 import { onCallAt } from "@/lib/on-call/rotation";
-import { acknowledgeIncident } from "@/lib/sre/incident-lifecycle";
+import { acknowledgeIncident, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
 import { getMobileCheck } from "./check";
 import { getMobileHome } from "./home-screen";
 import { getMobileIncident } from "./incident";
+import { projectOfLink } from "./open";
 import type { PushMessage } from "./push-client";
 import { pushTokenHash } from "./push-client";
 import { checkReceipts, deliverIncidentPush, sendTestPush } from "./push-deliver";
@@ -312,6 +313,46 @@ describe("incident alerts", () => {
     expect(await acknowledgeIncident(actor, incident.id, undefined, second)).toMatchObject({ ok: true, changed: true });
   });
 
+  it("closes only the outage the resolve form was opened for", async () => {
+    const incident = await addIncident();
+    const actor = { organizationId: org.id, projectId: org.projectId, userId: owner };
+    const shown = async () => (await getMobileIncident(contextFor(org), incident.id))!.incident.openingAt.toISOString();
+    const read = async () => (await client`SELECT status, resolution_summary FROM sre_incidents WHERE id = ${incident.id}`)[0];
+    const first = await shown();
+    await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${incident.id}`;
+    expect(await resolveIncident(actor, incident.id, "Rolled back", first)).toEqual({ ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" });
+    expect(await read()).toEqual({ status: "triggered", resolution_summary: null });
+
+    // Reopened at the same moment: the resolve waits for that and then sees it.
+    const second = await shown();
+    let resolving!: Promise<unknown>;
+    await client.begin(async (tx) => {
+      await tx`UPDATE sre_incidents SET reopened_at = clock_timestamp() + interval '1 second' WHERE id = ${incident.id}`;
+      resolving = resolveIncident(actor, incident.id, "Rolled back", second);
+      for (let waiting = 0, i = 0; !waiting; i += 1) {
+        if (i > 200) throw new Error("nothing waited");
+        [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+    });
+    expect(await resolving).toMatchObject({ ok: false, code: "conflict" });
+    expect(await read()).toEqual({ status: "triggered", resolution_summary: null });
+    expect(await client`SELECT 1 FROM sre_incident_timeline_events WHERE incident_id = ${incident.id}`).toHaveLength(0);
+
+    expect(await resolveIncident(actor, incident.id, "Rolled back", await shown())).toMatchObject({ ok: true, changed: true });
+    // Someone was faster: as before, that is no failure.
+    expect(await resolveIncident(actor, incident.id, "Again", first)).toMatchObject({ ok: true, changed: false });
+    expect(await read()).toEqual({ status: "resolved", resolution_summary: "Rolled back" });
+  });
+
+  it("offers Acknowledge only to people who may", async () => {
+    const mine = await addPhone(owner);
+    const theirs = await addPhone(viewer);
+    await deliverIncidentPush(push((await addIncident()).id, "created"));
+    const buttons = new Map(sentTo().map((message) => [message.to, message.categoryId]));
+    expect(buttons).toEqual(new Map([[mine.device.pushToken, "incident"], [theirs.device.pushToken, undefined]]));
+  });
+
   it("reaches members of the project only, once, however often it is retried", async () => {
     const phone = await addPhone(owner);
     await addPhone(viewer);
@@ -319,7 +360,7 @@ describe("incident alerts", () => {
     const incident = await addIncident();
     const sent = await deliverIncidentPush(push(incident.id, "created"));
     expect(sent).toHaveLength(2);
-    expect(sentTo()[0]).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. Severity 2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
+    expect(sentTo().find((message) => message.to === phone.device.pushToken)).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. SEV2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
     expect(await deliverIncidentPush(push(incident.id, "created"))).toEqual([]);
     expect(mockSend).toHaveBeenCalledTimes(1);
     const alerts = await mockDatabase.select().from(schema.mobileAlerts);
@@ -942,7 +983,7 @@ describe("screens", () => {
     await addReport(failed.id);
     mockReport.mockResolvedValue(report);
     expect(await getMobileRun(contextFor(org), failed.id)).toMatchObject({
-      reportPath: `/notification-run/${failed.id}`,
+      reportPath: `/report/run/${failed.id}`,
       report: {
         counts: report.counts,
         tests: [
@@ -968,6 +1009,25 @@ describe("screens", () => {
     expect(mockReport).not.toHaveBeenCalled();
   });
 
+  it("finds the project of a link only among the given projects", async () => {
+    const incident = await addIncident();
+    const run = await addRun((await addJob()).id, "failed", 1);
+    const monitor = await addMonitor("API");
+    const mine = [org.projectId];
+    expect(await projectOfLink(mine, "incident", incident.id)).toBe(org.projectId);
+    expect(await projectOfLink(mine, "run", run.id)).toBe(org.projectId);
+    expect(await projectOfLink([other.projectId, ...mine], "monitor", monitor.id)).toBe(org.projectId);
+    for (const [kind, id] of [["incident", incident.id], ["run", run.id], ["monitor", monitor.id]] as const) {
+      expect(await projectOfLink([other.projectId], kind, id)).toBeNull();
+      expect(await projectOfLink([], kind, id)).toBeNull();
+    }
+    expect(await projectOfLink(mine, "run", incident.id)).toBeNull();
+    await mockDatabase.update(schema.monitors).set({ deletingAt: new Date() }).where(eq(schema.monitors.id, monitor.id));
+    await mockDatabase.update(schema.jobs).set({ deletingAt: new Date() }).where(eq(schema.jobs.id, run.jobId!));
+    expect(await projectOfLink(mine, "monitor", monitor.id)).toBeNull();
+    expect(await projectOfLink(mine, "run", run.id)).toBeNull();
+  });
+
   it("shows one check with its evidence, to its own project and monitor only", async () => {
     const monitor = await addMonitor("Checkout", { type: "synthetic_test" });
     const second = await addMonitor("Second");
@@ -980,14 +1040,14 @@ describe("screens", () => {
     expect(await read()).toEqual({
       id: browser.id, at: browser.checkedAt, location: "eu-central", isUp: false, responseTimeMs: null, inMaintenance: false,
       failure: { message: "Button not found", testTitle: "Place order", screenshotUrl: `/api/test-results/${executionId}/report/${shot}` },
-      reportPath: `/notification-monitor/${monitor.id}?report=${executionId}`, reportMissing: false,
+      reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: false,
     });
     expect(await read(browser.id, second.id)).toBeNull();
     expect(await read(browser.id, monitor.id, contextFor(other, outsider))).toBeNull();
 
     // Its report could not be read here: the stored error is there, and the web page may still open the report.
     mockReport.mockResolvedValue(null);
-    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/notification-monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
+    expect(await read()).toMatchObject({ failure: { message: "Test failed", screenshotUrl: null }, reportPath: `/report/monitor/${monitor.id}?report=${executionId}`, reportMissing: true });
     const passed = await add({ status: "up", isUp: true, responseTimeMs: 182 });
     expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
   });

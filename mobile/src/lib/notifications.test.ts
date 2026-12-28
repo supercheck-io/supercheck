@@ -5,7 +5,7 @@ import { Linking, Platform } from "react-native";
 
 import config from "../../app.config";
 import { api } from "@/lib/api";
-import { onNewPushToken, openAlertSettings, prepareNotifications, registerDevice, urgentAlertsAllowed } from "@/lib/notifications";
+import { onNewPushToken, openAlertSettings, pageAlertsAllowed, prepareNotifications, registerDevice, urgentAlertsAllowed } from "@/lib/notifications";
 import { startSession } from "@/lib/session";
 
 jest.mock("expo-notifications", () => ({
@@ -74,20 +74,25 @@ it.each([["android", 0], ["ios", 2]] as const)("offers Acknowledge on a notifica
   ], expect.anything());
 });
 
-it("tells the server that an Android phone can wake its owner only once both loud channels may", async () => {
+it("tells the server that an Android phone can wake its owner by the page channel alone", async () => {
   allow("urgent");
   await registerDevice();
   expect(reported()).toBe(false);
-  allow("urgent", "page");
+  allow("page");
   await registerDevice();
   expect(reported()).toBe(true);
-  channel.mockResolvedValue(null);
+  // The other urgent alerts still need both: an incident escalated to someone rings as a page.
   expect(await urgentAlertsAllowed()).toBe(false);
+  allow("urgent", "page");
+  expect(await urgentAlertsAllowed()).toBe(true);
+  channel.mockResolvedValue(null);
+  expect(await pageAlertsAllowed()).toBe(false);
 });
 
 it.each([[5, null], [2, "default"]])("rejects a silent or low importance channel (%s, %s)", async (importance, sound) => {
   channel.mockResolvedValue({ bypassDnd: true, importance, sound });
   expect(await urgentAlertsAllowed()).toBe(false);
+  expect(await pageAlertsAllowed()).toBe(false);
 });
 
 it("still registers an Android phone whose channels cannot be read", async () => {

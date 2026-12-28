@@ -61,7 +61,7 @@ export async function getMobileCheck(context: AuthContext, monitorId: string, ch
     inMaintenance: check.inMaintenance === true,
     failure: check.isUp ? null : failure,
     /** Page of the web app that shows the full report, also one the app could not read. It asks for a sign-in itself. */
-    reportPath: check.reportUrl && isUuid(check.executionId) ? `/notification-monitor/${monitorId}?report=${check.executionId}` : null,
+    reportPath: check.reportUrl && isUuid(check.executionId) ? `/report/monitor/${monitorId}?report=${check.executionId}` : null,
     /** A browser check whose report was deleted or could not be read. */
     reportMissing: Boolean(check.reportUrl) && !hasReport,
   };

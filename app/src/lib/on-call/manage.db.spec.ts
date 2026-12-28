@@ -593,7 +593,10 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
 
   expect(await escalateNow(actor("project_viewer"), id, paging.position)).toMatchObject({ code: "forbidden" });
   expect(await passTo(actor("project_editor"), id, people.viewer)).toMatchObject({ code: "invalid" });
-  ok(await escalateNow(actor("project_editor"), id, paging.position));
+  expect(paging.runId).toEqual(expect.any(String));
+  expect(await escalateNow(actor("project_editor"), id, paging.position, randomUUID())).toMatchObject({ code: "conflict", error: expect.stringContaining("already moved on") });
+  expect(await passTo(actor("project_editor"), id, people.sam, { runId: paging.runId, position: 2 })).toMatchObject({ code: "conflict", error: expect.stringContaining("already moved on") });
+  ok(await escalateNow(actor("project_editor"), id, paging.position, paging.runId));
   expect(await escalateNow(actor("project_editor"), id, paging.position)).toMatchObject({ code: "conflict" });
   await onCallTick();
   expect(ok(await incidentPaging(actor(), id)).paging!.pagedNow).toMatchObject({ person: { name: "sam" }, step: 2 });

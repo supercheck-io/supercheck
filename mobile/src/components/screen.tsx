@@ -7,7 +7,7 @@ import { WifiOff } from "@/components/icons";
 import { Button, Empty, Txt } from "@/components/ui";
 import { ConnectionError, errorText } from "@/lib/api";
 import { moment } from "@/lib/format";
-import { useColors } from "@/lib/theme";
+import { TOUCH, useColors } from "@/lib/theme";
 
 export const useOnline = () => useSyncExternalStore((change) => onlineManager.subscribe(change), () => onlineManager.isOnline(), () => true);
 
@@ -20,6 +20,8 @@ type Props = {
   refresh?: () => Promise<unknown>;
   header?: ReactNode;
   title?: string;
+  /** A button beside the title. */
+  action?: ReactNode;
   /** Search and filters. They stay in place while the list below loads or fails. */
   controls?: ReactNode;
   footer?: ReactNode;
@@ -42,7 +44,7 @@ function StaleBar({ query }: { query: Query }) {
   );
 }
 
-export function Screen({ query, refresh, header, title, controls, footer, top, children }: Props) {
+export function Screen({ query, refresh, header, title, action, controls, footer, top, children }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [pulling, setPulling] = useState(false);
@@ -76,7 +78,12 @@ export function Screen({ query, refresh, header, title, controls, footer, top, c
         refreshControl={query || refresh ? <RefreshControl refreshing={pulling} onRefresh={() => void pull()} tintColor={colors.mutedText} /> : undefined}
       >
         <View style={styles.column}>
-          {title ? <Txt kind="page" accessibilityRole="header" style={styles.title}>{title}</Txt> : null}
+          {title ? (
+            <View style={styles.title}>
+              <Txt kind="page" accessibilityRole="header">{title}</Txt>
+              {action}
+            </View>
+          ) : null}
           {controls}
           {body}
         </View>
@@ -95,7 +102,7 @@ const styles = StyleSheet.create({
   // A readable line length on a tablet.
   content: { flexGrow: 1, alignItems: "center", paddingHorizontal: 18, paddingBottom: 32 },
   column: { width: "100%", maxWidth: 680, flexGrow: 1 },
-  title: { marginTop: 14, marginBottom: 14 },
+  title: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: TOUCH, marginTop: 10, marginBottom: 12 },
   loading: { paddingVertical: 90 },
   retry: { marginTop: 14, minWidth: 160 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, paddingHorizontal: 18, alignItems: "center" },

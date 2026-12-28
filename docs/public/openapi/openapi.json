@@ -420,7 +420,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Incident details including statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open), lastAlertAt (when the latest alert fired) and confidenceScore (0-1, or null)"
+            "description": "Incident details including statusLabel (the user-facing status: Triggered, Acknowledged, Investigating, Fixing, Monitoring or Resolved; status stays the stored value), assigneeUserId, acknowledgedAt, acknowledgedByUserId, commanderUserId, mitigatedAt, resolutionSummary, alertCount (the opening alert plus repeats while the incident stayed open), lastAlertAt (when the latest alert fired) and confidenceScore (0-1, or null). reopenedAt is set when it opened again: the current opening is reopenedAt, or else createdAt"
           },
           "400": {
             "description": "Invalid incident ID."
@@ -885,6 +885,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "opening",
+            "in": "query",
+            "description": "When the outage the caller saw began: the time the incident was created, or last opened again. The call is refused when it opened again since.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "requestBody": {
@@ -933,7 +942,7 @@
             "description": "Incident resolved; timeline and audit events recorded, assignee and project notification channels notified. With `publishToStatusPages`, the body also has `statusPages` (`published` and `failed` page names, `forbidden`), `statusPageMessage`, and `warning` when something was not published."
           },
           "400": {
-            "description": "Invalid ID or missing/oversized resolution summary"
+            "description": "Invalid ID or opening time, or missing/oversized resolution summary"
           },
           "401": {
             "description": "Authentication required",
@@ -958,6 +967,9 @@
           },
           "404": {
             "description": "Incident not found in the active project"
+          },
+          "409": {
+            "description": "The incident opened again since the given opening time"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -18692,6 +18704,11 @@
                         "minimum": 0,
                         "maximum": 32767,
                         "description": "The position read from GET; must be above 0."
+                      },
+                      "runId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The `runId` read from GET. The call is refused when another page run has started since."
                       }
                     },
                     "required": [
@@ -18713,6 +18730,17 @@
                         "type": "string",
                         "format": "uuid",
                         "description": "A person from the on-call people list."
+                      },
+                      "runId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The `runId` read from GET. The call is refused when another page run has started since."
+                      },
+                      "position": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 32767,
+                        "description": "The position read from GET. The call is refused when paging has moved on since."
                       }
                     },
                     "required": [
@@ -26669,6 +26697,11 @@
               "exhausted",
               "stopped"
             ]
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Send it back with `position` to act on this step only."
           },
           "position": {
             "type": "integer"

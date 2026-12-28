@@ -5,7 +5,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { ClipboardList } from "@/components/icons";
 import { MonitorRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
-import { Empty, List, Row, Segments } from "@/components/ui";
+import { Button, Empty, List, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
 import { DAY_LIMIT, useMonitorDays, useMonitors } from "@/lib/queries";
 import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
@@ -21,15 +21,19 @@ export default function MonitorsScreen() {
   const colors = useColors();
   const router = useRouter();
   const monitors = useMonitors();
-  const { state } = useLocalSearchParams<{ state?: string }>();
+  const { state, tap } = useLocalSearchParams<{ state?: string; tap?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
-  // A tap on a number on Home sets the filter, once per tap.
+  // A tap on a number on Home sets the filter, once per tap. An old search would hide what the number counted.
+  const asked = state && `${state} ${tap}`;
   const [seen, setSeen] = useState<string | undefined>();
-  if (state !== seen) {
-    setSeen(state);
+  if (asked !== seen) {
+    setSeen(asked);
     const wanted = FILTERS.find(([key]) => key === state);
-    if (wanted) setFilter(wanted[0]);
+    if (wanted) {
+      setFilter(wanted[0]);
+      setSearch("");
+    }
   }
   const shown = useMemo(() => {
     const words = search.trim().toLowerCase();
@@ -47,13 +51,11 @@ export default function MonitorsScreen() {
     <Screen
       top
       title="Monitors"
+      action={<Button small label="Runs" icon={ClipboardList} onPress={() => router.push("/runs")} />}
       query={monitors}
       refresh={listed.length ? () => days.refetch() : undefined}
       controls={
         <View style={styles.filters}>
-          <List>
-            <Row first title="Runs" detail="Results of your jobs" left={<ClipboardList size={20} color={colors.text} />} onPress={() => router.push("/runs")} />
-          </List>
           <TextInput
             accessibilityLabel="Search monitors"
             maxFontSizeMultiplier={MAX_TEXT_SCALE}

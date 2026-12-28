@@ -33,8 +33,8 @@ jest.mock("@/components/sre/incidents/edit-sre-incident-dialog", () => ({
 
 jest.mock("@/components/sre/incidents/resolve-sre-incident-dialog", () => ({
   OPEN_POSTMORTEM_EVENT: "incident:open-postmortem",
-  ResolveSreIncidentDialog: ({ open, statusPages = [] }: { open?: boolean; statusPages?: string[] }) =>
-    open ? <div role="dialog" aria-label="Resolve incident dialog">{statusPages.join(", ")}</div> : null,
+  ResolveSreIncidentDialog: ({ open, opening, statusPages = [] }: { open?: boolean; opening?: string; statusPages?: string[] }) =>
+    open ? <div role="dialog" data-opening={opening} aria-label="Resolve incident dialog">{statusPages.join(", ")}</div> : null,
 }));
 
 jest.mock("@/components/status-pages/incident-form-dialog", () => ({ IncidentFormDialog: () => null }));
@@ -818,6 +818,22 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resolve incident" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Post-mortem" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the resolve form on the outage it was opened for, also when the incident is resolved and opens again behind it", () => {
+    const at = (reopenedAt: Date | null, status = "investigating") => {
+      const detail = detailFixture();
+      Object.assign(detail.incident, { createdAt: new Date("2026-06-24T12:00:00Z"), acknowledgedAt: new Date("2026-06-24T12:10:00Z"), reopenedAt, status });
+      return <SreIncidentDetailView detail={detail} services={[]} />;
+    };
+    const dialog = () => screen.queryByRole("dialog", { name: "Resolve incident dialog" });
+    const { rerender } = render(at(null));
+    fireEvent.click(screen.getByRole("button", { name: "Resolve incident" }));
+    expect(dialog()).toHaveAttribute("data-opening", "2026-06-24T12:00:00.000Z");
+    rerender(at(null, "resolved"));
+    expect(dialog()).toBeNull();
+    rerender(at(new Date("2026-06-24T13:00:00Z")));
+    expect(dialog()).toHaveAttribute("data-opening", "2026-06-24T12:00:00.000Z");
   });
 
   it("shows no primary action to a viewer of an open incident", () => {

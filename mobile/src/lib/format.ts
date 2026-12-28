@@ -78,6 +78,6 @@ export const minuteOfDay = (minute: number) => `${String(Math.floor(minute / 60)
 /** Places come as codes such as "eu-central". */
 export const place = (location: string) => location.split(/[-_]/).map((word) => (word.length <= 2 ? word.toUpperCase() : word[0]!.toUpperCase() + word.slice(1))).join(" ");
 
-export const severity = (value: string | null) => (value ? `Severity ${value.replace(/\D/g, "")}` : "");
+export const severity = (value: string | null) => (value ? value.toUpperCase() : "");
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;

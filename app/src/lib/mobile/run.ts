@@ -86,7 +86,7 @@ export async function getMobileRun(context: AuthContext, runId: string) {
       ? { requests: run.k6Requests, failedRequests: run.k6Failed, p95Ms: run.k6P95, thresholdsPassed: run.k6ThresholdsPassed }
       : null,
     /** Page of the web app that shows the full report. It asks for a sign-in itself. */
-    reportPath: finished && runHasReport(run.reportUrl) ? `/notification-run/${run.id}` : null,
+    reportPath: finished && runHasReport(run.reportUrl) ? `/report/run/${run.id}` : null,
     /** Every test of the report with its result. `tests` counts what the job runs, so the app uses only this one when it is here. */
     report: report && {
       counts: report.counts,

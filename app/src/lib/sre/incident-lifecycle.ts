@@ -449,6 +449,11 @@ export async function clearUnassignableOwners(
   return cleared;
 }
 
+/** Whether `opening` is when the incident opened last, to the millisecond. */
+const isOpening = (opening: string | undefined) =>
+  opening ? sql`date_trunc('milliseconds', coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})) = ${opening}::timestamptz` : undefined;
+const OPENED_AGAIN = "This incident opened again. Refresh to see it";
+
 /** Longer than a double click, shorter than anyone waits to be asked again. */
 const SAME_ANSWER = sql`interval '1 minute'`;
 
@@ -491,7 +496,7 @@ export async function acknowledgeIncident(
           isNull(sreIncidents.acknowledgedAt),
           ne(sreIncidents.status, "resolved"),
           runId ? sql`EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = ${runId}::uuid AND r.incident_id = ${sreIncidents.id} AND r.opened_at = coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))` : undefined,
-          opening ? sql`date_trunc('milliseconds', coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})) = ${opening}::timestamptz` : undefined,
+          isOpening(opening),
         ),
       )
       .returning({
@@ -554,7 +559,7 @@ export async function acknowledgeIncident(
     if (existing.status === "resolved") {
       return { ok: false, code: "conflict", error: "Incident is already resolved" };
     }
-    if (!existing.acknowledgedAt) return { ok: false, code: "conflict", error: "This incident opened again. Refresh to see it" };
+    if (!existing.acknowledgedAt) return { ok: false, code: "conflict", error: OPENED_AGAIN };
     if (result.stillOnIt) await audit(actor, "sre_incident_still_on_it", existing, {});
     return { ok: true, incident: existing, changed: false, autoAssigned: false, ...(result.stillOnIt ? { stillOnIt: true as const } : acknowledgedByOther ? { acknowledgedBy: acknowledgedByOther } : {}) };
   }
@@ -574,6 +579,8 @@ export async function resolveIncident(
   actor: IncidentActor,
   incidentId: string,
   rawSummary: string,
+  /** When the opening on screen began, to the millisecond: one that opened again since is refused. */
+  opening?: string,
 ): Promise<LifecycleResult<{ incident: IncidentRef; changed: boolean }>> {
   const summary = rawSummary.trim();
   if (!summary) {
@@ -639,7 +646,7 @@ export async function resolveIncident(
         resolutionSummary: summary,
         updatedAt: now,
       })
-      .where(and(scope(actor, incidentId), ne(sreIncidents.status, "resolved")))
+      .where(and(scope(actor, incidentId), ne(sreIncidents.status, "resolved"), isOpening(opening)))
       .returning({
         id: sreIncidents.id,
         incidentNumber: sreIncidents.incidentNumber,
@@ -657,9 +664,8 @@ export async function resolveIncident(
         .from(sreIncidents)
         .where(scope(actor, incidentId))
         .limit(1);
-      return existing?.status === "resolved"
-        ? { incident: existing, changed: false }
-        : null;
+      if (!existing) return null;
+      return existing.status === "resolved" ? { incident: existing, changed: false } : "opened_again";
     }
 
     if (alerts.length > 0) {
@@ -683,6 +689,7 @@ export async function resolveIncident(
   if (!result) {
     return { ok: false, code: "not_found", error: "Incident not found or access denied" };
   }
+  if (result === "opened_again") return { ok: false, code: "conflict", error: OPENED_AGAIN };
   if (result.changed) {
     await audit(actor, "sre_incident_resolved", result.incident, {});
     notify(actor, incidentId, "resolved");

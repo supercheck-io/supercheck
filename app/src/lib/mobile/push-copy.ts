@@ -23,7 +23,7 @@ export type AlertContent = {
 export type AlertDevice = Pick<
   MobileDevice,
   "id" | "pushToken" | "platform" | "breakThrough" | "criticalAllowed" | "jobFailures" | "hideDetails" | "quietHours" | "quietStart" | "quietEnd" | "timezone" | "projectLevels"
->;
+> & { /** False when its owner may not update the project's incidents: no button that would be refused. */ canAcknowledge?: boolean };
 
 /** One line of text that is safe to leave the server: secrets masked, control characters and line breaks removed. */
 export function alertLine(value: string | null | undefined, max: number): string {
@@ -86,7 +86,7 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     ...(quiet ? {} : { sound: critical && device.platform === "ios" ? { critical, name, volume: 1 } : name }),
     interruptionLevel: quiet ? "passive" : breaksThrough ? (critical ? "critical" : "time-sensitive") : "active",
     channelId: quiet ? "quiet" : page ? "page" : breaksThrough ? "urgent" : "alerts",
-    ...(!more && alert.kind === "incident" ? { categoryId: group?.question ? ("still_working" as const) : ("incident" as const) } : {}),
+    ...(!more && alert.kind === "incident" && device.canAcknowledge !== false ? { categoryId: group?.question ? ("still_working" as const) : ("incident" as const) } : {}),
     collapseId: id,
     tag: id,
     threadId: alert.projectId,

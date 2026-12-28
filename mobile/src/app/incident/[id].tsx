@@ -15,7 +15,8 @@ import { Screen } from "@/components/screen";
 import { Field, Sheet } from "@/components/sheet";
 import { Timeline } from "@/components/timeline";
 import { useToast } from "@/components/toast";
-import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@/components/ui";
+import { Badge, Button, ErrorText, Heading, IconButton, List, Row, SwitchRow, Txt } from "@/components/ui";
+import { ApiError } from "@/lib/api";
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
@@ -74,6 +75,10 @@ export default function IncidentScreen() {
     </>
   ) : null;
 
+  // A finding comes before the evidence; an offer to look for one comes after it.
+  const found = Boolean(incident?.rootCause || incident?.suggestedFix);
+  const copilot = data ? <InvestigationCard query={query} data={data} canStart={open && can.investigate === true} /> : null;
+
   return (
     <Screen query={query} footer={footer}>
       <Stack.Screen
@@ -97,7 +102,7 @@ export default function IncidentScreen() {
           {/* The key closes "Someone else" when the incident is handled, so it does not come back by itself after a reopen. */}
           <PagingCard key={open && !incident.acknowledgedAt ? "live" : "handled"} id={id} runId={incident.runId} open={open} needsSomeone={open && !incident.acknowledgedAt} userId={me.data?.user.id} canUpdate={can.updateIncidents} />
 
-          <InvestigationCard query={query} data={data} canStart={open && can.investigate === true} />
+          {found ? copilot : null}
           {incident.resolutionSummary ? (
             <>
               <Heading>What fixed it</Heading>
@@ -106,6 +111,7 @@ export default function IncidentScreen() {
           ) : null}
 
           <Trigger data={data} />
+          {found ? null : copilot}
 
           {data.statusPageIncidents.length ? (
             <>
@@ -127,7 +133,7 @@ export default function IncidentScreen() {
         <Sheet title={`Incident #${incident.number}`} onClose={() => setSheet(null)}>
           <List>
             <Row first title="Add a note" detail="Visible to your team" left={<MessageSquare size={20} color={colors.text} />} onPress={() => setSheet("note")} />
-            <Row title={mine ? "Hand over" : "Change who handles it"} detail={incident.assigneeName ? `${mine ? "You are" : `${incident.assigneeName} is`} handling it now` : "Nobody is assigned"} left={<UserRound size={20} color={colors.text} />} onPress={() => setSheet("assign")} />
+            <Row title={mine ? "Reassign" : "Assign"} detail={incident.assigneeName ? `${mine ? "You are" : `${incident.assigneeName} is`} handling it now` : "Nobody is assigned"} left={<UserRound size={20} color={colors.text} />} onPress={() => setSheet("assign")} />
             {next === "resolve" ? null : <Row title="Resolve" detail={down ? "Even though it still fails" : undefined} left={<CircleCheck size={20} color={colors.text} />} onPress={() => setSheet("resolve")} />}
           </List>
           <Button label="Close" onPress={() => setSheet(null)} />
@@ -146,7 +152,7 @@ export default function IncidentScreen() {
 function handledBy({ incident }: IncidentDetail, mine: boolean) {
   if (incident.displayStatus === "resolved") return incident.assigneeName ? `Handled by ${mine ? "you" : incident.assigneeName}.` : `Resolved ${moment(incident.resolvedAt)}.`;
   if (incident.assigneeName) return `Handled by ${mine ? "you" : incident.assigneeName}.${incident.acknowledgedAt ? " Reminders have stopped." : ""}`;
-  return incident.acknowledgedAt ? "Acknowledged, but nobody is assigned." : "Nobody has acknowledged this yet.";
+  return incident.acknowledgedAt ? "Acknowledged, but nobody is assigned." : "Not acknowledged yet.";
 }
 
 /** What opened the incident: a monitor with what its check saw, or a job with its failed run. */
@@ -159,12 +165,12 @@ function Trigger({ data }: { data: IncidentDetail }) {
   const message = failure?.message ?? run?.failures[0]?.message ?? run?.reason;
   return (
     <>
-      <Heading>{monitor?.status === "up" ? "What failed" : "What the check saw"}</Heading>
+      <Heading>What failed</Heading>
       <View style={styles.evidence}>
         {title || message ? (
           <View style={[styles.message, { backgroundColor: colors.card }]}>
             {title ? <Txt kind="strong">{title}</Txt> : null}
-            {message ? <Txt kind="small" color={title ? "mutedText" : "text"} selectable>{message}</Txt> : null}
+            {message ? <ErrorText text={message} muted={Boolean(title)} /> : null}
           </View>
         ) : null}
         {picture ? <Picture path={picture} caption="Screenshot at the moment it failed" /> : null}
@@ -235,7 +241,9 @@ function AssignSheet({ data, userId, onClose }: { data: IncidentDetail; userId: 
 function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boolean; onClose: () => void }) {
   const toast = useToast();
   const { can } = useProject();
-  const resolve = useResolve(data.incident.id);
+  // The outage this form was opened for: the screen behind it may move on to a newer one.
+  const [opening] = useState(data.incident.openingAt);
+  const resolve = useResolve(data.incident.id, opening);
   const [summary, setSummary] = useState("");
   const [publish, setPublish] = useState(false);
   const monitor = data.trigger.monitor;
@@ -251,7 +259,11 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
           else toast.done("Incident resolved");
           onClose();
         },
-        onError: toast.failed,
+        onError: (error) => {
+          toast.failed(error);
+          // It opened again: this form can no longer be sent.
+          if (error instanceof ApiError && error.status === 409) onClose();
+        },
       },
     );
   };
