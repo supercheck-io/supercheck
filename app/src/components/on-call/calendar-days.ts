@@ -53,6 +53,24 @@ export function planDays(days: CalendarDay[], shifts: CalendarShift[], schedule:
   });
 }
 
+export type Stretch<P> = { person: P | null; startsAt: string; endsAt: string };
+
+/** Shifts between two times with the time nobody has in between, which a list of shifts leaves out. Shifts keep their real start and end. */
+export function withGaps<P, S extends { person: P; startsAt: string; endsAt: string }>(shifts: S[], from: number, to: number): (S | Stretch<P>)[] {
+  const all: (S | Stretch<P>)[] = [];
+  const gap = (start: number, end: number) => { if (end > start) all.push({ person: null, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() }); };
+  let at = from;
+  for (const shift of shifts) {
+    const [start, end] = [Date.parse(shift.startsAt), Date.parse(shift.endsAt)];
+    if (end <= at || start >= to) continue;
+    gap(at, start);
+    all.push(shift);
+    at = end;
+  }
+  gap(at, to);
+  return all;
+}
+
 export type Bar = { shift: CalendarShift; column: number; days: number; /** The shift begins or ends here, not in another row. */ first: boolean; last: boolean };
 
 /** One bar per shift in a week. */

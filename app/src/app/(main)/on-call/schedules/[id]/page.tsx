@@ -14,10 +14,10 @@ export default async function OnCallSchedulePage({ params }: { params: Promise<{
   const [{ id }, context] = await Promise.all([params, requireProjectContext()]);
   if (!isUuid(id) || !checkPermissionWithContext("sre_incident", "view", context)) notFound();
   return (
-    <div>
+    <div data-fit-viewport className="flex flex-1 flex-col">
       <PageBreadcrumbs items={[{ label: "Home", href: "/" }, { label: "On-call", href: "/on-call" }, { label: "Schedule", isCurrentPage: true }]} />
-      <Card className="m-4 min-w-0 shadow-sm">
-        <CardContent className="p-6">
+      <Card className="m-4 flex min-w-0 flex-1 flex-col shadow-sm">
+        <CardContent className="flex flex-1 flex-col p-6">
           <ScheduleDetail key={`${context.project.id}:${id}`} id={id} canManage={canManageSchedules(context)} />
         </CardContent>
       </Card>

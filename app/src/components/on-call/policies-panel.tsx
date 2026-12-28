@@ -5,15 +5,15 @@ import { ListOrdered, Pencil, Plus, Send, Trash2 } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
-import { stepsText, testPageText, usedForText } from "@/components/on-call/format";
+import { testPageText, usedForText } from "@/components/on-call/format";
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { PolicyForm } from "@/components/on-call/policy-form";
-import { SeveritiesInfo, SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
+import { PolicySteps } from "@/components/on-call/policy-steps";
+import { SeveritiesInfo, SeverityBadge, SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
 import { RowActionsMenu } from "@/components/status-pages/row-actions-menu";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { TableBadge } from "@/components/ui/table-badge";
 import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
 
 export function PoliciesPanel({ canConfigure, header }: PanelProps) {
@@ -39,45 +39,43 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border px-4 py-3">
+            {/* The help is outside the fieldset, which would switch it off for people who may only read. */}
+            <span className="flex items-center gap-1.5 text-sm font-medium max-sm:w-full"><span aria-hidden>Page for</span><SeveritiesInfo /></span>
             <fieldset className="contents" disabled={!canConfigure || pending}>
               <legend className="sr-only">Which severities page someone</legend>
-              <span className="text-sm font-medium" aria-hidden>Page for</span>
               <RadioGroup
-                className="flex flex-wrap items-center gap-x-5 gap-y-2"
+                className="flex flex-wrap items-center gap-x-5 gap-y-2 max-sm:w-full max-sm:flex-col max-sm:items-start"
                 aria-label="Which severities page someone"
                 value={usesDefault ? "default" : "own"}
                 disabled={!canConfigure || pending}
                 onValueChange={(value) => saveSeverities(value === "default" ? null : severities)}
               >
-                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="default" />Organization default: {severitiesText(defaultSeverities)}</label>
+                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="default" aria-label={`Organization default: ${severitiesText(defaultSeverities)}`} />Organization default{defaultSeverities.map((severity) => <SeverityBadge key={severity} severity={severity} />)}</label>
                 <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
               </RadioGroup>
               {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
             </fieldset>
-            {/* Outside the fieldset, which would switch it off for people who may only read. */}
-            <SeveritiesInfo />
             </div>
             <ul className="divide-y rounded-lg border">
               {list.map((policy) => (
-                <li key={policy.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className="min-w-0 flex-1 space-y-1">
+                <li key={policy.id} className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
                     <p className="break-words text-sm font-medium">{policy.name}</p>
-                    <p className="break-words text-sm text-muted-foreground">{stepsText(policy)}</p>
-                    <p className="text-xs text-muted-foreground sm:hidden">{usedForText(policy) || "Not used"}</p>
+                    <p className="truncate text-xs text-muted-foreground" title={usedForText(policy)}>{usedForText(policy) || "Not used"}</p>
                   </div>
-                  <span className="hidden max-w-[40%] truncate text-sm text-muted-foreground sm:block" title={usedForText(policy)}>
-                    {usedForText(policy) || <TableBadge tone="neutral">Not used</TableBadge>}
-                  </span>
                   {canConfigure && (
-                    <RowActionsMenu
-                      label={`Actions for ${policy.name}`}
-                      actions={[
-                        { label: "Send test page", icon: Send, disabled: pending, onSelect: () => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText }) },
-                        { label: "Edit", icon: Pencil, tone: "edit", onSelect: () => setEditing(policy) },
-                        { label: "Delete", icon: Trash2, destructive: true, onSelect: () => setDeleting(policy) },
-                      ]}
-                    />
+                    <>
+                      <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" disabled={pending} onClick={() => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText })}><Send className="h-4 w-4" />Send test page</Button>
+                      <RowActionsMenu
+                        label={`Actions for ${policy.name}`}
+                        actions={[
+                          { label: "Edit", icon: Pencil, tone: "edit", onSelect: () => setEditing(policy) },
+                          { label: "Delete", icon: Trash2, destructive: true, onSelect: () => setDeleting(policy) },
+                        ]}
+                      />
+                    </>
                   )}
+                  <div className="basis-full"><PolicySteps policy={policy} /></div>
                 </li>
               ))}
             </ul>

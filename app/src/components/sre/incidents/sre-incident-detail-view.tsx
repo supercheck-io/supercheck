@@ -10,7 +10,7 @@ import { IncidentPagingCard } from "@/components/on-call/incident-paging-card";
 import { AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { EditSreIncidentDialog } from "@/components/sre/incidents/edit-sre-incident-dialog";
 import { IncidentAiSummaryCard, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
-import { IncidentSidebar, SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
+import { IncidentSidebar } from "@/components/sre/incidents/incident-sidebar";
 import { IncidentTimeline } from "@/components/sre/incidents/incident-timeline";
 import { InvestigationFeedback } from "@/components/sre/incidents/investigation-feedback";
 import { InconclusiveHint, inconclusiveReason } from "@/components/sre/incidents/inconclusive-hint";
@@ -32,7 +32,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TableBadge } from "@/components/ui/table-badge";
 import { isNoEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
-import { COLUMN_SCROLL, TAB_TRIGGER } from "@/components/sre/incidents/incident-ui";
+import { COLUMN_SCROLL, SEVERITY_TONES, TAB_TRIGGER } from "@/components/sre/incidents/incident-ui";
 import { runbookLabel } from "@/lib/runbook-url";
 
 type IncidentTab = "overview" | "investigation" | "postmortem";

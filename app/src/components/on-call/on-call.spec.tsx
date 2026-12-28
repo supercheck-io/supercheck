@@ -4,16 +4,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PagingOffNotice } from "@/components/on-call/paging-off-notice";
 import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
-import { inMinutes, shiftRange, stepsText } from "./format";
+import { dayPart, inMinutes, logTime, shiftRange, shiftStart, timeLeft } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { OnCallTabs } from "./on-call-tabs";
 import { methodText, PageLogPanel, PageStatus } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
 import { PolicyForm } from "./policy-form";
+import { PolicySteps } from "./policy-steps";
 import { ScheduleCalendar } from "./schedule-calendar";
 import { ScheduleDetail } from "./schedule-detail";
 import { ScheduleForm } from "./schedule-form";
+import { ShiftStrip } from "./shift-strip";
 import { SchedulesPanel } from "./schedules-panel";
 import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
 import type { NotPaged } from "@/lib/on-call/who-is-paged";
@@ -279,6 +281,26 @@ describe("cover", () => {
     await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/schedules/sch-1/covers", body: { userId: "sam", startsAt: "2099-07-01T07:00:00.000Z", endsAt: "2099-07-02T07:00:00.000Z" } }]));
   });
 
+  it("refuses a time the clocks skip, instead of saving another one", async () => {
+    show(<CoverDialog schedule={schedule} onClose={jest.fn()} />);
+    await pick("Who covers", "Sam");
+    // Berlin goes from 02:00 to 03:00 on this day.
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2099-03-29T02:30" } });
+    fireEvent.change(screen.getByLabelText("Until"), { target: { value: "2099-03-30T09:00" } });
+    expect(screen.getByText(/That time does not exist on this day/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add cover" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2099-03-29T03:30" } });
+    expect(screen.getByRole("button", { name: "Add cover" })).toBeEnabled();
+  });
+
+  it("says which shift it was opened from, so a changed one is not replaced", async () => {
+    replies["POST /api/on-call/schedules/sch-1/covers?shownUserId=me&shownCoverId=&shownFrom=2099-01-05T08%3A00%3A00.000Z&shownTo=2099-01-12T08%3A00%3A00.000Z"] = { schedule };
+    show(<CoverDialog schedule={schedule} shift={{ ...schedule.onCallNow!, coverId: null }} onClose={jest.fn()} />);
+    await pick("Who covers", "Sam");
+    fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Cover added"));
+  });
+
   it("prefills in the schedule's zone, midnight included", () => {
     expect(localInputValue(new Date("2026-01-05T08:00:00Z"), "Europe/Berlin")).toBe("2026-01-05T09:00");
     expect(localInputValue(new Date("2026-01-04T23:00:00Z"), "Europe/Berlin")).toBe("2026-01-05T00:00");
@@ -366,7 +388,6 @@ describe("policy form", () => {
   it("keeps the next person in turn when another field is edited, and asks for the schedule before it", async () => {
     const onCall = { targetType: "schedule" as const, targetId: "sch-1", waitMinutes: 5 };
     const backup: Policy = { ...policy, steps: [{ ...onCall, targetName: "Primary" }, { ...onCall, next: true, targetName: "Primary" }] };
-    expect(stepsText(backup)).toBe("Primary, then the next person in Primary after 5 min");
     show(<PolicyForm policy={backup} policies={[backup]} onClose={jest.fn()} />);
     expect(screen.getByRole("combobox", { name: "Who step 2 pages" })).toHaveTextContent("Next person in Primary");
     expect(screen.getByRole("button", { name: "Send test page" })).toBeEnabled();
@@ -755,6 +776,75 @@ describe("incident paging", () => {
   });
 });
 
+describe("shift times", () => {
+  const day = { start: new Date(2027, 0, 5), end: new Date(2027, 0, 6) };
+  const at = (date: number, hour: number) => new Date(2027, 0, date, hour).toISOString();
+  it("shows only the part of a shift that falls on the day", () => {
+    expect(dayPart({ startsAt: at(1, 9), endsAt: at(9, 9) }, day)).toBe("All day");
+    expect(dayPart({ startsAt: at(5, 0), endsAt: at(6, 0) }, day)).toBe("All day");
+    expect(dayPart({ startsAt: at(1, 9), endsAt: at(5, 9) }, day)).toMatch(/^Until 0?9:00/);
+    expect(dayPart({ startsAt: at(5, 9), endsAt: at(9, 9) }, day)).toMatch(/^From 0?9:00/);
+    expect(dayPart({ startsAt: at(5, 9), endsAt: at(5, 11) }, day)).toMatch(/^0?9:00.* to 11:00/);
+  });
+  it("never says more time is left than there is", () => {
+    const now = Date.now();
+    const left = (minutes: number) => timeLeft(new Date(now + minutes * 60_000).toISOString(), now);
+    expect([left(7 * 1440 - 1), left(47 * 60), left(90), left(59.9), left(0.2), left(-5)]).toEqual(["6 days left", "47 h left", "1 h left", "59 min left", "1 min left", "1 min left"]);
+  });
+  it("shows the time of a shift only when it is not the usual handoff", () => {
+    const usual = { handoffTime: "09:00", timezone: "Europe/Berlin" };
+    expect(shiftStart("2027-01-04T08:00:00.000Z", usual)).not.toMatch(/:/);
+    expect(shiftStart("2027-01-04T10:30:00.000Z", usual)).toMatch(/:/);
+  });
+  it("names the day of an entry only as far as needed", () => {
+    const now = new Date(2027, 0, 5, 12);
+    expect(logTime(at(5, 9), now)).toMatch(/^0?9:00/);
+    expect(logTime(at(4, 23), now)).toMatch(/^Yesterday, 11:00|^Yesterday, 23:00/);
+    expect(logTime(at(2, 9), now)).not.toMatch(/2027/);
+    expect(logTime(new Date(2026, 11, 21, 9).toISOString(), now)).toMatch(/2026/);
+  });
+  it("names the date once when a shift ends on the day it starts", () => {
+    expect(shiftRange({ startsAt: at(5, 9), endsAt: at(5, 11) }).match(/\b5\b/g)).toHaveLength(1);
+  });
+});
+
+describe("the strip of the next 14 days", () => {
+  const now = Date.parse("2027-01-04T12:00:00.000Z");
+  const on = (days: number) => new Date(now + days * 86_400_000).toISOString();
+  it("says who is on call when, with the time nobody has", () => {
+    show(<ShiftStrip schedule={{ ...schedule, shifts: [{ person: me, startsAt: on(-3), endsAt: on(4), cover: false }, { person: sam, startsAt: on(9), endsAt: on(20), cover: false }] }} now={now} currentUserId="me" />);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/^Next 14 days: You, Nobody from .*8.*, Sam from .*13/);
+    expect(screen.getByText("Nobody")).toBeInTheDocument();
+  });
+  it("shows nothing when an older answer has no shifts, instead of naming nobody", () => {
+    const { container } = show(<ShiftStrip schedule={schedule} now={now} currentUserId="me" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("a schedule's side panel", () => {
+  const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  it("lists who follows without the running shift, and the time nobody has", async () => {
+    const running = { person: me, startsAt: ahead(-1), endsAt: ahead(6), cover: false };
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, onCallNow: running, shifts: [running, { person: sam, startsAt: ahead(8), endsAt: ahead(40), cover: true }] } };
+    show(<ScheduleDetail id="sch-1" canManage />);
+    const next = within(await screen.findByRole("list", { name: "Next shifts" })).getAllByRole("listitem").map((row) => row.textContent);
+    expect(next).toHaveLength(2);
+    expect(next[0]).toMatch(/^Nobody/);
+    expect(next[1]).toMatch(/^SamCover/);
+    expect(screen.getByRole("progressbar", { name: "Time left in this shift" })).toHaveAttribute("aria-valuetext", "5 days left");
+    expect(screen.getByRole("heading", { level: 2, name: new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }) })).toBeInTheDocument();
+  });
+  it("keeps every cover one press away when there are many", async () => {
+    const covers = [1, 2, 3, 4, 5].map((day) => ({ id: `c-${day}`, person: { id: `p-${day}`, name: `Person ${day}` }, startsAt: ahead(day), endsAt: ahead(day + 1) }));
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, covers, shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage />);
+    expect(await screen.findAllByRole("button", { name: /^Remove cover by/ })).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
+    expect(screen.getAllByRole("button", { name: /^Remove cover by/ })).toHaveLength(5);
+  });
+});
+
 describe("calendar", () => {
   const today = new Date();
   const at = (days: number, hour: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hour).toISOString();
@@ -1040,10 +1130,12 @@ describe("escalation policies panel", () => {
     const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Actions for Production" }), { key: "Enter" });
 
     openMenu();
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Send test page" }));
+    expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Send test page" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Send test page" }));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Test page on its way to Sam"));
     expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
-    await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Send test page" })).toBeNull());
 
     openMenu();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
@@ -1084,6 +1176,23 @@ describe("escalation policies panel", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("Pages already in progress finish.");
     expect(screen.queryByText(/New incidents of/)).toBeNull();
+  });
+});
+
+describe("steps of a policy", () => {
+  const steps = (over: Partial<Policy> = {}) => {
+    const { unmount } = show(<PolicySteps policy={{ ...policy, ...over }} />);
+    const text = within(screen.getByRole("list", { name: "Steps of Production" })).getAllByRole("listitem").map((step) => step.textContent);
+    unmount();
+    return text;
+  };
+  it("names each step with the wait before it, the repeats and the project admins", () => {
+    expect(steps()).toEqual(["1Primary", "after 5 min2Sam", "after 10 minRepeat once", "after 10 minProject admins"]);
+    expect(steps({ repeatCount: 0 })).toEqual(["1Primary", "after 5 min2Sam", "after 10 minProject admins"]);
+    expect(steps({ repeatCount: 3 })).toContain("after 10 minRepeat 3 times");
+  });
+  it("names the next person in turn, and someone who was removed", () => {
+    expect(steps({ steps: [policy.steps[0]!, { ...policy.steps[0]!, next: true }, { ...policy.steps[1]!, targetName: null }] })).toEqual(expect.arrayContaining(["after 5 min2Next person in Primary", "after 5 min3Someone removed"]));
   });
 });
 
@@ -1171,7 +1280,6 @@ describe("info icons", () => {
     show(<OnCallTabs canConfigure canManage paging projectName="Storefront" />);
     const help = await open("About on-call");
     expect(help).toHaveTextContent("On-call decides who is woken when something breaks.");
-    expect(screen.getByText("Who is woken when an incident needs someone")).toBeInTheDocument();
     expect(within(help).getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "https://supercheck.io/docs/app/investigate/on-call");
   });
 

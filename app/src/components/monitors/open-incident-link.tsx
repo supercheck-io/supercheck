@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
+import { SEVERITY_TONES } from "@/components/sre/incidents/incident-ui";
 import { TableBadge } from "@/components/ui/table-badge";
 import { UserCell } from "@/components/ui/user-cell";
 import type { OpenMonitorIncident } from "@/lib/sre/incident-resources";
