@@ -88,7 +88,7 @@ export function pagingText({ status, position, pagedNow, next }: Paging, userId:
   if (position === 0 && !pagedNow) return "Alerting the person on call now.";
   const who = pagedNow?.person ? (pagedNow.person.id === userId ? "you" : pagedNow.person.name) : pagedNow?.channel?.name;
   const left = Date.parse(next.at) - now;
-  const after = who === "you" && next.name === pagedNow?.person?.name ? "You are" : next.type === "admins" ? "The project admins are" : `${next.name ?? "The next person"} is`;
+  const after = next.type === "admins" ? "The project admins are" : `${next.name ?? "The next person"} is`;
   return `${who && pagedNow?.quiet ? `${who === "you" ? "You were" : `${who} was`} told without an alarm.` : who ? `Alerting ${who}.` : "The last alert did not go out."} ${after} next ${left <= 0 ? "now" : `in ${duration(left)}`}.`;
 }
 

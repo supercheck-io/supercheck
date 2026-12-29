@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
-import { api, ApiError, fetchPicture } from "@/lib/api";
+import { ConnectionError, api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
   Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorCheck, MonitorDay, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
@@ -208,7 +208,7 @@ export function useCover(projectId: string, scheduleId: string) {
       const query = Object.entries({ shownUserId: shown.person?.id ?? "", shownFrom: shown.startsAt, shownTo: shown.endsAt, ...(shown.coverId === undefined ? {} : { shownCoverId: shown.coverId ?? "" }) });
       return api(`${schedulePath(scheduleId)}/covers?${query.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&")}`, { method: "POST", projectId, body });
     },
-    onSettled: (_, error) => unlessFailed(error, client.invalidateQueries({ queryKey: ["on-call"] })),
+    onSettled: (_, error) => unlessLost(error, client.invalidateQueries({ queryKey: ["on-call"] })),
   });
 }
 
@@ -225,10 +225,13 @@ export const usePageComponents = (statusPageId: string | undefined) => {
 export const usePicture = (path: string) =>
   useQuery({ queryKey: ["picture", path], queryFn: ({ signal }) => fetchPicture(path, signal), staleTime: Infinity, gcTime: 5 * 60_000 });
 
-/** What to wait for before a change counts as done. A failure is told at once: on a network that hangs, reading again takes over a minute, in which it looks as if the change went through. */
-const unlessFailed = (error: unknown, read: Promise<unknown>) => (error ? undefined : read);
+/**
+ * What to wait for before a change counts as done. Without an answer nothing is waited for: on a network that hangs, reading again
+ * takes over a minute, in which it looks as if the change went through. When the server said no, what is on screen is old: that is read first.
+ */
+const unlessLost = (error: unknown, read: Promise<unknown>) => (error instanceof ConnectionError ? undefined : read);
 
-/** A change in the current project. Everything on screen is read again afterwards, also after a failure: a colleague may have been faster. `readFirst`: also wait for that before a failure is told. */
+/** A change in the current project. Everything on screen is read again afterwards, also after a failure: a colleague may have been faster. `readFirst`: also wait for that when no answer came. */
 function useProjectMutation<Input, Result = unknown>(send: (input: Input, projectId: string) => Promise<Result>, { readFirst = false } = {}) {
   const { projectId } = useProject();
   const client = useQueryClient();
@@ -238,29 +241,31 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
       return send(input, projectId);
     },
     // Acknowledging or passing on an incident also changes what waits for this person.
-    onSettled: (_, error) => unlessFailed(readFirst ? null : error, Promise.all([client.invalidateQueries({ queryKey: ["project", projectId] }), client.invalidateQueries({ queryKey: ["on-call"] })])),
+    onSettled: (_, error) => unlessLost(readFirst ? null : error, Promise.all([client.invalidateQueries({ queryKey: ["project", projectId] }), client.invalidateQueries({ queryKey: ["on-call"] })])),
   });
 }
 
 const withRun = (runId: string | null | undefined) => (runId ? `?runId=${runId}` : "");
 const incidentPath = (id: string, action: string) => `/api/sre/incidents/${encodeURIComponent(id)}/${action}`;
 
-/** Acknowledges the incidents on screen one by one, never "everything open". Resolves to the ones that were refused. */
+/** Acknowledges the incidents on screen one by one, never "everything open". Resolves to the ones that failed, and the error when an answer was lost. */
 export function useAcknowledgeAll() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (waiting: OnCall["waiting"]) => {
       const failed: string[] = [];
+      let lost: unknown;
       for (const item of waiting) {
         try {
           await api(`${incidentPath(item.id, "acknowledge")}${withRun(item.runId)}`, { method: "POST", projectId: item.project.id });
-        } catch {
+        } catch (error) {
           failed.push(`#${item.number}`);
+          if (error instanceof ConnectionError) lost = error;
         }
       }
-      return failed;
+      return { failed, lost };
     },
-    onSettled: (failed, error) => unlessFailed(error ?? failed?.length, client.invalidateQueries()),
+    onSettled: (result) => unlessLost(result?.lost, client.invalidateQueries()),
   });
 }
 

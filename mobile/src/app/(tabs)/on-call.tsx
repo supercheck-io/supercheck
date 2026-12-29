@@ -77,9 +77,14 @@ export default function OnCallScreen() {
   const inProject = project && me.data && me.data.projects.length > 1 ? ` in ${project.name}` : "";
   const none = !listed.length && !data?.waiting.length && (all.data !== undefined || (me.data !== undefined && !projectId));
   // Nothing to show yet, and no answer that says there is nothing.
-  const loading = !listed.length && !data?.waiting.length && !none && !data?.off && !all.isError && !me.isError;
+  const unread = all.isError || (all.isPaused && !all.data);
+  const loading = !listed.length && !data?.waiting.length && !none && !data?.off && !unread && !me.isError && !me.isPaused;
   /** Their own shifts that follow each other are one, as on the card above. */
-  const until = (id: string, shift: { person: Person; endsAt: string }) => (shift.person.id === userId && current.find((turn) => turn.schedule.id === id)?.endsAt) || shift.endsAt;
+  const nowText = (id: string, shift: { person: Person; endsAt: string }) => {
+    const mine = shift.person.id === userId ? current.find((turn) => turn.schedule.id === id) : undefined;
+    const end = mine ? mine.endsAt : shift.endsAt;
+    return nameOf(shift.person, userId) + (end ? ` until ${shiftTime(end)}` : "");
+  };
   /** The shift as the schedule has it: the end of a person's own row can be weeks away, or unknown. */
   const running = (turn: Turn) => turn.schedule.onCallNow;
 
@@ -90,7 +95,7 @@ export default function OnCallScreen() {
           <WaitingList waiting={data.waiting} />
           {data.waiting.length > 1 ? (
             <Button label={data.waiting.every((incident) => incident.asked) ? "Still on all of them" : "Acknowledge all"} busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
-              onSuccess: (failed) => failed.length ? toast.warn(`Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`) : toast.done("Acknowledged. Reminders stop."),
+              onSuccess: ({ failed }) => failed.length ? toast.warn(`Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`) : toast.done("Acknowledged. Reminders stop."),
             })} />
           ) : null}
         </View>
@@ -129,7 +134,7 @@ export default function OnCallScreen() {
                 key={schedule.id}
                 first={index === 0}
                 title={schedule.name}
-                detail={[schedule.onCallNow ? `${nameOf(schedule.onCallNow.person, userId)} until ${shiftTime(until(schedule.id, schedule.onCallNow))}` : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ") + (pagesNobody(schedule.id) ? ". Pages nobody: no escalation policy uses it" : "")}
+                detail={[schedule.onCallNow ? nowText(schedule.id, schedule.onCallNow) : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ") + (pagesNobody(schedule.id) ? ". Pages nobody: no escalation policy uses it" : "")}
                 left={schedule.onCallNow ? <Avatar person={schedule.onCallNow.person} tone={toneOn(schedule)(schedule.onCallNow.person.id)} /> : <Dot color="failure" />}
                 onPress={() => open(schedule.id, schedule.project?.id ?? projectId!)}
               />
@@ -166,7 +171,7 @@ export default function OnCallScreen() {
       ) : null}
       {policies.isError || pages.isError ? <Empty title={`Paging${inProject} could not be loaded`} text={policies.data || pages.data ? "What is shown may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
       {data?.off ? <Empty title="On-call is not available" text="This server does not offer on-call." /> : null}
-      {all.isError ? <Empty title="Schedules could not be loaded" text={all.data ? "Who is on call may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
+      {unread ? <Empty title="Schedules could not be loaded" text={all.data ? "Who is on call may be out of date. Pull down to try again." : "Pull down to try again."} /> : null}
       {me.isError && !me.data ? <Empty title="This could not be loaded" text="Pull down to try again." /> : null}
       {!data?.off && none ? <Empty title="No on-call schedule yet" text="On-call alerts one person at a time until someone acknowledges an incident. An owner or admin sets it up on the web." /> : null}
       {handing && userId && running(handing) ? (

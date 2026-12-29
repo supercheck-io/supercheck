@@ -1663,6 +1663,31 @@ describe("On-call on the phone", () => {
     expect(screen.getByText(`You until ${shiftTime(data.mine[0]!.endsAt)}`)).toBeTruthy();
   });
 
+  it("says no end for someone who is alone on a schedule", async () => {
+    const data = scheduleData();
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [{ ...data, mine: [{ ...data.mine[0]!, endsAt: null, then: null }] }] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("You are on call")).toBeTruthy();
+    expect(screen.getByText("You")).toBeTruthy();
+    expect(screen.queryByText(/until/)).toBeNull();
+  });
+
+  it("does not load for ever without a connection", async () => {
+    serve(ALL, {});
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity, refetchInterval: false } } });
+    client.setQueryData(["me"], answers["/api/mobile/me"]);
+    const { rerender } = await render(<QueryClientProvider client={client}><ToastProvider><HomeScreen /></ToastProvider></QueryClientProvider>);
+    await waitFor(() => expect(client.getQueryCache().getAll().some(({ queryKey, state }) => queryKey[0] === "on-call" && state.data)).toBe(true));
+    onlineManager.setOnline(false);
+    try {
+      await rerender(<QueryClientProvider client={client}><ToastProvider><OnCallScreen /></ToastProvider></QueryClientProvider>);
+      expect(await screen.findByText("Schedules could not be loaded")).toBeTruthy();
+      expect(screen.queryByLabelText("Loading")).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
   it("warns that a schedule no policy uses pages nobody, unless a project out of sight may use it", async () => {
     const { onCallNow } = scheduleData();
     const list = (usedByOthers?: boolean) => ({ "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow, usedBy: [], usedByOthers }] } });
@@ -1747,6 +1772,26 @@ describe("On-call on the phone", () => {
       path: shownPath({ ...calendar.shifts[0]!, person: "sam", coverId: "" }),
       body: { userId: "me", endsAt: shiftEnd },
     });
+  });
+
+  it("reads the shift again before a refused hand over closes, so it cannot be sent again from the old one", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] }, "/api/on-call/people": { people: [{ id: "sam", name: "Sam", inProject: true }] } });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over" }));
+    await fireEvent.press(await screen.findByText("Sam"));
+    let respond!: () => void;
+    const pending = new Promise<void>((resolve) => { respond = resolve; });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => {
+      if (options.method !== "GET") return { ok: false, status: 409, text: async () => JSON.stringify({ error: "The shift changed" }) };
+      await pending;
+      return answer(url, options);
+    });
+    const send = screen.getAllByRole("button", { name: /^Hand over/ }).at(-1)!;
+    await fireEvent.press(send);
+    expect(screen.queryByText("The shift changed")).toBeNull();
+    await act(async () => respond());
+    expect(await screen.findByText("The shift changed")).toBeTruthy();
   });
 
   it("closes hand over when the shift changed meanwhile", async () => {
