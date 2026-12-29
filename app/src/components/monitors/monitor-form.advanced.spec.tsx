@@ -100,7 +100,7 @@ describe("a monitor without a title", () => {
   it("shows the name it will get as the placeholder, and keeps a typed one", async () => {
     form("website");
     fireEvent.click(advanced());
-    expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "My Website");
+    expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "");
     type("Website address", "https://shop.example.com/cart");
     expect(screen.getByLabelText("Title")).toHaveAttribute("placeholder", "shop.example.com");
     expect(screen.getByLabelText("Title")).toHaveAccessibleDescription("Left empty, the monitor is named after its address.");

@@ -1607,7 +1607,7 @@ export function MonitorForm({
           <FormLabel>Title</FormLabel>
           <FormControl>
             <Input
-              placeholder={autoTitle || (type === "ping_host" ? "Production server" : type === "port_check" ? "Database port" : type === "heartbeat" ? "Nightly database backup" : "My Website")}
+              placeholder={titleOnTop ? (type === "heartbeat" ? "Nightly database backup" : "My Website") : autoTitle}
               {...field}
               onChange={(event) => {
                 field.onChange(event);
