@@ -291,6 +291,31 @@ it("redacts the leading part of a secret that a provider cut short and marked wi
   expect(redactExactSecrets("Loading... done", [secret])).toBe("Loading... done");
 });
 
+describe("secret fields inside a quoted JSON string", () => {
+  const nest = (value: unknown, depth: number): string => (depth === 0 ? JSON.stringify(value) : nest({ message: JSON.stringify(value) }, depth - 1));
+
+  it.each([1, 2])("hides the value and keeps the other fields, %s deep", (depth) => {
+    const out = redactConnectorText(nest({ status: 401, dbPassword: 'fake "quoted" value', path: "/pay" }, depth));
+    expect(out).not.toMatch(/fake|quoted|value/);
+    expect(out).toContain("401");
+    expect(out).toContain("/pay");
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it("hides a value that was cut off, up to the end of its line", () => {
+    expect(redactConnectorText('{"message":"{\\"password\\":\\"fake-val\nnext line')).toMatch(/^[^\n]*\[REDACTED\][^\n]*\nnext line$/);
+  });
+
+  it("leaves other names alone and stays linear", () => {
+    const plain = nest({ tokenizer: "gpt", token_count: "5" }, 1);
+    expect(redactConnectorText(plain)).toBe(plain);
+    const start = Date.now();
+    redactConnectorText("\\".repeat(60_000));
+    redactConnectorText('\\"password\\":\\"'.repeat(4_000));
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+});
+
 describe("secrets stored as name and value pairs", () => {
   it.each([
     JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-prod-pw" }] }),

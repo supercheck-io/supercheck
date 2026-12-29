@@ -506,8 +506,19 @@ describe("executeSreIncidentInvestigation structured output", () => {
     expect((notifyIncidentEvent as jest.Mock).mock.calls[0][0].detail).toBeUndefined();
   });
 
-  it("fails, without charging, a run whose JSON is not a valid report, and keeps the incident conclusion", async () => {
-    (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult('{"outcome":"identified","confidence":9,"conclusion":"x"}'), usage: { inputTokens: 900, outputTokens: 100, totalTokens: 1000 } });
+  it("keeps the incident conclusion when the answer is plain prose, such as a refusal", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue(agentResult("I'm sorry, but I cannot assist with that request."));
+    await executeSreIncidentInvestigation("run-1", incident, input);
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
+    expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
+  });
+
+  it.each([
+    '{"outcome":"identified","confidence":9,"conclusion":"x"}',
+    'Here is the report:\n{"outcome":"identified","confidence":7}',
+    "[]",
+  ])("fails, without charging, a run whose JSON is not a valid report, and keeps the incident conclusion: %s", async (answer) => {
+    (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult(answer), usage: { inputTokens: 900, outputTokens: 100, totalTokens: 1000 } });
     const result = await completeSreIncidentInvestigation("run-1", incident, input);
     expect(result).toMatchObject({ success: false, status: 502, error: expect.stringContaining("could not be read") });
     expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();

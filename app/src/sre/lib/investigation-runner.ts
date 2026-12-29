@@ -58,6 +58,9 @@ import { logAuditEvent } from "@/lib/audit-logger";
 const NATIVE_EVIDENCE_TIMEOUT_MS = 15_000;
 const NATIVE_EVIDENCE_FRESH_MS = 10 * 60 * 1000;
 
+/** An answer that starts as JSON, or names a report field, was meant as the report. */
+const UNREADABLE_REPORT = /^\s*(?:```(?:json)?\s*)?(?:\{|\[\s*[\]{"])|"(?:outcome|conclusion|hypotheses)"\s*:/;
+
 /** The model answered with JSON that is not a valid report. */
 class UnreadableInvestigationError extends Error {
   constructor(readonly usage?: SreAgentUsage) {
@@ -427,8 +430,8 @@ export async function executeSreIncidentInvestigation(
     const parsed = parseInvestigationOutput(result.text, new Set(evidenceRows.map((row) => row.id)));
     // Schema failure degrades to the plain report: no hypotheses, no confidence.
     const structured = parsed.ok ? parsed.output : null;
-    // A JSON answer that failed validation is not a report: the run fails, so it is not billed and can be retried.
-    if (!structured && /^\s*(```(?:json)?\s*)?\{/.test(result.text)) throw new UnreadableInvestigationError(result.usage);
+    // JSON that failed validation, also after an introduction, is not a report: the run fails, so it is not billed and can be retried.
+    if (!structured && UNREADABLE_REPORT.test(result.text)) throw new UnreadableInvestigationError(result.usage);
     // A capped run answered from partial evidence: say so, and never let it set the incident's cause or confidence.
     const partial = result.stepLimitReached === true;
     const partialPrefix = partial ? "Partial: step limit reached. " : "";
@@ -484,8 +487,8 @@ export async function executeSreIncidentInvestigation(
       const [published] = await tx
         .update(sreIncidents)
         .set({
-          // A partial run never replaces the last full conclusion.
-          ...(partial ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
+          // Neither a partial run nor plain prose (which can be a refusal) replaces the last full conclusion.
+          ...(partial || !structured ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
           updatedAt: new Date(),
         })
         .where(

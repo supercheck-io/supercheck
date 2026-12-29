@@ -9,6 +9,7 @@ import {
 } from "@/lib/ai/ai-provider";
 import { createLogger } from "@/lib/logger/index";
 import { NO_EVIDENCE_HEADLINE } from "@/lib/sre/evidence-brief-summary";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { checkSreDailyTokenLimit, recordSreTokenUsage } from "@/lib/sre/sre-daily-token-limit";
 
 const briefLogger = createLogger({ module: "sre-evidence-brief" }) as {
@@ -179,7 +180,7 @@ Required summary markdown format (no title line):
 Do not repeat the incident title, severity or evidence counts, and do not list evidence IDs in the text; cite them only in citedEvidenceIds.
 
 <UNTRUSTED_INCIDENT_DATA>
-${JSON.stringify({ incidentTitle: input.incidentTitle, incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
+${JSON.stringify({ incidentTitle: redactConnectorText(input.incidentTitle), incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
 </UNTRUSTED_INCIDENT_DATA>`;
 }
 
@@ -212,7 +213,7 @@ Use exactly this Markdown structure (no title line):
 Do not repeat the incident title, severity or evidence counts, and do not list evidence IDs in the text.
 
 <UNTRUSTED_INCIDENT_DATA>
-${JSON.stringify({ incidentTitle: input.incidentTitle, incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
+${JSON.stringify({ incidentTitle: redactConnectorText(input.incidentTitle), incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
 </UNTRUSTED_INCIDENT_DATA>`;
 }
 

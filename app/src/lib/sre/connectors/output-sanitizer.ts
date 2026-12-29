@@ -17,6 +17,8 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // Field names ending in a secret word, any case or prefix ("clientSecret", "db_password"), so "tokenizer" or
   // "token_count" stay readable; bounded so the scan stays linear.
   [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi, '$1"[REDACTED]"'],
+  // The same field inside a quoted JSON string, at any depth: the quotes that end the value have as many backslashes as those that open it. A cut-off value runs to the end of the line.
+  [/((?<!\\)(\\{1,7})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)\2"|(?=\n)|$)/gi, '$1[REDACTED]$2"'],
   // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables; also inside a quoted JSON string or cut off at the end.
   [/("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi, '$1"[REDACTED]"'],
   [/(\\"(?:name|key)\\"\s*:\s*\\"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\\"\s*,\s*\\"value\\"\s*:\s*)\\"(?:\\\\(?:\\["\\]|[^\\])|[^"\\])*(?:\\"|\\*$)/gi, '$1\\"[REDACTED]\\"'],

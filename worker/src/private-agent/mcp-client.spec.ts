@@ -417,6 +417,7 @@ describe('redactMcpText parity with the app sanitizer', () => {
     ["DB_PASSWORD='x y'", 'x y'],
     ['{"db_password":"pw1"}', 'pw1'],
     ['{"accessToken":"tk1"}', 'tk1'],
+    [JSON.stringify({ m: '{"password":"pw2","status":401}' }), 'pw2'],
     ['{"credentials":"cr1"}', 'cr1'],
     ['{"authorization":"au1"}', 'au1'],
     ['dbPassword=hunter2', 'hunter2'],
