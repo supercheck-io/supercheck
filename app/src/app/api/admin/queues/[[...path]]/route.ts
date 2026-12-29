@@ -7,6 +7,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import ejs from "ejs";
 
+import { hideMonitorCredentials } from "@/lib/bull-board/hide-credentials";
 import { NextBullBoardAdapter } from "@/lib/bull-board/next-adapter";
 import {
   getBullBoardState,
@@ -391,6 +392,10 @@ const handleApiRoute = async (
   state: NextBullBoardAdapterState,
   request: NextRequest
 ): Promise<NextResponse | null> => {
+  // Job data is shown without credentials, so data sent back from the dashboard would overwrite the real values.
+  if ((method === "PATCH" && requestPath.endsWith("/update-data")) || (method === "POST" && requestPath.endsWith("/add"))) {
+    return NextResponse.json({ error: "Job data cannot be edited here", message: "Change the monitor or job instead." }, { status: 403 });
+  }
   const query = Object.fromEntries(new URL(request.url).searchParams.entries());
   const headers = Object.fromEntries(
     Array.from(request.headers.entries()).map(([key, value]) => [
@@ -436,7 +441,8 @@ const handleApiRoute = async (
         const status = result?.status ?? 200;
         const responseBody = result?.body;
 
-        if (responseBody === undefined || responseBody === null) {
+        // The board sends an empty object with a 204, which must have no body.
+        if (responseBody === undefined || responseBody === null || status === 204) {
           return new NextResponse(null, { status });
         }
 
@@ -458,7 +464,7 @@ const handleApiRoute = async (
           });
         }
 
-        return NextResponse.json(responseBody, { status });
+        return NextResponse.json(hideMonitorCredentials(responseBody), { status });
       } catch (error) {
         console.error("[Bull-Board] API route error:", error);
         const handled = state.errorHandler(

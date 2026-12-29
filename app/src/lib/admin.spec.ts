@@ -10,7 +10,8 @@ jest.mock("@/lib/rbac/middleware", () => ({
   getUserOrgRole: jest.fn(),
 }));
 
-import { requireAdmin, isOrgAdmin, AdminAccessDeniedError, adminDeniedResponse } from "./admin";
+import { db } from "@/utils/db";
+import { getAllUsers, requireAdmin, isOrgAdmin, AdminAccessDeniedError, adminDeniedResponse } from "./admin";
 
 const { getCurrentUser, getActiveOrganization } = jest.requireMock("@/lib/session") as { getCurrentUser: jest.Mock; getActiveOrganization: jest.Mock };
 const { getUserOrgRole } = jest.requireMock("@/lib/rbac/middleware") as { getUserOrgRole: jest.Mock };
@@ -69,5 +70,17 @@ describe("isOrgAdmin logging", () => {
     expect(spy).toHaveBeenCalled();
     expect(JSON.stringify(spy.mock.calls)).not.toContain("tok_secret");
     spy.mockRestore();
+  });
+});
+
+describe("getAllUsers", () => {
+  it("shows a super admin as one, and everyone else by their highest membership", async () => {
+    getCurrentUser.mockResolvedValue({ id: "u1" });
+    getUserRole.mockResolvedValue("super_admin");
+    const users = [{ id: "u1", role: "super_admin" }, { id: "u2", role: "project_viewer" }];
+    const memberships = ["u1", "u2"].map((userId) => ({ userId, organizationId: "o", organizationName: "O", role: "org_owner" }));
+    const results = [{ orderBy: () => ({ limit: () => ({ offset: async () => users }) }) }, { innerJoin: () => ({ where: async () => memberships }) }];
+    Object.assign(db, { select: () => ({ from: () => results.shift() }) });
+    expect((await getAllUsers()).map((u) => u.role)).toEqual(["super_admin", "org_owner"]);
   });
 });

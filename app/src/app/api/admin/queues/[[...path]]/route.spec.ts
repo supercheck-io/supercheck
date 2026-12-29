@@ -180,6 +180,32 @@ describe("Bull Board replica state", () => {
     expect(names).toEqual(expect.arrayContaining(["status-page-jobs", "sre-incident-renotify"]));
   });
 
+  describe("with monitor jobs", () => {
+    const secret = "live-token-1";
+    const data = { monitorId: "m1", target: `https://shop.example/?api_key=${secret}`, config: { method: "GET", auth: { type: "bearer", token: secret }, headers: { "X-Key": secret }, body: secret } };
+    const board = (path: string[], method: string, handler: typeof GET) =>
+      handler(new NextRequest(`http://localhost/api/admin/queues/${path.join("/")}`, { method, headers: { origin: "http://localhost", host: "localhost" } }), { params: Promise.resolve({ path }) });
+    const answer = async (result: unknown) => { await poll(); jest.spyOn(getBullBoardState().cachedState!.apiRoutes[0], "handler").mockResolvedValue(result as never); };
+
+    it("shows jobs and schedules without the customer's credentials", async () => {
+      await answer({ body: { queues: [{ jobs: [{ id: "1", data }] }], schedulers: [{ template: { data } }] } });
+      const text = await (await poll()).text();
+      expect(text).not.toContain(secret);
+      expect(JSON.parse(text).queues[0].jobs[0]).toMatchObject({ id: "1", data: { monitorId: "m1", config: { method: "GET", auth: { type: "bearer" } } } });
+    });
+
+    it("answers a finished job action without a body instead of an error", async () => {
+      await answer({ status: 204, body: {} });
+      expect((await poll()).status).toBe(204);
+    });
+
+    it.each([["PATCH", PATCH, "update-data"], ["POST", POST, "add"]] as const)("refuses %s of job data, which is shown incomplete", async (method, handler, action) => {
+      const response = await board(["api", "queues", "monitor-scheduler", "1", action], method, handler);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "Job data cannot be edited here" });
+    });
+  });
+
   it("shares the cached board with an isolated route bundle", async () => {
     const first = await poll();
     const payload = await first.json();

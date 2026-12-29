@@ -5,7 +5,7 @@ import { adminDeniedResponse } from '@/lib/admin-errors';
 import { getQueues } from '@/lib/queue';
 import { db } from "@/utils/db";
 import { jobs, monitors } from "@/db/schema";
-import { and, isNotNull } from "drizzle-orm";
+import { and, isNotNull, ne } from "drizzle-orm";
 
 export async function GET() {
   try {
@@ -38,7 +38,7 @@ export async function GET() {
         frequencyMinutes: monitors.frequencyMinutes,
         scheduledJobId: monitors.scheduledJobId,
         enabled: monitors.enabled
-      }).from(monitors).where(and(isNotNull(monitors.frequencyMinutes), liveMonitor()))
+      }).from(monitors).where(and(isNotNull(monitors.frequencyMinutes), ne(monitors.type, "heartbeat"), liveMonitor()))
     ]);
 
     const status = {
