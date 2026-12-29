@@ -164,18 +164,18 @@ export async function revokeRemainingSubscription(org: BillingOrg): Promise<{ su
     id, reference: String((metadata as Record<string, unknown> | undefined)?.referenceId ?? ""),
   }));
   for (const { id, reference } of active) if (reference === org.id) ids.add(id);
-  const unproven = active.filter(({ reference }) => reference !== org.id);
-  const others = unproven.length
+  const others = active.length
     ? await db.select({ id: organization.id, subscriptionId: organization.subscriptionId }).from(organization).where(and(
         ne(organization.id, org.id),
-        or(inArray(sql<string>`${organization.id}::text`, unproven.map((s) => s.reference)), inArray(organization.subscriptionId, unproven.map((s) => s.id))),
+        or(inArray(sql<string>`${organization.id}::text`, active.map((s) => s.reference)), inArray(organization.subscriptionId, active.map((s) => s.id))),
       ))
     : [];
   // Before anything is ended: one that no other organization owns may be this one's (the oldest checkouts name a person),
   // and would keep charging once the organization is gone.
-  for (const { id, reference } of unproven) {
+  // One that names this organization but is stored on another is not this one's to end.
+  for (const { id, reference } of active) {
     const isOthers = others.some((other) => other.id === reference || other.subscriptionId === id);
-    if (isOthers === (id === org.subscriptionId)) {
+    if (reference === org.id ? isOthers : isOthers === (id === org.subscriptionId)) {
       console.error(`[ORG_DELETION] Subscription ${id} of the customer cannot be matched to an organization`);
       throw new BillingCancellationError("The billing customer has a subscription that cannot be matched to an organization. Contact support.");
     }

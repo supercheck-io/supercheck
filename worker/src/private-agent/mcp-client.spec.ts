@@ -257,7 +257,7 @@ describe('MCP client', () => {
     expect(discovered.evidence[0].summary).not.toContain('fakeFn');
   });
 
-  it('hides a short authorization code in the address', async () => {
+  it.each(['auth_code', 'k'])('hides a short authorization code in the address (%s)', async (name) => {
     global.fetch = mockServer({
       tools: [
         { name: 'logs', description: 'for Ab12cd34 only', inputSchema: {} },
@@ -265,7 +265,7 @@ describe('MCP client', () => {
     }).fetchMock;
     const discovered = await executeMcpJob({
       ...base,
-      endpointUrl: 'https://mcp.internal/mcp?auth_code=Ab12cd34',
+      endpointUrl: `https://mcp.internal/mcp?${name}=Ab12cd34`,
     });
     expect(JSON.stringify(discovered.evidence)).not.toContain('Ab12cd34');
   });

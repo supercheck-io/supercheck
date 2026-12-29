@@ -303,15 +303,15 @@ describe("Private Agent job lease route MCP endpoint", () => {
     });
   });
 
-  const leaseMcp = async (jobSpec: Record<string, unknown>, credentialValue: Record<string, unknown> | null) => {
+  const leaseMcp = async (jobSpec: Record<string, unknown>, credentialValue: Record<string, unknown> | null, times: { queued?: Date; saved?: Date } = {}) => {
     const { decryptConnectorCredential } = jest.requireMock("@/lib/sre/connectors") as { decryptConnectorCredential: jest.Mock };
     mockDb.query.externalConnectorCredentials.findFirst.mockResolvedValue(
-      credentialValue ? { credentialType: "api_key", encryptedCredential: "enc", expiresAt: null } : null,
+      credentialValue ? { credentialType: "api_key", encryptedCredential: "enc", expiresAt: null, updatedAt: times.saved } : null,
     );
     decryptConnectorCredential.mockReturnValue(credentialValue);
     mockDb.transaction.mockResolvedValueOnce({
       id: "j", jobClass: "sre_connector_query", connectorId: "c", organizationId: "o", projectId: "p",
-      jobSpecHash: "h".repeat(64), policyDecisionHash: "x", leaseExpiresAt: new Date(), jobSpec,
+      jobSpecHash: "h".repeat(64), policyDecisionHash: "x", leaseExpiresAt: new Date(), createdAt: times.queued, jobSpec,
     });
     const set = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
     mockDb.update.mockReturnValue({ set });
@@ -339,6 +339,17 @@ describe("Private Agent job lease route MCP endpoint", () => {
     const r = await leaseMcp({ connectorType: "mcp", endpointUrl: queued, filters: { mcp: { kind: "discover" } } }, credential);
     expect(r.body).toEqual({ job: null });
     expect(r.set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorCode: "mcp_server_changed" }));
+  });
+
+  it("fails an MCP job queued before the address query changed, and leases one queued after", async () => {
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp?…" } });
+    const spec = { connectorType: "mcp", endpointUrl: "https://mcp.example/mcp?…", filters: { mcp: { kind: "discover" } } };
+    const full = { endpointUrl: "https://mcp.example/mcp?server=B" };
+    const [early, late] = [new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:05Z")];
+    const stale = await leaseMcp(spec, full, { queued: early, saved: late });
+    expect(stale.body).toEqual({ job: null });
+    expect(stale.set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorCode: "mcp_server_changed" }));
+    expect((await leaseMcp(spec, full, { queued: late, saved: early })).body.job.jobSpec.endpointUrl).toBe(full.endpointUrl);
   });
 
   it("fails a queued MCP tool call whose tool is now destructive or no longer allowlisted", async () => {
