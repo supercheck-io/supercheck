@@ -456,6 +456,7 @@ const Playground: React.FC<PlaygroundProps> = ({
   // Track the last editor content to prevent spurious onChange events from resetting state
   // Monaco editor sometimes fires onChange during re-renders even when content hasn't changed
   const lastEditorContentRef = useRef<string>(editorContent);
+  const recordingsRef = useRef(0);
 
 
   // Manual validation function (called only on run/submit)
@@ -598,7 +599,10 @@ const Playground: React.FC<PlaygroundProps> = ({
 
         if (typeToSet && shouldLoadScript) {
           try {
+            const recordings = recordingsRef.current;
             const { getSampleScript } = await import("@/lib/script-service");
+            // A recording saved meanwhile must not be replaced by the sample.
+            if (recordingsRef.current !== recordings) return;
             const scriptContent = getSampleScript(typeToSet as ScriptType);
             if (scriptContent === null || scriptContent === undefined) {
             }
@@ -722,6 +726,7 @@ const Playground: React.FC<PlaygroundProps> = ({
   }, []);
 
   const applyRecordedCode = useCallback((code: string) => {
+    recordingsRef.current += 1;
     setEditorContent(code);
     setTestCase((prev) => ({ ...prev, script: code }));
     setShowRecordingBanner(false);

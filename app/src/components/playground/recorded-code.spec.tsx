@@ -86,4 +86,11 @@ describe("Playground recorded code", () => {
     fireEvent.click(screen.getByText("Replace"));
     expect(screen.getByLabelText("editor")).toHaveValue("recorded();");
   });
+
+  it("keeps a recording that arrives while the sample script is still loading", async () => {
+    render(<Playground />);
+    await send("recorded();");
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    expect(screen.getByLabelText("editor")).toHaveValue("recorded();");
+  });
 });
