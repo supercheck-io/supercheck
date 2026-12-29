@@ -125,6 +125,23 @@ describe("IncidentAiSummaryCard structured states", () => {
     expect(screen.queryByRole("button", { name: /^View evidence:/ })).not.toBeInTheDocument();
   });
 
+  it("marks a partial run and shows no confidence for it", () => {
+    render(
+      <IncidentAiSummaryCard
+        rootCauseSummary={null}
+        confidenceScore={null}
+        investigationStatus="completed"
+        investigation={investigation({
+          partial: true,
+          structured: { outcome: "identified", confidence: 0.92, conclusion: "Bad deploy", nextChecks: [], topEvidenceIds: [], downgraded: false },
+        })}
+      />,
+    );
+    expect(screen.getByText("Bad deploy")).toBeInTheDocument();
+    expect(screen.getByText(/^Partial result/)).toBeInTheDocument();
+    expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
+  });
+
   it("drops the next step once the incident is resolved", () => {
     render(
       <IncidentAiSummaryCard

@@ -137,3 +137,31 @@ it("keeps the regenerated reply in bounded history even when it ties with the re
   // The replaced reply never takes a slot: a larger limit returns the same visible rows, not the original as well.
   expect((await listSreMessages({ ...scope, limit: 5 })).map((row) => row.content)).toEqual(["replacement", "later 0", "later 1", "later 2"]);
 });
+
+describe("two questions sent at once in one chat", () => {
+  const send = (role: "user" | "assistant", content: string, askedAt?: Date) => appendSreMessage({ ...scope, role, content }, { askedAt });
+  const transcript = async (limit?: number) => (await listSreMessages({ ...scope, limit })).map((row) => row.content);
+  beforeEach(() => mockDatabase.delete(schema.sreChatMessages).where(eq(schema.sreChatMessages.conversationId, scope.conversationId)));
+
+  it("keeps each answer under its question when the second answer finishes first", async () => {
+    const a = await send("user", "Is checkout down?");
+    await new Promise((done) => setTimeout(done, 20));
+    const b = await send("user", "Is billing healthy?");
+    await send("assistant", "Billing is healthy.", b.createdAt);
+    const answerA = await send("assistant", "Checkout is up.", a.createdAt);
+    const paired = ["Is checkout down?", "Checkout is up.", "Is billing healthy?", "Billing is healthy."];
+    expect(await transcript()).toEqual(paired);
+    expect(await transcript(3)).toEqual(paired.slice(1));
+    // A regenerated answer stays in that place.
+    await appendSreMessage({ ...scope, role: "assistant", content: "Checkout is still up." }, { supersedeMessageId: answerA.id });
+    expect(await transcript()).toEqual([paired[0], "Checkout is still up.", ...paired.slice(2)]);
+  });
+
+  it("is not blocked by a question whose answer was never saved", async () => {
+    await send("user", "Crashed");
+    await new Promise((done) => setTimeout(done, 20));
+    const next = await send("user", "Next");
+    await send("assistant", "Answer", next.createdAt);
+    expect(await transcript()).toEqual(["Crashed", "Next", "Answer"]);
+  });
+});

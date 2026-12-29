@@ -473,6 +473,19 @@ describe("Copilot assistant-ui chat API", () => {
     expect(prepareStep({ stepNumber: 5 })).toEqual({ toolChoice: "none" });
   });
 
+  it.each([
+    ["finished", () => undefined],
+    ["stopped", () => { streamAborted = true; }],
+    ["failed before any text", () => { assistantResponseText = ""; streamOutcomeFailed = true; }],
+  ])("saves a %s reply next to its own question", async (_name, arrange) => {
+    arrange();
+    const createdAt = new Date("2026-10-01T10:00:00Z");
+    mockAppendSreMessage.mockReset().mockResolvedValueOnce({ id: "u", role: "user", createdAt }).mockResolvedValueOnce({ id: "a", role: "assistant" });
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant" }), { askedAt: createdAt });
+  });
+
   it("saves a tool-call-limit message when the capped turn ends without text", async () => {
     assistantResponseText = "";
     streamFinishReason = "tool-calls";

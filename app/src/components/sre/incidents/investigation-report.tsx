@@ -26,7 +26,7 @@ import { evidenceSourceLabel } from "@/components/sre/connectors/connector-catal
 import { EvidenceDetailsDialog } from "@/components/sre/incidents/evidence-details-dialog";
 import { GenerateEvidenceBriefButton } from "@/components/sre/incidents/generate-evidence-brief-button";
 import { formatAgo } from "@/components/sre/incidents/incident-age";
-import { confidenceLabel, getInvestigationConclusion, PREVIOUS_CONCLUSION, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
+import { confidenceLabel, getInvestigationConclusion, PARTIAL_RESULT, PREVIOUS_CONCLUSION, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
 import { IconTile, SectionTitle, type IconTone } from "@/components/sre/incidents/incident-ui";
 import { InconclusiveHint, inconclusiveReason } from "@/components/sre/incidents/inconclusive-hint";
 import { InvestigationHypotheses } from "@/components/sre/incidents/investigation-hypotheses";
@@ -295,7 +295,7 @@ export function InvestigationReport({
   // Runs before structured output stored no score; show no rating rather than a misleading one.
   const unrated = !structured && incident.confidenceScore === null;
   // Only a completed investigation is rated; a brief, a triage summary or a failed run's earlier text is not.
-  const showConfidence = !previous && run?.status === "completed" && Boolean(investigationConclusion) && !unrated;
+  const showConfidence = !previous && run?.status === "completed" && !run.partial && Boolean(investigationConclusion) && !unrated;
   const nextChecks = structured?.nextChecks ?? [];
   const staleBrief = detail.latestBrief?.agentStateSnapshot?.evidenceCount;
   const briefOutdated = typeof staleBrief === "number" && staleBrief < detail.evidence.length;
@@ -431,6 +431,7 @@ export function InvestigationReport({
             <div className="break-words rounded-lg border-l-2 border-violet-500/60 bg-muted/30 px-4 py-3 text-sm leading-relaxed">
               <SreMessageContent content={conclusion} />
             </div>
+            {investigationConclusion && run?.partial && <p className="text-xs text-muted-foreground">{PARTIAL_RESULT}</p>}
             {structured?.downgraded && (
               <p className="text-xs text-muted-foreground">
                 The model suggested a cause, but the cited evidence did not support it, so this is reported as inconclusive.

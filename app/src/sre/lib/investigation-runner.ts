@@ -1,4 +1,4 @@
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq, isNull, max, sql } from "drizzle-orm";
 
 import {
   sreEvidenceItems,
@@ -438,7 +438,7 @@ export async function executeSreIncidentInvestigation(
     const headline = (structured?.conclusion ? partialPrefix + structured.conclusion : reportText).slice(0, 2000);
     const confidence = structured && !partial ? structured.confidence.toFixed(4) : null;
 
-    await db.transaction(async (tx) => {
+    const current = await db.transaction(async (tx) => {
       const completed = await tx
         .update(sreInvestigationRuns)
         .set({
@@ -480,7 +480,8 @@ export async function executeSreIncidentInvestigation(
         .returning({ id: sreInvestigationRuns.id });
       if (completed.length === 0) throw new Error("Investigation reservation is no longer active");
 
-      await tx
+      // Matches nothing when the incident was reopened since this run started: the result is about the closed outage.
+      const [published] = await tx
         .update(sreIncidents)
         .set({
           // A partial run never replaces the last full conclusion.
@@ -492,8 +493,10 @@ export async function executeSreIncidentInvestigation(
             eq(sreIncidents.id, incident.id),
             eq(sreIncidents.organizationId, input.organizationId),
             eq(sreIncidents.projectId, input.projectId),
+            incident.reopenedAt ? eq(sreIncidents.reopenedAt, incident.reopenedAt) : isNull(sreIncidents.reopenedAt),
           ),
-        );
+        )
+        .returning({ id: sreIncidents.id });
 
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: incident.id,
@@ -505,16 +508,18 @@ export async function executeSreIncidentInvestigation(
           modelId: result.modelId,
           finishReason: result.finishReason,
           liveConnectorsEnabled,
-          outcome: partial ? null : structured?.outcome ?? null,
+          outcome: partial || !published ? null : structured?.outcome ?? null,
           partial,
+          ...(published ? {} : { beforeReopen: true }),
         },
         actorType: "agent",
         agentRunId: investigationRunId,
         createdAt: new Date(),
       });
+      return Boolean(published);
     });
 
-    void notifyIncidentEvent({
+    if (current) void notifyIncidentEvent({
       organizationId: input.organizationId,
       projectId: input.projectId,
       incidentId: incident.id,

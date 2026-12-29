@@ -299,6 +299,8 @@ export type SreIncidentDetail = {
       topEvidenceIds: string[];
       downgraded: boolean;
     } | null;
+    /** The run hit its step limit: its answer is incomplete and carries no confidence. */
+    partial?: boolean;
     hypotheses: SreInvestigationHypothesis[];
     steps: SreInvestigationStep[];
     myFeedback: MyFeedback[];
@@ -1015,6 +1017,7 @@ export async function getSreIncidentDetails(
           .select({
             rootCauseHypothesis: sreInvestigationRuns.rootCauseHypothesis,
             agentStateSnapshot: sreInvestigationRuns.agentStateSnapshot,
+            createdAt: sreInvestigationRuns.createdAt,
             completedAt: sreInvestigationRuns.completedAt,
           })
           .from(sreIncidents)
@@ -1243,6 +1246,7 @@ export async function getSreIncidentDetails(
               completedAt: latestInvestigation.completedAt,
               createdAt: latestInvestigation.createdAt,
               structured: readStructuredSnapshot(latestInvestigation.agentStateSnapshot),
+              partial: latestInvestigation.agentStateSnapshot?.stepLimitReached === true,
               hypotheses: readStoredHypotheses(latestInvestigation.hypotheses),
               steps: readStoredSteps(latestInvestigation.steps),
               myFeedback,

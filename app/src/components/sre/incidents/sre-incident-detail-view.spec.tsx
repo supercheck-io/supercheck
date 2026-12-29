@@ -386,6 +386,19 @@ it("uses the linked service ID even when its display name is missing", () => {
     expect(within(sheet).queryByText(/^Confidence:/)).not.toBeInTheDocument();
   });
 
+  it("marks a partial run on both tabs, without a confidence rating", () => {
+    const detail = detailFixture();
+    detail.latestInvestigation = {
+      ...detail.latestInvestigation!,
+      partial: true,
+      structured: { outcome: "identified", confidence: 0.92, conclusion: "Bad deploy.", nextChecks: [], topEvidenceIds: [], downgraded: false },
+    };
+    render(<SreIncidentDetailView detail={detail} services={[]} initialTab="investigation" />);
+    expect(within(investigationTab()).getByText(/^Partial result/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("incident-ai-summary")).getByText(/^Partial result/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Confidence:/)).not.toBeInTheDocument();
+  });
+
   it("shows three next steps and the rest on request, with the outcome shown once", () => {
     const detail = detailFixture();
     detail.latestInvestigation = {

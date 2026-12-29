@@ -500,15 +500,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const assistantMessage = await appendSreMessage({
-      organizationId: context.organizationId,
-      projectId: context.project.id,
-      userId: context.userId,
-      conversationId: conversation.id,
-      role: "assistant",
-      content: assistantText,
-      modelId,
-    });
+    const assistantMessage = await appendSreMessage(
+      {
+        organizationId: context.organizationId,
+        projectId: context.project.id,
+        userId: context.userId,
+        conversationId: conversation.id,
+        role: "assistant",
+        content: assistantText,
+        modelId,
+      },
+      ...(userMessage.createdAt ? [{ askedAt: userMessage.createdAt }] : []),
+    );
 
     send("message", {
       id: assistantMessage.id,

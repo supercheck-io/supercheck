@@ -418,6 +418,17 @@ describe("executeSreIncidentInvestigation structured output", () => {
 
   const agentResult = (text: string) => ({ text, modelId: "test-model", finishReason: "stop", usage: {} });
 
+  it("does not count or notify a cause found for an outage that was reopened meanwhile", async () => {
+    const report = { outcome: "identified", confidence: 0.82, conclusion: "Deploy 42.", hypotheses: [{ title: "Deploy 42", state: "validated", rationale: "timing", evidenceIds: [EVIDENCE_ID] }], nextChecks: [] };
+    (runSreAgent as jest.Mock).mockResolvedValue(agentResult(JSON.stringify(report)));
+    // The run row is updated; the incident row no longer matches the opening the run started in.
+    const returning = jest.fn().mockResolvedValueOnce([{ id: "run-1" }]).mockResolvedValueOnce([]);
+    set.mockReturnValue({ where: () => ({ returning }) });
+    expect((await executeSreIncidentInvestigation("run-1", incident, input)).success).toBe(true);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ eventData: expect.objectContaining({ outcome: null, beforeReopen: true }) }));
+    expect(notifyIncidentEvent).not.toHaveBeenCalled();
+  });
+
   it("persists hypotheses, confidence, conclusion and a confidence-only notification", async () => {
     (runSreAgent as jest.Mock).mockResolvedValue(
       agentResult(

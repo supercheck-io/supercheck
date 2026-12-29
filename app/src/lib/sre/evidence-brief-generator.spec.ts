@@ -117,7 +117,8 @@ describe("streamEvidenceBrief", () => {
   });
 
   // The SDK ends textStream normally in all of these, with no error.
-  it.each(["length", "content-filter"])("fails a brief the model cut off (%s) instead of saving it as finished", async (finishReason) => {
+  // "other" and "unknown" are what the providers report for a stream that ended with no finish reason.
+  it.each(["length", "content-filter", "error", "tool-calls", "other", "unknown"])("fails a brief the model cut off (%s) instead of saving it as finished", async (finishReason) => {
     mockStream({ chunks: ["## Summary\nThe checkout API"], finishReason });
     await expect(streamEvidenceBrief(input as never, () => undefined)).rejects.toThrow(finishReason);
   });

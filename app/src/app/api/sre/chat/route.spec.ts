@@ -482,6 +482,13 @@ describe("SRE chat API", () => {
     expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user" }));
   });
 
+  it("saves the reply next to its own question", async () => {
+    const createdAt = new Date("2026-10-01T10:00:00Z");
+    mockAppendSreMessage.mockReset().mockResolvedValueOnce({ id: "u", role: "user", createdAt }).mockResolvedValueOnce({ id: "a", role: "assistant" });
+    await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message: "check" }) })));
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant" }), { askedAt: createdAt });
+  });
+
   it("still stores the fallback reply when the agent fails without a stop", async () => {
     mockRunSreAgent.mockRejectedValueOnce(new Error("provider down"));
     const text = await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", {

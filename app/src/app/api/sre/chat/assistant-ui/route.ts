@@ -608,9 +608,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let askedAt: Date | undefined;
   if (parsed.data.trigger === "submit-message") {
     try {
-      await appendSreMessage({
+      const question = await appendSreMessage({
         organizationId: context.organizationId,
         projectId: context.project.id,
         userId: context.userId,
@@ -619,6 +620,7 @@ export async function POST(request: NextRequest) {
         content: latestUserText,
         attachments: [],
       });
+      askedAt = question?.createdAt;
     } catch (error) {
       // The conversation was archived or removed after it was loaded.
       if (error instanceof SreSessionStoreError && error.code === "not_found") {
@@ -755,7 +757,7 @@ export async function POST(request: NextRequest) {
               modelId,
             },
             // The partial regeneration replaces its target, as a finished one does, so a reload shows one reply.
-            ...(supersede ? [{ supersedeMessageId: supersede }] : []),
+            ...(supersede ? [{ supersedeMessageId: supersede }] : askedAt ? [{ askedAt }] : []),
           );
         } catch (error) {
           logger.error({ error }, "Failed to store interrupted Copilot reply");
@@ -794,7 +796,7 @@ export async function POST(request: NextRequest) {
               ...actionAttachments(responseMessage.parts),
             ],
           },
-          ...(regenerating && regenerateTargetId ? [{ supersedeMessageId: regenerateTargetId }] : []),
+          ...(supersede ? [{ supersedeMessageId: supersede }] : askedAt ? [{ askedAt }] : []),
         );
       } catch (error) {
         // The reply already streamed; a failed save (for example an archive mid-stream) must not throw out of the stream.

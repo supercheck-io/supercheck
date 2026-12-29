@@ -125,6 +125,7 @@ export function shownInvestigation(detail: Analysis): { run: SreIncidentDetail["
   return run.status === "completed" && !newer ? { run, previous: true } : { run: null, previous: false };
 }
 
+export const PARTIAL_RESULT = "Partial result: the investigation reached its step limit before it finished.";
 export const PREVIOUS_CONCLUSION = "Previous conclusion, from before this incident was reopened";
 
 export function IncidentAiSummaryCard({
@@ -154,7 +155,7 @@ export function IncidentAiSummaryCard({
   const confidence = confidenceLabel(structured ? String(structured.confidence) : rootCauseSummary ? confidenceScore : null);
   // Runs before structured output stored no score; show no rating rather than a misleading one.
   const unrated = !structured && (!rootCauseSummary || confidenceScore === null);
-  const rated = !previous && source === "investigation" && investigationStatus === "completed" && !unrated;
+  const rated = !previous && source === "investigation" && investigationStatus === "completed" && !investigation?.partial && !unrated;
   const stepCount = investigation?.steps.length ?? 0;
   const nextCheck = resolved || previous ? null : (structured?.nextChecks[0] ?? null);
 
@@ -213,6 +214,7 @@ export function IncidentAiSummaryCard({
             <p data-testid="ai-summary-body" className="break-words text-[15px] leading-relaxed">
               {headline}
             </p>
+            {investigation?.partial && <p className="text-xs text-muted-foreground">{PARTIAL_RESULT}</p>}
             {structured?.downgraded && (
               <p className="text-xs text-muted-foreground">
                 The model suggested a cause, but the cited evidence did not support it, so this is reported as inconclusive.

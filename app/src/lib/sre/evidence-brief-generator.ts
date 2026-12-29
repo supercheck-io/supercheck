@@ -345,7 +345,8 @@ export async function streamEvidenceBrief(
       return streamFallback(new Error("AI provider returned an empty brief"));
     }
     const finishReason = await result.finishReason;
-    if (["length", "content-filter", "error"].includes(finishReason)) throw new Error(`AI provider ended the brief early (${finishReason})`);
+    // Every provider reports a finished answer as "stop". A connection that closed early has no reason ("other" or "unknown").
+    if (finishReason !== "stop") throw new Error(`AI provider ended the brief early (${finishReason})`);
 
     // Only ids the text actually names are citations; the prompt asks for none, so this is usually empty.
     const cited = input.evidence.filter((item) => summary.includes(item.id)).slice(0, 8);

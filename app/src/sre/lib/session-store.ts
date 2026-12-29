@@ -232,8 +232,10 @@ export async function listSreMessagesByIds(
 /**
  * `supersedeMessageId` flags the replaced reply in the same transaction as the new one, and cancels its waiting proposals:
  * another tab's empty regeneration may have given them back, and their cards disappear with the reply.
+ * `askedAt` is the question's `createdAt`: the reply is filed right after it, so two questions sent at once from two tabs
+ * each keep their own answer, whichever finishes first.
  */
-export async function appendSreMessage(input: AppendSreMessageInput, options: { supersedeMessageId?: string } = {}) {
+export async function appendSreMessage(input: AppendSreMessageInput, options: { supersedeMessageId?: string; askedAt?: Date } = {}) {
   const parsed = parseOrThrow(appendMessageSchema, input);
 
   return db.transaction(async (tx) => {
@@ -286,7 +288,7 @@ export async function appendSreMessage(input: AppendSreMessageInput, options: { 
         investigationRunId: parsed.investigationRunId ?? null,
         modelId: parsed.modelId ?? null,
         tokenCount: parsed.tokenCount ?? null,
-        createdAt: replaced?.createdAt ?? now,
+        createdAt: replaced?.createdAt ?? (options.askedAt ? new Date(options.askedAt.getTime() + 1) : now),
       })
       .returning();
 
