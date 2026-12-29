@@ -88,7 +88,7 @@ function serve(can: Permissions, rest: Record<string, unknown>) {
 }
 let client: QueryClient;
 function show(children: ReactNode) {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity, networkMode: "always" } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: 0, networkMode: "always" } } });
   return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
 }
 
@@ -850,6 +850,27 @@ describe("Incident", () => {
       await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
       expect(await screen.findByRole("button", { name: "Checking" })).toBeDisabled();
       expect(sent).toHaveLength(1);
+    });
+
+    it("cannot be sent while another sheet still sends an update to the same post", async () => {
+      serve(ALL, { [PATH]: at("investigating") });
+      await show(<IncidentScreen />);
+      void client.getMutationCache().build(client, { mutationKey: ["post-status", "page", "p1", null], mutationFn: () => new Promise(() => undefined) }).execute({ updateOf: "p1", status: "investigating", expectedStatus: "investigating" });
+      await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+      await fireEvent.press(inSheet("Post update"));
+      expect(inSheet("Post update")).toBeDisabled();
+      expect(sent).toHaveLength(0);
+    });
+
+    it("offers a new update once a colleague has moved the post on", async () => {
+      await post("answer");
+      await screen.findByRole("button", { name: "Post again anyway" });
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      answers[PATH] = at("monitoring");
+      await act(() => client.invalidateQueries());
+      await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+      await waitFor(() => expect(inSheet("Post update")).toBeEnabled());
+      expect(screen.queryByRole("button", { name: "Post again anyway" })).toBeNull();
     });
 
     it("does not offer it as new when the sheet was opened again before the check was done", async () => {
@@ -1838,6 +1859,20 @@ describe("On-call on the phone", () => {
     fetchMock.mockImplementation((_url: string, options: { method: string }) => (options.method === "GET" ? new Promise(() => undefined) : Promise.reject(new TypeError("Network request failed"))));
     await fireEvent.press(button);
     expect(await screen.findByText("Could not confirm: #1, #2. If still listed, acknowledge again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Acknowledge all" })).toBeEnabled();
+  });
+
+  it("tells incidents with the same number apart, and answers at once after a gateway error", async () => {
+    const waiting = [["i1", "Shop"], ["i2", "Bank"]].map(([id, name]) => ({ id, number: 7, title: "Outage", severity: "sev1", project: { id: `p-${id}`, name } }));
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    await show(<OnCallScreen />);
+    const button = await screen.findByRole("button", { name: "Acknowledge all" });
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) =>
+      options.method === "GET" ? new Promise(() => undefined)
+        : url.includes("i1") ? { ok: true, status: 200, text: async () => JSON.stringify({ success: true, acknowledgedBy: "Sam" }) }
+        : { ok: false, status: 502, text: async () => "<html>Bad gateway</html>" });
+    await fireEvent.press(button);
+    expect(await screen.findByText("Could not confirm: #7 in Bank. If still listed, acknowledge again. Already acknowledged: #7 in Shop by Sam.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Acknowledge all" })).toBeEnabled();
   });
 

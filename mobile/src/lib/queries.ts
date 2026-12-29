@@ -229,7 +229,7 @@ export const usePicture = (path: string) =>
  * What to wait for before a change counts as done. Without an answer nothing is waited for: on a network that hangs, reading again
  * takes over a minute, in which it looks as if the change went through. When the server said no, what is on screen is old: that is read first.
  */
-const unlessLost = (error: unknown, read: Promise<unknown>) => (error instanceof ConnectionError ? undefined : read);
+const unlessLost = (error: unknown, read: Promise<unknown>) => (unclear(error) ? undefined : read);
 
 /** A change in the current project. Everything on screen is read again afterwards, also after a failure: a colleague may have been faster. `readFirst`: also wait for that when no answer came. */
 function useProjectMutation<Input, Result = unknown>(send: (input: Input, projectId: string) => Promise<Result>, { readFirst = false, mutationKey }: { readFirst?: boolean; mutationKey?: MutationKey } = {}) {
@@ -237,6 +237,8 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
   const client = useQueryClient();
   return useMutation({
     mutationKey,
+    // Its last try is looked up later, also long after its screen was closed.
+    gcTime: mutationKey && Infinity,
     mutationFn: (input: Input) => {
       if (!projectId) throw new Error("No project");
       return send(input, projectId);
@@ -275,13 +277,15 @@ export function useAcknowledgeAll() {
       const refused: string[] = [];
       const unconfirmed: string[] = [];
       let lost: unknown;
+      // Every organization counts its own incidents.
+      const label = (item: (typeof waiting)[number]) => `#${item.number}${waiting.some((other) => other !== item && other.number === item.number) ? ` in ${item.project.name}` : ""}`;
       for (const item of waiting) {
         try {
           const { acknowledgedBy } = await api<{ acknowledgedBy?: string }>(`${incidentPath(item.id, "acknowledge")}${withRun(item.runId)}`, { method: "POST", projectId: item.project.id });
-          if (acknowledgedBy) taken.push(`#${item.number} by ${acknowledgedBy}`);
+          if (acknowledgedBy) taken.push(`${label(item)} by ${acknowledgedBy}`);
         } catch (error) {
-          (unclear(error) ? unconfirmed : refused).push(`#${item.number}`);
-          if (error instanceof ConnectionError) lost = error;
+          (unclear(error) ? unconfirmed : refused).push(label(item));
+          if (unclear(error)) lost = error;
         }
       }
       return { taken, refused, unconfirmed, lost };
