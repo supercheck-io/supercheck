@@ -19,7 +19,7 @@ export function sameMcpServer(a: unknown, b: unknown) {
 }
 
 // Whole names only: "regionCode" or "keyspace" can pick the server. An unknown name counts as part of the address, so its change asks for a new review.
-const KEY_PARAMETER = /^(?:x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|code|credentials?|jwt)$/i;
+const KEY_PARAMETER = /^(?:.*(?:api|access)(?:key|token)|x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|code|credentials?|jwt)$/i;
 
 /** The server a full MCP URL reaches: its address and every query parameter that is not a key, since a gateway can pick the server from one. */
 export function mcpServerIdentity(endpoint: string) {

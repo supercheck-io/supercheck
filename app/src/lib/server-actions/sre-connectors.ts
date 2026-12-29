@@ -1494,7 +1494,7 @@ export async function rotateSreConnectorCredential(
           }
           // The form asks only for the new key; without its custom header the server would not find it.
           const headerName = serverChanged ? undefined : (await readStoredCredential(tx, connector).catch(() => undefined))?.headerName;
-          if (headerName && !value.headerName) value = { ...value, headerName };
+          if (headerName && !Object.hasOwn(value, "headerName")) value = { ...value, headerName };
         }
         const encrypted = encryptConnectorCredential(
           carriedEndpoint

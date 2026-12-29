@@ -182,11 +182,13 @@ it("keeps the custom header name when only the key is changed, and drops it for 
   const saved = async (extra: { endpointUrl?: string; headerName?: string }) => {
     mockInserted.length = 0;
     const { headerName, ...input } = extra;
-    await rotateSreConnectorCredential({ id: context.connectorId, credentialType: "api_key", value: { secret: "new", ...(headerName && { headerName }) }, ...input });
+    await rotateSreConnectorCredential({ id: context.connectorId, credentialType: "api_key", value: { secret: "new", ...(headerName !== undefined && { headerName }) }, ...input });
     return decryptConnectorCredential((mockInserted.find((row) => "encryptedCredential" in row) as { encryptedCredential: string }).encryptedCredential, context);
   };
   expect(await saved({})).toEqual({ secret: "new", headerName: "X-Api-Key" });
   expect(await saved({ headerName: "X-Other" })).toEqual({ secret: "new", headerName: "X-Other" });
+  // An empty name means the standard Authorization header.
+  expect((await saved({ headerName: "" })).headerName).toBeFalsy();
   expect(await saved({ endpointUrl: "https://other.example.com/mcp" })).toEqual({ secret: "new" });
 });
 

@@ -77,7 +77,10 @@ beforeAll(async () => {
         res.writeHead(301, { location: redirects[url] }).end();
       } else if (url === '/login-page') {
         res
-          .writeHead(302, { location: '/signin?code=s3cret' })
+          .writeHead(302, {
+            location: '/signin?code=s3cret',
+            refresh: '0;url=/signin?code=s3cret',
+          })
           .end('<a href="/signin?code=s3cret">Moved</a>');
       } else if (url === '/no-location') {
         res.writeHead(301).end();

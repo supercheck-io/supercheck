@@ -123,8 +123,9 @@ export function sanitizeResponseHeaders(
       : (headers as Record<string, string | string[]>);
   const sanitized = sanitizeHeaders(plain) as Record<string, string>;
   // A login redirect carries codes and tokens in its query or fragment; the destination alone is what matters.
-  if (typeof sanitized.location === 'string') {
-    sanitized.location = redactTargetUrl(sanitized.location).replace(
+  for (const name of ['location', 'refresh']) {
+    if (typeof sanitized[name] !== 'string') continue;
+    sanitized[name] = redactTargetUrl(sanitized[name]).replace(
       /([?#]).*$/s,
       '$1[REDACTED]',
     );
