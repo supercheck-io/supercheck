@@ -203,7 +203,7 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
     <Card id="on-call" title="On call now">
       <List>
         {onCall.kind === "none" && (
-          <Row icon={PhoneOff} title="Nobody is on call" note="Incidents send alerts, but wake nobody.">
+          <Row icon={PhoneOff} title="This project pages nobody yet" note="Incidents send alerts, but wake nobody.">
             {onCall.canSetUp && <Button size="sm" variant="outline" asChild><Link href="/on-call">Set up on-call</Link></Button>}
           </Row>
         )}

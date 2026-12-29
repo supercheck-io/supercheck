@@ -371,7 +371,7 @@ describe("on call", () => {
     ["nobody, until the next turn", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: ago(-30), next: { id: "sam", name: "Sam Ortiz" } }], direct: [] } }, "Nobody[Uu]ntil .*, then Sam Ortiz"],
     ["several schedules by name", { data: { kind: "turns", turns: ["Primary", "Backup"].map((schedule) => ({ scheduleId: schedule, schedule, now: { id: "sam", name: "Sam Ortiz" }, until: ago(-30), next: { id: "me", name: "Me" } })), direct: [] } }, "Sam OrtizPrimary. Until .*, then youSam OrtizBackup. Until"],
     ["an empty schedule and a person without one", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: null, next: null }], direct: ["Sam Ortiz"] } }, "NobodyNo turn is plannedSam OrtizPaged without a schedule"],
-    ["nothing set up", { data: { kind: "none", canSetUp: true } }, "Nobody is on callIncidents send alerts, but wake nobody.Set up on-call"],
+    ["nothing set up", { data: { kind: "none", canSetUp: true } }, "^On call nowThis project pages nobody yetIncidents send alerts, but wake nobody.Set up on-call"],
     ["people without a schedule", { data: { kind: "direct", names: ["Sam Ortiz"] } }, "Sam OrtizPaged without a schedule"],
     ["channels only", { data: { kind: "direct", names: [] } }, "No person is paged"],
     ["on-call off", { data: { kind: "off", channels: ["Email address", "Slack channel"] } }, "Alerts go toEmail addressSlack channel"],
