@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useMemo } from "react";
+import { useEffect, useRef, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/utils/auth-client";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
@@ -49,7 +49,14 @@ interface AuthGuardProps {
 
 export function AuthGuard({ children, initialSession }: AuthGuardProps) {
     const router = useRouter();
-    const { data: session, isPending, error } = useSession();
+    const { data: session, isPending: isChecking, error, refetch } = useSession();
+    // Signing in opens this page without a reload, so the client can still hold "signed out" from before.
+    // Such an answer is asked for again before it may override the session the server just confirmed.
+    const [answerIsCurrent, setAnswerIsCurrent] = useState(() => isChecking || !!session || !initialSession);
+    const isPending = isChecking || !answerIsCurrent;
+    useEffect(() => {
+        if (!answerIsCurrent) void refetch().finally(() => setAnswerIsCurrent(true));
+    }, [answerIsCurrent, refetch]);
     useSeedServerIdentity(initialSession?.user.id);
     // Use ref to track redirect to avoid re-renders and lint warnings
     const isRedirectingRef = useRef(false);
