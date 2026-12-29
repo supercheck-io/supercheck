@@ -166,7 +166,7 @@ function downLine(input: TopLineInput, down: DownMonitor[]): TopLine {
   const text = !known ? "Open it to see what failed."
     : !single ? "No incident is open for them."
     : first.opensIncidents ? "No incident yet. One opens if checks keep failing."
-    : "No incident is open. Incidents are switched off for this monitor.";
+    : "No incident is open. This monitor is set not to open one.";
   return {
     key: `down:${down.map((monitor) => monitor.id).sort().join()}`, kind: "down", tone: "failure",
     state: single && first.since ? ["Down for ", { at: first.since, as: "for" }] : ["Down now"],

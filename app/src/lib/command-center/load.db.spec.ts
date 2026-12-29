@@ -351,6 +351,17 @@ it("promises that an incident closes only when it really does", async () => {
   expect(await says()).toBe(byHand);
 });
 
+it("promises an incident for a down monitor only when its settings open one", async () => {
+  const monitor = await addMonitor("Checkout API", { status: "down" });
+  const says = async (alertConfig: object) => {
+    await mockDatabase.update(schema.monitors).set({ alertConfig: alertConfig as never }).where(eq(schema.monitors.id, monitor));
+    return sentence((await load()).line.text, NOW.getTime());
+  };
+  expect(await says({ enabled: true, alertOnFailure: true })).toMatch(/^No incident yet/);
+  expect(await says({ enabled: true, alertOnFailure: false, alertOnRecovery: true })).toMatch(/set not to open one/);
+  expect(await says({ enabled: true, alertOnFailure: true, incidentEnabled: false })).toMatch(/set not to open one/);
+});
+
 it("is not clear while a service fails on an alert, or while services cannot be read", async () => {
   const service = await addService("Checkout", [await addMonitor("Checkout API")]);
   await addAlert({ serviceId: service, sourceType: "webhook" });

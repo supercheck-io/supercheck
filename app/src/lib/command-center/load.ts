@@ -6,7 +6,7 @@ import { maintenanceWindows, monitors, onCallRuns, sreAlertEvents, sreIncidentAl
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { isCloudHosted } from "@/lib/feature-flags";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { channelsOptional } from "@/lib/incident-settings";
 import { failedJobs, monitorState, statusPageSummary } from "@/lib/mobile/home";
 import { getWaitingIncidents } from "@/lib/mobile/on-call";
 import { getDailyCycleCounts } from "@/lib/monitor-availability";
@@ -276,7 +276,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     can: { acknowledge: can("sre_incident", "update"), declare: can("sre_incident", "create"), createMonitor: can("monitor", "create"), runJobs: can("job", "trigger") },
     monitors: watched ? { data: {
       counts: watched.counts, stoppedSince: iso(watched.stoppedSince),
-      down: down.map((row) => ({ id: row.id, name: row.name, since: iso(row.since), opensIncidents: incidentsEnabled(row.alertConfig) })),
+      down: down.map((row) => ({ id: row.id, name: row.name, since: iso(row.since), opensIncidents: channelsOptional(row.alertConfig) })),
       unchecked: unchecked.map(({ id, name }) => ({ id, name })),
       planned: {
         // A service only stands for its monitors when it holds all that are in planned work.
