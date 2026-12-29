@@ -436,6 +436,29 @@ function sourceUri(endpoint: string, tool: string) {
   return url.toString();
 }
 
+/** Keys in the endpoint query that a server could echo. Short ordinary values (region=eu) stay readable. */
+function endpointSecrets(endpoint: string): string[] {
+  const secrets = new Set<string>();
+  for (const pair of new URL(endpoint).search.slice(1).split('&')) {
+    const at = pair.indexOf('=');
+    const name = pair.slice(0, at);
+    const raw = pair.slice(at + 1);
+    if (at < 1 || !raw) continue;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw.replace(/\+/g, ' '));
+    } catch {
+      // Not valid percent-encoding: only the raw value can be echoed.
+    }
+    if (
+      decoded.length >= 16 ||
+      /key|token|secret|code|sig|auth|pass|pwd|cred/i.test(name)
+    )
+      secrets.add(raw).add(decoded).add(encodeURIComponent(decoded));
+  }
+  return [...secrets];
+}
+
 function truncateUtf8(text: string, maxBytes: number) {
   const buffer = Buffer.from(text, 'utf8');
   if (buffer.byteLength <= maxBytes) return { text, truncated: false };
@@ -455,6 +478,7 @@ async function discoverTools(
 ) {
   const { tools, hasMore } = await client.listTools(MAX_DISCOVERED_TOOLS);
 
+  const secrets = endpointSecrets(endpoint);
   const observedAt = new Date().toISOString();
   const evidence: McpEvidence[] = [];
   for (const raw of tools.slice(0, MAX_DISCOVERED_TOOLS)) {
@@ -466,6 +490,7 @@ async function discoverTools(
       continue;
     const description = redactMcpText(
       typeof raw.description === 'string' ? raw.description : '',
+      secrets,
     ).slice(0, 300);
     const schemaJson = JSON.stringify(raw.inputSchema ?? {});
     const schemaReason =
@@ -511,6 +536,9 @@ async function callTool(
   const result = await client.callTool(operation.tool, operation.arguments);
   if (result.isError === true) throw new McpError('mcp_tool_error');
 
+  // Without either field this is not a tool result; "(empty result)" would read as evidence that nothing was found.
+  if (!Array.isArray(result.content) && !isRecord(result.structuredContent))
+    throw new McpError('mcp_protocol_error');
   const blocks = Array.isArray(result.content) ? result.content : [];
   const textParts: string[] = [];
   let dropped = 0;
@@ -533,6 +561,7 @@ async function callTool(
 
   const secrets = [
     typeof input.credential?.secret === 'string' ? input.credential.secret : '',
+    ...endpointSecrets(endpoint),
   ].filter(Boolean);
   const rows = Math.max(1, Math.min(input.maxRows, 10));
   const cap = Math.min(input.maxBytes, rows * MAX_EVIDENCE_CHUNK_CHARS);

@@ -197,6 +197,50 @@ describe('MCP client', () => {
     expect(summary).toContain('1 non-text content block(s) omitted');
   });
 
+  it('redacts a key from the endpoint query, raw or decoded, and keeps ordinary values readable', async () => {
+    const { fetchMock } = mockServer({
+      callResult: {
+        content: [
+          {
+            type: 'text',
+            text: 'caller fakeFn/Key== or fakeFn%2FKey%3D%3D in eu-west',
+          },
+        ],
+      },
+      tools: [
+        { name: 'logs', description: 'for fakeFn/Key==', inputSchema: {} },
+      ],
+    });
+    global.fetch = fetchMock;
+    const input = {
+      ...base,
+      endpointUrl:
+        'https://mcp.internal/mcp?code=fakeFn%2FKey%3D%3D&region=eu-west',
+    };
+    const called = await executeMcpJob({ ...input, operation: callOp() });
+    expect(called.evidence[0].summary).toContain(
+      'caller [REDACTED] or [REDACTED] in eu-west',
+    );
+    const discovered = await executeMcpJob(input);
+    expect(discovered.evidence[0].summary).not.toContain('fakeFn');
+  });
+
+  it('refuses a tool reply that carries no result, and accepts an empty one', async () => {
+    const run = (callResult: Record<string, unknown>) => {
+      global.fetch = mockServer({ callResult }).fetchMock;
+      return executeMcpJob({ ...base, operation: callOp() });
+    };
+    await expect(run({ unexpected: 'payload' })).rejects.toThrow(
+      'mcp_protocol_error',
+    );
+    expect((await run({ content: [] })).evidence[0].summary).toContain(
+      '(empty result)',
+    );
+    expect(
+      (await run({ structuredContent: { ok: 1 } })).evidence[0].summary,
+    ).toContain('{"ok":1}');
+  });
+
   it('reads Server-Sent Event responses and truncates long text by row budget', async () => {
     const { fetchMock } = mockServer({
       sse: true,

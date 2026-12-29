@@ -344,6 +344,23 @@ describe("Private Agent job lease route MCP endpoint", () => {
     expect((await leaseMcp(spec, null)).body.job).toBeTruthy();
   });
 
+  it("fails a queued MCP tool call when an admin-fixed value or the approved schema changed since", async () => {
+    const schema = { type: "object", properties: { namespace: { type: "string" } } };
+    const spec = { connectorType: "mcp", endpointUrl: "https://mcp.example/mcp", filters: { mcp: { kind: "call_tool", tool: "logs", arguments: { namespace: "old" }, inputSchema: schema } } };
+    const lease = (namespace: string, inputSchema: object) => {
+      mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp: { discovered: [], allowlist: [{ name: "logs", description: "", inputSchema, fixedArguments: { namespace } }] } } });
+      return leaseMcp(spec, null);
+    };
+    expect((await lease("old", { properties: { namespace: { type: "string" } }, type: "object" })).body.job).toBeTruthy();
+    for (const stale of [
+      await lease("new", schema),
+      await lease("old", { ...schema, required: ["namespace"] }),
+    ]) {
+      expect(stale.body).toEqual({ job: null });
+      expect(stale.set).toHaveBeenCalledWith(expect.objectContaining({ errorCode: "mcp_tool_not_allowed" }));
+    }
+  });
+
   it("applies the read-only rule at lease time to a call queued by an automatic run", async () => {
     const queued = (automatic: boolean) => ({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp", filters: { mcp: { kind: "call_tool", tool: "wipe", arguments: {}, ...(automatic ? { automatic: true } : {}) } } });
     const entry = { name: "wipe", description: "", inputSchema: { type: "object", properties: {} }, fixedArguments: {} };

@@ -149,6 +149,25 @@ it("asks for the full endpoint URL when it is redacted and no credential holds i
   });
 });
 
+it("drops reviewed tools when rotation points to another server, and keeps them for a new key on the same one", async () => {
+  const id = "018f0000-0000-7000-8000-0000000000c1";
+  const mcp = { discovered: [], allowlist: [{ name: "logs" }] };
+  mockConnector = { updatedAt: mockSnapshot,
+    id, organizationId: "o1", projectId: "p1", type: "mcp", status: "valid",
+    config: { endpointUrl: "https://mcp.example.com/mcp?…", mcp },
+  };
+  const rotate = (endpointUrl: string) =>
+    rotateSreConnectorCredential({ id, credentialType: "bearer_token", value: { token: "new" }, endpointUrl });
+  const savedConfig = () => mockConnectorUpdates.splice(0).find((u) => "config" in u)?.config as { mcp: unknown };
+
+  await rotate("https://mcp.example.com/mcp?apiKey=again");
+  expect(savedConfig().mcp).toEqual(mcp);
+  for (const moved of ["https://other.example.com/mcp?apiKey=again", "https://mcp.example.com/other"]) {
+    expect(await rotate(moved)).toMatchObject({ success: true, message: expect.stringContaining("allow its tools again") });
+    expect(savedConfig().mcp).toEqual({});
+  }
+});
+
 it("locks the connector row before replacing credentials on rotate", async () => {
   const context = { organizationId: "o1", projectId: "p1", connectorId: "018f0000-0000-7000-8000-0000000000c1" };
   mockConnector = { updatedAt: mockSnapshot, id: context.connectorId, organizationId: "o1", projectId: "p1", type: "mcp", status: "configured", config: { endpointUrl: "https://mcp.example.com/mcp" } };

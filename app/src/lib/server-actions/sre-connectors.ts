@@ -32,6 +32,7 @@ import {
   assertEndpointAllowedForExecution,
   HostResolutionError,
   redactEndpointQuery,
+  sameMcpServer,
   summarizeJobSpec,
   createDirectConnector,
   connectorRequiresCredentials,
@@ -1457,6 +1458,8 @@ export async function rotateSreConnectorCredential(
         return { success: false, error: error instanceof Error ? error.message : "Endpoint is not allowed" };
       }
     }
+    // Tools were reviewed on the old server; the new one can answer to the same names. A new key in the query is the same server.
+    const serverChanged = suppliedEndpoint !== null && !sameMcpServer(suppliedEndpoint, storedEndpoint);
     try {
       await db.transaction(async (tx) => {
         // Serialise with the lazy MCP endpoint migration, which also locks the connector row first when
@@ -1517,7 +1520,7 @@ export async function rotateSreConnectorCredential(
             lastValidationError: null,
             lastValidationLatencyMs: null,
             ...(suppliedEndpoint
-              ? { config: { ...connector.config, endpointUrl: redactEndpointQuery(suppliedEndpoint) } }
+              ? { config: { ...connector.config, endpointUrl: redactEndpointQuery(suppliedEndpoint), ...(serverChanged ? { mcp: {} } : {}) } }
               : carriedEndpoint
                 ? { config: { ...connector.config, endpointUrl: redactEndpointQuery(carriedEndpoint) } }
                 : {}),
@@ -1557,7 +1560,9 @@ export async function rotateSreConnectorCredential(
           organizationId,
           project.id,
         )) ?? undefined,
-      message: "Connector credential rotated",
+      message: serverChanged
+        ? "Connector credential rotated. The server address changed, so discover and allow its tools again."
+        : "Connector credential rotated",
     };
   } catch (error) {
     console.error("Error rotating SRE connector credential:", error);

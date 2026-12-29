@@ -215,23 +215,31 @@ describe("MCP connector actions", () => {
   it("merges only its own keys into the locked, freshly read config", async () => {
     mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
     mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [] } } });
-    // The endpoint was rotated after the connector was loaded for this request.
-    mockLockedConfig = { endpointUrl: "https://mcp.internal/rotated?…", mcp: { discovered: [], allowlist: [] } };
+    // The key in the endpoint was rotated after the connector was loaded for this request.
+    mockLockedConfig = { endpointUrl: "https://mcp.internal/mcp?…", mcp: { discovered: [], allowlist: [] } };
     await discoverSreMcpTools({ id });
     expect(mockForUpdate).toHaveBeenCalledWith("update");
-    expect((mockUpdateWhere.mock.calls[0][0] as { config: { endpointUrl: string } }).config.endpointUrl).toBe("https://mcp.internal/rotated?…");
+    expect((mockUpdateWhere.mock.calls[0][0] as { config: { endpointUrl: string } }).config.endpointUrl).toBe("https://mcp.internal/mcp?…");
 
     mockUpdateWhere.mockClear();
     mockForUpdate.mockClear();
     mockLockedConfig = {
-      endpointUrl: "https://mcp.internal/rotated?…",
+      endpointUrl: "https://mcp.internal/mcp?…",
       mcp: { discovered: [{ name: "search", description: "Search", inputSchema: schema, unsupportedReason: null }] },
     };
     expect(await saveSreMcpToolAllowlist({ id, tools: [{ name: "search" }] })).toMatchObject({ success: true });
     expect(mockForUpdate).toHaveBeenCalledWith("update");
     const saved = mockUpdateWhere.mock.calls[0][0] as { config: { endpointUrl: string; mcp: { allowlist: unknown[] } } };
-    expect(saved.config.endpointUrl).toBe("https://mcp.internal/rotated?…");
+    expect(saved.config.endpointUrl).toBe("https://mcp.internal/mcp?…");
     expect(saved.config.mcp.allowlist).toHaveLength(1);
+  });
+
+  it("does not store the old server's tools when the connector moved to another server during discovery", async () => {
+    mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
+    mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [] } } });
+    mockLockedConfig = { endpointUrl: "https://other.internal/mcp", mcp: {} };
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false, error: expect.stringContaining("Discover them again") });
+    expect(mockUpdateWhere).not.toHaveBeenCalled();
   });
 
   it("scopes both locked reads to the connector id, organization and project", async () => {

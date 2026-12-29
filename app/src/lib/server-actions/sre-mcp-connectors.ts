@@ -11,6 +11,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { assertEndpointAllowedForExecution, ConnectorCredentialUnreadableError } from "@/lib/sre/connectors";
+import { sameMcpServer } from "@/lib/sre/connectors/endpoint-policy";
 import {
   MAX_MCP_ALLOWLIST_TOOLS,
   MCP_DISCOVERY_SERVICE_ID,
@@ -219,6 +220,8 @@ export async function discoverSreMcpTools(
       // Disabled during the wait: storing "valid" would switch it back on.
       if (fresh?.status === "disabled") return null;
       const freshConfig = fresh?.config ?? connector.config ?? {};
+      // The connector moved to another server during the wait: these are the old server's tools.
+      if (!sameMcpServer(freshConfig.endpointUrl, connector.config?.endpointUrl)) return "moved" as const;
       const previous = readMcpConfig(freshConfig);
       const merged: Record<string, unknown> = {
         ...freshConfig,
@@ -250,6 +253,7 @@ export async function discoverSreMcpTools(
       return merged;
     });
     if (!config) return { success: false, error: "MCP connector not found or disabled" };
+    if (config === "moved") return { success: false, error: "The server address changed while tools were being discovered. Discover them again." };
 
     await logAuditEvent({
       userId,

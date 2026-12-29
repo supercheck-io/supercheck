@@ -12,6 +12,12 @@ export function redactEndpointQuery(value: unknown) {
   return at === -1 ? value : `${value.slice(0, at)}?…`;
 }
 
+/** Whether two stored MCP URLs reach the same server and path; the query only carries the key and may be redacted. */
+export function sameMcpServer(a: unknown, b: unknown) {
+  const base = (value: unknown) => (typeof value === "string" ? value.split("?")[0] : null);
+  return base(a) === base(b);
+}
+
 /** Tool-call and log summaries of a job spec: its endpoint query may hold a key under any name. */
 export function summarizeJobSpec(jobSpec: unknown) {
   const spec = jobSpec && typeof jobSpec === "object" && "endpointUrl" in jobSpec
