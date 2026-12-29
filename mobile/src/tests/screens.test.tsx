@@ -95,13 +95,14 @@ function show(children: ReactNode) {
 /** From now on a change arrives (`arrives` says what it does) but its answer is lost. What is read after it: answers, hangs or fails. */
 function loseAnswers(arrives: () => void = () => undefined) {
   const before = fetchMock.getMockImplementation()!;
-  const net: { reads: "answer" | "hang" | "fail"; lost: boolean } = { reads: "answer", lost: true };
+  const net: { reads: "answer" | "hang" | "fail"; lost: boolean | "gateway" } = { reads: "answer", lost: true };
   let posted = false;
   fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
     if (options.method !== "GET") {
       const answer = await before(url, options);
       posted = true;
       arrives();
+      if (net.lost === "gateway") return { ok: false, status: 502, text: async () => "<html>Bad gateway</html>" };
       if (net.lost) throw new TypeError("Network request failed");
       return answer;
     }
@@ -797,6 +798,7 @@ describe("Incident", () => {
     answers["/api/mobile/incidents/i1"] = { ...incident(), statusPageIncidents: [{ id: "p9", statusPageId: "page", statusPageName: "Shop", status: "identified", deliverNotifications: true }] };
     await act(() => client.invalidateQueries());
     expect(screen.getByLabelText("Title")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Post update" })[0]).toBeEnabled());
     await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.path).toBe("/api/status-pages/page/incidents");
@@ -850,6 +852,23 @@ describe("Incident", () => {
       expect(sent).toHaveLength(1);
     });
 
+    it("does not offer it as new when the sheet was opened again before the check was done", async () => {
+      const net = await post("hang", { step: "Fix in place", after: "monitoring" });
+      await fireEvent.press(await screen.findByRole("button", { name: "Cancel" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+      expect(await screen.findByRole("button", { name: "Checking" })).toBeDisabled();
+      net.reads = "answer";
+      await act(() => client.invalidateQueries());
+      expect(await screen.findByText("Your status page has changed since you sent this. Check it before you post anything else.")).toBeTruthy();
+      expect(inSheet("Post update")).toBeDisabled();
+    });
+
+    it.each([undefined, "Fix in place"])("does not say that it was not sent when a colleague resolved the post meanwhile (%s)", async (step) => {
+      await post("answer", { step, after: null });
+      expect(await screen.findByText("This post was resolved or changed. We could not confirm that your update was posted.")).toBeTruthy();
+      expect(inSheet("Post update")).toBeDisabled();
+    });
+
     it.each(["answer", "fail"] as const)("asks to check the page first when this phone cannot tell, and still allows it (%s)", async (reads) => {
       const net = await post(reads);
       const anyway = await screen.findByRole("button", { name: "Post again anyway" });
@@ -862,7 +881,7 @@ describe("Incident", () => {
 
     it.each([["Fix in place", "monitoring"], ["Resolved", null]])("sees that %s was posted, and allows the next update", async (step, after) => {
       await post("answer", { step, after });
-      expect(await screen.findByText("Your status page shows this now. Check it before you post anything else.")).toBeTruthy();
+      expect(await screen.findByText("Your status page has changed since you sent this. Check it before you post anything else.")).toBeTruthy();
       expect(screen.queryByText(/Your text was not sent/)).toBeNull();
       expect(inSheet("Post update")).toBeDisabled();
       await fireEvent.press(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
@@ -882,7 +901,7 @@ describe("Incident", () => {
         return options.method === "POST" ? { ok: false, status: 409, text: async () => JSON.stringify({ error: "The public incident changed" }) } : answer;
       });
       await fireEvent.press(anyway);
-      expect(await screen.findByText("Your status page shows this now. Check it before you post anything else.")).toBeTruthy();
+      expect(await screen.findByText("Your status page has changed since you sent this. Check it before you post anything else.")).toBeTruthy();
       expect(screen.queryByText(/Your text was not sent/)).toBeNull();
     });
 
@@ -900,7 +919,7 @@ describe("Incident", () => {
       await fireEvent.press(await screen.findByRole("button", { name: /^No incident posted/ }));
       await waitFor(() => expect(screen.getByRole("button", { name: "Post update" })).toBeEnabled());
       await fireEvent.press(screen.getByRole("button", { name: "Post update" }));
-      expect(await screen.findByText("Your status page shows this now. Check it before you post anything else.")).toBeTruthy();
+      expect(await screen.findByText("Your status page has changed since you sent this. Check it before you post anything else.")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Post update" })).toBeDisabled();
     });
   });
@@ -1471,16 +1490,45 @@ describe("Run", () => {
       expect(again()).toBeNull();
     });
 
-    it("offers it as before when no run started", async () => {
+    // A slow server may still start it after this read.
+    it("says that no new run shows when none started, and leaves the choice", async () => {
       await start("answer");
-      await waitFor(() => expect(again()).toBeEnabled());
+      expect(await screen.findByText("We could not confirm that the job started. No new run shows so far.")).toBeTruthy();
+      expect(again()).toBeNull();
+      expect(screen.getByRole("button", { name: "Run again anyway" })).toBeEnabled();
+    });
+
+    it("says the same after a gateway's own error", async () => {
+      mockParams.id = "r1";
+      serve(ALL, { "/api/mobile/runs/r1": run });
+      loseAnswers().lost = "gateway";
+      await show(<RunScreen />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Run job again" }));
+      expect(await screen.findByText("We could not confirm that the job started.")).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Run again anyway" })).toBeTruthy();
+    });
+
+    it("stays busy when the screen is opened again before the answer", async () => {
+      mockParams.id = "r1";
+      serve(ALL, { "/api/mobile/runs/r1": run });
+      const before = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url: string, options: { method: string }) => (options.method === "POST" ? new Promise(() => undefined) : before(url, options)));
+      const view = await show(<RunScreen />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Run job again" }));
+      await view.unmount();
+      await render(<QueryClientProvider client={client}><ToastProvider><RunScreen /></ToastProvider></QueryClientProvider>);
+      expect(await screen.findByRole("button", { name: "Run job again" })).toBeDisabled();
     });
 
     it("can be started on purpose when it cannot be checked", async () => {
       const { net } = await start("fail");
       const anyway = await screen.findByRole("button", { name: "Run again anyway" });
       expect(again()).toBeNull();
-      net.lost = false;
+      // The next read hangs: the choice stays.
+      net.reads = "hang";
+      await act(async () => void client.invalidateQueries());
+      expect(screen.getByRole("button", { name: "Run again anyway" })).toBeEnabled();
+      Object.assign(net, { reads: "answer", lost: false });
       await fireEvent.press(anyway);
       await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
       expect(sent).toHaveLength(2);

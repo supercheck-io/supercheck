@@ -247,15 +247,19 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
 }
 
 /**
- * The last try of an action that must not happen twice, when it ended without a clear answer. Also after its screen was closed and opened again.
- * A refusal after it says nothing about it. `checking`: `query`, which shows what it changed, is being read again. `unread`: that failed or cannot start. `read`: it is newer than the try.
+ * The last try of an action that must not happen twice, while it has no clear answer. Also after its screen was closed and opened again.
+ * A refusal after it says nothing about it. `checking`: `query`, which shows what it changed, is being read again. `unread`: that failed or
+ * cannot start. `read`: it is newer than the try. A server that was slow to answer may still make the change after that.
  */
-export function useUnclearTry<Input>(mutationKey: MutationKey, query: Pick<UseQueryResult, "dataUpdatedAt" | "isFetching">) {
-  const last = useMutationState({ filters: { mutationKey, exact: true }, select: ({ state }) => ({ error: state.error, sent: state.variables as Input }) })
+export function useUnclearTry<Input>(mutationKey: MutationKey, query: Pick<UseQueryResult, "dataUpdatedAt" | "errorUpdatedAt" | "failureCount" | "isFetching">) {
+  const last = useMutationState({ filters: { mutationKey, exact: true }, select: ({ state }) => ({ status: state.status, error: state.error, sent: state.variables as Input }) })
     .filter(({ error }) => !error || unclear(error)).at(-1);
+  if (last?.status === "pending") return { sent: last.sent, at: Infinity, state: "sending" } as const;
   const error = last?.error;
   if (!last || !unclear(error)) return null;
-  const state = query.dataUpdatedAt >= error.at ? "read" : query.isFetching ? "checking" : "unread";
+  // One failed read is enough to let the person go on: on a network that hangs, the next ones take over a minute.
+  const failed = query.failureCount > 0 || query.errorUpdatedAt >= error.at;
+  const state = query.dataUpdatedAt >= error.at ? "read" : query.isFetching && !failed ? "checking" : "unread";
   return { sent: last.sent, at: error.at, state } as const;
 }
 

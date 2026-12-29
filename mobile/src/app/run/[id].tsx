@@ -9,7 +9,7 @@ import { Sheet } from "@/components/sheet";
 import { TestList } from "@/components/test-list";
 import { useToast } from "@/components/toast";
 import { Badge, Button, ErrorText, Facts, Heading, Txt } from "@/components/ui";
-import { ConnectionError } from "@/lib/api";
+import { unclear } from "@/lib/api";
 import { duration, milliseconds, moment, plural, since } from "@/lib/format";
 import { RUN_STATUS, TRIGGER } from "@/lib/labels";
 import { useKeptItem } from "@/lib/open-item";
@@ -32,7 +32,7 @@ export default function RunScreen() {
   const run = query.data;
   const start = useRunJob(run?.job?.id);
   // A second tap would run it twice. Reading the run again shows the new one, if there is one.
-  const unclear = useUnclearTry(runJobKey(run?.job?.id), query);
+  const lastTry = useUnclearTry(runJobKey(run?.job?.id), query);
   const live = isRunning(run?.status);
   const status = run && (RUN_STATUS[run.status] ?? { label: run.status, tone: "neutral" as const });
   const { passed, failed, total } = run?.tests ?? {};
@@ -50,7 +50,7 @@ export default function RunScreen() {
         toast.done("Job started");
         if (runId) router.replace({ pathname: "/run/[id]", params: { id: runId } });
       },
-      onError: (error) => (error instanceof ConnectionError ? toast.warn("We could not confirm that the job started.") : toast.failed(error)),
+      onError: (error) => (unclear(error) ? toast.warn("We could not confirm that the job started.") : toast.failed(error)),
     });
 
   const footer = !run ? null : live && can.cancelRuns ? (
@@ -58,14 +58,14 @@ export default function RunScreen() {
   ) : run.latestRunId ? (
     <Button label="Open latest run" onPress={() => router.replace({ pathname: "/run/[id]", params: { id: run.latestRunId! } })} share />
   ) : !live && can.runJobs && run.job?.testIds.length ? (
-    unclear?.state === "checking" ? (
+    lastTry?.state === "checking" ? (
       <Button primary label="Checking" busy onPress={runAgain} share />
-    ) : unclear?.state === "unread" ? (
+    ) : lastTry?.state === "unread" || lastTry?.state === "read" ? (
       <>
-        <Txt kind="small" color="warningText" accessibilityLiveRegion="polite" style={styles.unclear}>We could not confirm whether the job started. It may be running already.</Txt>
+        <Txt kind="small" color="warningText" accessibilityLiveRegion="polite" style={styles.unclear}>{`We could not confirm that the job started. ${lastTry.state === "read" ? "No new run shows so far." : "It may be running already."}`}</Txt>
         <Button label="Run again anyway" icon={RotateCcw} onPress={runAgain} share />
       </>
-    ) : <Button primary label="Run job again" icon={RotateCcw} busy={start.isPending} onPress={runAgain} share />
+    ) : <Button primary label="Run job again" icon={RotateCcw} busy={lastTry?.state === "sending"} onPress={runAgain} share />
   ) : null;
 
   return (
