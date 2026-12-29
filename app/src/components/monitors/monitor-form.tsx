@@ -39,6 +39,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { InfoPopover } from "@/components/ui/info-popover";
+import { cn } from "@/lib/utils";
 import { validateHeaders } from "@/lib/monitor-validation";
 import { channelsOptional } from "@/lib/incident-settings";
 import { AlertSettings } from "@/components/alerts/alert-settings";
@@ -497,12 +498,15 @@ const HEARTBEAT_FORM_DEFAULTS = {
   heartbeatConfig_timezone: "UTC",
 } satisfies Partial<FormValues>;
 
+/** 5 minutes, which every plan allows. Synthetic monitors use browser minutes, so they start slower. */
+const newMonitorInterval = (type: FormValues["type"]) => (type === "synthetic_test" ? "1800" : "300");
+
 // Default values for creating a new monitor
 const creationDefaultValues: FormValues = {
   name: "",
   target: "",
   type: "http_request",
-  interval: "1800", // Default to 30 minutes
+  interval: newMonitorInterval("http_request"),
   httpConfig_authType: "none",
   httpConfig_method: "GET",
   httpConfig_headers: "",
@@ -587,6 +591,14 @@ interface MonitorFormProps {
   hideAlerts?: boolean;
   nextStepLabel?: string;
   onSave?: (data: Record<string, unknown>) => void;
+  /** Wizard: saves from the first step, with the location and alert settings as they stand. */
+  onCreate?: (data: Record<string, unknown>) => void;
+  /** Wizard: opens the alert step. Gets no `apiData` while the form still has errors. */
+  onChangeAlerts?: (data: Record<string, unknown>) => void;
+  /** Wizard: the "When it fails" line, with the button that opens the alert step. */
+  whenItFails?: (change: React.ReactNode) => React.ReactNode;
+  creating?: boolean;
+  createDisabled?: boolean;
   onCancel?: () => void;
   alertConfig?: AlertConfiguration | null; // Use proper type
   initialConfig?: Record<string, unknown> | null; // Monitor config including locationConfig
@@ -627,6 +639,11 @@ export function MonitorForm({
   hideAlerts = false,
   nextStepLabel,
   onSave,
+  onCreate,
+  onChangeAlerts,
+  whenItFails,
+  creating = false,
+  createDisabled = false,
   onCancel,
   alertConfig: initialAlertConfig,
   initialConfig,
@@ -688,6 +705,8 @@ export function MonitorForm({
   // Track previous selected test ID to prevent unnecessary updates
   const prevSelectedTestIdRef = React.useRef<string | null>(null);
   const formRef = React.useRef<HTMLFormElement>(null);
+  // Which button sends the valid form; Next, also for the Enter key, unless one of the others was pressed.
+  const sendToRef = React.useRef<MonitorFormProps["onSave"]>(undefined);
   const invalidSubmitMessageRef = React.useRef<string | null>(null);
   const loadedUpdatedAtRef = React.useRef(updatedAt);
 
@@ -726,7 +745,7 @@ export function MonitorForm({
         name: "",
         target: "",
         type: typeToUse,
-        interval: "1800",
+        interval: newMonitorInterval(typeToUse),
         httpConfig_authType: "none",
         httpConfig_method: "GET",
         httpConfig_headers: "",
@@ -1213,7 +1232,7 @@ export function MonitorForm({
       // If onSave callback is provided (wizard mode), pass the form data and API data
       if (onSave) {
         // Pass both the form values and the API data
-        onSave({ formData: data, apiData }); // Pass both for wizard state management
+        (sendToRef.current ?? onSave)({ formData: data, apiData }); // Pass both for wizard state management
         setIsSubmitting(false);
         return;
       }
@@ -1264,6 +1283,15 @@ export function MonitorForm({
     setShowAlerts(false);
     setShowLocationSettings(false);
   });
+
+  const submitTo = async (send: MonitorFormProps["onSave"], submit: () => Promise<void>) => {
+    sendToRef.current = send;
+    try {
+      await submit();
+    } finally {
+      sendToRef.current = undefined;
+    }
+  };
 
   async function handleDirectSave(
     apiData: Record<string, unknown>
@@ -2574,23 +2602,38 @@ export function MonitorForm({
                 )}
               />
 
-              <div className="flex justify-end gap-4">
+              {whenItFails?.(
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Change what happens when it fails"
+                  disabled={isSubmitting || creating || !canCreate}
+                  onClick={() => void submitTo(onChangeAlerts, form.handleSubmit(onSubmit, () => onChangeAlerts?.({ formData: form.getValues() })))}
+                >
+                  Change
+                </Button>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-x-2 gap-y-3 sm:gap-x-4">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={onCancel || (() => router.push("/monitors"))}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || creating}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
+                  variant={onCreate ? "outline" : "default"}
+                  className={cn("flex items-center", onCreate && "max-sm:grow")}
                   disabled={
                     isSubmitting ||
+                    creating ||
                     (editMode && !hasAnyConfigChanged()) ||
                     (!editMode && !canCreate)
                   }
-                  className="flex items-center"
                 >
                   {isSubmitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -2605,6 +2648,17 @@ export function MonitorForm({
                         ? "Update Monitor"
                         : "Create"}
                 </Button>
+                {onCreate && (
+                  <Button
+                    type="button"
+                    className="max-sm:w-full"
+                    disabled={isSubmitting || creating || createDisabled || !canCreate}
+                    onClick={() => void submitTo(onCreate, submitForm)}
+                  >
+                    {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SaveIcon className="mr-2 h-4 w-4" />}
+                    {creating ? "Creating..." : "Create monitor"}
+                  </Button>
+                )}
               </div>
             </form>
           </Form>

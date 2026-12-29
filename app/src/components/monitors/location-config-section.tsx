@@ -26,6 +26,7 @@ import type {
 import { useAvailableLocations } from "@/hooks/use-locations";
 import { geoGraticule10, geoNaturalEarth1, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
+import { withoutGoneLocations } from "@/lib/location-service";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
 import type { GeometryObject, Topology } from "topojson-specification";
 import land110m from "world-atlas/land-110m.json";
@@ -172,22 +173,8 @@ function LocationConfigSectionComponent({
   React.useEffect(() => {
     if (locationsLoading || availableLocationCodes.length === 0) return;
 
-    const raw = config.locations || [];
-    if (
-      config.enabled &&
-      raw.length > 0 &&
-      validSelectedLocations.length !== raw.length
-    ) {
-      const cleaned =
-        validSelectedLocations.length > 0
-          ? validSelectedLocations
-          : availableLocationCodes[0]
-            ? [availableLocationCodes[0]]
-            : [];
-      if (cleaned.length > 0) {
-        onChange({ ...config, locations: cleaned });
-      }
-    }
+    const cleaned = withoutGoneLocations(config, availableLocationCodes);
+    if (cleaned !== config) onChange(cleaned);
     // Only run when available locations or raw config locations change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationsLoading, availableLocationCodes.join(",")]);
