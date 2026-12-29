@@ -198,6 +198,7 @@ describe("Bull Board replica state", () => {
         { data: { runId: "r", testScripts: [{ id: "t", name: "Login", script: secret }], secrets: { KEY: secret } } },
         { data: { monitorId: "m", target: `https://hooks.example/${secret}`, _pendingResult: { monitorId: "m", status: "down", details: { responseHeaders: { "x-session-token": secret } }, error: secret } } },
         { data: { monitorId: "m", target: "db.example:5432" } },
+        { data: { monitorId: "m", target: `https:/hooks.example/${secret}` } },
         { data: { entityType: "job_runs", config: { retentionDays: 30 } }, returnValue: { details: { deleted: 2 } } },
       ] } });
       const text = await (await poll()).text();
@@ -207,7 +208,8 @@ describe("Bull Board replica state", () => {
       expect(jobs[1].data.testScripts[0]).toMatchObject({ id: "t", name: "Login" });
       expect(jobs[2].data).toMatchObject({ target: "https://hooks.example", _pendingResult: { status: "down" } });
       expect(jobs[3].data.target).toBe("db.example:5432");
-      expect(jobs[4]).toEqual({ data: { entityType: "job_runs", config: { retentionDays: 30 } }, returnValue: { details: { deleted: 2 } } });
+      expect(jobs[4].data.target).toBe("https://hooks.example");
+      expect(jobs[5]).toEqual({ data: { entityType: "job_runs", config: { retentionDays: 30 } }, returnValue: { details: { deleted: 2 } } });
     });
 
     it("hides the error text of a run, and keeps the reason another job failed", async () => {

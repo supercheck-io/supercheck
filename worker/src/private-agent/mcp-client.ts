@@ -438,7 +438,7 @@ function sourceUri(endpoint: string, tool: string) {
 
 /** Whole names, as in the app's endpoint-policy.ts: "keyspace" or "regionCode" picks a server and is no secret. */
 const KEY_PARAMETER =
-  /^(?:.*(?:api|access)(?:key|token)|x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|code|credentials?|jwt)$/i;
+  /^(?:.*(?:api|access)(?:key|token)|x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|(?:o?auth|access)?code|credentials?|jwt)$/i;
 
 /** Keys in the endpoint query that a server could echo. Short ordinary values (region=eu) stay readable. */
 function endpointSecrets(endpoint: string): string[] {
