@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useMutationState, useQuery, useQueryClient, type MutationKey, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 
-import { ConnectionError, api, ApiError, fetchPicture, unclear } from "@/lib/api";
+import { api, ApiError, fetchPicture, unclear } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
   Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorCheck, MonitorDay, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
