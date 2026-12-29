@@ -2071,6 +2071,11 @@ export class ExecutionService implements OnModuleDestroy {
   }
 
   private isPlaywrightTestFailure(test: PlaywrightTestEntry): boolean {
+    // Playwright's own verdict knows about test.fail(), where a failed attempt is the pass. It reports a cut-off
+    // test as "skipped", so that one is still judged by its attempts below.
+    if (test.status === 'expected' || test.status === 'flaky') return false;
+    if (test.status === 'unexpected') return true;
+
     const statuses = this.extractPlaywrightAttemptStatuses(test);
     const hasPassed = statuses.includes('passed');
     const hasFailure = statuses.some((status) =>

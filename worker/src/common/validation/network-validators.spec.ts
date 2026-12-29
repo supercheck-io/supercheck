@@ -162,6 +162,39 @@ describe('network-validators', () => {
       expect(result.error).toBe('Invalid IPv4 address');
     });
 
+    it.each(['example.com.', '8.8.8.8.'])(
+      'accepts %s, the fully qualified form the app saves',
+      (target) => {
+        expect(validatePingTarget(target)).toEqual({ valid: true });
+        expect(validatePortCheckTarget(target, 443, 'tcp')).toEqual({
+          valid: true,
+        });
+      },
+    );
+
+    it.each(['.', 'example.com..', '.example.com'])(
+      'still rejects %s',
+      (target) => {
+        expect(validatePingTarget(target).valid).toBe(false);
+      },
+    );
+
+    it.each([
+      'localhost.',
+      'LOCALHOST.',
+      '127.0.0.1.',
+      '10.0.0.1.',
+      '169.254.169.254.',
+      'metadata.google.internal.',
+      'metadata.azure.internal.',
+    ])('blocks the internal host %s with a trailing dot', (target) => {
+      const blocked = 'Internal/localhost targets are not allowed';
+      expect(validatePingTarget(target).error).toContain(blocked);
+      expect(validatePortCheckTarget(target, 80, 'tcp').error).toContain(
+        blocked,
+      );
+    });
+
     it('treats four-digit octets as a hostname rather than an IP', () => {
       // 1234.1.1.1 does not match the IPv4 pattern, so it is validated as a
       // hostname and accepted.

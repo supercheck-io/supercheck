@@ -127,6 +127,33 @@ describe('ExecutionService report evaluation', () => {
     });
   });
 
+  // Shapes written by Playwright's JSON reporter: `status` is its verdict, `results` the attempts.
+  it.each([
+    ['a known failure marked test.fail()', 'expected', ['failed'], false],
+    ['a flaky test.fail()', 'flaky', ['passed', 'failed'], false],
+    ['a test.fail() that passes', 'unexpected', ['passed', 'passed'], true],
+    ['a test.fail() that was cut off', 'skipped', ['interrupted'], true],
+  ])('judges %s by its verdict', async (_name, status, attempts, failed) => {
+    writeResults(directory, {
+      suites: [
+        {
+          specs: [
+            {
+              tests: [
+                { ...test('a', attempts), status, expectedStatus: 'failed' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(evaluate()).resolves.toEqual({
+      hasFailures: failed,
+      foundReport: true,
+    });
+  });
+
   it('fails the run when a test only ever failed', async () => {
     writeResults(directory, {
       suites: [
@@ -646,6 +673,34 @@ describe('ExecutionService per-test statuses for job runs', () => {
     await expect(read()).resolves.toEqual({});
     writeFileSync(path.join(directory, 'results.json'), '{not json');
     await expect(read()).resolves.toEqual({});
+  });
+
+  it('records a test.fail() by the verdict, and its unexpected pass as failed', async () => {
+    const knownBug = (status: string, attempts: string[]) => ({
+      ...test('known bug', attempts),
+      status,
+      expectedStatus: 'failed',
+    });
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [{ tests: [knownBug('expected', ['failed'])] }],
+        },
+        {
+          file: `002-${B}.spec.ts`,
+          specs: [{ tests: [knownBug('unexpected', ['passed', 'passed'])] }],
+        },
+      ],
+    });
+
+    await expect(read()).resolves.toEqual({ [A]: 'passed', [B]: 'failed' });
+    await expect(
+      service['readJobTestRetries'](directory, [A, B]),
+    ).resolves.toEqual({
+      [A]: { retries: 0, flaky: false },
+      [B]: { retries: 1, flaky: false },
+    });
   });
 
   it('records skipped when every entry is skipped; a pass or failure wins', async () => {

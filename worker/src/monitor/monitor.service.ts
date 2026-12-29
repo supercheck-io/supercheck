@@ -73,6 +73,7 @@ import {
 import {
   validatePingTarget,
   validatePortCheckTarget,
+  acceptsSuccessStatus,
   isExpectedStatus,
   sanitizeResponseBody,
   limitResponseHeaders,
@@ -152,7 +153,20 @@ export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
 /** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
 const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 
-function serializeResponseData(value: unknown): string {
+/** Decodes with the charset of the Content-Type header; UTF-8 when it names none or an unknown one. */
+function decodeBody(body: Buffer, contentType: unknown): string {
+  const charset = /charset\s*=\s*["']?([^\s;"']+)/i.exec(
+    typeof contentType === 'string' ? contentType : '',
+  )?.[1];
+  try {
+    return new TextDecoder(charset).decode(body);
+  } catch {
+    return new TextDecoder().decode(body);
+  }
+}
+
+function serializeResponseData(value: unknown, contentType?: unknown): string {
+  if (Buffer.isBuffer(value)) return decodeBody(value, contentType);
   if (typeof value === 'string') return value;
   if (value === null || value === undefined) return '';
   if (
@@ -1878,6 +1892,8 @@ export class MonitorService {
         ) * 1000
       : TIMEOUTS.HTTP_REQUEST_DEFAULT_MS;
     const httpMethod = (config?.method || 'GET').toUpperCase() as Method;
+    // Rows saved before the app checked types can hold a number here, or a text flag below; still evaluate them.
+    const keyword = String(config?.keywordInBody ?? '');
 
     // Use high-resolution timer for more accurate timing
     const startTime = process.hrtime.bigint();
@@ -1919,8 +1935,8 @@ export class MonitorService {
         },
         // Enable automatic decompression for proper response parsing
         decompress: true,
-        // Handle various response types - keep as text for consistent keyword searching
-        responseType: 'text',
+        // Raw bytes: the charset is known only from the response headers (see decodeBody)
+        responseType: 'arraybuffer',
         // Accept all status codes, we'll handle validation
         validateStatus: () => true,
         // Limit response size for memory management
@@ -1988,7 +2004,7 @@ export class MonitorService {
           );
         }
 
-        if (auth.type === 'basic' && auth.username && auth.password) {
+        if (auth.type === 'basic' && auth.username && auth.password != null) {
           requestConfig.auth = {
             username: auth.username,
             password: auth.password,
@@ -2042,17 +2058,10 @@ export class MonitorService {
           }
         }
 
-        // Attempt to parse body as JSON if content type suggests it, otherwise send as is
-        const contentType = getHeaderValue('Content-Type') || '';
-        if (contentType.includes('application/json')) {
-          try {
-            requestConfig.data = JSON.parse(config.body) as unknown;
-          } catch {
-            // If JSON parsing fails but content type is JSON, still send as string
-            requestConfig.data = config.body;
-          }
-        } else {
-          requestConfig.data = config.body;
+        requestConfig.data = config.body;
+        // Axios trims or quotes a string sent as JSON; the body must arrive exactly as typed.
+        if (typeof config.body === 'string') {
+          requestConfig.transformRequest = (data: unknown) => data;
         }
       }
 
@@ -2062,6 +2071,10 @@ export class MonitorService {
         {
           allowInternalTargets: allowInternalMonitorTargets(),
           maxRedirects: SECURITY.MAX_REDIRECTS,
+          // A monitor that expects the redirect itself; one that also accepts a 2xx checks the destination.
+          isFinalRedirect: (code) =>
+            isExpectedStatus(code, config?.expectedStatusCodes) &&
+            !acceptsSuccessStatus(config?.expectedStatusCodes),
         },
         async (validatedConfig) => {
           const hop = await firstValueFrom(
@@ -2080,7 +2093,10 @@ export class MonitorService {
       connection.trackRequest(responseTimeMs);
 
       // 🔴 CRITICAL: Sanitize response data before processing
-      const responseBody = serializeResponseData(response.data);
+      const responseBody = serializeResponseData(
+        response.data,
+        response.headers?.['content-type'],
+      );
       const _sanitizedResponseData =
         this.credentialSecurityService.maskCredentials(
           responseBody.substring(
@@ -2094,16 +2110,19 @@ export class MonitorService {
         statusText: response.statusText,
         // Session material (Set-Cookie, tokens) must not be persisted or shown to viewers
         responseHeaders: sanitizeResponseHeaders(response.headers),
-        responseSize: Buffer.byteLength(responseBody),
+        responseSize: Buffer.isBuffer(response.data)
+          ? response.data.length
+          : Buffer.byteLength(responseBody),
       };
 
       if (isExpectedStatus(response.status, config?.expectedStatusCodes)) {
         status = 'up';
         isUp = true;
 
-        if (config?.keywordInBody) {
+        if (keyword) {
           // Perform case-insensitive keyword matching for better reliability
-          const keyword = config.keywordInBody;
+          const shouldBePresent =
+            String(config?.keywordInBodyShouldBePresent) !== 'false';
           // Keyword matching uses the full body; only the stored snippet is sanitized
           const keywordFound = responseBody
             .toLowerCase()
@@ -2119,18 +2138,11 @@ export class MonitorService {
             `Keyword search: looking for '${keyword}' in response body (${responseBody.length} chars): found=${keywordFound}`,
           );
 
-          if (
-            (config.keywordInBodyShouldBePresent === undefined ||
-              config.keywordInBodyShouldBePresent === true) &&
-            !keywordFound
-          ) {
+          if (shouldBePresent && !keywordFound) {
             status = 'down';
             isUp = false;
             details.errorMessage = `Keyword '${keyword}' not found in response body. Response: ${details.responseBodySnippet}`;
-          } else if (
-            config.keywordInBodyShouldBePresent === false &&
-            keywordFound
-          ) {
+          } else if (!shouldBePresent && keywordFound) {
             status = 'down';
             isUp = false;
             details.errorMessage = `Keyword '${keyword}' was found in response but should be absent. Response: ${details.responseBodySnippet}`;
@@ -2210,7 +2222,7 @@ export class MonitorService {
           details.errorMessage = `Response too large: the body exceeded the ${limitMb} MB limit`;
           details.responseTooLarge = true;
           if (received !== undefined) details.statusCode = received;
-          if (received === undefined || config?.keywordInBody) {
+          if (received === undefined || keyword) {
             // Without a status or the full body the check cannot be judged either way.
             status = 'error';
           } else if (received >= 300 && received < 400) {
@@ -2513,7 +2525,7 @@ export class MonitorService {
   }> {
     const port = config?.port;
     const protocol = (config?.protocol || 'tcp').toLowerCase();
-    const expectClosed = config?.expectClosed === true; // When true, success = port is closed
+    const expectClosed = String(config?.expectClosed) === 'true'; // When true, success = port is closed (older rows can hold the text)
     const timeout =
       checkTimeoutSeconds(
         config?.timeoutSeconds,
@@ -3124,10 +3136,16 @@ export class MonitorService {
 
       const monitorConfig = monitor.config as Record<string, unknown>;
       const sslLastCheckedAt = monitorConfig.sslLastCheckedAt;
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-      const sslCheckFrequencyHours = (config?.sslCheckFrequencyHours ??
-        (monitorConfig.sslCheckFrequencyHours as number | undefined) ??
-        SECURITY.SSL_CHECK_FREQUENCY_HOURS) as number;
+      const storedFrequency = Number(
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+        config?.sslCheckFrequencyHours ??
+          monitorConfig.sslCheckFrequencyHours ??
+          SECURITY.SSL_CHECK_FREQUENCY_HOURS,
+      );
+      // Not a number would never be due, and the certificate never checked again.
+      const sslCheckFrequencyHours = Number.isFinite(storedFrequency)
+        ? storedFrequency
+        : SECURITY.SSL_CHECK_FREQUENCY_HOURS;
       const sslDaysUntilExpirationWarning =
         // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         (config?.sslDaysUntilExpirationWarning ??
