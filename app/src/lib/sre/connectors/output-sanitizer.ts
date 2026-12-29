@@ -45,18 +45,19 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   [/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED_API_KEY]"],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED_PRIVATE_KEY]"],
   // Chat webhook URLs carry their secret in the path (Discord, Microsoft Teams, Telegram bot token).
-  [/\bhttps?:\/\/(?:[a-z0-9-]+\.)*discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bhttps?:\/\/[a-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com|powerplatform\.com)(?::\d+)?\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\bhttps?:\/\/(?:[a-z0-9-]+\.)*discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\bhttps?:\/\/[a-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com|powerplatform\.com)(?::\d+)?\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
   [/\bbot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]"],
-  [/\bhttps?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bhttps?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\b(set-cookie|cookie)\s*:\s*[^\r\n]+/gi, "$1: [REDACTED]"],
+  [/\bhttps?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\bhttps?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  // To the end of the line, or of the JSON string that holds it.
+  [/\b(set-cookie|cookie)\s*:\s*[^\r\n]+?(?=\\*"\s{0,8}[,}\]]|[\r\n]|$)/gi, "$1: [REDACTED]"],
   [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[REDACTED_KEY]"],
   // Supercheck's own credentials: CLI and recorder keys (sck_live_, sck_test_), trigger keys (sck_trigger_), and job keys.
   [/\bsck_(?:live|test|trigger)_[A-Za-z0-9_-]{8,}/g, "[REDACTED_KEY]"],
   [/\bjob_[a-f0-9]{24,}/gi, "[REDACTED_KEY]"],
   // Heartbeat ping URLs carry their token in the path; strip the path segment and any bare token.
-  [/\/api\/heartbeat\/[^\s/?#"'<>]+/gi, "/api/heartbeat/[REDACTED]"],
+  [/\/api\/heartbeat\/[^\s/?#"'<>\\]+/gi, "/api/heartbeat/[REDACTED]"],
   [/\bhb_[0-9a-f]{32}\b/gi, "[REDACTED_KEY]"],
   // Start-anchored and length-bounded (local part capped at 254, domain at 255) so a long run without "@" is scanned once.
   [/(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,254}@[A-Z0-9.-]{1,255}\.[A-Z]{2,}\b/gi, "[REDACTED_EMAIL]"],

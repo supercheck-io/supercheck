@@ -381,3 +381,14 @@ it.each([
   expect(redactConnectorText(text)).toMatch(/\[REDACTED/);
   expect(redactConnectorText(text)).not.toContain("fakefakefake");
 });
+
+it.each([
+  { message: "Cookie: session=fakefakefake; theme=dark", status: 401 },
+  { message: "posted to https://discord.com/api/webhooks/1/fakefakefake", status: 401 },
+  { message: JSON.stringify({ url: "https://discord.com/api/webhooks/1/fakefakefake", path: "/api/heartbeat/fakefakefake" }), status: 401 },
+  { message: 'Set-Cookie: session="fakefakefake"; Path=/', status: 401 },
+])("keeps the rest of a JSON log line readable: %j", (line) => {
+  const text = redactConnectorText(JSON.stringify(line));
+  expect(text).not.toContain("fakefakefake");
+  expect(JSON.parse(text)).toMatchObject({ status: 401 });
+});

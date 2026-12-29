@@ -40,6 +40,7 @@ import {
   SreInvestigationBillingError,
 } from "@/lib/sre/investigation-billing";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
+import { runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { normalizeFeedbackNote } from "@/lib/sre/feedback-note";
@@ -204,7 +205,7 @@ export async function startSreIncidentInvestigation(
         },
         createdByUserId: input.userId,
         startedAt: new Date(),
-        createdAt: requestedAt,
+        createdAt: runStart(incident, requestedAt),
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {

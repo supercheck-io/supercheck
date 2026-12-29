@@ -11,6 +11,7 @@ import {
 import { getActualModelName } from "@/lib/ai/ai-provider";
 import { describeEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { logAuditEvent } from "@/lib/audit-logger";
+import { runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { compactPrivateAgentLogs, parsePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { privateAgentEvidenceTitle } from "@/lib/sre/connectors/providers/knowledge-shared";
@@ -366,7 +367,7 @@ export async function startSreEvidenceBrief(input: BriefScope): Promise<StartedS
       createdByUserId: input.userId,
       startedAt: new Date(),
       // From before the evidence was collected, so a reopen during collection still counts as after this run began.
-      createdAt: new Date(startedAt),
+      createdAt: runStart(collection.incident, new Date(startedAt)),
     });
   } catch (error) {
     if (error instanceof SreOrgConcurrencyError) return { success: false, error: error.message, conflict: true };

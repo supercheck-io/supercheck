@@ -13,6 +13,7 @@ import { insertSreRun, SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { withSreTriageAdmission, SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
+import { runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { logAuditEvent } from "@/lib/audit-logger";
 
@@ -134,7 +135,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
         },
         createdByUserId: input.userId,
         startedAt: new Date(startedAt),
-        createdAt: requestedAt,
+        createdAt: runStart(incident, requestedAt),
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {

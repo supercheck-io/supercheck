@@ -5,3 +5,8 @@
 export function beforeReopen(incident: { reopenedAt?: Date | null }, run: { createdAt: Date; completedAt?: Date | null } | null | undefined): boolean {
   return Boolean(incident.reopenedAt && run?.completedAt && run.createdAt < incident.reopenedAt);
 }
+
+/** When a run counts as started: at the request, but never before the reopen it already read. */
+export function runStart(incident: { reopenedAt?: Date | null }, requestedAt: Date): Date {
+  return incident.reopenedAt && incident.reopenedAt > requestedAt ? incident.reopenedAt : requestedAt;
+}
