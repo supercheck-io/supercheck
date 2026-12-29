@@ -207,6 +207,15 @@ describe("generateSrePostmortem root cause", () => {
     expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
   });
 
+  it.each([
+    ["a plain-text run", { structured: null }],
+    ["a partial run", { structured: { nextChecks: [] }, stepLimitReached: true }],
+  ])("keeps the brief's cause unverified after %s", async (_, snapshot) => {
+    queue.push([{ ...resolved, confidenceScore: null }], [], [], [{ count: 0 }], [], [{ hypotheses: null, snapshot }]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ rootCauseSummary: "Unverified, from the evidence brief: cause", confidenceLabel: null });
+  });
+
   it("hides a secret in an evidence title that was saved before it was recognized", async () => {
     queue.push([resolved], [], [], [{ count: 0 }], [{ id: "ev", title: "env DB_PASSWORD=hunter2" }], []);
     await generateSrePostmortem({ incidentId });

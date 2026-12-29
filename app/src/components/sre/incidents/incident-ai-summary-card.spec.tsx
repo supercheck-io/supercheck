@@ -64,20 +64,20 @@ describe("stripReportBoilerplate", () => {
 });
 
 describe("IncidentAiSummaryCard", () => {
-  it("renders the conclusion with a confidence label", () => {
-    render(<IncidentAiSummaryCard rootCauseSummary="Bad deploy" confidenceScore="0.8000" investigationStatus="completed" />);
+  it("shows a stored conclusion without a rating when no run is given", () => {
+    render(<IncidentAiSummaryCard rootCauseSummary="Bad deploy" investigationStatus="completed" />);
     expect(screen.getByText("Bad deploy")).toBeInTheDocument();
-    expect(screen.getByText("Confidence: High")).toBeInTheDocument();
+    expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
   });
 
   it("never invents a conclusion when there is none", () => {
-    render(<IncidentAiSummaryCard rootCauseSummary={null} confidenceScore="0.9" investigationStatus={null} />);
+    render(<IncidentAiSummaryCard rootCauseSummary={null} investigationStatus={null} />);
     expect(screen.getByText(/No AI analysis yet/)).toBeInTheDocument();
     expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
   });
 
   it("shows a running state", () => {
-    render(<IncidentAiSummaryCard rootCauseSummary={null} confidenceScore={null} investigationStatus="running" />);
+    render(<IncidentAiSummaryCard rootCauseSummary={null} investigationStatus="running" />);
     expect(screen.getByText("Waiting for the first findings.")).toBeInTheDocument();
   });
 });
@@ -109,7 +109,6 @@ describe("IncidentAiSummaryCard structured states", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary="Deploy 42 caused it."
-        confidenceScore="0.8200"
         investigationStatus="completed"
         investigation={investigation({
           structured: {
@@ -129,7 +128,6 @@ describe("IncidentAiSummaryCard structured states", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary={null}
-        confidenceScore={null}
         investigationStatus="completed"
         investigation={investigation({
           partial: true,
@@ -146,7 +144,6 @@ describe("IncidentAiSummaryCard structured states", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary="Deploy 42 caused it."
-        confidenceScore="0.8200"
         investigationStatus="completed"
         resolved
         investigation={investigation({
@@ -162,7 +159,6 @@ describe("IncidentAiSummaryCard structured states", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary="The evidence does not establish a cause."
-        confidenceScore="0.0000"
         investigationStatus="completed"
         investigation={investigation({
           structured: { outcome: "inconclusive", confidence: 0, conclusion: "The evidence does not establish a cause.", nextChecks: [], topEvidenceIds: [], downgraded: true },
@@ -180,7 +176,6 @@ describe("IncidentAiSummaryCard structured states", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary="Plain report"
-        confidenceScore={null}
         investigationStatus="completed"
         investigation={investigation({ summary: "Plain report" })}
       />,
@@ -192,16 +187,16 @@ describe("IncidentAiSummaryCard structured states", () => {
   it("shows live progress while running, and one calm line (no reason) when a run fails", () => {
     const steps = [{ index: 0, tool: "t", args: "", status: "ok" as const, resultCount: 1, durationMs: 5 }];
     const { rerender } = render(
-      <IncidentAiSummaryCard rootCauseSummary={null} confidenceScore={null} investigationStatus="running" investigation={investigation({ status: "running", steps })} />,
+      <IncidentAiSummaryCard rootCauseSummary={null} investigationStatus="running" investigation={investigation({ status: "running", steps })} />,
     );
     expect(screen.getByRole("status")).toHaveTextContent("1 check done so far");
     rerender(
-      <IncidentAiSummaryCard rootCauseSummary="Old" confidenceScore="0.6" investigationStatus="running" investigation={investigation({ status: "running" })} />,
+      <IncidentAiSummaryCard rootCauseSummary="Old" investigationStatus="running" investigation={investigation({ status: "running" })} />,
     );
     expect(screen.getByText("Previous conclusion")).toBeInTheDocument();
     rerender(
       <IncidentAiSummaryCard
-        rootCauseSummary="Earlier result" confidenceScore="0.6" investigationStatus="failed"
+        rootCauseSummary="Earlier result" investigationStatus="failed"
         investigation={investigation({ status: "failed", summary: "Investigation timed out." })}
       />,
     );
@@ -244,7 +239,6 @@ describe("IncidentAiSummaryCard confidence", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary="Deploy 42."
-        confidenceScore={null}
         investigationStatus="completed"
         investigation={investigation({
           structured: { outcome: "identified", confidence: 0.8, conclusion: "Deploy 42.", nextChecks: [], topEvidenceIds: [], downgraded: false },
@@ -273,7 +267,6 @@ describe("IncidentAiSummaryCard compact layout", () => {
     render(
       <IncidentAiSummaryCard
         rootCauseSummary={report}
-        confidenceScore="0.6"
         investigationStatus="completed"
         onOpenInvestigation={onOpenInvestigation}
         feedback={<span>Was this right?</span>}
@@ -287,7 +280,7 @@ describe("IncidentAiSummaryCard compact layout", () => {
   });
 
   it("keeps a summary that is nothing but header lines rather than showing it as empty", () => {
-    render(<IncidentAiSummaryCard rootCauseSummary="**Status:** Investigating" confidenceScore="0.8" investigationStatus="completed" />);
+    render(<IncidentAiSummaryCard rootCauseSummary="**Status:** Investigating" investigationStatus="completed" />);
     expect(screen.queryByText(/No AI analysis yet/)).toBeNull();
     expect(screen.getByText(/Investigating/)).toBeInTheDocument();
   });
@@ -296,13 +289,13 @@ describe("IncidentAiSummaryCard compact layout", () => {
     ["brief", "From the evidence brief"],
     ["triage", "From AI triage"],
   ] as const)("names a %s summary and gives it no confidence rating", (source, label) => {
-    render(<IncidentAiSummaryCard rootCauseSummary="Pool exhausted" confidenceScore="0.9" investigationStatus={null} source={source} />);
+    render(<IncidentAiSummaryCard rootCauseSummary="Pool exhausted" investigationStatus={null} source={source} />);
     expect(screen.getByText(label)).toBeInTheDocument();
     expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
   });
 
   it("does not rate a failed run's previous conclusion", () => {
-    render(<IncidentAiSummaryCard rootCauseSummary="Earlier" confidenceScore="0.9" investigationStatus="failed" />);
+    render(<IncidentAiSummaryCard rootCauseSummary="Earlier" investigationStatus="failed" />);
     expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
   });
 
@@ -321,7 +314,7 @@ describe("IncidentAiSummaryCard compact layout", () => {
 
   it("puts the run controls in the empty state", () => {
     render(
-      <IncidentAiSummaryCard rootCauseSummary={null} confidenceScore={null} investigationStatus={null} runControls={<button type="button">Run investigation</button>} />,
+      <IncidentAiSummaryCard rootCauseSummary={null} investigationStatus={null} runControls={<button type="button">Run investigation</button>} />,
     );
     expect(screen.getByText("No AI analysis yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run investigation" })).toBeInTheDocument();

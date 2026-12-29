@@ -175,6 +175,8 @@ export async function generateSrePostmortem(
     const structured = investigated && run?.snapshot && typeof run.snapshot === "object"
       ? (run.snapshot as { structured?: { nextChecks?: unknown; outcome?: string } | null }).structured
       : null;
+    // Briefs store no score, and a plain-text or partial run never replaces their headline.
+    const causeFromBrief = !investigated || (incident.confidenceScore === null && (!structured || (run?.snapshot as { stepLimitReached?: boolean }).stepLimitReached === true));
     // Only a completed investigation rates the root cause; older briefs also stored a score on the incident.
     const score = !investigated || incident.confidenceScore === null ? NaN : Number(incident.confidenceScore);
     const context: PostmortemContext = {
@@ -189,7 +191,7 @@ export async function generateSrePostmortem(
       // Without a completed investigation the stored root cause is only the evidence brief's headline.
       rootCauseSummary: isNoEvidenceBrief(incident.rootCauseSummary)
         ? null
-        : investigated
+        : !causeFromBrief
         ? storedRootCause(incident.rootCauseSummary)
         : incident.rootCauseSummary
           ? `Unverified, from the evidence brief: ${storedRootCause(incident.rootCauseSummary)}`

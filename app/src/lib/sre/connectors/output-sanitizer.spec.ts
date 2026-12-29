@@ -302,6 +302,13 @@ describe("secret fields inside a quoted JSON string", () => {
     expect(() => JSON.parse(out)).not.toThrow();
   });
 
+  it.each([1, 2, 3])("hides the next secret when a value ends in a backslash, %s deep", (depth) => {
+    const out = redactConnectorText(nest({ password: "fake-a\\", token: "fake-b", path: "/pay" }, depth));
+    expect(out).not.toMatch(/fake-/);
+    expect(out).toContain("/pay");
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
   it("hides a value that was cut off, up to the end of its line", () => {
     expect(redactConnectorText('{"message":"{\\"password\\":\\"fake-val\nnext line')).toMatch(/^[^\n]*\[REDACTED\][^\n]*\nnext line$/);
   });
@@ -363,4 +370,14 @@ describe("redactStoredEvidence", () => {
     const stored = { title: "Checkout", sourceUri, citationQuery };
     expect(redactStoredEvidence(stored)).toEqual(stored);
   });
+});
+
+it.each([
+  `key ${"sck_" + "live_"}fakefakefake`,
+  "GET /api/heartbeat/fakefakefake",
+  "https://discord.com/api/webhooks/1/fakefakefake",
+  "Cookie: session=fakefakefake",
+])("hides our own keys, webhook addresses and cookies: %s", (text) => {
+  expect(redactConnectorText(text)).toMatch(/\[REDACTED/);
+  expect(redactConnectorText(text)).not.toContain("fakefakefake");
 });

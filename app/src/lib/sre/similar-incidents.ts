@@ -6,6 +6,7 @@ import {
   sreIncidents,
   sreServices,
 } from "@/db/schema";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { db } from "@/utils/db";
 
@@ -73,6 +74,8 @@ export function scoreCandidate(
 
 function clip(value: string | null, max = MAX_TEXT) {
   if (!value) return null;
+  // Before the cut, which could leave half a secret that no pattern recognises.
+  value = redactConnectorText(value);
   return value.length > max ? `${value.slice(0, max - 3)}...` : value;
 }
 

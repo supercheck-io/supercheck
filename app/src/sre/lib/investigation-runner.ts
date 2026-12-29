@@ -58,8 +58,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 const NATIVE_EVIDENCE_TIMEOUT_MS = 15_000;
 const NATIVE_EVIDENCE_FRESH_MS = 10 * 60 * 1000;
 
-/** An answer that starts as JSON, or names a report field, was meant as the report. */
-const UNREADABLE_REPORT = /^\s*(?:```(?:json)?\s*)?(?:\{|\[\s*[\]{"])|"(?:outcome|conclusion|hypotheses)"\s*:/;
+/** An answer that starts as JSON, or holds a field only the report has, was meant as the report. A quoted log line is not. */
+const UNREADABLE_REPORT = /^\s*(?:```(?:json)?\s*)?(?:\{|\[\s*[\]{"])|"outcome"\s*:\s*"(?:identified|inconclusive)"|"hypotheses"\s*:/;
 
 /** The model answered with JSON that is not a valid report. */
 class UnreadableInvestigationError extends Error {
@@ -129,6 +129,8 @@ export { isActiveIncidentRunConflict };
 export async function startSreIncidentInvestigation(
   input: RunSreIncidentInvestigationInput,
 ): Promise<StartSreIncidentInvestigationResult> {
+  // Taken before the incident is read, so a reopen while this starts leaves the run on the old outage.
+  const requestedAt = new Date();
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -202,7 +204,7 @@ export async function startSreIncidentInvestigation(
         },
         createdByUserId: input.userId,
         startedAt: new Date(),
-        createdAt: new Date(),
+        createdAt: requestedAt,
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {

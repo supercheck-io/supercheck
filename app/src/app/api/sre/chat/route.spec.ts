@@ -230,6 +230,20 @@ describe("SRE chat API", () => {
     expect(prompt).not.toContain("junk");
   });
 
+  it("removes secrets from attachments before cutting them", async () => {
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message: "Why does this fail?",
+        attachments: [{ type: "text", title: "log", content: `{"password":"fake-one"} postgres://app:fake-two@db.example.com/app` }],
+      }),
+    }));
+    await responseText(response);
+    const { prompt } = mockRunSreAgent.mock.calls[0][0];
+    expect(prompt).toContain("db.example.com");
+    expect(prompt).not.toMatch(/fake-(one|two)/);
+  });
+
   it("accepts the longest question, history and attachments within the prompt budget", async () => {
     const conversationId = "018f0000-0000-7000-8000-000000000004";
     mockGetSreConversation.mockResolvedValue({ id: conversationId, incidentId: null, status: "active" });

@@ -33,6 +33,7 @@ import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evide
 import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const chatRequestSchema = z.object({
   conversationId: z.string().guid().optional().nullable(),
@@ -153,7 +154,7 @@ function safeSummaryText(value: unknown, fallback: string, maxLength = 140) {
     return fallback;
   }
 
-  const redacted = value
+  const redacted = redactConnectorText(value)
     .replace(
       /([?&](?:token|api[_-]?key|access[_-]?token|secret|password)=)[^&#\s]+/gi,
       "$1[REDACTED]",

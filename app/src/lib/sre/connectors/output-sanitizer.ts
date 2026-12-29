@@ -17,8 +17,8 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // Field names ending in a secret word, any case or prefix ("clientSecret", "db_password"), so "tokenizer" or
   // "token_count" stay readable; bounded so the scan stays linear.
   [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi, '$1"[REDACTED]"'],
-  // The same field inside a quoted JSON string, at any depth: the quotes that end the value have as many backslashes as those that open it. A cut-off value runs to the end of the line.
-  [/((?<!\\)(\\{1,7})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)\2"|(?=\n)|$)/gi, '$1[REDACTED]$2"'],
+  // The same field inside a quoted JSON string, at any depth: the quotes that end the value have as many backslashes as those that open it, after any escaped backslashes that end the value. A cut-off value runs to the end of the line.
+  [/((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi, '$1[REDACTED]$2"'],
   // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables; also inside a quoted JSON string or cut off at the end.
   [/("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi, '$1"[REDACTED]"'],
   [/(\\"(?:name|key)\\"\s*:\s*\\"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\\"\s*,\s*\\"value\\"\s*:\s*)\\"(?:\\\\(?:\\["\\]|[^\\])|[^"\\])*(?:\\"|\\*$)/gi, '$1\\"[REDACTED]\\"'],
@@ -44,6 +44,20 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])/g, "[REDACTED_JWT]"],
   [/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED_API_KEY]"],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED_PRIVATE_KEY]"],
+  // Chat webhook URLs carry their secret in the path (Discord, Microsoft Teams, Telegram bot token).
+  [/\bhttps?:\/\/(?:[a-z0-9-]+\.)*discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\bhttps?:\/\/[a-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com|powerplatform\.com)(?::\d+)?\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\bbot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]"],
+  [/\bhttps?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\bhttps?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/\b(set-cookie|cookie)\s*:\s*[^\r\n]+/gi, "$1: [REDACTED]"],
+  [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[REDACTED_KEY]"],
+  // Supercheck's own credentials: CLI and recorder keys (sck_live_, sck_test_), trigger keys (sck_trigger_), and job keys.
+  [/\bsck_(?:live|test|trigger)_[A-Za-z0-9_-]{8,}/g, "[REDACTED_KEY]"],
+  [/\bjob_[a-f0-9]{24,}/gi, "[REDACTED_KEY]"],
+  // Heartbeat ping URLs carry their token in the path; strip the path segment and any bare token.
+  [/\/api\/heartbeat\/[^\s/?#"'<>]+/gi, "/api/heartbeat/[REDACTED]"],
+  [/\bhb_[0-9a-f]{32}\b/gi, "[REDACTED_KEY]"],
   // Start-anchored and length-bounded (local part capped at 254, domain at 255) so a long run without "@" is scanned once.
   [/(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,254}@[A-Z0-9.-]{1,255}\.[A-Z]{2,}\b/gi, "[REDACTED_EMAIL]"],
 ];

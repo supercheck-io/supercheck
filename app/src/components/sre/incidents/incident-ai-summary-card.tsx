@@ -19,7 +19,6 @@ import { stripEvidenceIdLists } from "@/sre/lib/investigation-output";
 type IncidentAiSummaryCardProps = {
   rootCauseSummary: string | null;
   /** Decimal string from the database (0-1). */
-  confidenceScore: string | null;
   investigationStatus: "running" | "completed" | "failed" | "aborted" | "timed_out" | null;
   /** Latest investigation run; enables live progress and failure details. */
   investigation?: SreIncidentDetail["latestInvestigation"];
@@ -130,7 +129,6 @@ export const PREVIOUS_CONCLUSION = "Previous conclusion, from before this incide
 
 export function IncidentAiSummaryCard({
   rootCauseSummary,
-  confidenceScore,
   investigationStatus,
   investigation = null,
   feedback,
@@ -151,10 +149,10 @@ export function IncidentAiSummaryCard({
     !(skippedReason && !headline) &&
     (investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out");
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
-  // The run's own score first: the incident row can lag behind a run that just completed.
-  const confidence = confidenceLabel(structured ? String(structured.confidence) : rootCauseSummary ? confidenceScore : null);
-  // Runs before structured output stored no score; show no rating rather than a misleading one.
-  const unrated = !structured && (!rootCauseSummary || confidenceScore === null);
+  // The run's own score: the incident row can lag behind a run that just completed.
+  const confidence = confidenceLabel(structured ? String(structured.confidence) : null);
+  // The incident's score belongs to the run that set its cause; a plain-text answer has none of its own.
+  const unrated = !structured;
   const rated = !previous && source === "investigation" && investigationStatus === "completed" && !investigation?.partial && !unrated;
   const stepCount = investigation?.steps.length ?? 0;
   const nextCheck = resolved || previous ? null : (structured?.nextChecks[0] ?? null);

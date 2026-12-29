@@ -68,6 +68,8 @@ export type StartSreIncidentTriageResult =
   | Extract<RunSreIncidentTriageResult, { success: false }>;
 
 export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): Promise<StartSreIncidentTriageResult> {
+  // Taken before the incident is read, so a reopen while this starts leaves the run on the old outage.
+  const requestedAt = new Date();
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -132,7 +134,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
         },
         createdByUserId: input.userId,
         startedAt: new Date(startedAt),
-        createdAt: new Date(),
+        createdAt: requestedAt,
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {

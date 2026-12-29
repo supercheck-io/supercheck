@@ -139,6 +139,23 @@ describe("startSreIncidentInvestigation", () => {
     expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
+  it("dates the run before the incident is read, so a reopen meanwhile leaves it on the old outage", async () => {
+    let readAt = 0;
+    const chain: Record<string, unknown> = {};
+    for (const name of ["from", "leftJoin", "where", "groupBy"]) chain[name] = () => chain;
+    chain.limit = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      readAt = Date.now();
+      return [incident];
+    };
+    (db.select as jest.Mock).mockReturnValue(chain);
+    const values = jest.fn(() => ({ returning: async () => [{ id: "run-1" }] }));
+    (db.insert as jest.Mock).mockReturnValue({ values });
+    await startSreIncidentInvestigation(input);
+    const [[row]] = values.mock.calls as unknown as [[{ createdAt: Date }]];
+    expect(row.createdAt.getTime()).toBeLessThan(readAt);
+  });
+
   it("returns 409 when the database guard rejects a concurrent active run", async () => {
     mockInsertFailure({
       cause: {
@@ -511,6 +528,11 @@ describe("executeSreIncidentInvestigation structured output", () => {
     await executeSreIncidentInvestigation("run-1", incident, input);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
+  });
+
+  it("keeps a prose answer that quotes a log line with an outcome field", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue(agentResult('The login failed: {"event":{"outcome":"failure"}}'));
+    await expect(completeSreIncidentInvestigation("run-1", incident, input)).resolves.toMatchObject({ success: true });
   });
 
   it.each([

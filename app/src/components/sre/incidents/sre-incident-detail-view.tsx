@@ -302,7 +302,6 @@ export function SreIncidentDetailView({
               {/* The resolution is in the Resolved activity row and the post-mortem; the Summary card is the one paragraph here. */}
               <IncidentAiSummaryCard
                 rootCauseSummary={incident.rootCauseSummary ?? detail.triageSummary ?? null}
-                confidenceScore={incident.confidenceScore}
                 investigationStatus={shownRun?.status ?? null}
                 investigation={shownRun}
                 beforeReopen={previous || (summarySource === "triage" && Boolean(detail.triageBeforeReopen))}

@@ -93,7 +93,7 @@ const REDACTIONS: Array<[RegExp, string]> = [
   ],
   // The same field inside a quoted JSON string, at any depth; a cut-off value runs to the end of the line.
   [
-    /((?<!\\)(\\{1,7})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)\2"|(?=\n)|$)/gi,
+    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
     '$1[REDACTED]$2"',
   ],
   // Credential-bearing query parameters.

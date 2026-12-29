@@ -291,9 +291,9 @@ export function InvestigationReport({
     !run && !useBrief ? getInvestigationConclusion(null, detail.triageSummary ?? null) : null;
   const conclusion = investigationConclusion ?? triageConclusion;
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
-  const confidence = confidenceLabel(structured ? String(structured.confidence) : incident.confidenceScore);
-  // Runs before structured output stored no score; show no rating rather than a misleading one.
-  const unrated = !structured && incident.confidenceScore === null;
+  const confidence = confidenceLabel(structured ? String(structured.confidence) : null);
+  // The incident's score belongs to the run that set its cause; a plain-text answer has none of its own.
+  const unrated = !structured;
   // Only a completed investigation is rated; a brief, a triage summary or a failed run's earlier text is not.
   const showConfidence = !previous && run?.status === "completed" && !run.partial && Boolean(investigationConclusion) && !unrated;
   const nextChecks = structured?.nextChecks ?? [];
