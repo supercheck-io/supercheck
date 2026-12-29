@@ -15,8 +15,10 @@ import { useKeptItem } from "@/lib/open-item";
 import { isRunning, useCancelRun, useProject, useRun, useRunJob } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import { openWebPage } from "@/lib/web-page";
+import { useNow } from "@/lib/use-now";
 
 export default function RunScreen() {
+  useNow();
   const { id } = useLocalSearchParams<{ id: string }>();
   useKeptItem("run", id);
   const colors = useColors();

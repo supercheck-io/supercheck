@@ -153,7 +153,7 @@ export function useOnCall() {
 export const useSchedules = (projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
   useQuery({
     queryKey: ["on-call", "schedules", projectId],
-    queryFn: ({ signal }) => api<{ schedules: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { usedBy: { id: string; skipped: Person[] }[] })[] }>("/api/on-call/schedules", { projectId, signal }),
+    queryFn: ({ signal }) => api<{ schedules: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { usedBy: { id: string; skipped: Person[] }[]; /** By a project this person cannot see. Missing on an older server. */ usedByOthers?: boolean })[] }>("/api/on-call/schedules", { projectId, signal }),
     enabled: Boolean(projectId) && enabled,
     // No polling behind another tab; coming back reads it again.
     subscribed: onScreen,
@@ -208,7 +208,7 @@ export function useCover(projectId: string, scheduleId: string) {
       const query = Object.entries({ shownUserId: shown.person?.id ?? "", shownFrom: shown.startsAt, shownTo: shown.endsAt, ...(shown.coverId === undefined ? {} : { shownCoverId: shown.coverId ?? "" }) });
       return api(`${schedulePath(scheduleId)}/covers?${query.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&")}`, { method: "POST", projectId, body });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ["on-call"] }),
+    onSettled: (_, error) => unlessFailed(error, client.invalidateQueries({ queryKey: ["on-call"] })),
   });
 }
 
@@ -225,8 +225,11 @@ export const usePageComponents = (statusPageId: string | undefined) => {
 export const usePicture = (path: string) =>
   useQuery({ queryKey: ["picture", path], queryFn: ({ signal }) => fetchPicture(path, signal), staleTime: Infinity, gcTime: 5 * 60_000 });
 
-/** A change in the current project. Everything on screen is read again afterwards, also after a failure: a colleague may have been faster. */
-function useProjectMutation<Input, Result = unknown>(send: (input: Input, projectId: string) => Promise<Result>) {
+/** What to wait for before a change counts as done. A failure is told at once: on a network that hangs, reading again takes over a minute, in which it looks as if the change went through. */
+const unlessFailed = (error: unknown, read: Promise<unknown>) => (error ? undefined : read);
+
+/** A change in the current project. Everything on screen is read again afterwards, also after a failure: a colleague may have been faster. `readFirst`: also wait for that before a failure is told. */
+function useProjectMutation<Input, Result = unknown>(send: (input: Input, projectId: string) => Promise<Result>, { readFirst = false } = {}) {
   const { projectId } = useProject();
   const client = useQueryClient();
   return useMutation({
@@ -235,7 +238,7 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
       return send(input, projectId);
     },
     // Acknowledging or passing on an incident also changes what waits for this person.
-    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ["project", projectId] }), client.invalidateQueries({ queryKey: ["on-call"] })]),
+    onSettled: (_, error) => unlessFailed(readFirst ? null : error, Promise.all([client.invalidateQueries({ queryKey: ["project", projectId] }), client.invalidateQueries({ queryKey: ["on-call"] })])),
   });
 }
 
@@ -257,7 +260,7 @@ export function useAcknowledgeAll() {
       }
       return failed;
     },
-    onSettled: () => client.invalidateQueries(),
+    onSettled: (failed, error) => unlessFailed(error ?? failed?.length, client.invalidateQueries()),
   });
 }
 
@@ -296,7 +299,7 @@ export const acknowledgedText = ({ acknowledgedBy }: { acknowledgedBy?: string }
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
 /** The web's own address, so its permissions, allowance and one-at-a-time rule hold here too. Resolves after the incident was read again. */
-export const useInvestigate = (id: string) => useProjectMutation((_: void, projectId) => api("/api/sre/investigate", { method: "POST", projectId, body: { incidentId: id } }));
+export const useInvestigate = (id: string) => useProjectMutation((_: void, projectId) => api("/api/sre/investigate", { method: "POST", projectId, body: { incidentId: id } }), { readFirst: true });
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */
 export const RESOLVED_TEXT = "This incident is resolved.";
 /** `opening`: as for useAcknowledge, so an old form never closes a newer outage. */

@@ -136,6 +136,11 @@ export default function SettingsScreen() {
             <Row title="Sign out" detail="This phone stops getting alerts" left={<LogOut size={20} color={colors.text} />} right={null} onPress={() => setSheet("sign-out")} />
             <Row title="Delete account" danger left={<UserX size={20} color={colors.failureText} />} right={null} onPress={() => setSheet("delete")} />
           </List>
+          <Heading>About</Heading>
+          <List>
+            <Row first title="Privacy policy" onPress={() => void WebBrowser.openBrowserAsync("https://supercheck.io/privacy")} />
+            <Row title="Terms of service" onPress={() => void WebBrowser.openBrowserAsync("https://supercheck.io/terms")} />
+          </List>
           {Application.nativeApplicationVersion ? <Txt kind="small" color="mutedText" style={{ marginTop: 18, textAlign: "center" }}>{`Version ${Application.nativeApplicationVersion}`}</Txt> : null}
         </>
       ) : null}

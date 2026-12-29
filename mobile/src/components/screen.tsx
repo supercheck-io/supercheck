@@ -44,6 +44,15 @@ function StaleBar({ query }: { query: Query }) {
   );
 }
 
+export function Loading() {
+  const colors = useColors();
+  return (
+    <View style={styles.loading}>
+      <ActivityIndicator accessibilityLabel="Loading" color={colors.mutedText} />
+    </View>
+  );
+}
+
 export function Screen({ query, refresh, header, title, action, controls, footer, top, children }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -63,9 +72,7 @@ export function Screen({ query, refresh, header, title, action, controls, footer
         <Button label="Try again" onPress={() => void query.refetch()} style={styles.retry} />
       </Empty>
     ) : (
-      <View style={styles.loading}>
-        <ActivityIndicator accessibilityLabel="Loading" color={colors.mutedText} />
-      </View>
+      <Loading />
     );
   }
   return (

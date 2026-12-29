@@ -167,6 +167,20 @@ it.each([IncidentsScreen, MonitorsScreen])("does not load forever without a proj
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
+it("lets the age of an open incident move on while the list stays the same", async () => {
+  jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+  try {
+    serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, createdAt: new Date().toISOString(), incidentNumber: 142, statusLabel: "Triggered" }] } });
+    await show(<IncidentsScreen />);
+    expect(await screen.findByText(/SEV1, \d+ sec/)).toBeTruthy();
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => { await jest.advanceTimersByTimeAsync(4 * 60_000); });
+    expect(screen.getByText(/SEV1, 4 min/)).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("explains the incident limit only when truncated", async () => {
   serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true } });
   await show(<IncidentsScreen />);
@@ -453,6 +467,16 @@ describe("Home", () => {
     fetchMock.mockRejectedValue(new TypeError("Network request failed"));
     await fireEvent.press(button);
     expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+  });
+
+  // On a network that hangs, reading again takes over a minute: silence would look as if it went through.
+  it("says at once that acknowledging failed, also while nothing else can be read", async () => {
+    await show_({ line: LINES.incident });
+    const button = await screen.findByRole("button", { name: "Acknowledge" });
+    fetchMock.mockImplementation((_url: string, options: { method: string }) => (options.method === "GET" ? new Promise(() => undefined) : Promise.reject(new TypeError("Network request failed"))));
+    await fireEvent.press(button);
+    expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Acknowledge" })).toBeEnabled();
   });
 
   it("offers a viewer no Acknowledge", async () => {
@@ -1075,6 +1099,15 @@ it("asks for alerts through Apple's own question, with nothing else to choose", 
 });
 
 describe("Settings", () => {
+  it("opens the privacy policy and the terms", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Privacy policy" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith("https://supercheck.io/privacy");
+    await fireEvent.press(screen.getByRole("button", { name: "Terms of service" }));
+    expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith("https://supercheck.io/terms");
+  });
+
   it("changes the quiet hours in half hours", async () => {
     serve(ALL, {});
     await show(<SettingsScreen />);
@@ -1591,6 +1624,59 @@ describe("On-call on the phone", () => {
     await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge" }));
     expect(await screen.findByText("Already acknowledged by Sam.")).toBeTruthy();
+  });
+
+  it("names the refused ones at once, also while nothing else can be read", async () => {
+    const waiting = [1, 2].map((number) => ({ id: `i${number}`, number, title: `Outage ${number}`, severity: "sev1", project: { id: "p1", name: "Storefront" } }));
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    await show(<OnCallScreen />);
+    const button = await screen.findByRole("button", { name: "Acknowledge all" });
+    fetchMock.mockImplementation((_url: string, options: { method: string }) => (options.method === "GET" ? new Promise(() => undefined) : Promise.reject(new TypeError("Network request failed"))));
+    await fireEvent.press(button);
+    expect(await screen.findByText("Not acknowledged: #1, #2. Open them and try again.")).toBeTruthy();
+  });
+
+  it("shows that it loads to someone without a shift, until the schedules answer", async () => {
+    serve(ALL, {});
+    const answer = fetchMock.getMockImplementation()!;
+    let respond!: () => void;
+    const pending = new Promise<void>((resolve) => { respond = resolve; });
+    let asked = false;
+    fetchMock.mockImplementation(async (url: string, options: never) => {
+      if (url.endsWith("/api/on-call/schedules")) { asked = true; await pending; }
+      return answer(url, options);
+    });
+    await show(<OnCallScreen />);
+    await waitFor(() => expect(asked).toBe(true));
+    expect(screen.getByLabelText("Loading")).toBeTruthy();
+    await act(async () => respond());
+    expect(await screen.findByText("No on-call schedule yet")).toBeTruthy();
+    expect(screen.queryByLabelText("Loading")).toBeNull();
+  });
+
+  it("says one end for shifts that follow each other, on the card and in the list", async () => {
+    const data = scheduleData();
+    const first = new Date(Date.parse(data.mine[0]!.endsAt!) - DAY).toISOString();
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [{ ...data, onCallNow: { ...data.onCallNow!, endsAt: first } }] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText(`On call until ${shiftTime(data.mine[0]!.endsAt)}`)).toBeTruthy();
+    expect(screen.getByText(`You until ${shiftTime(data.mine[0]!.endsAt)}`)).toBeTruthy();
+  });
+
+  it("warns that a schedule no policy uses pages nobody, unless a project out of sight may use it", async () => {
+    const { onCallNow } = scheduleData();
+    const list = (usedByOthers?: boolean) => ({ "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow, usedBy: [], usedByOthers }] } });
+    serve(ALL, list(false));
+    const view = await show(<OnCallScreen />);
+    expect(await screen.findByText(/Pages nobody: no escalation policy uses it/)).toBeTruthy();
+    await view.unmount();
+    for (const others of [true, undefined]) {
+      serve(ALL, list(others));
+      const next = await show(<OnCallScreen />);
+      await screen.findByText("Primary");
+      expect(screen.queryByText(/Pages nobody/)).toBeNull();
+      await next.unmount();
+    }
   });
 
   it("offers no Acknowledge all for a single incident", async () => {

@@ -9,6 +9,7 @@ import { Button, Empty, List, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
 import { DAY_LIMIT, useMonitorDays, useMonitors, useProject } from "@/lib/queries";
 import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
+import { useNow } from "@/lib/use-now";
 import { useSettled } from "@/lib/use-settled";
 
 type Filter = "all" | Exclude<MonitorState, "pending">;
@@ -18,6 +19,8 @@ const ORDER: MonitorState[] = ["down", "pending", "up", "planned", "paused"];
 const SHOWN = DAY_LIMIT;
 
 export default function MonitorsScreen() {
+  // How long a monitor is down moves on, also when nothing else changed.
+  useNow();
   const colors = useColors();
   const router = useRouter();
   const monitors = useMonitors();

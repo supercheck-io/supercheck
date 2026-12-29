@@ -24,10 +24,12 @@ import { useKeptItem } from "@/lib/open-item";
 import { acknowledgedText, RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 
 type Open = "more" | "note" | "assign" | "resolve" | "post" | null;
 
 export default function IncidentScreen() {
+  useNow();
   const { id } = useLocalSearchParams<{ id: string }>();
   useKeptItem("incident", id);
   const colors = useColors();

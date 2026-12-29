@@ -40,6 +40,7 @@ it("offers only the picked day of a longer shift, cut to the shift", () => {
 it("says who is alerted, who is next and when", () => {
   const paging: Paging = { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Alex" }, channel: null }, next: { at: new Date(now.getTime() + 180_000).toISOString(), type: "schedule", name: "Sam" } };
   expect(pagingText(paging, "me", now.getTime())).toBe("Alerting you. Sam is next in 3 min.");
+  expect(pagingText({ ...paging, next: { ...paging.next!, name: paging.pagedNow!.person!.name } }, "me", now.getTime())).toBe("Alerting you. You are next in 3 min.");
   expect(pagingText({ ...paging, next: { ...paging.next!, type: "admins", name: null } }, "other", now.getTime())).toBe("Alerting Alex. The project admins are next in 3 min.");
   expect(pagingText({ ...paging, position: 0, pagedNow: { ...paging.pagedNow!, quiet: true } }, "me", now.getTime())).toBe("You were told without an alarm. Sam is next in 3 min.");
   expect(pagingText({ ...paging, position: 0, pagedNow: { ...paging.pagedNow!, quiet: true } }, "other", now.getTime())).toBe("Alex was told without an alarm. Sam is next in 3 min.");

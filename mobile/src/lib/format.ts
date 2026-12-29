@@ -72,8 +72,8 @@ export const shortTime = (value: number) => (value >= 1000 ? `${(value / 1000).t
 
 export const percent = (value: number) => `${value === 100 ? "100" : (Math.floor(value * 100) / 100).toFixed(2)}%`;
 
-/** Minutes after midnight as "22:00". */
-export const minuteOfDay = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+/** Minutes after midnight as "10:00 PM". */
+export const minuteOfDay = (minute: number) => clock(new Date(2000, 0, 1, 0, minute));
 
 /** Places come as codes such as "eu-central". */
 export const place = (location: string) => location.split(/[-_]/).map((word) => (word.length <= 2 ? word.toUpperCase() : word[0]!.toUpperCase() + word.slice(1))).join(" ");
