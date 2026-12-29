@@ -69,7 +69,8 @@ function asRows(data: unknown): Row[] {
   return rows;
 }
 
-async function emailChannel(projectId: string, email: string): Promise<string> {
+/** The id of the channel that mails this address, made when there is none. */
+export async function emailChannel(projectId: string, email: string): Promise<string> {
   const name = `Email – ${email}`.slice(0, 100);
   // A second try after a failure finds the channel of the first one. Matched by who gets the mail: a name can be edited.
   const list = await call(projectId, "/api/notification-providers");

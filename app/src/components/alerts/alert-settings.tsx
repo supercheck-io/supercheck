@@ -66,6 +66,7 @@ interface AlertSettingsProps {
   sslCheckEnabled?: boolean;
   /** The saved monitor or job: its service can have its own escalation policy. */
   sourceId?: string;
+  onChannelAdded?: () => void;
 }
 
 interface NotificationProvider {
@@ -132,6 +133,7 @@ export function AlertSettings({
   agentTest = false,
   sslCheckEnabled = false,
   sourceId,
+  onChannelAdded,
 }: AlertSettingsProps) {
   const { maxJobNotificationChannels, maxMonitorNotificationChannels } =
     useAppConfig();
@@ -636,6 +638,7 @@ export function AlertSettings({
                           if (response.ok) {
                             const createdProvider = await response.json();
                             setProviders((prev) => [...prev, createdProvider]);
+                            onChannelAdded?.();
                             toast.success("Notification channel created successfully");
                             setIsProviderDialogOpen(false);
                           } else {

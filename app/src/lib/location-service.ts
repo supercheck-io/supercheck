@@ -150,3 +150,11 @@ export function getLocationDisplayMetadata(
     region: "",
   };
 }
+
+/** The same settings without locations that no longer exist; the first one there is when none is left. */
+export function withoutGoneLocations(config: LocationConfig, available: string[]): LocationConfig {
+  const chosen: string[] = config.locations || [];
+  if (!config.enabled || !chosen.length || !available.length) return config;
+  const left = chosen.filter((code) => available.includes(code));
+  return left.length === chosen.length ? config : { ...config, locations: (left.length ? left : [available[0]]) as LocationConfig["locations"] };
+}
