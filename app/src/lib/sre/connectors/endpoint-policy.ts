@@ -12,6 +12,22 @@ export function redactEndpointQuery(value: unknown) {
   return at === -1 ? value : `${value.slice(0, at)}?…`;
 }
 
+/** Whether two stored MCP URLs reach the same server and path; the query only carries the key and may be redacted. */
+export function sameMcpServer(a: unknown, b: unknown) {
+  const base = (value: unknown) => (typeof value === "string" ? value.split("?")[0] : null);
+  return base(a) === base(b);
+}
+
+// Whole names only: "regionCode" or "keyspace" can pick the server. An unknown name counts as part of the address, so its change asks for a new review.
+const KEY_PARAMETER = /^(?:.*(?:api|access)(?:key|token)|x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|(?:o?auth|access)?code|credentials?|jwt)$/i;
+
+/** The server a full MCP URL reaches: its address and every query parameter that is not a key, since a gateway can pick the server from one. */
+export function mcpServerIdentity(endpoint: string) {
+  const url = new URL(endpoint);
+  const rest = [...url.searchParams].filter(([name]) => !KEY_PARAMETER.test(name.replace(/[^a-z0-9]/gi, ""))).sort(([a], [b]) => a.localeCompare(b));
+  return `${url.origin}${url.pathname}?${new URLSearchParams(rest)}`;
+}
+
 /** Tool-call and log summaries of a job spec: its endpoint query may hold a key under any name. */
 export function summarizeJobSpec(jobSpec: unknown) {
   const spec = jobSpec && typeof jobSpec === "object" && "endpointUrl" in jobSpec

@@ -12,7 +12,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { toast } from "sonner";
 import { Test } from "./schema";
@@ -333,12 +332,12 @@ function JobCreationStepsK6() {
         <div className="flex flex-1 flex-col p-4">
           <Card className="flex-1">
             <CardHeader>
-              <CardTitle>
-                Alert Settings{" "}
+              <h1 className="text-2xl font-semibold leading-none tracking-tight">
+                Alert settings{" "}
                 <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                   Optional
                 </span>
-              </CardTitle>
+              </h1>
               <CardDescription>
                 Configure notifications for this performance job
               </CardDescription>
@@ -365,7 +364,7 @@ function JobCreationStepsK6() {
                   ) : (
                     <SaveIcon className="mr-2 h-4 w-4" />
                   )}
-                  {isSubmitting ? "Creating..." : "Create Job"}
+                  {isSubmitting ? "Creating..." : "Create job"}
                 </Button>
               </div>
             </CardContent>

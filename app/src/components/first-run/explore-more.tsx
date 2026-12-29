@@ -14,7 +14,7 @@ const LINKS: Array<{ title: string; text: string; href: string; icon: LucideIcon
   { title: "Heartbeats", text: "Know when a backup or script did not run", href: "/monitors/create?type=heartbeat", icon: HeartPulse, tone: TYPE_TONE.monitor.heartbeat },
   { title: "Services", text: "Name the parts of your product", href: "/services", icon: NAV.services.icon, tone: NAV.services.tone },
   { title: "Requirements", text: "Track what your tests cover", href: "/requirements", icon: NAV.requirements.icon, tone: NAV.requirements.tone },
-  { title: "AI SRE", text: "Ask AI to look for the cause", href: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
+  { title: "Copilot", text: "Ask AI to look for the cause", href: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
   { title: "Command line", text: "Set up from your code", href: "https://supercheck.io/docs/cli/installation", icon: Terminal, tone: TYPE_TONE.admin.cliToken },
 ];
 

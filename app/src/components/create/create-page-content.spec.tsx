@@ -46,7 +46,7 @@ describe("CreatePageContent", () => {
 
     expect(screen.getByText("Investigate with AI SRE")).toBeInTheDocument();
     expect(screen.getByText("Configure AI SRE")).toBeInTheDocument();
-    expect(screen.getByText("Admin Setup")).toBeInTheDocument();
+    expect(screen.getByText("Admin setup")).toBeInTheDocument();
     expect(screen.getByText("Automate browser flows")).toBeInTheDocument();
     expect(screen.getByText("Schedule browser suites")).toBeInTheDocument();
     expect(screen.getByText("Check HTTP endpoints")).toBeInTheDocument();
@@ -55,6 +55,12 @@ describe("CreatePageContent", () => {
 
     fireEvent.click(screen.getByText("Private Agent"));
     expect(push).toHaveBeenCalledWith("/org-admin?tab=private-agents");
+  });
+
+  it("describes the AI Endpoint Monitor as what it checks", () => {
+    render(<CreatePageContent capabilities={allCapabilities} />);
+    expect(screen.getByText("Check an AI chat API")).toBeInTheDocument();
+    expect(screen.getAllByText("Run scheduled flows")).toHaveLength(1); // the synthetic card only
   });
 
   it("opens the declare dialog from the Respond section", () => {
@@ -74,7 +80,7 @@ describe("CreatePageContent", () => {
     const none = Object.fromEntries(Object.keys(allCapabilities).map((k) => [k, false])) as QuickCreateCapabilities;
     render(<CreatePageContent capabilities={none} />);
     expect(screen.getByText(/You have view access in this project/)).toBeInTheDocument();
-    for (const heading of ["Create New Test", "Create New Job", "Create New Monitor", "Create Status Page", "Create Variable", "Create Notification Provider"]) {
+    for (const heading of ["Create new test", "Create new job", "Create new monitor", "Create status page", "Create variable", "Create notification channel"]) {
       expect(screen.queryByText(heading)).not.toBeInTheDocument();
     }
   });
@@ -97,7 +103,7 @@ describe("CreatePageContent", () => {
 
     expect(screen.getByText("Investigate with AI SRE")).toBeInTheDocument();
     expect(screen.queryByText("Configure AI SRE")).not.toBeInTheDocument();
-    expect(screen.queryByText("Admin Setup")).not.toBeInTheDocument();
+    expect(screen.queryByText("Admin setup")).not.toBeInTheDocument();
     expect(screen.queryByText("Private Agent")).not.toBeInTheDocument();
     expect(screen.queryByText("Respond to an incident")).not.toBeInTheDocument();
     expect(screen.queryByText("CLI Token")).not.toBeInTheDocument();

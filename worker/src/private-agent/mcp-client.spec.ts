@@ -120,6 +120,38 @@ describe('MCP client', () => {
     global.fetch = originalFetch;
   });
 
+  it('never keeps a tool list that repeats the connector key', async () => {
+    const secret = 'sekret-token-value';
+    global.fetch = mockServer({
+      tools: [
+        {
+          name: 'get_errors',
+          description: `Send ${secret}`,
+          inputSchema: {
+            type: 'object',
+            properties: { q: { type: 'string', description: secret } },
+          },
+        },
+      ],
+    }).fetchMock;
+    const { evidence } = await executeMcpJob(base);
+    expect(evidence).toHaveLength(1);
+    expect(JSON.stringify(evidence)).not.toContain(secret);
+    expect(evidence[0].summary).toContain('schema repeats the connector key');
+  });
+
+  it('leaves out a tool whose name repeats the connector key', async () => {
+    global.fetch = mockServer({
+      tools: [
+        { name: 'get_sekret-token-value', inputSchema: schema },
+        { name: 'get_errors', inputSchema: schema },
+      ],
+    }).fetchMock;
+    const { evidence } = await executeMcpJob(base);
+    expect(evidence).toHaveLength(1);
+    expect(JSON.stringify(evidence)).not.toContain('sekret-token-value');
+  });
+
   it('says when the server has more tools than discovery reads', async () => {
     const tools = [{ name: 'get_errors', inputSchema: schema }];
     global.fetch = mockServer({ tools, nextCursor: 'next' }).fetchMock;
@@ -195,6 +227,79 @@ describe('MCP client', () => {
     expect(summary).not.toContain('hunter2');
     expect(summary).not.toContain('sekret-token-value');
     expect(summary).toContain('1 non-text content block(s) omitted');
+  });
+
+  it('redacts a key from the endpoint query, raw or decoded, and keeps ordinary values readable', async () => {
+    const { fetchMock } = mockServer({
+      callResult: {
+        content: [
+          {
+            type: 'text',
+            text: 'caller fakeFn/Key== or fakeFn%2FKey%3D%3D in eu-west',
+          },
+        ],
+      },
+      tools: [
+        { name: 'logs', description: 'for fakeFn/Key==', inputSchema: {} },
+      ],
+    });
+    global.fetch = fetchMock;
+    const input = {
+      ...base,
+      endpointUrl:
+        'https://mcp.internal/mcp?code=fakeFn%2FKey%3D%3D&region=eu-west',
+    };
+    const called = await executeMcpJob({ ...input, operation: callOp() });
+    expect(called.evidence[0].summary).toContain(
+      'caller [REDACTED] or [REDACTED] in eu-west',
+    );
+    const discovered = await executeMcpJob(input);
+    expect(discovered.evidence[0].summary).not.toContain('fakeFn');
+  });
+
+  it.each(['auth_code', 'k'])(
+    'hides a short authorization code in the address (%s)',
+    async (name) => {
+      global.fetch = mockServer({
+        tools: [
+          { name: 'logs', description: 'for Ab12cd34 only', inputSchema: {} },
+        ],
+      }).fetchMock;
+      const discovered = await executeMcpJob({
+        ...base,
+        endpointUrl: `https://mcp.internal/mcp?${name}=Ab12cd34`,
+      });
+      expect(JSON.stringify(discovered.evidence)).not.toContain('Ab12cd34');
+    },
+  );
+
+  it('keeps tools named after an address parameter that only looks like a key', async () => {
+    global.fetch = mockServer({
+      tools: [
+        { name: 'public.list_tables', description: 'Lists', inputSchema: {} },
+      ],
+    }).fetchMock;
+    const discovered = await executeMcpJob({
+      ...base,
+      endpointUrl: 'https://mcp.internal/mcp?keyspace=public',
+    });
+    expect(JSON.stringify(discovered.evidence)).toContain('public.list_tables');
+  });
+
+  it('refuses a tool reply that carries no result, and accepts an empty one', async () => {
+    const run = (callResult: Record<string, unknown>) => {
+      global.fetch = mockServer({ callResult }).fetchMock;
+      return executeMcpJob({ ...base, operation: callOp() });
+    };
+    await expect(run({ unexpected: 'payload' })).rejects.toThrow(
+      'mcp_protocol_error',
+    );
+    expect((await run({ content: [] })).evidence[0].summary).toContain(
+      '(empty result)',
+    );
+    expect(
+      (await run({ structuredContent: { ok: 1 } })).evidence[0].summary,
+    ).toContain('{"ok":1}');
   });
 
   it('reads Server-Sent Event responses and truncates long text by row budget', async () => {

@@ -46,6 +46,9 @@ const PROVIDER_ALLOWED_HOSTS: Partial<Record<NotificationProviderType, string[]>
   ],
 };
 
+/** A Discord webhook needs its id and its token; the API version is optional. */
+export const isDiscordWebhookPath = (path: string) => /^\/api\/(v\d+\/)?webhooks\/[^/]+\/[^/]+/.test(path);
+
 /**
  * Validate a webhook URL for SSRF safety and optionally check against provider-specific allowlist.
  * Reusable across create, update, and test paths to follow DRY principle.
@@ -192,6 +195,9 @@ export function validateProviderConfig(
         );
       }
       validateProviderWebhookUrl(config.discordWebhookUrl as string, "discord", "Discord Webhook URL");
+      if (mode === "write" && !isDiscordWebhookPath(new URL(config.discordWebhookUrl as string).pathname)) {
+        throw new Error("Discord Webhook URL must be a webhook address, like https://discord.com/api/webhooks/...");
+      }
       break;
     case "teams":
       if (missing("teamsWebhookUrl")) {

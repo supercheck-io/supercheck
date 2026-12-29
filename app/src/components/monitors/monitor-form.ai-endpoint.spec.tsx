@@ -27,7 +27,7 @@ describe("monitor form opened as ?type=ai_endpoint", () => {
     // The wizard passes the stored type; the URL carries the UI type.
     render(<MonitorForm hideAlerts monitorType="http_request" aiEndpoint />);
     expect(await screen.findByTestId("ai-endpoint-fields")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Target|URL/i)).toHaveValue("https://api.openai.com/v1/chat/completions");
+    expect(screen.getByLabelText(/Target|URL|Website address/i)).toHaveValue("https://api.openai.com/v1/chat/completions");
     // No Preset select any more, and the plain HTTP fields stay hidden
     expect(screen.queryByTestId("monitor-preset")).toBeNull();
     expect(screen.queryByText("HTTP Method")).toBeNull();

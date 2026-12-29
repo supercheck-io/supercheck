@@ -6,7 +6,11 @@ jest.mock("@/lib/admin", () => ({
 jest.mock("@/lib/queue", () => ({ getQueues: jest.fn() }));
 jest.mock("@/lib/deletion/visibility", () => ({ liveJob: jest.fn(), liveMonitor: jest.fn() }));
 const rows: unknown[][] = [];
-jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: async () => rows.shift() ?? [] }) }) } }));
+const filters: SQL[] = [];
+jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: async (filter: SQL) => { filters.push(filter); return rows.shift() ?? []; } }) }) } }));
+
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import { requireAdmin } from "@/lib/admin";
 import { AdminAccessDeniedError } from "@/lib/admin-errors";
@@ -18,7 +22,7 @@ const monitorQueue = { getJobSchedulers: jest.fn() };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  rows.length = 0;
+  rows.length = filters.length = 0;
   (requireAdmin as jest.Mock).mockResolvedValue(undefined);
   (getQueues as jest.Mock).mockResolvedValue({ jobSchedulerQueue: jobQueue, monitorSchedulerQueue: monitorQueue });
 });
@@ -67,4 +71,11 @@ it("hides the cause when Redis fails", async () => {
   const response = await GET();
   expect(response.status).toBe(500);
   expect(JSON.stringify(await response.json())).not.toContain("secret");
+});
+
+it("does not count heartbeat monitors, which never have a schedule", async () => {
+  jobQueue.getJobSchedulers.mockResolvedValue([]);
+  monitorQueue.getJobSchedulers.mockResolvedValue([]);
+  await GET();
+  expect(new PgDialect().sqlToQuery(filters[1])).toMatchObject({ sql: expect.stringContaining('"type" <> $1'), params: ["heartbeat"] });
 });

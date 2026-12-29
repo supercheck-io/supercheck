@@ -7,7 +7,7 @@ const STAGES = [
   { icon: NAV.monitors.icon, tone: NAV.monitors.tone, title: "A check fails", text: "Your site is down, or a page is broken." },
   { icon: NAV.incidents.icon, tone: NAV.incidents.tone, title: "An incident opens", text: "One place to see what went wrong and who has it." },
   { icon: NAV.onCall.icon, tone: NAV.onCall.tone, title: "Someone is paged", text: "The person on call is woken, not everyone." },
-  { icon: Wrench, tone: "automate", title: "You fix it", text: "Checks pass again, and the incident closes." },
+  { icon: Wrench, tone: "automate", title: "You fix it", text: "Checks pass again. Then resolve the incident." },
   { icon: NAV.statusPages.icon, tone: NAV.statusPages.tone, title: "Your users know", text: "Your status page shows what is working." },
 ] as const;
 

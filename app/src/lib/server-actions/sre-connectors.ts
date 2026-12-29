@@ -32,6 +32,7 @@ import {
   assertEndpointAllowedForExecution,
   HostResolutionError,
   redactEndpointQuery,
+  mcpServerIdentity,
   summarizeJobSpec,
   createDirectConnector,
   connectorRequiresCredentials,
@@ -64,7 +65,9 @@ import {
 } from "@/lib/sre/connectors/providers/provider-credentials";
 import {
   McpEndpointMissingError,
+  currentMcpServer,
   readCarriedMcpEndpoint,
+  readStoredCredential,
   urlHasQuery,
   withMcpEndpoint,
 } from "@/lib/sre/connectors/mcp-endpoint-secret";
@@ -80,9 +83,13 @@ const credentialTypes = [
 ] as const;
 const riskLevels = ["low", "medium", "high", "critical"] as const;
 
-const flatCredentialValueSchema = z.record(
-  z.string(), z.union([z.string().max(5000), z.number(), z.boolean(), z.null()]),
-);
+const flatCredentialValueSchema = z
+  .record(
+    z.string(),
+    z.union([z.string().max(5000), z.number(), z.boolean(), z.null()]),
+  )
+  // The MCP address has its own checked field; one hidden here would reach the agent unchecked.
+  .refine((value) => !Object.hasOwn(value, "endpointUrl"), "Enter the endpoint URL in its own field");
 
 const createConnectorSchema = z.object({
   name: z.string().trim().min(1, "Connector name is required").max(100),
@@ -1457,6 +1464,8 @@ export async function rotateSreConnectorCredential(
         return { success: false, error: error instanceof Error ? error.message : "Endpoint is not allowed" };
       }
     }
+    // Tools were reviewed on the old server; the new one can answer to the same names. A new key in the query is the same server.
+    let serverChanged = false;
     try {
       await db.transaction(async (tx) => {
         // Serialise with the lazy MCP endpoint migration, which also locks the connector row first when
@@ -1474,17 +1483,23 @@ export async function rotateSreConnectorCredential(
         // Rotation replaces the whole blob, so carry the encrypted MCP endpoint URL over (this also moves a
         // legacy URL out of config). Resolved only now, from the row verified under the lock.
         let carriedEndpoint: string | null = null;
+        let value = parsed.data.value as ConnectorCredentialValue;
         if (connector.type === "mcp") {
           if (suppliedEndpoint) {
+            // An address that cannot be read may have been another server.
+            serverChanged = mcpServerIdentity(suppliedEndpoint) !== (await currentMcpServer(tx, connector));
             carriedEndpoint = urlHasQuery(suppliedEndpoint) ? suppliedEndpoint : null;
           } else if (storedEndpoint && urlHasQuery(storedEndpoint)) {
             carriedEndpoint = await readCarriedMcpEndpoint(tx, connector);
           }
+          // The form asks only for the new key; without its custom header the server would not find it.
+          const headerName = serverChanged ? undefined : (await readStoredCredential(tx, connector).catch(() => undefined))?.headerName;
+          if (headerName && !Object.hasOwn(value, "headerName")) value = { ...value, headerName };
         }
         const encrypted = encryptConnectorCredential(
           carriedEndpoint
-            ? withMcpEndpoint(parsed.data.value as ConnectorCredentialValue, carriedEndpoint)
-            : (parsed.data.value as ConnectorCredentialValue),
+            ? withMcpEndpoint(value, carriedEndpoint)
+            : value,
           {
             organizationId,
             projectId: project.id,
@@ -1517,7 +1532,7 @@ export async function rotateSreConnectorCredential(
             lastValidationError: null,
             lastValidationLatencyMs: null,
             ...(suppliedEndpoint
-              ? { config: { ...connector.config, endpointUrl: redactEndpointQuery(suppliedEndpoint) } }
+              ? { config: { ...connector.config, endpointUrl: redactEndpointQuery(suppliedEndpoint), ...(serverChanged ? { mcp: {} } : {}) } }
               : carriedEndpoint
                 ? { config: { ...connector.config, endpointUrl: redactEndpointQuery(carriedEndpoint) } }
                 : {}),
@@ -1557,7 +1572,9 @@ export async function rotateSreConnectorCredential(
           organizationId,
           project.id,
         )) ?? undefined,
-      message: "Connector credential rotated",
+      message: serverChanged
+        ? "Connector credential rotated. The server address changed, so discover and allow its tools again."
+        : "Connector credential rotated",
     };
   } catch (error) {
     console.error("Error rotating SRE connector credential:", error);

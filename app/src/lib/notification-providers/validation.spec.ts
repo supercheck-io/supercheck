@@ -12,6 +12,15 @@ describe("notification provider validation", () => {
     expect(() => validateProviderConfig("webhook", { name: "W", url })).toThrow("must be a string");
   });
 
+  it("refuses a Discord address that is not a webhook when it is saved", () => {
+    const check = (path: string, mode?: "send") => () => validateProviderConfig("discord", { discordWebhookUrl: `https://discord.com${path}` }, mode);
+    expect(check("/not-a-webhook")).toThrow("must be a webhook address");
+    expect(check("/api/webhooks/123")).toThrow("must be a webhook address");
+    expect(check("/api/webhooks/1/abc")).not.toThrow();
+    expect(check("/api/v10/webhooks/1/abc")).not.toThrow();
+    expect(check("/not-a-webhook", "send")).not.toThrow();
+  });
+
   it("requires valid email addresses for email providers", () => {
     expect(() => validateProviderConfig("email", { emails: "" })).toThrow("at least one");
     expect(() => validateProviderConfig("email", { emails: "not-an-email" })).toThrow("valid email");

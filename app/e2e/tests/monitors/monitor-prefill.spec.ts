@@ -29,6 +29,6 @@ test.describe('Monitor create pre-fill from the free tools @monitors', () => {
 
   test('ignores a non-http URL and leaves the field empty @medium @negative', async ({ projectAdminPage: page }) => {
     await page.goto(`/monitors/create?type=website&url=${encodeURIComponent('javascript:alert(1)')}&name=x`);
-    await expect(page.locator('form').getByLabel('Target')).toHaveValue('');
+    await expect(page.locator('form').getByLabel('Website address')).toHaveValue('');
   });
 });

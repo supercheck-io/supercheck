@@ -144,6 +144,8 @@ export function ConnectorCredentialDialog({
               }
             : {
                 secret: trimmedCredential,
+                // Bearer means the standard Authorization header: do not keep an earlier custom one.
+                ...(connector.type === "mcp" && credentialType === "bearer_token" ? { headerName: "" } : {}),
                 ...(isAtlassian && atlassianEmail.trim()
                   ? { email: atlassianEmail.trim() }
                   : {}),

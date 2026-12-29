@@ -18,6 +18,7 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import {
   CAPABILITY_FLAG,
+  CREATE_ACTIONS,
   createActionsFor,
   type CreateAction,
   type CreateCapabilities,
@@ -70,6 +71,9 @@ export function SidebarCreateMenu({ capabilities = {} }: { capabilities?: Partia
       </Link>
     </DropdownMenuItem>
   );
+
+  // Nothing to create (a viewer): no button that only leads to "nothing to create here".
+  if (!CREATE_ACTIONS.some(allowed)) return null;
 
   return (
     <SidebarMenu>

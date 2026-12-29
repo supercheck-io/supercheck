@@ -18,8 +18,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAllMonitors } from "@/hooks/use-all-monitors";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
 import { MONITORS_QUERY_KEY } from "@/hooks/use-monitors";
 import { MAINTENANCE_QUERY_KEY, type MaintenanceWindowItem } from "@/hooks/use-maintenance-windows";
@@ -58,6 +59,7 @@ export function MaintenanceWindowDialog({
 }) {
   const queryClient = useQueryClient();
   const { projectId, currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const isEdit = Boolean(editing);
   // The API refuses schedule changes to a one-off window in progress (end or extend it instead),
   // and a window posted to a status page keeps its repeat setting.
@@ -134,7 +136,7 @@ export function MaintenanceWindowDialog({
     try {
       const response = await fetch(editing ? `/api/maintenance-windows/${editing.id}` : "/api/maintenance-windows", {
         method: editing ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}) },
         // An edit sends no status page fields (the update API does not take them) and, when locked, no schedule keys at all.
         body: JSON.stringify(editing ? {
           title: title.trim(),

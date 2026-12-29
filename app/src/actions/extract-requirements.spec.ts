@@ -47,6 +47,7 @@ jest.mock("@/utils/db", () => ({
 
 jest.mock("@/lib/project-context", () => ({
   requireProjectContext: jest.fn(),
+  PROJECT_MISMATCH_MESSAGE: "Project changed in another tab",
 }));
 
 jest.mock("@/lib/rbac/middleware", () => ({
@@ -209,6 +210,13 @@ describe("extractRequirementsFromDocument", () => {
     mockRequireProjectContext.mockResolvedValue(mockProjectContext);
     mockCheckPermissionWithContext.mockReturnValue(true);
     mockGetActiveOrganization.mockResolvedValue({ id: testOrgId, tier: "plus" });
+  });
+
+  it("refuses, before doing anything, when another tab switched the project", async () => {
+    const result = await extractRequirementsFromDocument(new MockFormData() as unknown as FormData, "another-project");
+
+    expect(result).toEqual({ success: false, error: "Project changed in another tab" });
+    expect(mockCheckPermissionWithContext).not.toHaveBeenCalled();
   });
 
   // ============================================================================

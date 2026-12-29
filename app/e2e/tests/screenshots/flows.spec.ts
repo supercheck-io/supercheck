@@ -74,7 +74,7 @@ test('invite member', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invite-member');
   await open(page, '/org-admin?tab=members');
   await frame('members');
-  await page.getByRole('button', { name: 'Invite Member' }).first().click();
+  await page.getByRole('button', { name: 'Invite member' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByLabel(/email/i).first().fill('teammate@example.com');
   await frame('dialog');

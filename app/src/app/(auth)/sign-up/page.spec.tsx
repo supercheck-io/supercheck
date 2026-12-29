@@ -200,6 +200,7 @@ describe("sign-up page (cloud invite)", () => {
       (sendVerificationEmail as jest.Mock).mockRejectedValue(new TypeError("Failed to fetch"));
       await submit();
       await waitFor(() => expect(push).toHaveBeenCalledWith(expect.stringContaining("/verify-email?email=")));
+      expect(push).toHaveBeenCalledWith(expect.stringContaining("&sent=no"));
     });
 
     it("joins directly without SMTP: no verification email, the invitation is accepted", async () => {

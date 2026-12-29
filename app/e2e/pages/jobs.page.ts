@@ -54,8 +54,8 @@ export class JobsPage extends BasePage {
 
     this.createButton = page
       .locator('[data-testid="create-job-button"]')
-      .or(page.locator('button:has-text("Create Job")'))
-      .or(page.locator('a:has-text("Create Job")'));
+      .or(page.locator('button:has-text("Create job")'))
+      .or(page.locator('a:has-text("Create job")'));
 
     this.searchInput = page
       .locator('[data-testid="search-input"]')

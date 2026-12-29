@@ -13,6 +13,8 @@ jest.mock('@/utils/db', () => ({ db: { execute: (...args: unknown[]) => mockExec
 jest.mock('drizzle-orm', () => ({ sql: jest.fn() }));
 const mockBehind = jest.fn();
 jest.mock('@/lib/on-call/health', () => ({ onCallIsBehind: () => mockBehind() }));
+const mockReport = jest.fn();
+jest.mock('@/lib/sentry-lazy', () => ({ reportProblem: (...args: unknown[]) => mockReport(...args) }));
 const mockPing = jest.fn();
 jest.mock('@/lib/queue', () => ({ getRedisConnection: async () => ({ ping: mockPing }) }));
 
@@ -259,6 +261,38 @@ describe('GET /api/health on-call check', () => {
     const body = await call();
     expect(body).toMatchObject({ status: 'degraded', checks: { onCall: { error: 'On-call check failed' } } });
     expect(JSON.stringify(body)).not.toContain('10.0.0.5');
+  });
+
+  it('tells us once per outage', async () => {
+    const now = jest.spyOn(Date, 'now');
+    const get = await loadGet();
+    for (const [minute, behind] of [true, true, false, true].entries()) {
+      now.mockReturnValue(1_800_000_000_000 + minute * 60_000);
+      mockBehind.mockResolvedValueOnce(behind);
+      await get();
+    }
+    now.mockRestore();
+    expect(mockReport.mock.calls.map(([message]) => message)).toEqual(['On-call paging is behind', 'On-call paging is behind']);
+  });
+
+  it('ignores a slow answer that a newer check has replaced', async () => {
+    const now = jest.spyOn(Date, 'now');
+    const get = await loadGet();
+    let answer!: (behind: boolean) => void;
+    now.mockReturnValue(1_800_000_000_000);
+    mockBehind.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve; }));
+    const slow = get();
+    await new Promise((resolve) => setImmediate(resolve));
+    now.mockReturnValue(1_800_000_020_000);
+    mockBehind.mockResolvedValueOnce(true);
+    await get();
+    answer(false);
+    await slow;
+    now.mockReturnValue(1_800_000_040_000);
+    mockBehind.mockResolvedValueOnce(true);
+    await get();
+    now.mockRestore();
+    expect(mockReport).toHaveBeenCalledTimes(1);
   });
 
   it('is left out when the database is down', async () => {

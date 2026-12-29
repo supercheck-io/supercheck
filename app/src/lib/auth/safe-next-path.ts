@@ -4,9 +4,9 @@ import { attributionFromQuery, attributionQuery } from "../attribution";
  * Post-authentication continuation targets are restricted to an explicit
  * allowlist of local paths, so a crafted `?next=` can never become an open
  * redirect. Only the device-approval page, an invitation, the organization admin page (re-sign-in before deleting an
- * organization), organization switching, project setup, account deletion, a run or monitor opened from an alert, mobile app sign-in and the pre-filled monitor form may be resumed.
+ * organization), organization switching, project setup, account deletion, the pages our emails and alerts link to, mobile app sign-in and the pre-filled monitor form may be resumed.
  */
-const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?|account\/delete|(?:notification-|report\/)run\/[0-9a-fA-F-]{36}|(?:notification-|report\/)monitor\/[0-9a-fA-F-]{36}(?:\?report=[0-9a-fA-F-]{36})?|mobile\/authorize\?code_challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{16,32})$/;
+const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin(?:\?tab=[a-z-]{1,30})?|on-call|subscribe|incidents(?:\/[0-9a-fA-F-]{36}|\?tab=alerts)?|jobs|monitors\/[0-9a-fA-F-]{36}|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?|account\/delete|(?:notification-|report\/)run\/[0-9a-fA-F-]{36}|(?:notification-|report\/)monitor\/[0-9a-fA-F-]{36}(?:\?report=[0-9a-fA-F-]{36})?|mobile\/authorize\?code_challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{16,32})$/;
 
 /**
  * "Monitor this" from the free tools on supercheck.io: a pre-filled monitor form. Values stay
@@ -20,6 +20,11 @@ const MAX_MONITOR_CREATE_PATH = 6600;
 
 /** `/setup` carrying campaign tags: only the utm_* keys and `ref`, rebuilt from the sanitized values. */
 const MAX_ATTRIBUTION_PATH = 1000;
+
+/** Pages of an existing workspace. Someone who creates an account instead goes through setup, not to one of these. */
+export function isMemberPage(path: string | null | undefined): boolean {
+  return /^\/(?:incidents|on-call|jobs|monitors\/[0-9a-fA-F-]{36}|org-admin|subscribe|switch-organization|(?:notification-|report\/)(?:run|monitor))(?:[/?]|$)/.test(path ?? "");
+}
 
 export function sanitizeNextPath(raw: string | null | undefined): string | null {
   if (typeof raw !== "string" || raw.length === 0) return null;
@@ -42,6 +47,12 @@ export function sanitizeNextPath(raw: string | null | undefined): string | null 
     return null;
   }
   return DEVICE_PATH.test(value) ? value : null;
+}
+
+/** Where a new account continues: like `sanitizeNextPath`, but never a page of an existing workspace. */
+export function signUpNextPath(raw: string | null | undefined): string | null {
+  const next = sanitizeNextPath(raw);
+  return isMemberPage(next) ? null : next;
 }
 
 /** The sanitized `next` of the current page, read in the browser only (event handlers and effects). */

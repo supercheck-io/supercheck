@@ -79,7 +79,7 @@ export type TopLineInput = {
     planned: { names: string[]; until: string | null };
   }>;
   /** The worst open incident, with its paging and the state of its monitors. */
-  incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; /** Names of those that are down now. */ down: string[]; closesItself: boolean } } | null>;
+  incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; /** Names of those that are down now. */ down: string[]; closesItself: boolean; /** Its monitor alerts opened it and have all recovered. */ alertsRecovered?: boolean } } | null>;
   failedJobs: Part<Array<{ jobId: string; jobName: string; runId: string; at: string }>>;
   /** Services that do not work well by their own page's count. */
   services: Part<Array<{ id: string; name: string; state: "failing" | "degraded" }>>;
@@ -123,17 +123,28 @@ function pagerOf(incident: OpenIncident, paging: Part<Paging>): Pager[] {
   ];
 }
 
-function incidentLine(input: TopLineInput, found: NonNullable<Exclude<TopLineInput["incident"], "failed" | null>["data"]>): TopLine {
+type Found = NonNullable<Exclude<TopLineInput["incident"], "failed" | null>["data"]>;
+
+/** Somebody has it and what opened it has recovered: it stays open until a person resolves it, but nothing is broken now. */
+function hasRecovered({ worst, monitors }: Found) {
+  return worst.displayStatus !== "monitoring" && Boolean(worst.acknowledgedAt) && Boolean(monitors.alertsRecovered) && monitors.total > 0 && monitors.up === monitors.total;
+}
+
+function incidentLine(input: TopLineInput, found: Found): TopLine {
   const { worst, paging, cause, monitors } = found;
   const open: TopLineAction = { type: "open_incident", incidentId: worst.id };
-  const failing = worst.displayStatus === "monitoring" ? monitors.down : [];
-  if (worst.displayStatus === "monitoring" && !failing.length) {
+  const monitoring = worst.displayStatus === "monitoring";
+  const failing = monitoring ? monitors.down : [];
+  const recovered = hasRecovered(found);
+  if (recovered || (monitoring && !failing.length)) {
     const back = monitors.total > 0 && monitors.up === monitors.total;
-    const ups = monitors.total === 1 ? "Its monitor is up." : monitors.total === 2 ? "Both monitors are up." : `All ${monitors.total} monitors are up.`;
+    const again = recovered ? " again" : "";
+    const ups = monitors.total === 1 ? `Its monitor is up${again}.` : monitors.total === 2 ? `Both monitors are up${again}.` : `All ${monitors.total} monitors are up${again}.`;
     return {
-      key: `watching:${worst.id}:${back}`, kind: "watching", tone: "warning", state: ["Watching the fix"],
+      key: `watching:${worst.id}:${recovered ? "recovered" : back}`, kind: "watching", tone: "warning", state: [recovered ? "Recovered" : "Watching the fix"],
       title: [back && worst.serviceName ? `${worst.serviceName} is working again` : worst.title],
       text: [back ? `${ups} ${monitors.closesItself ? "The incident closes when it stays that way." : "Resolve the incident when you are sure."}` : "A fix is in place, and we are checking that it holds."],
+      ...(recovered ? { ...(cause ? { cause } : {}), pager: pagerOf(worst, paging) } : {}),
       actions: [open],
     };
   }
@@ -154,8 +165,8 @@ function downLine(input: TopLineInput, down: DownMonitor[]): TopLine {
   const known = input.incident !== null && input.incident !== "failed";
   const text = !known ? "Open it to see what failed."
     : !single ? "No incident is open for them."
-    : first.opensIncidents ? "No incident is open for it."
-    : "No incident is open. Incidents are switched off for this monitor.";
+    : first.opensIncidents ? "No incident yet. One opens if checks keep failing."
+    : "No incident is open. This monitor is set not to open one.";
   return {
     key: `down:${down.map((monitor) => monitor.id).sort().join()}`, kind: "down", tone: "failure",
     state: single && first.since ? ["Down for ", { at: first.since, as: "for" }] : ["Down now"],
@@ -192,7 +203,7 @@ export function topLine(input: TopLineInput): TopLine {
       actions: input.isCloud ? [{ type: "system_status" }] : [{ type: "open_monitors" }],
     };
   }
-  const watching = incident?.worst.displayStatus === "monitoring" && !incident.monitors.down.length;
+  const watching = incident && (hasRecovered(incident) || (incident.worst.displayStatus === "monitoring" && !incident.monitors.down.length));
   if (incident && !watching) return incidentLine(input, incident);
   if (monitors?.down.length) return downLine(input, monitors.down);
   if (incident) return incidentLine(input, incident);

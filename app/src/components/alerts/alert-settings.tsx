@@ -393,7 +393,6 @@ export function AlertSettings({
                     onCheckedChange={(checked) =>
                       updateConfig({ alertOnFailure: checked as boolean })
                     }
-                    className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
                   />
                   <Label htmlFor="alert-failure" className="text-sm">
                     {context === "job"
@@ -413,7 +412,6 @@ export function AlertSettings({
                         onCheckedChange={(checked) =>
                           updateConfig({ alertOnRecovery: checked as boolean })
                         }
-                        className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
                       />
                       <Label htmlFor="alert-recovery" className="text-sm">
                         Alert on recovery
@@ -428,7 +426,6 @@ export function AlertSettings({
                             checked
                             disabled
                             aria-describedby="alert-ssl-help"
-                            className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
                           />
                           <Label htmlFor="alert-ssl" className="text-sm">
                             Alert on SSL certificate expiration
@@ -451,7 +448,6 @@ export function AlertSettings({
                         onCheckedChange={(checked) =>
                           updateConfig({ alertOnSuccess: checked as boolean })
                         }
-                        className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
                       />
                       <Label htmlFor="alert-success" className="text-sm">
                         Job success{" "}
@@ -467,7 +463,6 @@ export function AlertSettings({
                         onCheckedChange={(checked) =>
                           updateConfig({ alertOnTimeout: checked as boolean })
                         }
-                        className="data-[state=checked]:bg-blue-500 data-[state=checked]:border-blue-500  :border-blue-500 data-[state=checked]:text-white"
                       />
                       <Label htmlFor="alert-timeout" className="text-sm">
                         Job timeouts
@@ -751,7 +746,7 @@ export function AlertSettings({
                                   checked={isSelected}
                                   aria-label={providerName}
                                   onCheckedChange={() => toggleProvider(provider.id)}
-                                  className="ml-2 shrink-0 data-[state=checked]:bg-blue-500  :border-blue-500 data-[state=checked]:border-blue-500 data-[state=checked]:text-white"
+                                  className="ml-2 shrink-0"
                                   onClick={(e) => e.stopPropagation()} // Prevent double toggle
                                 />
                               </div>

@@ -479,6 +479,10 @@ describe('InputSanitizer', () => {
       expect(sanitizeStatusCodes('200-299')).toBe('200-299');
     });
 
+    it('should keep wildcards', () => {
+      expect(sanitizeStatusCodes('200-299, 4xx,5XX')).toBe('200-299, 4xx,5XX');
+    });
+
     it('should remove invalid characters', () => {
       expect(sanitizeStatusCodes('200<script>')).toBe('200');
     });

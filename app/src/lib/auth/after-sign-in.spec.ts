@@ -25,10 +25,10 @@ it("falls back to the invitation page when accepting fails", async () => {
   expect(push).toHaveBeenCalledWith("/invite/tok");
 });
 
-it("leaves the SPA router for an OAuth resume and otherwise opens next or home", async () => {
+it("loads next or home in full, so nothing remembered from before the sign-in is left", async () => {
   await continueAfterSignIn({ inviteToken: null, nextPath: "/api/auth/oauth2/authorize?client_id=a", push });
-  expect(hardNavigate).toHaveBeenCalledWith("/api/auth/oauth2/authorize?client_id=a");
   await continueAfterSignIn({ inviteToken: null, nextPath: "/device", push });
   await continueAfterSignIn({ inviteToken: null, nextPath: null, push });
-  expect(push.mock.calls).toEqual([["/device"], ["/"]]);
+  expect((hardNavigate as jest.Mock).mock.calls).toEqual([["/api/auth/oauth2/authorize?client_id=a"], ["/device"], ["/"]]);
+  expect(push).not.toHaveBeenCalled();
 });

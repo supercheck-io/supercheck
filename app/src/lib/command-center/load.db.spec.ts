@@ -258,6 +258,73 @@ it("shows a down monitor without an incident before an incident that is only wat
   expect(home.alsoOpen.monitors).toEqual([]);
 });
 
+it("stops calling an acknowledged incident broken once the alert that opened it recovered", async () => {
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { acknowledgedAt: ago(1) });
+  await affects(incident, monitor);
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  await addAlert({ sourceId: monitor }, incident);
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreAlertEvents).set({ status: "resolved" });
+  expect(await says()).toBe("Its monitor is up again. Resolve the incident when you are sure.");
+});
+
+it("does not call an incident recovered that a person declared, or whose monitor was not checked lately", async () => {
+  await addMonitor("Checked now");
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  const declared = await addIncident("Payments look wrong", { acknowledgedAt: ago(1) });
+  const joined = await addMonitor("Checkout API");
+  await affects(declared, joined);
+  await addAlert({ sourceId: joined, status: "resolved" }, declared, "related");
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "trigger" });
+  expect(await says()).toContain("up again");
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(300) }).where(eq(schema.monitors.id, joined));
+  expect(await says()).not.toContain("up again");
+});
+
+it("shows an incident that still hurts before a more severe one that has recovered", async () => {
+  const fine = await addMonitor("Checkout API");
+  const broken = await addMonitor("Cart", { status: "down" });
+  const over = await addIncident("Checkout was failing", { severity: "sev1", acknowledgedAt: ago(1) });
+  const open = await addIncident("Cart is failing", { severity: "sev2" });
+  await affects(over, fine);
+  await affects(open, broken);
+  await addAlert({ sourceId: fine, status: "resolved" }, over);
+  await addAlert({ sourceId: broken }, open);
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
+  expect(home.alsoOpen.incidents.map((incident) => incident.id)).toEqual([over]);
+});
+
+it("does not say recovered while an incident beyond the limit still hurts", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 53; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  const broken = await addMonitor("Cart", { status: "down" });
+  const open = await addIncident("Cart is failing", { severity: "sev2" });
+  await affects(open, broken);
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
+  expect(home.alsoOpen.more).toBe(true);
+
+  // When that one cannot be read, nothing is said about the others either.
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const select = mockDatabase.select.bind(mockDatabase);
+  let reads = 0;
+  jest.spyOn(mockDatabase, "select").mockImplementation(((fields: Record<string, unknown>) => {
+    if ("outage" in fields && (reads += 1) === 2) throw new Error("connection lost");
+    return select(fields as never);
+  }) as never);
+  const lost = await load();
+  expect(reads).toBe(2);
+  expect(lost.alsoOpen.incidentsKnown).toBe(false);
+  expect(JSON.stringify(lost.line)).not.toMatch(/recovered/i);
+});
+
 it("promises that an incident closes only when it really does", async () => {
   const monitor = await addMonitor("Checkout API");
   const incident = await addIncident("Checkout is failing", { status: "verifying" });
@@ -282,6 +349,17 @@ it("promises that an incident closes only when it really does", async () => {
   // A job that joined still fails.
   await addAlert({ sourceType: "job", sourceId: randomUUID(), dedupKey: "job:x:job_failed" }, incident, "related");
   expect(await says()).toBe(byHand);
+});
+
+it("promises an incident for a down monitor only when its settings open one", async () => {
+  const monitor = await addMonitor("Checkout API", { status: "down" });
+  const says = async (alertConfig: object) => {
+    await mockDatabase.update(schema.monitors).set({ alertConfig: alertConfig as never }).where(eq(schema.monitors.id, monitor));
+    return sentence((await load()).line.text, NOW.getTime());
+  };
+  expect(await says({ enabled: true, alertOnFailure: true })).toMatch(/^No incident yet/);
+  expect(await says({ enabled: true, alertOnFailure: false, alertOnRecovery: true })).toMatch(/set not to open one/);
+  expect(await says({ enabled: true, alertOnFailure: true, incidentEnabled: false })).toMatch(/set not to open one/);
 });
 
 it("is not clear while a service fails on an alert, or while services cannot be read", async () => {

@@ -46,10 +46,12 @@ export async function GET() {
     // Org-level roles see every project; project-level roles only their own.
     // A project_viewer effective role is org-wide only when the org role itself is project_viewer: an org
     // editor or admin demoted to viewer in one project must still see just that project.
+    // A CLI token belongs to one project, whatever its owner's role.
     const isOrgLevelRole =
-      project.userRole === Role.PROJECT_VIEWER
+      !authCtx.isCliAuth &&
+      (project.userRole === Role.PROJECT_VIEWER
         ? (await getUserOrgRole(authCtx.userId, organizationId)) === Role.PROJECT_VIEWER
-        : hasOrganizationWideAccess(project.userRole as Role);
+        : hasOrganizationWideAccess(project.userRole as Role));
 
     // Capacity is display-only here. An organization with no active plan or trial
     // (for example after a trial ends) must still see its runs, with no capacity.

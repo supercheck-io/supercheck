@@ -239,11 +239,11 @@ export default function EditMonitorPage({
       formType === "http_request" ? monitor.config?.body || "" : "",
     httpConfig_keywordInBody:
       formType === "http_request" || formType === "website"
-        ? monitor.config?.keywordInBody || ""
+        ? String(monitor.config?.keywordInBody ?? "")
         : "",
     httpConfig_keywordShouldBePresent:
       formType === "http_request" || formType === "website"
-        ? monitor.config?.keywordInBodyShouldBePresent !== false
+        ? String(monitor.config?.keywordInBodyShouldBePresent) !== "false" // older monitors can hold text
         : true,
 
     // Auth fields
@@ -281,7 +281,7 @@ export default function EditMonitorPage({
         ? (monitor.config?.protocol as "tcp" | "udp") || "tcp"
         : "tcp",
     portConfig_expectClosed:
-      formType === "port_check" ? monitor.config?.expectClosed || false : false,
+      formType === "port_check" && String(monitor.config?.expectClosed) === "true",
 
     // Website SSL-specific
     websiteConfig_enableSslCheck:

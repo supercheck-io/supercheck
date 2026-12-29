@@ -149,6 +149,49 @@ it("asks for the full endpoint URL when it is redacted and no credential holds i
   });
 });
 
+it("drops reviewed tools when rotation points to another server, and keeps them for a new key on the same one", async () => {
+  const id = "018f0000-0000-7000-8000-0000000000c1";
+  const mcp = { discovered: [], allowlist: [{ name: "logs" }] };
+  mockConnector = { updatedAt: mockSnapshot,
+    id, organizationId: "o1", projectId: "p1", type: "mcp", status: "valid",
+    config: { endpointUrl: "https://mcp.example.com/mcp?…", mcp },
+  };
+  mockSelectRows = [{ id: "cr1", ...encryptConnectorCredential({ endpointUrl: "https://mcp.example.com/mcp?apiKey=old" }, { organizationId: "o1", projectId: "p1", connectorId: id }) }];
+  const rotate = (endpointUrl: string) =>
+    rotateSreConnectorCredential({ id, credentialType: "bearer_token", value: { token: "new" }, endpointUrl });
+  const savedConfig = () => mockConnectorUpdates.splice(0).find((u) => "config" in u)?.config as { mcp: unknown };
+
+  await rotate("https://mcp.example.com/mcp?apiKey=again");
+  expect(savedConfig().mcp).toEqual(mcp);
+  mockSelectRows = [];
+  mockConnector = { ...(mockConnector as object), config: { endpointUrl: "https://mcp.example.com/mcp", mcp } };
+  for (const moved of ["https://other.example.com/mcp?apiKey=again", "https://mcp.example.com/other"]) {
+    expect(await rotate(moved)).toMatchObject({ success: true, message: expect.stringContaining("allow its tools again") });
+    expect(savedConfig().mcp).toEqual({});
+  }
+  // The old address cannot be read, so it may have been another server.
+  mockConnector = { ...(mockConnector as object), config: { endpointUrl: "https://mcp.example.com/mcp?…", mcp } };
+  await rotate("https://mcp.example.com/mcp?apiKey=again");
+  expect(savedConfig().mcp).toEqual({});
+});
+
+it("keeps the custom header name when only the key is changed, and drops it for another server", async () => {
+  const context = { organizationId: "o1", projectId: "p1", connectorId: "018f0000-0000-7000-8000-0000000000c1" };
+  mockConnector = { updatedAt: mockSnapshot, id: context.connectorId, organizationId: "o1", projectId: "p1", type: "mcp", status: "valid", config: { endpointUrl: "https://mcp.example.com/mcp" } };
+  mockSelectRows = [{ id: "cr1", ...encryptConnectorCredential({ secret: "old", headerName: "X-Api-Key" }, context) }];
+  const saved = async (extra: { endpointUrl?: string; headerName?: string }) => {
+    mockInserted.length = 0;
+    const { headerName, ...input } = extra;
+    await rotateSreConnectorCredential({ id: context.connectorId, credentialType: "api_key", value: { secret: "new", ...(headerName !== undefined && { headerName }) }, ...input });
+    return decryptConnectorCredential((mockInserted.find((row) => "encryptedCredential" in row) as { encryptedCredential: string }).encryptedCredential, context);
+  };
+  expect(await saved({})).toEqual({ secret: "new", headerName: "X-Api-Key" });
+  expect(await saved({ headerName: "X-Other" })).toEqual({ secret: "new", headerName: "X-Other" });
+  // An empty name means the standard Authorization header.
+  expect((await saved({ headerName: "" })).headerName).toBeFalsy();
+  expect(await saved({ endpointUrl: "https://other.example.com/mcp" })).toEqual({ secret: "new" });
+});
+
 it("locks the connector row before replacing credentials on rotate", async () => {
   const context = { organizationId: "o1", projectId: "p1", connectorId: "018f0000-0000-7000-8000-0000000000c1" };
   mockConnector = { updatedAt: mockSnapshot, id: context.connectorId, organizationId: "o1", projectId: "p1", type: "mcp", status: "configured", config: { endpointUrl: "https://mcp.example.com/mcp" } };
@@ -196,4 +239,26 @@ it("refuses a non-MCP connector endpoint with a non-http scheme or a query strin
     error: "The endpoint URL must not include a query string or fragment",
   });
   expect(mockInserted).toHaveLength(0);
+});
+
+it("refuses an endpoint hidden in the credential, on create and on rotate", async () => {
+  const value = { token: "t", endpointUrl: "https://other.example.com/mcp" };
+  mockConnector = { updatedAt: mockSnapshot, id: "018f0000-0000-7000-8000-0000000000c1", organizationId: "o1", projectId: "p1", type: "mcp", status: "configured", config: { endpointUrl: "https://mcp.example.com/mcp" } };
+  expect(await createSreConnector({ ...base, endpointUrl: "https://mcp.example.com/mcp", credential: { credentialType: "bearer_token", value } })).toMatchObject({ success: false });
+  expect(await rotateSreConnectorCredential({ id: "018f0000-0000-7000-8000-0000000000c1", credentialType: "bearer_token", value })).toMatchObject({ success: false });
+  expect(mockInserted).toHaveLength(0);
+});
+
+it("drops reviewed tools when a query parameter that is not a key changes, since it can pick the server", async () => {
+  const context = { organizationId: "o1", projectId: "p1", connectorId: "018f0000-0000-7000-8000-0000000000c1" };
+  const mcp = { discovered: [], allowlist: [{ name: "logs" }] };
+  mockConnector = { updatedAt: mockSnapshot, id: context.connectorId, organizationId: "o1", projectId: "p1", type: "mcp", status: "valid", config: { endpointUrl: "https://gw.example.com/mcp?…", mcp } };
+  mockSelectRows = [{ id: "cr1", ...encryptConnectorCredential({ endpointUrl: "https://gw.example.com/mcp?server=logs&apiKey=one" }, context) }];
+  const mcpAfter = async (endpointUrl: string) => {
+    mockConnectorUpdates.length = 0;
+    await rotateSreConnectorCredential({ id: context.connectorId, credentialType: "bearer_token", value: { token: "new" }, endpointUrl });
+    return (mockConnectorUpdates.find((u) => "config" in u)?.config as { mcp: unknown }).mcp;
+  };
+  expect(await mcpAfter("https://gw.example.com/mcp?apiKey=two&server=logs")).toEqual(mcp);
+  expect(await mcpAfter("https://gw.example.com/mcp?server=admin&apiKey=one")).toEqual({});
 });

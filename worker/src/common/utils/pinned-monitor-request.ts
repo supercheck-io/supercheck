@@ -24,6 +24,8 @@ type RequestExecutor = (
 export interface PinnedMonitorRequestOptions {
   allowInternalTargets: boolean;
   maxRedirects: number;
+  /** A redirect with such a status is the answer itself: returned, not followed. */
+  isFinalRedirect?: (status: number) => boolean;
 }
 
 interface PinnedConfig {
@@ -291,6 +293,7 @@ export async function requestPinnedMonitorTarget(
 
     const location = redirectLocation(response);
     if (!location || !REDIRECT_STATUSES.has(response.status)) return response;
+    if (options.isFinalRedirect?.(response.status)) return response;
     if (redirectCount >= options.maxRedirects) {
       throw new MonitorRedirectError(
         `Monitor target exceeded the redirect limit of ${options.maxRedirects}`,

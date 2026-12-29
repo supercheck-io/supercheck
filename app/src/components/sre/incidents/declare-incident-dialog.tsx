@@ -278,6 +278,7 @@ export function DeclareIncidentDialog({
               </div>
               {postPublicly && (
                 <>
+                  <p className="text-xs text-muted-foreground">Visitors see the incident title and the public message. Initial notes stay private.</p>
                   <div className="space-y-2">
                     <Label htmlFor="manual-incident-status-page">Status page</Label>
                     <Select value={statusPageId ?? undefined} onValueChange={(value) => { setStatusPageId(value); setComponentIds([]); }}>

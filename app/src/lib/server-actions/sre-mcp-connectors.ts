@@ -11,6 +11,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { assertEndpointAllowedForExecution, ConnectorCredentialUnreadableError } from "@/lib/sre/connectors";
+import { currentMcpServer } from "@/lib/sre/connectors/mcp-endpoint-secret";
 import {
   MAX_MCP_ALLOWLIST_TOOLS,
   MCP_DISCOVERY_SERVICE_ID,
@@ -34,6 +35,8 @@ const connectorIdSchema = z.object({ id: z.string().guid() });
 
 const saveAllowlistSchema = z.object({
   id: z.string().guid(),
+  /** When the tools the admin reviewed were discovered. */
+  discoveredAt: z.string().nullable().optional(),
   tools: z
     .array(
       z.object({
@@ -136,6 +139,7 @@ export async function discoverSreMcpTools(
 
     await assertEndpointAllowedForExecution(mcpEndpointUrl(connector), true);
 
+    const server = await currentMcpServer(db, connector);
     const scopeRows = await db
       .select({ serviceId: externalConnectorServices.serviceId })
       .from(externalConnectorServices)
@@ -206,7 +210,7 @@ export async function discoverSreMcpTools(
     // allowlist save or endpoint rotation is not overwritten.
     const config = await db.transaction(async (tx) => {
       const [fresh] = await tx
-        .select({ config: externalConnectors.config, status: externalConnectors.status })
+        .select()
         .from(externalConnectors)
         .where(
           and(
@@ -219,6 +223,8 @@ export async function discoverSreMcpTools(
       // Disabled during the wait: storing "valid" would switch it back on.
       if (fresh?.status === "disabled") return null;
       const freshConfig = fresh?.config ?? connector.config ?? {};
+      // The connector moved to another server during the wait: these are the old server's tools.
+      if (fresh && (await currentMcpServer(tx, fresh)) !== server) return "moved" as const;
       const previous = readMcpConfig(freshConfig);
       const merged: Record<string, unknown> = {
         ...freshConfig,
@@ -250,6 +256,7 @@ export async function discoverSreMcpTools(
       return merged;
     });
     if (!config) return { success: false, error: "MCP connector not found or disabled" };
+    if (config === "moved") return { success: false, error: "The server address changed while tools were being discovered. Discover them again." };
 
     await logAuditEvent({
       userId,
@@ -299,6 +306,10 @@ export async function saveSreMcpToolAllowlist(
         .for("update");
       const freshConfig = fresh?.config ?? connector.config ?? {};
       const previous = readMcpConfig(freshConfig);
+      // Another admin discovered again meanwhile, perhaps on another server: same names, tools nobody here has read.
+      if ((parsed.data.discoveredAt ?? null) !== previous.discoveredAt) {
+        return { ok: false as const, error: "The tool list changed while you were reviewing it. Close this window and open it again." };
+      }
       const built = buildAllowlist(previous.discovered, parsed.data.tools, previous.allowlist);
       if (!built.ok) return built;
       const merged: Record<string, unknown> = { ...freshConfig, mcp: { ...previous, allowlist: built.allowlist } };

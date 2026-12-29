@@ -6,14 +6,14 @@ import { maintenanceWindows, monitors, onCallRuns, sreAlertEvents, sreIncidentAl
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { isCloudHosted } from "@/lib/feature-flags";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { channelsOptional } from "@/lib/incident-settings";
 import { failedJobs, monitorState, statusPageSummary } from "@/lib/mobile/home";
 import { getWaitingIncidents } from "@/lib/mobile/on-call";
 import { getDailyCycleCounts } from "@/lib/monitor-availability";
 import { incidentPaging } from "@/lib/on-call/manage";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isNoEvidenceBrief, storedRootCause } from "@/lib/sre/evidence-brief-summary";
-import { resolvesWithItsMonitors } from "@/lib/sre/incident-lifecycle";
+import { recoveredByMonitors, resolvesWithItsMonitors } from "@/lib/sre/incident-lifecycle";
 import { findOpenIncidentsByMonitor } from "@/lib/sre/incident-resources";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { getServiceStates } from "@/lib/sre/service-health";
@@ -81,10 +81,13 @@ async function loadMonitors(context: AuthContext, now: Date) {
   return { rows, counts, staleIds, lastCheckAt, stoppedSince: stopped ? (lastCheckAt ?? firstCreatedAt) : null, plannedUntil: windows.length === 1 ? windows[0]!.endsAt : null };
 }
 type Monitors = Awaited<ReturnType<typeof loadMonitors>>;
+/** An old result does not say that a monitor is up now. */
+const isUp = ({ staleIds }: Monitors, row: Monitors["rows"][number]) => row.state === "up" && !staleIds.has(row.id);
 
 const incidentScope = (context: AuthContext) => and(eq(sreIncidents.projectId, context.project.id), eq(sreIncidents.organizationId, context.organizationId));
 
-async function loadIncidents(context: AuthContext) {
+/** `only`: these, also when there are more open incidents than are shown. */
+async function loadIncidents(context: AuthContext, only?: string[]) {
   return db
     .select({
       id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
@@ -95,7 +98,7 @@ async function loadIncidents(context: AuthContext) {
     .from(sreIncidents)
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
-    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved")))
+    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved"), only && inArray(sreIncidents.id, only)))
     // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.
     .orderBy(sql`${sreIncidents.status} = 'verifying'`, sreIncidents.severity, sreIncidents.createdAt)
     .limit(MAX_INCIDENTS + 2);
@@ -190,13 +193,34 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
   const incidentsRead = incidentRowsRead.then(async (found) => {
     if (!found || found === "failed") return found;
     const rows = found.data;
+    if (rows.length > MAX_INCIDENTS) {
+      // Many may be over by now: one that was cut off while its monitor is down must still count.
+      const [links, watched] = await Promise.all([linksRead, monitorsRead]);
+      const loaded = new Set(rows.map((row) => row.id));
+      const cut = read(watched)?.rows.flatMap((row) => (row.state === "down" ? read(links)?.get(row.id)?.map((incident) => incident.id).filter((id) => !loaded.has(id)) ?? [] : [])) ?? [];
+      const more = await part("incidents that were cut off", cut.length > 0, () => loadIncidents(context, cut), SECOND_DEADLINE_MS);
+      // Without them the rest could say "Recovered" while a monitor is down.
+      if (more === "failed") return more;
+      rows.push(...(read(more) ?? []));
+    }
+    // Somebody has it: only its own alerts can say that the problem is over, not monitors that are merely up.
+    const held = rows.filter((row) => row.acknowledgedAt && row.status !== "verifying").map((row) => row.id);
+    const recovered = new Set(read(await part("recovery", held.length > 0, () => recoveredByMonitors(held), SECOND_DEADLINE_MS)));
+    if (recovered.size) {
+      const [links, watched] = await Promise.all([linksRead, monitorsRead]);
+      for (const id of recovered) {
+        const mine = read(watched)?.rows.filter((row) => read(links)?.get(row.id)?.some((incident) => incident.id === id)) ?? [];
+        if (!mine.length || !mine.every((row) => isUp(read(watched)!, row))) recovered.delete(id);
+      }
+      rows.sort((a, b) => Number(a.status === "verifying" || recovered.has(a.id)) - Number(b.status === "verifying" || recovered.has(b.id)));
+    }
     // Several and all only watched: one that is down again comes first.
-    if (rows.length > 1 && rows[0]!.status === "verifying") {
+    if (rows.length > 1 && (rows[0]!.status === "verifying" || recovered.has(rows[0]!.id))) {
       const [links, watched] = await Promise.all([linksRead, monitorsRead]);
       const failing = new Set(read(watched)?.rows.flatMap((row) => (row.state === "down" ? read(links)?.get(row.id)?.map((incident) => incident.id) ?? [] : [])));
       rows.sort((a, b) => Number(failing.has(b.id)) - Number(failing.has(a.id)));
     }
-    return { data: asIncidents(rows) };
+    return { data: { ...asIncidents(rows), recovered } };
   });
   // Parts of their own: when one hangs, the incident itself still shows.
   const pagingRead = incidentsRead.then((found) => {
@@ -252,7 +276,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     can: { acknowledge: can("sre_incident", "update"), declare: can("sre_incident", "create"), createMonitor: can("monitor", "create"), runJobs: can("job", "trigger") },
     monitors: watched ? { data: {
       counts: watched.counts, stoppedSince: iso(watched.stoppedSince),
-      down: down.map((row) => ({ id: row.id, name: row.name, since: iso(row.since), opensIncidents: incidentsEnabled(row.alertConfig) })),
+      down: down.map((row) => ({ id: row.id, name: row.name, since: iso(row.since), opensIncidents: channelsOptional(row.alertConfig) })),
       unchecked: unchecked.map(({ id, name }) => ({ id, name })),
       planned: {
         // A service only stands for its monitors when it holds all that are in planned work.
@@ -262,7 +286,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     } } : monitorPart === "failed" ? "failed" : null,
     incident: incidents ? { data: worst ? {
       worst, paging: pagingPart, cause: incidents.cause,
-      monitors: { up: behind.filter((row) => row.state === "up").length, total: behind.length, down: behind.filter((row) => row.state === "down").map((row) => row.name), closesItself: read(closesPart) ?? false },
+      monitors: { up: behind.filter((row) => isUp(watched!, row)).length, total: behind.length, down: behind.filter((row) => row.state === "down").map((row) => row.name), closesItself: read(closesPart) ?? false, alertsRecovered: incidents.recovered.has(worst.id) },
     } : null } : incidentPart === "failed" ? "failed" : null,
     failedJobs: jobPart === "failed" ? "failed" : jobPart && { data: jobs },
     services: servicePart === "failed" ? "failed" : servicePart && { data: unwell },
@@ -277,7 +301,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
 
   // What the top line already says is not said again.
   const others = (incidents?.open ?? []).filter((incident) => !(["incident", "watching"].includes(line.kind) && incident.id === worst?.id));
-  const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || Boolean(watched?.counts.down);
+  const hurts = Boolean(worst && worst.displayStatus !== "monitoring" && line.kind !== "watching") || Boolean(watched?.counts.down);
   const stopped = line.kind === "checks_stopped";
   // A job whose incident is open shows once, as that incident.
   const listed = new Set([...(others.length < (incidents?.open.length ?? 0) ? [worst!.id] : []), ...others.slice(0, MAX_INCIDENTS).map((incident) => incident.id)]);

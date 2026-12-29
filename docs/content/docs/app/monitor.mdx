@@ -85,7 +85,7 @@ Checks status code, response time and body content of an API or web service.
 | **HTTP Headers** | Tokens, API keys, any header. A header value can be up to 8,192 characters, and all headers together up to 16,384 |
 | **HTTP Body** | JSON or form data for POST, PUT or PATCH |
 | **Authentication** | Basic Auth or Bearer Token. Pick the token or password from a project secret (recommended), or type it inline |
-| **Expected Status Codes** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches |
+| **Expected Status Codes** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches. Redirects are followed, unless you list a redirect code and no 2xx code, such as `301,302`: then the redirect itself is checked |
 | **Keyword** and **Keyword Should Be** | Text must be present or absent in the response |
 
 ![Create HTTP Monitor](/screenshots/create-http-monitor.webp)

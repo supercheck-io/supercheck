@@ -494,7 +494,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                 onClick={() => setCurrentStep('cicd')}
                 type="button"
               >
-                Next: CI/CD Settings
+                Next: CI/CD settings
               </Button>
             </div>
           </CardContent>
@@ -673,7 +673,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                   type="submit"
                   onClick={handleJobNext}
                 >
-                  Next: Alert Settings
+                  Next: alert settings
                 </Button>
               </div>
             </form>

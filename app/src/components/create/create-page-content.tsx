@@ -235,7 +235,7 @@ export function CreatePageContent({
             />
           ),
           title: "Incidents",
-          description: "Review response queue",
+          description: "See open incidents",
           onClick: () => router.push("/incidents"),
         },
       ]
@@ -250,7 +250,7 @@ export function CreatePageContent({
             />
           ),
           title: "Service",
-          description: "Define service topology",
+          description: "Add a part of your product",
           onClick: () => router.push("/services?create=true"),
         }
       : null,
@@ -263,7 +263,7 @@ export function CreatePageContent({
             />
           ),
           title: "Integration",
-          description: "Connect evidence sources",
+          description: "Connect GitHub, Grafana and more",
           onClick: () => router.push("/org-admin?tab=integrations"),
         }
       : null,
@@ -325,6 +325,7 @@ export function CreatePageContent({
 
   return (
     <div className="mx-auto mt-3 p-4">
+      <h1 className="sr-only">Create</h1>
       {Object.values(capabilities).every((allowed) => !allowed) && (
         <p className="text-muted-foreground text-sm">
           You have view access in this project, so there is nothing to create here. Ask a project admin for editor access.
@@ -354,7 +355,7 @@ export function CreatePageContent({
       {capabilities.canCreateTests && (
         <>
           <div className="mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create New Test</h2>
+            <h2 className="text-md font-semibold">Create new test</h2>
             <p className="text-muted-foreground text-sm mt-0.5">
               Select the type of test you want to create
             </p>
@@ -438,7 +439,7 @@ export function CreatePageContent({
       {capabilities.canCreateJobs && (
         <>
           <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create New Job</h2>
+            <h2 className="text-md font-semibold">Create new job</h2>
             <p className="text-muted-foreground text-sm mt-0.5">
               Configure a new automated or manual job
             </p>
@@ -462,9 +463,6 @@ export function CreatePageContent({
         <>
           <div className="mt-6 mb-3 pl-1">
             <h2 className="text-md font-semibold">Investigate with AI SRE</h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              Open read-only triage, evidence graph, and investigation tools
-            </p>
           </div>
 
           <div className={cardGridClass}>
@@ -485,9 +483,6 @@ export function CreatePageContent({
         <>
           <div className="mt-6 mb-3 pl-1">
             <h2 className="text-md font-semibold">Configure AI SRE</h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              Add services, read-only connectors, recipes, and Private Agents
-            </p>
           </div>
 
           <div className={cardGridClass}>
@@ -507,7 +502,7 @@ export function CreatePageContent({
       {adminSetupTypes.length > 0 && (
         <>
           <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Admin Setup</h2>
+            <h2 className="text-md font-semibold">Admin setup</h2>
             <p className="text-muted-foreground mt-0.5 text-sm">
               Manage project, member, and CLI access
             </p>
@@ -530,7 +525,7 @@ export function CreatePageContent({
       {capabilities.canCreateMonitors && (
         <>
           <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create New Monitor</h2>
+            <h2 className="text-md font-semibold">Create new monitor</h2>
             <p className="text-muted-foreground text-sm mt-0.5">
               Select the type of uptime monitor you want to create
             </p>
@@ -559,6 +554,8 @@ export function CreatePageContent({
                               ? "Check an MCP server"
                               : monitorType.value === "heartbeat"
                                 ? "Alert when a job stops pinging"
+                                : monitorType.value === "ai_endpoint"
+                                ? "Check an AI chat API"
                                 : "Run scheduled flows"
                   }
                   onClick={() =>
@@ -574,7 +571,7 @@ export function CreatePageContent({
       {capabilities.canCreateStatusPages && (
         <>
           <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create Status Page</h2>
+            <h2 className="text-md font-semibold">Create status page</h2>
             <p className="text-muted-foreground text-sm mt-0.5">
               Create and manage public status pages for your services
             </p>
@@ -597,7 +594,7 @@ export function CreatePageContent({
       {capabilities.canCreateVariables && (
         <>
           <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create Variable</h2>
+            <h2 className="text-md font-semibold">Create variable</h2>
             <p className="text-muted-foreground text-sm mt-0.5">
               Create a variable, secret, or file for your project
             </p>
@@ -621,7 +618,7 @@ export function CreatePageContent({
         <>
           <div className="mt-6 mb-3 pl-1">
             <h2 className="text-md font-semibold">
-              Create Notification Provider
+              Create notification channel
             </h2>
             <p className="text-muted-foreground text-sm mt-0.5">
               Configure alert notifications and view delivery history

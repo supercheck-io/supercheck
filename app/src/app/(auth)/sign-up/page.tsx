@@ -1,6 +1,6 @@
 "use client";
 
-import { buildOAuthResumePath, sanitizeNextPath } from "@/lib/auth/safe-next-path";
+import { buildOAuthResumePath, sanitizeNextPath, signUpNextPath } from "@/lib/auth/safe-next-path";
 import { hardNavigate } from "@/lib/auth/hard-navigate";
 import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
@@ -60,7 +60,7 @@ function SignUpPageContent() {
     if (host) setTimeout(() => setReferrerHost(host), 0);
   }, []);
   const nextPath = useMemo(
-    () => sanitizeNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
+    () => signUpNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
     [searchParams, referrerHost],
   );
   // The sign-in link keeps the campaign tags of this page, rebuilt from their sanitized values.
@@ -277,17 +277,18 @@ function SignUpPageContent() {
     // ════════════════════════════════════════════════════════════════════
 
     if ((inviteToken && emailVerification) || isCloudHosted) {
+      let notSent = "";
       if (inviteToken && isSelfHosted) {
         const verification = await sendVerificationEmail({
           email,
           callbackURL: `/sign-in?verified=true&invite=${encodeURIComponent(inviteToken)}`,
         }).catch(() => ({ error: true })); // The account exists by now, so go on to the resend page.
         if (verification.error) {
-          setError("Account created, but the verification email could not be sent. Use the resend option on the verification page.");
+          notSent = "&sent=no"; // The verify page says so and offers to send again.
         }
       }
       const inviteQuery = inviteToken ? `&invite=${encodeURIComponent(inviteToken)}&from=signup` : "";
-      router.push(`/verify-email?email=${encodeURIComponent(email)}${inviteQuery}`);
+      router.push(`/verify-email?email=${encodeURIComponent(email)}${inviteQuery}${notSent}`);
       return;
     }
 

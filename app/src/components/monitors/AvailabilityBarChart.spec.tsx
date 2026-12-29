@@ -29,8 +29,8 @@ describe("formatPointTime", () => {
 
 describe("summaryText", () => {
   it("counts visible bars and reports outside buckets apart", () => {
-    expect(summaryText([{ state: "outside" }, { state: "up" }])).toBe("1 bars: 1 up. 1 earlier period has no data.");
-    expect(summaryText([{ state: "outside" }, { state: "outside" }, { state: "down" }])).toBe("1 bars: 1 down. 2 earlier periods have no data.");
+    expect(summaryText([{ state: "outside" }, { state: "up" }])).toBe("1 bar: 1 up. 1 earlier period has no data.");
+    expect(summaryText([{ state: "outside" }, { state: "outside" }, { state: "down" }])).toBe("1 bar: 1 down. 2 earlier periods have no data.");
   });
 });
 

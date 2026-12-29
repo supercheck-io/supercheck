@@ -11,7 +11,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { SaveIcon } from "lucide-react";
 import { createJob } from "@/actions/create-job";
@@ -37,7 +36,7 @@ import { invalidateJobCaches } from "@/hooks/use-jobs";
 
 const jobFormSchema = z.object({
   name: z.string().min(1, "Title is required").max(255, "Title must be 255 characters or fewer"),
-  description: z.string().min(1, "Job description is required").max(2000, "Description must be 2000 characters or fewer"),
+  description: z.string().max(2000, "Description must be 2000 characters or fewer"),
   cronSchedule: z.string().optional(),
 });
 
@@ -69,6 +68,8 @@ export function CreateJob({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // "No tests selected" is only a warning once the person has tried to go on.
+  const [triedToGoOn, setTriedToGoOn] = useState(false);
 
   const form = useForm<FormData>({
     resolver: zodResolver(jobFormSchema),
@@ -91,6 +92,11 @@ export function CreateJob({
 
   // Handle form submission
   const onSubmit = form.handleSubmit(async (values: FormData) => {
+    if (hideAlerts && selectedTests.length === 0) {
+      // Enter in a field submits without pressing the button.
+      setTriedToGoOn(true);
+      return;
+    }
     setIsSubmitting(true);
     try {
       const jobData = {
@@ -144,7 +150,7 @@ export function CreateJob({
       <Card className="flex-1">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>
-            <CardTitle>Create New Job</CardTitle>
+            <h1 className="text-2xl font-semibold leading-none tracking-tight">Create new job</h1>
             <CardDescription className="mt-2">Configure a new automated or manual job</CardDescription>
           </div>
         </CardHeader>
@@ -228,9 +234,9 @@ export function CreateJob({
               <TestSelector
                 selectedTests={selectedTests}
                 onTestsSelected={setSelectedTests || (() => { })}
-                buttonLabel={performanceMode ? "Select Performance Test" : "Select Tests"}
+                buttonLabel={performanceMode ? "Select performance test" : "Select tests"}
                 emptyStateMessage={performanceMode ? "No performance test selected" : "No tests selected"}
-                required={true}
+                required={triedToGoOn}
                 performanceMode={performanceMode}
               />
 
@@ -249,7 +255,8 @@ export function CreateJob({
                 <Button
                   type="submit"
                   className="flex items-center"
-                  disabled={isSubmitting || (hideAlerts && selectedTests.length === 0)}
+                  disabled={isSubmitting}
+                  onClick={() => setTriedToGoOn(true)}
                 >
                   {isSubmitting ? (
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -259,8 +266,8 @@ export function CreateJob({
                   {isSubmitting
                     ? "Processing..."
                     : hideAlerts
-                      ? "Next: Alert Settings"
-                      : "Create Job"}
+                      ? "Next: alert settings"
+                      : "Create job"}
                 </Button>
               </div>
             </form>

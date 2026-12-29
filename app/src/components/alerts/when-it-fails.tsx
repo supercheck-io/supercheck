@@ -14,12 +14,13 @@ export type AlertChannel = { id: string; name?: string; isEnabled?: boolean; con
 
 function Part({ icon: Icon, tone, label, children }: { icon: LucideIcon; tone: string; label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <Icon aria-hidden="true" className={cn("h-4 w-4 shrink-0", tone)} />
-      <div className="min-w-0">
-        <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className="text-sm [overflow-wrap:anywhere]">{children}</dd>
-      </div>
+    // A group inside a list may hold only dt and dd, so the icon sits in the dt.
+    <div className="relative min-w-0 pl-6.5">
+      <dt className="text-xs text-muted-foreground">
+        <Icon aria-hidden="true" className={cn("absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2", tone)} />
+        {label}
+      </dt>
+      <dd className="text-sm [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }

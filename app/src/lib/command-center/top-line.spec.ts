@@ -11,7 +11,7 @@ const viewer = { acknowledge: false, declare: false, createMonitor: false, runJo
 
 type Monitors = Extract<TopLineInput["monitors"], { data: unknown }>["data"];
 const watched = (over: Partial<Monitors> = {}): TopLineInput["monitors"] => ({ data: { counts, stoppedSince: null, down: [], unchecked: [], planned: { names: [], until: null }, ...over } });
-const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; down?: string[]; closesItself: boolean } } = {}): TopLineInput["incident"] => ({
+const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "failed"; cause?: string; monitors?: { up: number; total: number; down?: string[]; closesItself: boolean; alertsRecovered?: boolean } } = {}): TopLineInput["incident"] => ({
   data: {
     worst: { id: "i1", number: 1, title: "Checkout is failing", severity: "sev1", displayStatus: "triggered", serviceName: "Checkout", openedAt: at(-4), openingAt: at(-4), acknowledgedAt: null, assignee: null, ...over },
     paging: rest.paging === "failed" ? "failed" : rest.paging ? { data: rest.paging } : null, cause: rest.cause ?? null, monitors: { down: [], ...(rest.monitors ?? { up: 0, total: 2, closesItself: true }) },
@@ -42,16 +42,22 @@ describe("the sentence of each version of the page", () => {
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
     ["watching the fix", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
       ["warning", "Watching the fix", "Checkout is working again", "Both monitors are up. The incident closes when it stays that way."], ["open_incident"]],
+    ["acknowledged and its monitor is up again", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 1, closesItself: false, alertsRecovered: true } }) },
+      ["warning", "Recovered", "Checkout is working again", "Its monitor is up again. Resolve the incident when you are sure."], ["open_incident"]],
+    ["down without an incident while an acknowledged one has recovered", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }), incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 2, total: 2, closesItself: false, alertsRecovered: true } }) },
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. This monitor is set not to open one."], ["declare", "open_monitor"]],
+    ["acknowledged, its monitor is up, but no alert of it has recovered", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 1, closesItself: false } }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
     ["the fix did not hold", { incident: incident({ displayStatus: "monitoring", acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 2, down: ["Checkout API"], closesItself: false } }) },
       ["failure", "SEV1, open for 4 minutes", "Checkout API is down again", "Priya Nair is handling it."], ["open_incident"]],
     ["the fix did not hold for two monitors, and nobody has it", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 0, total: 2, down: ["Checkout API", "Cart"], closesItself: false } }) },
       ["failure", "SEV1, open for 4 minutes", "2 monitors are down again", "Nobody has acknowledged it yet."], ["acknowledge", "open_incident"]],
     ["down without an incident while another incident is only watched", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }), incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
-      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. This monitor is set not to open one."], ["declare", "open_monitor"]],
     ["a failed job only", { failedJobs: { data: [job] } },
       ["warning", "1 thing to look at", "Everything is up, but Sign-in tests failed", "The last run failed 22 minutes ago. Everything we watch is working."], ["open_run", "run_again"]],
     ["down without an incident", { monitors: watched({ counts: { ...counts, down: 1 }, down: [down] }) },
-      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. Incidents are switched off for this monitor."], ["declare", "open_monitor"]],
+      ["failure", "Down for 5 hours", "Nightly backup is down", "No incident is open. This monitor is set not to open one."], ["declare", "open_monitor"]],
     ["a service fails on an alert", { services: { data: [{ id: "v1", name: "Checkout", state: "failing" }] } },
       ["failure", "Failing", "Checkout is failing", "No incident is open for it. Open the service to see why."], ["open_service"]],
     ["a service is degraded", { services: { data: [{ id: "v1", name: "Checkout", state: "degraded" }] } },
@@ -178,7 +184,7 @@ describe("never says more than is known", () => {
   });
   it("says only that no incident is open for a monitor that is down", () => {
     const text = (...list: Array<typeof down>) => say(topLine({ ...base, monitors: watched({ down: list }) }))[3];
-    expect(text({ ...down, opensIncidents: true })).toBe("No incident is open for it.");
+    expect(text({ ...down, opensIncidents: true })).toBe("No incident yet. One opens if checks keep failing.");
     expect(text(down, { ...down, id: "m2" })).toBe("No incident is open for them.");
   });
   it("keeps an open update in view without saying that all is up", () => {
