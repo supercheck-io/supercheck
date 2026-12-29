@@ -11,12 +11,14 @@ import { useToast } from "@/components/toast";
 import { Badge, Button, ErrorText, Facts, Heading, Txt } from "@/components/ui";
 import { duration, milliseconds, moment, plural, since } from "@/lib/format";
 import { RUN_STATUS, TRIGGER } from "@/lib/labels";
+import { useKeptItem } from "@/lib/open-item";
 import { isRunning, useCancelRun, useProject, useRun, useRunJob } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import { openWebPage } from "@/lib/web-page";
 
 export default function RunScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  useKeptItem("run", id);
   const colors = useColors();
   const router = useRouter();
   const toast = useToast();

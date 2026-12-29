@@ -334,7 +334,7 @@ export const useRunJob = () =>
 export const useCancelRun = (id: string) => useProjectMutation((_: void, projectId) => api(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST", projectId }));
 
 export type StatusPost = { statusPageId: string; status: PageStatus; message: string; notifySubscribers: boolean } & (
-  | { updateOf: string }
+  | { updateOf: string; /** The step of the post the person saw. */ expectedStatus: PageStatus }
   | { updateOf?: undefined; name: string; severity: Severity | null; componentIds: string[]; sreIncidentId: string | null }
 );
 const IMPACT: Record<Severity, string> = { sev1: "critical", sev2: "major", sev3: "minor", sev4: "minor" };
@@ -346,7 +346,8 @@ export const usePostStatus = () =>
     const path = `/api/status-pages/${encodeURIComponent(statusPageId)}/incidents`;
     if (post.updateOf) {
       const body = { status, message, notifySubscribers, ...(status === "resolved" ? { restoreComponentStatus: true } : {}) };
-      return api(`${path}/${encodeURIComponent(post.updateOf)}/updates`, { method: "POST", projectId, body });
+      // In the address, since an older server refuses a body with more in it.
+      return api(`${path}/${encodeURIComponent(post.updateOf)}/updates?expectedStatus=${encodeURIComponent(post.expectedStatus)}`, { method: "POST", projectId, body });
     }
     const { name, severity, componentIds, sreIncidentId } = post as Extract<StatusPost, { updateOf?: undefined }>;
     return api(path, {

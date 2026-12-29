@@ -751,6 +751,48 @@ describe("one outage pages a person once", () => {
     expect(result.ok && result.paging!.others!.map((row) => row.title)).toEqual(["One"]);
   });
 
+  it("does not list an incident that went together only before paging began again", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const one = await incident({ title: "One" });
+    const two = await incident({ title: "Two" });
+    await onCallTick();
+    const others = async () => { const result = await incidentPaging(you, one); return result.ok && (result.paging!.others ?? []).map((row) => row.title); };
+    expect(await others()).toEqual(["Two"]);
+    // What a restart leaves: the old pages stay, and the new round starts at a later position. By now it pages someone else.
+    await client`UPDATE on_call_deliveries SET ring_at = NULL WHERE run_id IN (SELECT id FROM on_call_runs WHERE incident_id = ${two})`;
+    await client`UPDATE on_call_runs SET position = 3, first_position = 2, restarted_at = now() WHERE incident_id = ${two}`;
+    expect(await others()).toEqual([]);
+  });
+
+  it("does not list an incident from before the first one of the group paged again on its own", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const one = await incident({ title: "One" });
+    const two = await incident({ title: "Two" });
+    await onCallTick();
+    // The first one starts again, much later, and pages the same person.
+    await tickAfter(10);
+    await client`UPDATE on_call_deliveries SET ring_at = NULL WHERE run_id IN (SELECT id FROM on_call_runs WHERE incident_id = ${one})`;
+    await client`UPDATE on_call_runs SET position = 2, first_position = 2, next_step_at = now(), restarted_at = now() WHERE incident_id = ${one}`;
+    await onCallTick();
+    expect((await deliveries(one)).some((row) => row.position === 2 && row.status === "sent")).toBe(true);
+    for (const id of [one, two]) {
+      const result = await incidentPaging(you, id);
+      expect(result.ok && (result.paging!.others ?? [])).toEqual([]);
+    }
+    // Another one joins the new round, then the first starts once more: the two belong to different rounds.
+    const three = await incident({ title: "Three" });
+    await onCallTick();
+    const [joined] = await client`SELECT f.position FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN on_call_deliveries f ON f.id = d.joined_id JOIN on_call_runs fr ON fr.id = f.run_id WHERE r.incident_id = ${three} AND fr.incident_id = ${one}`;
+    expect(joined).toEqual({ position: 2 });
+    await client`UPDATE on_call_runs SET position = 4, first_position = 4 WHERE incident_id = ${one}`;
+    for (const id of [two, three]) {
+      const result = await incidentPaging(you, id);
+      expect(result.ok && (result.paging!.others ?? [])).toEqual([]);
+    }
+  });
+
   it("acknowledges only the outage that was on screen, not one that opened since", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 30)]);

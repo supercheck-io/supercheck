@@ -20,6 +20,7 @@ import { ApiError } from "@/lib/api";
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
+import { useKeptItem } from "@/lib/open-item";
 import { acknowledgedText, RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
@@ -28,6 +29,7 @@ type Open = "more" | "note" | "assign" | "resolve" | "post" | null;
 
 export default function IncidentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  useKeptItem("incident", id);
   const colors = useColors();
   const toast = useToast();
   const { me, can } = useProject();

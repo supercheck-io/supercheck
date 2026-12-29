@@ -22,6 +22,9 @@ const bodySchema = z
   })
   .strict();
 
+// What the caller saw the incident at. In the address, since a server that does not know it refuses extra body fields.
+const expectedStatusSchema = z.enum(["investigating", "identified", "monitoring", "resolved", "scheduled"]).optional();
+
 /** POST /api/status-pages/[id]/incidents/[incidentId]/updates - posts an update (same core as the dashboard). */
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
@@ -33,6 +36,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const authCtx = await requireAuthContext();
     const originError = requireSessionSameOrigin(request, authCtx.isCliAuth);
     if (originError) return originError;
+
+    const expected = expectedStatusSchema.safeParse(request.nextUrl.searchParams.get("expectedStatus") ?? undefined);
+    if (!expected.success) return NextResponse.json({ error: "Invalid expectedStatus" }, { status: 400 });
 
     const read = await readJsonBody(request);
     if (read instanceof NextResponse) return read;
@@ -49,7 +55,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       body: message,
       deliverNotifications: notifySubscribers,
       restoreComponentStatus: restoreComponentStatus ?? false,
-    }, { restoreWhenOpen: status === "resolved" && restoreComponentStatus === undefined });
+    }, { restoreWhenOpen: status === "resolved" && restoreComponentStatus === undefined, expectedStatus: expected.data });
     if (!result.success) {
       if (result.forbidden) return await permissionDeniedResponse(authCtx.organizationId, result.message);
       return NextResponse.json({ error: result.message }, { status: httpStatusForIncidentFailure(result), headers: result.limit ? createRateLimitHeaders(result.limit) : undefined });

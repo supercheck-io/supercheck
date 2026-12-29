@@ -7,7 +7,7 @@ import { MonitorRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Button, Empty, List, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
-import { DAY_LIMIT, useMonitorDays, useMonitors } from "@/lib/queries";
+import { DAY_LIMIT, useMonitorDays, useMonitors, useProject } from "@/lib/queries";
 import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
 import { useSettled } from "@/lib/use-settled";
 
@@ -21,6 +21,7 @@ export default function MonitorsScreen() {
   const colors = useColors();
   const router = useRouter();
   const monitors = useMonitors();
+  const { me, project } = useProject();
   const { state, tap } = useLocalSearchParams<{ state?: string; tap?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
@@ -47,6 +48,14 @@ export default function MonitorsScreen() {
   const days = useMonitorDays(useSettled(listed.map((monitor) => monitor.id).join(",")));
   // Null keeps the room of the bars while they load; undefined shows the row without them.
   const missing = days.isPending || days.isPlaceholderData ? null : undefined;
+  // Without a project the list is never asked for.
+  if (!project) {
+    return (
+      <Screen top title="Monitors" query={me}>
+        <Empty title="No project yet" text="Create a project on the web, or ask a colleague to invite you." />
+      </Screen>
+    );
+  }
   return (
     <Screen
       top

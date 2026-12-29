@@ -306,17 +306,24 @@ export function topLine(input: TopLineInput): TopLine {
 export const NOT_LIVE_AFTER_MS = 2 * 60_000;
 
 /** The screen decides this one: a page that gets no answer cannot be told so. `lastAt` is null when there never was an answer. */
-export function notLiveLine(lastAt: string | null): TopLine {
+/** Bad news that this line takes the place of: it is nowhere else on the page. Only links, since what an action would answer is old. */
+const lastNews = (last?: TopLine) => last && ["failure", "warning"].includes(last.tone)
+  ? { text: [" Last known: ", ...last.title, "."], actions: last.actions.filter(({ type }) => type.startsWith("open_")) }
+  : { text: [], actions: [] };
+
+export function notLiveLine(lastAt: string | null, last?: TopLine): TopLine {
+  const news = lastNews(last);
   return {
-    key: "not_live", kind: "not_live", tone: "neutral", state: ["Not live"], actions: [],
+    key: "not_live", kind: "not_live", tone: "neutral", state: ["Not live"], actions: news.actions,
     title: lastAt ? ["This page stopped updating ", { at: lastAt, as: "ago" }] : ["This page could not be loaded"],
-    text: lastAt ? ["What you see below is from ", { at: lastAt, as: "clock" }, ". We keep trying, and it comes back by itself."] : ["We keep trying, and it comes back by itself."],
+    text: lastAt ? ["What you see below is from ", { at: lastAt, as: "clock" }, ". We keep trying, and it comes back by itself.", ...news.text] : ["We keep trying, and it comes back by itself."],
   };
 }
 
 /** Back on a tab that was away for a while: the old answer is not green, and not yet lost either. */
-export function updatingLine(lastAt: string): TopLine {
-  return { key: "updating", kind: "not_live", tone: "neutral", state: ["Updating"], title: ["Getting the latest"], text: ["What you see below is from ", { at: lastAt, as: "clock" }, "."], actions: [] };
+export function updatingLine(lastAt: string, last?: TopLine): TopLine {
+  const news = lastNews(last);
+  return { key: "updating", kind: "not_live", tone: "neutral", state: ["Updating"], title: ["Getting the latest"], text: ["What you see below is from ", { at: lastAt, as: "clock" }, ".", ...news.text], actions: news.actions };
 }
 
 const LEFT = ["", "One step makes", "Two steps make", "Three steps make", "Four steps make"];

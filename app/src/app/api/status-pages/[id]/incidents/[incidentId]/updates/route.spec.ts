@@ -22,8 +22,8 @@ import { POST } from "./route";
 const id = "00000000-0000-4000-8000-000000000001";
 const incidentId = "00000000-0000-4000-8000-0000000000a1";
 const authCtx = { userId: "u1", organizationId: "o1", isCliAuth: true, project: { id: "p1", name: "P" } };
-const post = (body: unknown, ids = { id, incidentId }) =>
-  POST(new NextRequest("http://localhost/x", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve(ids) });
+const post = (body: unknown, ids = { id, incidentId }, query = "") =>
+  POST(new NextRequest(`http://localhost/x${query}`, { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve(ids) });
 const row = { id: incidentId, statusPageId: id, name: "n", status: "resolved", resolvedAt: "t" };
 
 describe("status page incident updates route", () => {
@@ -57,6 +57,13 @@ describe("status page incident updates route", () => {
     await post({ status: "resolved", message: "Done", restoreComponentStatus: false });
     expect(updateStatusPageIncident.mock.calls[1]![1]).toMatchObject({ restoreComponentStatus: false });
     expect(updateStatusPageIncident.mock.calls[1]![2]).toEqual({ restoreWhenOpen: false });
+  });
+
+  it("only applies to the status the caller saw, when it is given", async () => {
+    await post({ status: "monitoring", message: "m" }, undefined, "?expectedStatus=identified");
+    expect(updateStatusPageIncident.mock.calls[0]![2]).toEqual({ restoreWhenOpen: false, expectedStatus: "identified" });
+    expect((await post({ status: "monitoring", message: "m" }, undefined, "?expectedStatus=open")).status).toBe(400);
+    expect(updateStatusPageIncident).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a NUL character in the message", async () => {
