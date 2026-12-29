@@ -675,6 +675,23 @@ describe("sending", () => {
     expect(most).toBe(5);
   });
 
+  it("opens at most one transaction for each lane while nothing is due", async () => {
+    const real = mockDatabase.transaction.bind(mockDatabase);
+    let now = 0;
+    let most = 0;
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      most = Math.max(most, (now += 1));
+      try { return await real(...args); } finally { now -= 1; }
+    }) as typeof real);
+    try {
+      await onCallTick();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(most).toBeLessThanOrEqual(2);
+  });
+
   it("does not let many incidents in one organization hold up another", async () => {
     const other = randomUUID();
     const theirs = randomUUID();
