@@ -152,3 +152,16 @@ describe("command palette on a page with unsaved changes", () => {
     expect(mockPush).toHaveBeenCalledWith("/monitors");
   });
 });
+
+it.each([
+  ["invite", "Member"], ["channel", "Notifications"], ["escalation", "On-call"], ["uptime", "Monitors"],
+  ["phone", "Notifications"], ["person", "Member"], ["connector", "Integration"],
+])("finds %s", (word, title) => {
+  Object.assign(mockAdmin, { isAdmin: true, isOrgAdmin: true });
+  render(<CommandSearch {...all} />);
+  fireEvent.click(screen.getByRole("button", { name: /open command menu/i }));
+  fireEvent.change(document.querySelector("[cmdk-input]")!, { target: { value: word } });
+  const found = Array.from(document.querySelectorAll("[cmdk-item]")).map((item) => item.textContent ?? "");
+  expect(found.some((text) => text.includes(title))).toBe(true);
+  if (word === "connector") expect(found[0]).toContain("Integration");
+});

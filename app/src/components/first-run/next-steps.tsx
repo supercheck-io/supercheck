@@ -54,7 +54,7 @@ function AlertStep({ projectId, step, refresh }: StepProps<"alert">) {
         <p>Make sure an alert reaches you before you need one. Add where alerts should go first.</p>
         <Actions>
           <Button size="sm" asChild>
-            <Link href="/notifications">Add an alert channel</Link>
+            <Link href="/notifications">Add a notification channel</Link>
           </Button>
         </Actions>
       </>

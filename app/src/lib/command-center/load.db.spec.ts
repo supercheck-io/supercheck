@@ -258,6 +258,17 @@ it("shows a down monitor without an incident before an incident that is only wat
   expect(home.alsoOpen.monitors).toEqual([]);
 });
 
+it("stops calling an acknowledged incident broken once the alert that opened it recovered", async () => {
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { acknowledgedAt: ago(1) });
+  await affects(incident, monitor);
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  await addAlert({ sourceId: monitor }, incident);
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreAlertEvents).set({ status: "resolved" });
+  expect(await says()).toBe("Its monitor is up again. Resolve the incident when you are sure.");
+});
+
 it("promises that an incident closes only when it really does", async () => {
   const monitor = await addMonitor("Checkout API");
   const incident = await addIncident("Checkout is failing", { status: "verifying" });

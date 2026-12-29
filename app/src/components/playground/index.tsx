@@ -1446,6 +1446,7 @@ const Playground: React.FC<PlaygroundProps> = ({
 
   return (
     <div className="h-full">
+      <h1 className="sr-only">Playground</h1>
       <div className="h-full">
         <div className="flex h-[calc(100svh-5rem)] flex-col items-center justify-center gap-2 p-6 text-center md:hidden">
           <p className="text-base font-medium">The Playground needs a wider screen</p>

@@ -65,17 +65,17 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await page.getByRole('button', { name: /^Playwright Job / }).click();
     await page.getByPlaceholder('Enter job name').fill(name);
     await page.getByPlaceholder('Enter job description').fill('Created by the wizard test');
-    const next = page.getByRole('button', { name: 'Next: Alert Settings', exact: true });
+    const next = page.getByRole('button', { name: 'Next: alert settings', exact: true });
     // A job without a test cannot go on.
     await expect(next).toBeDisabled();
-    await page.getByRole('button', { name: 'Select Tests', exact: true }).click();
+    await page.getByRole('button', { name: 'Select tests', exact: true }).click();
     const picker = page.getByRole('dialog');
     await picker.getByRole('textbox', { name: 'Search tests' }).fill(seed.title);
     await picker.getByRole('checkbox', { name: `Select ${seed.title}`, exact: true }).click();
     await picker.getByRole('button', { name: 'Add Selected Tests', exact: true }).click();
     await expect(picker).toBeHidden();
     await next.click();
-    await page.getByRole('button', { name: 'Create Job', exact: true }).click();
+    await page.getByRole('button', { name: 'Create job', exact: true }).click();
 
     await expect(page).toHaveURL(/\/jobs$/);
     const row = page.getByRole('row').filter({ hasText: name });

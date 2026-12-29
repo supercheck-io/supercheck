@@ -971,6 +971,12 @@ export async function resolvesWithItsMonitors(incidentId: string): Promise<boole
   );
 }
 
+/** Whether monitor alerts opened or joined this incident and every one of them has recovered. */
+export async function monitorAlertsRecovered(incidentId: string): Promise<boolean> {
+  const alerts = await incidentAlertStates(db, incidentId);
+  return alerts.length > 0 && alerts.every((alert) => alert.sourceType === "monitor" && alert.status === "resolved");
+}
+
 function describeDuration(ms: number) {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;

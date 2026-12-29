@@ -135,7 +135,7 @@ describe("the steps", () => {
   it("asks for an alert channel when there is none", async () => {
     steps.alert = { done: false, channelId: null, address: null };
     renderPanel();
-    expect(await screen.findByRole("link", { name: "Add an alert channel" })).toHaveAttribute("href", "/notifications");
+    expect(await screen.findByRole("link", { name: "Add a notification channel" })).toHaveAttribute("href", "/notifications");
   });
 
   it("links to the members and on-call pages", async () => {

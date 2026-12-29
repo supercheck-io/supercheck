@@ -102,9 +102,9 @@ const CronScheduler: React.FC<CronSchedulerProps> = ({
   if (!isSchedulerVisible) {
     return (
       <div className="cron-widget-container space-y-2">
-        <div className="flex items-center gap-3 p-3 rounded-md border border-dashed border-muted-foreground/30 bg-muted/30">
+        <div className="flex flex-wrap items-center gap-3 p-3 rounded-md border border-dashed border-muted-foreground/30 bg-muted/30">
           <Clock className="h-5 w-5 text-muted-foreground" />
-          <div className="flex-1">
+          <div className="min-w-32 flex-1">
             <p className="text-sm font-medium text-muted-foreground">Not Scheduled</p>
             <p className="text-xs text-muted-foreground">Job will only run when manually triggered</p>
           </div>
@@ -117,7 +117,7 @@ const CronScheduler: React.FC<CronSchedulerProps> = ({
               className="shrink-0"
             >
               <CalendarClock className="h-4 w-4 mr-2" />
-              Add Schedule
+              Add schedule
             </Button>
           )}
         </div>

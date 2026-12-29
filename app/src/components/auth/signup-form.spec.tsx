@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SignupForm } from "./signup-form";
 
 const social = jest.fn();
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isGoogleEnabled: true, isFetched: true }) }));
 jest.mock("./social-auth-buttons", () => ({ SocialAuthButtons: (p: { callbackUrl?: string }) => { social(p.callbackUrl); return null; } }));
 jest.mock("./turnstile-captcha", () => ({ TurnstileCaptcha: () => null }));
 jest.mock("@/hooks/use-captcha", () => ({

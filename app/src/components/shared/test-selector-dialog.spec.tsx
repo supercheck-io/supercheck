@@ -13,8 +13,8 @@ beforeEach(() => { mockSearchLoading = false; });
 
 function openDialog() {
   render(<TestSelector onTestsSelected={jest.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Select Tests" }));
-  return screen.getByRole("dialog", { name: "Select Tests" });
+  fireEvent.click(screen.getByRole("button", { name: "Select tests" }));
+  return screen.getByRole("dialog", { name: "Select tests" });
 }
 
 it("names the search field and the page buttons", () => {
@@ -60,8 +60,8 @@ it("adds the tests ticked in every search, not only in the last one", () => {
   const onTestsSelected = jest.fn();
   try {
     render(<TestSelector onTestsSelected={onTestsSelected} />);
-    fireEvent.click(screen.getByRole("button", { name: "Select Tests" }));
-    const dialog = screen.getByRole("dialog", { name: "Select Tests" });
+    fireEvent.click(screen.getByRole("button", { name: "Select tests" }));
+    const dialog = screen.getByRole("dialog", { name: "Select tests" });
     for (const name of ["Checkout 7", "Checkout 3"]) {
       fireEvent.change(within(dialog).getByRole("textbox", { name: "Search tests" }), { target: { value: name } });
       act(() => { jest.advanceTimersByTime(300); });

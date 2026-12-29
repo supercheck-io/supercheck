@@ -277,17 +277,18 @@ function SignUpPageContent() {
     // ════════════════════════════════════════════════════════════════════
 
     if ((inviteToken && emailVerification) || isCloudHosted) {
+      let notSent = "";
       if (inviteToken && isSelfHosted) {
         const verification = await sendVerificationEmail({
           email,
           callbackURL: `/sign-in?verified=true&invite=${encodeURIComponent(inviteToken)}`,
         }).catch(() => ({ error: true })); // The account exists by now, so go on to the resend page.
         if (verification.error) {
-          setError("Account created, but the verification email could not be sent. Use the resend option on the verification page.");
+          notSent = "&sent=no"; // The verify page says so and offers to send again.
         }
       }
       const inviteQuery = inviteToken ? `&invite=${encodeURIComponent(inviteToken)}&from=signup` : "";
-      router.push(`/verify-email?email=${encodeURIComponent(email)}${inviteQuery}`);
+      router.push(`/verify-email?email=${encodeURIComponent(email)}${inviteQuery}${notSent}`);
       return;
     }
 

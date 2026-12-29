@@ -124,7 +124,7 @@ describe("monitor form tags", () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Homepage" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Tags: none" }));
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 

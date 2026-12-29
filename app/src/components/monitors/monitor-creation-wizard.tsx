@@ -571,11 +571,11 @@ function MonitorCreationWizardContent() {
           )}
           onCancel={handleCancel}
           hideAlerts={true}
-          nextStepLabel={hasMultipleLocations && !isHeartbeat ? "Next: Location Settings" : "Next: Alert Settings"}
+          nextStepLabel={hasMultipleLocations && !isHeartbeat ? "Next: location settings" : "Next: alert settings"}
           monitorType={type as MonitorType}
           aiEndpoint={isAiEndpoint}
           title={typeTitle}
-          description="Configure a new uptime monitor"
+          description={type === "website" ? "Check a page and get told when it is down" : "Check it and get told when it is down"}
           // Pass monitorData to preserve state when navigating back
           initialData={monitorData}
         />
@@ -610,7 +610,7 @@ function MonitorCreationWizardContent() {
               <Button variant="outline" onClick={handleBackFromLocation}>
                 Back
               </Button>
-              <Button onClick={handleLocationNext}>Next: Alert Settings</Button>
+              <Button onClick={handleLocationNext}>Next: alert settings</Button>
             </div>
           </CardContent>
         </Card>

@@ -54,7 +54,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import {
   Collapsible,
@@ -159,8 +158,8 @@ export const formSchema = z
     name: z
       .string()
       // Same limits as the API: 1-255 characters.
-      .refine((value) => value.trim().length >= 1, "Name is required")
-      .refine((value) => [...value].length <= 255, "Name must be 255 characters or less"),
+      .refine((value) => value.trim().length >= 1, "Enter a title")
+      .refine((value) => [...value].length <= 255, "Title must be 255 characters or fewer"),
     target: z.string().optional(),
     type: z.enum(
       ["http_request", "website", "ping_host", "port_check", "synthetic_test", "heartbeat", "mcp_server"],
@@ -333,7 +332,7 @@ export const formSchema = z
       if (!data.target || data.target.trim() === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "Target is required for this monitor type",
+          message: data.type === "website" ? "Enter the website address" : "Target is required for this monitor type",
           path: ["target"],
         });
       }
@@ -350,7 +349,7 @@ export const formSchema = z
           } catch {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
-              message: "Target must be a valid http:// or https:// URL (e.g., https://example.com)",
+              message: `${data.type === "website" ? "Website address" : "Target"} must be a valid http:// or https:// URL (e.g., https://example.com)`,
               path: ["target"],
             });
           }
@@ -906,9 +905,7 @@ export function MonitorForm({
   useEffect(() => {
     const presetValues = ["200-299", "300-399", "400-499", "500-599"];
     const currentValue = expectedStatusCodes || "200-299";
-    setIsCustomStatusCode(
-      !presetValues.includes(currentValue) && currentValue !== ""
-    );
+    if (!presetValues.includes(currentValue)) setIsCustomStatusCode(true);
   }, [expectedStatusCodes]);
 
   // Reset form when URL params change (for monitor type)
@@ -1452,12 +1449,12 @@ export function MonitorForm({
         {leavePageDialog}
         <Card className="flex-1">
           <CardHeader>
-            <CardTitle>
+            <h1 className="text-2xl font-semibold leading-none tracking-tight">
               Location Settings{" "}
               <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                 Optional
               </span>
-            </CardTitle>
+            </h1>
             <CardDescription>
               Configure multi-location monitoring for better reliability and
               global coverage
@@ -1500,12 +1497,12 @@ export function MonitorForm({
         {leavePageDialog}
         <Card className="flex-1">
           <CardHeader>
-            <CardTitle>
+            <h1 className="text-2xl font-semibold leading-none tracking-tight">
               Alert Settings{" "}
               <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                 Optional
               </span>
-            </CardTitle>
+            </h1>
             <CardDescription>
               Configure alert notifications for this monitor
             </CardDescription>
@@ -1579,16 +1576,16 @@ export function MonitorForm({
                     />
                   )
               )}
-              <CardTitle className="text-2xl font-semibold">
+              <h1 className="text-2xl font-semibold leading-none tracking-tight">
                 {title || (editMode ? "Edit Monitor" : "Create Monitor")}
-              </CardTitle>
+              </h1>
               <MonitorTypesPopover />
             </div>
             <CardDescription className="mt-1">
               {description ||
                 (editMode
                   ? "Update monitor configuration"
-                  : "Configure a new uptime monitor")}
+                  : type === "website" ? "Check a page and get told when it is down" : "Check it and get told when it is down")}
             </CardDescription>
           </div>
           {editMode && (
@@ -1761,7 +1758,7 @@ export function MonitorForm({
                     name="target"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>{type === "mcp_server" ? "Server URL" : "Target"}</FormLabel>
+                        <FormLabel>{type === "mcp_server" ? "Server URL" : type === "website" ? "Website address" : "Target"}</FormLabel>
                         <FormControl>
                           <Input
                             placeholder={
@@ -1911,20 +1908,6 @@ export function MonitorForm({
                           }
                         };
 
-                        const handleInputChange = (
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) => {
-                          const newValue = e.target.value;
-                          field.onChange(newValue);
-
-                          // Auto-detect if the value matches a preset
-                          if (presetValues.includes(newValue)) {
-                            setIsCustomStatusCode(false);
-                          } else if (newValue && !isCustomStatusCode) {
-                            setIsCustomStatusCode(true);
-                          }
-                        };
-
                         // Determine dropdown value - ensure proper synchronization
                         const dropdownValue = isCustomStatusCode
                           ? "custom"
@@ -1935,25 +1918,12 @@ export function MonitorForm({
                         return (
                           <FormItem>
                             <FormLabel>Expected Status Codes</FormLabel>
-                            <div className="flex items-center space-x-2">
-                              <FormControl className="flex-grow">
-                                <Input
-                                  placeholder="e.g., 200, 404, 500-599"
-                                  value={currentValue}
-                                  onChange={handleInputChange}
-                                  disabled={!isCustomStatusCode}
-                                  className={
-                                    !isCustomStatusCode
-                                      ? "bg-muted cursor-not-allowed"
-                                      : ""
-                                  }
-                                />
-                              </FormControl>
+                            <div className="space-y-2">
                               <Select
                                 value={dropdownValue}
                                 onValueChange={handleDropdownChange}
                               >
-                                <SelectTrigger className="w-[180px]" aria-label="Expected status code range">
+                                <SelectTrigger className="w-full" aria-label="Expected status code range">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1967,6 +1937,16 @@ export function MonitorForm({
                                   ))}
                                 </SelectContent>
                               </Select>
+                              {isCustomStatusCode && (
+                                <FormControl>
+                                  <Input
+                                    aria-label="Status codes"
+                                    placeholder="e.g., 200, 404, 500-599"
+                                    value={currentValue}
+                                    onChange={field.onChange}
+                                  />
+                                </FormControl>
+                              )}
                             </div>
                             {/* <FormDescription>
                               {isCustomStatusCode ? "Enter specific status codes (e.g., 200, 404, 500-599)" : "Current selection: " + (statusCodePresets.find(p => p.value === currentValue)?.label || "Any 2xx (Success)")}
@@ -2210,20 +2190,6 @@ export function MonitorForm({
                           }
                         };
 
-                        const handleInputChange = (
-                          e: React.ChangeEvent<HTMLInputElement>
-                        ) => {
-                          const newValue = e.target.value;
-                          field.onChange(newValue);
-
-                          // Auto-detect if the value matches a preset
-                          if (presetValues.includes(newValue)) {
-                            setIsCustomStatusCode(false);
-                          } else if (newValue && !isCustomStatusCode) {
-                            setIsCustomStatusCode(true);
-                          }
-                        };
-
                         // Determine dropdown value - ensure proper synchronization
                         const dropdownValue = isCustomStatusCode
                           ? "custom"
@@ -2234,25 +2200,12 @@ export function MonitorForm({
                         return (
                           <FormItem>
                             <FormLabel>Expected Status Codes</FormLabel>
-                            <div className="flex items-center space-x-2">
-                              <FormControl className="flex-grow">
-                                <Input
-                                  placeholder="e.g., 200, 404, 500-599"
-                                  value={currentValue}
-                                  onChange={handleInputChange}
-                                  disabled={!isCustomStatusCode}
-                                  className={
-                                    !isCustomStatusCode
-                                      ? "bg-muted cursor-not-allowed"
-                                      : ""
-                                  }
-                                />
-                              </FormControl>
+                            <div className="space-y-2">
                               <Select
                                 value={dropdownValue}
                                 onValueChange={handleDropdownChange}
                               >
-                                <SelectTrigger className="w-[180px]" aria-label="Expected status code range">
+                                <SelectTrigger className="w-full" aria-label="Expected status code range">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -2266,6 +2219,16 @@ export function MonitorForm({
                                   ))}
                                 </SelectContent>
                               </Select>
+                              {isCustomStatusCode && (
+                                <FormControl>
+                                  <Input
+                                    aria-label="Status codes"
+                                    placeholder="e.g., 200, 404, 500-599"
+                                    value={currentValue}
+                                    onChange={field.onChange}
+                                  />
+                                </FormControl>
+                              )}
                             </div>
                             {/* <FormDescription>
                               {isCustomStatusCode
@@ -2653,7 +2616,7 @@ export function MonitorForm({
                     !hideAlerts && <SaveIcon className="mr-2 h-4 w-4" />
                   )}
                   {hideAlerts
-                    ? (nextStepLabel ?? "Next: Location Settings")
+                    ? (nextStepLabel ?? "Next: location settings")
                     : type === "mcp_server"
                       ? "Save and test"
                       : editMode

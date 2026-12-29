@@ -25,7 +25,7 @@ const form = (props: Partial<React.ComponentProps<typeof MonitorForm>> = {}) =>
   render(<MonitorForm hideAlerts monitorType="http_request" onSave={onSave} onCreate={onCreate} onChangeAlerts={onChangeAlerts} whenItFails={(change) => change} {...props} />);
 const fill = () => {
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "API" } });
-  fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+  fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
 };
 const create = () => screen.getByRole("button", { name: "Create monitor" });
 
@@ -55,7 +55,7 @@ it("starts at an interval every plan allows", () => {
 it("goes to the next step for the Enter key and Next, also after a Create that was stopped by an error", async () => {
   const { container } = form();
   fireEvent.click(create());
-  expect(await screen.findByText(/Name is required/)).toBeInTheDocument();
+  expect(await screen.findByText(/Enter a title/)).toBeInTheDocument();
   expect(onCreate).not.toHaveBeenCalled();
   fill();
   fireEvent.submit(container.querySelector("form")!);
@@ -84,4 +84,17 @@ it("cannot create while saving, before the settings are known, or without permis
   mockRole = "project_viewer";
   rerender(<MonitorForm hideAlerts monitorType="http_request" onSave={onSave} onCreate={onCreate} />);
   expect(create()).toBeDisabled();
+});
+
+it("shows the status code field only for Specific Code, and keeps a saved code visible and editable", () => {
+  const code = () => screen.queryByPlaceholderText("e.g., 200, 404, 500-599");
+  const { unmount } = form({ monitorType: "website" });
+  expect(code()).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Website address" })).toBeInTheDocument();
+  unmount();
+  form({ monitorType: "website", initialData: { name: "Shop", type: "website", target: "https://example.com", httpConfig_expectedStatusCodes: "404" } as unknown as React.ComponentProps<typeof MonitorForm>["initialData"] });
+  // Typing on past a range that is also a preset must not take the field away.
+  fireEvent.change(code()!, { target: { value: "200-299" } });
+  fireEvent.change(code()!, { target: { value: "200-299,404" } });
+  expect(code()).toHaveValue("200-299,404");
 });

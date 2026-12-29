@@ -35,7 +35,7 @@ describe("website monitor SSL check while creating", () => {
     expect(screen.getByText("Available for https:// targets.")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "SSL Check" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     expect(screen.getByRole("switch")).toBeEnabled();
   });
 
@@ -49,7 +49,7 @@ describe("website monitor SSL check while creating", () => {
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("switch"));
     fireEvent.change(screen.getByPlaceholderText("30"), { target: { value: "7" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
@@ -71,7 +71,7 @@ describe("website monitor SSL check while creating", () => {
     render(<MonitorForm hideAlerts monitorType={monitorType} onSave={onSave} />);
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: section }));
     fireEvent.change(await screen.findByLabelText("Keyword"), { target: { value: "Welcome" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
@@ -86,10 +86,10 @@ describe("website monitor SSL check while creating", () => {
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("switch"));
     // The switch stays on so it can be turned off, but the target is no longer https.
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "http://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "http://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -103,7 +103,7 @@ describe("website monitor SSL check while creating", () => {
     try {
       render(<MonitorForm hideAlerts monitorType="website" />);
       fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-      fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+      fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
       fireEvent.click(screen.getByRole("button", { name: /next|create/i }));
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors", expect.anything()));
@@ -118,7 +118,7 @@ describe("website monitor SSL check while creating", () => {
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
 
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "IPv6 site" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "http://[2001:db8::1]:8080/health" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "http://[2001:db8::1]:8080/health" } });
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -132,7 +132,7 @@ describe("website monitor SSL check while creating", () => {
     try {
       render(<MonitorForm hideAlerts monitorType="website" />);
       fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
-      fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+      fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
       const submit = screen.getByRole("button", { name: /next/i });
       fireEvent.click(submit);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));

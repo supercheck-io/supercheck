@@ -45,15 +45,15 @@ describe.each([
     render(<Wizard />);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Runs every night" } });
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
 
     expect(screen.getByLabelText("Title")).toHaveValue("Nightly");
     expect(screen.getByLabelText("Description")).toHaveValue("Runs every night");
     expect(screen.getByTestId("tests")).toHaveTextContent("Checkout");
 
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Create Job" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create job" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ name: "Nightly", alertConfig, tests: [{ id: "t1" }] });
   });
@@ -61,7 +61,7 @@ describe.each([
   it("moves on without a description, which the edit form and API do not require either", async () => {
     render(<Wizard />);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly" } });
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
     expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 

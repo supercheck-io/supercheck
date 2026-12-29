@@ -96,7 +96,7 @@ export function resolveSelectedTests(
 export default function TestSelector({
   selectedTests = [],
   onTestsSelected,
-  buttonLabel = "Select Tests",
+  buttonLabel = "Select tests",
   emptyStateMessage = "No tests selected",
   required = true,
   performanceMode = false,
@@ -338,10 +338,10 @@ export default function TestSelector({
     (testTypeFilter
       ? "Select Playwright Test"
       : performanceMode
-        ? "Select Performance Test"
+        ? "Select performance test"
         : useSingleSelection
           ? "Select Test"
-          : "Select Tests");
+          : "Select tests");
 
   const dialogDescriptionText =
     dialogDescription ??

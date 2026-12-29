@@ -59,7 +59,7 @@ describe.each([
     render(<Wizard />);
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Create Job" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create job" }));
 
     await waitFor(() =>
       expect(toast.warning).toHaveBeenCalledWith("Job created without a schedule", {

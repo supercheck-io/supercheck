@@ -89,7 +89,7 @@ export async function testEmailConnection(
     if (smtpResult.success) {
       return NextResponse.json({
         success: true,
-        message: smtpResult.message || `Email connection successful via SMTP. Test email sent to ${emailList.length} recipient(s).`,
+        message: smtpResult.message || `Email connection successful via SMTP. Test alert sent to ${emailList.length} recipient(s).`,
         details: smtpResult,
       });
     } else {
@@ -152,7 +152,7 @@ async function testSMTPConnection(
 
     return {
       success: true,
-      message: `Test email sent to ${testEmails.length} recipient(s)`,
+      message: `Test alert sent to ${testEmails.length} recipient(s)`,
       error: "",
     };
   } catch (error) {

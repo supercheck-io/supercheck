@@ -13,7 +13,7 @@ import { getDailyCycleCounts } from "@/lib/monitor-availability";
 import { incidentPaging } from "@/lib/on-call/manage";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isNoEvidenceBrief, storedRootCause } from "@/lib/sre/evidence-brief-summary";
-import { resolvesWithItsMonitors } from "@/lib/sre/incident-lifecycle";
+import { monitorAlertsRecovered, resolvesWithItsMonitors } from "@/lib/sre/incident-lifecycle";
 import { findOpenIncidentsByMonitor } from "@/lib/sre/incident-resources";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { getServiceStates } from "@/lib/sre/service-health";
@@ -208,11 +208,17 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     const worst = read(found)?.open[0];
     return part("automatic resolve", worst?.displayStatus === "monitoring" && !worst.acknowledgedAt, () => resolvesWithItsMonitors(worst!.id), SECOND_DEADLINE_MS);
   });
-  const [monitorPart, incidentPart, pagingPart, closesPart, linksPart, jobPart, pagePart, onCallPart, waitingPart, servicePart, fixedPart, incidentJobsPart] = await Promise.all([
+  // Somebody has it: only its own alerts can say that the problem is over, not monitors that are merely up.
+  const recoveredRead = incidentsRead.then((found) => {
+    const worst = read(found)?.open[0];
+    return part("recovery", Boolean(worst?.acknowledgedAt) && worst?.displayStatus !== "monitoring", () => monitorAlertsRecovered(worst!.id), SECOND_DEADLINE_MS);
+  });
+  const [monitorPart, incidentPart, pagingPart, closesPart, recoveredPart, linksPart, jobPart, pagePart, onCallPart, waitingPart, servicePart, fixedPart, incidentJobsPart] = await Promise.all([
     monitorsRead,
     incidentsRead,
     pagingRead,
     closesRead,
+    recoveredRead,
     linksRead,
     part("jobs", can("job"), () => failedJobs(context, now, COUNTED_JOBS)),
     part("status pages", can("status_page"), () => statusPageSummary(context, Number.MAX_SAFE_INTEGER)),
@@ -262,7 +268,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     } } : monitorPart === "failed" ? "failed" : null,
     incident: incidents ? { data: worst ? {
       worst, paging: pagingPart, cause: incidents.cause,
-      monitors: { up: behind.filter((row) => row.state === "up").length, total: behind.length, down: behind.filter((row) => row.state === "down").map((row) => row.name), closesItself: read(closesPart) ?? false },
+      monitors: { up: behind.filter((row) => row.state === "up").length, total: behind.length, down: behind.filter((row) => row.state === "down").map((row) => row.name), closesItself: read(closesPart) ?? false, alertsRecovered: read(recoveredPart) ?? false },
     } : null } : incidentPart === "failed" ? "failed" : null,
     failedJobs: jobPart === "failed" ? "failed" : jobPart && { data: jobs },
     services: servicePart === "failed" ? "failed" : servicePart && { data: unwell },
@@ -277,7 +283,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
 
   // What the top line already says is not said again.
   const others = (incidents?.open ?? []).filter((incident) => !(["incident", "watching"].includes(line.kind) && incident.id === worst?.id));
-  const hurts = Boolean(worst && worst.displayStatus !== "monitoring") || Boolean(watched?.counts.down);
+  const hurts = Boolean(worst && worst.displayStatus !== "monitoring" && line.kind !== "watching") || Boolean(watched?.counts.down);
   const stopped = line.kind === "checks_stopped";
   // A job whose incident is open shows once, as that incident.
   const listed = new Set([...(others.length < (incidents?.open.length ?? 0) ? [worst!.id] : []), ...others.slice(0, MAX_INCIDENTS).map((incident) => incident.id)]);

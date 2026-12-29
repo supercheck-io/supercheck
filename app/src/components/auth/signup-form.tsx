@@ -9,6 +9,7 @@ import { useState, useEffect, type RefObject } from "react";
 import { SocialAuthButtons } from "./social-auth-buttons";
 import { TurnstileCaptcha, type TurnstileCaptchaRef } from "./turnstile-captcha";
 import { useCaptcha } from "@/hooks/use-captcha";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FieldGroup, Field, FieldLabel, FieldSeparator } from "@/components/ui/field";
@@ -74,6 +75,8 @@ export function SignupForm({
   allowedEmailDomains = [],
 }: SignupFormProps) {
   const [showPassword, setShowPassword] = useState(false);
+  const { isGithubEnabled, isGoogleEnabled, isAppleEnabled, isFetched, error: configError } = useAppConfig();
+  const showSocialAuth = isGithubEnabled || isGoogleEnabled || isAppleEnabled || !isFetched || !!configError;
 
   // CAPTCHA state management
   const {
@@ -285,7 +288,7 @@ export function SignupForm({
             </p>
 
             {/* An invitee whose account uses Google or GitHub has no password to sign in with */}
-            {isInviteMode && inviteToken && (
+            {isInviteMode && inviteToken && showSocialAuth && (
               <>
                 <FieldSeparator>Or continue with</FieldSeparator>
                 <SocialAuthButtons callbackUrl={`/invite/${inviteToken}`} disabled={isLoading} />

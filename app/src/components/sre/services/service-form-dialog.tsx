@@ -144,7 +144,7 @@ export function ServiceFormDialog({
         <FormSheetHeader>
           <FormSheetTitle>{service ? "Edit service" : "Add service"}</FormSheetTitle>
           <FormSheetDescription>
-            Define ownership, runtime identity, and routing metadata for SRE investigations.
+            Name a part of your product. The rest is optional.
           </FormSheetDescription>
         </FormSheetHeader>
 

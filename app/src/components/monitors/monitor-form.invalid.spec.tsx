@@ -42,7 +42,7 @@ describe("monitor form invalid submit", () => {
     render(<MonitorForm hideAlerts monitorType="http_request" />);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 
-    expect(await screen.findByText(/Name is required/)).toBeInTheDocument();
+    expect(await screen.findByText(/Enter a title/)).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
 

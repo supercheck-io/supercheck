@@ -48,9 +48,13 @@ describe("SidebarCreateMenu", () => {
       .toEqual(["Check", "Communicate"]);
   });
 
-  it("offers a viewer nothing but All options", () => {
-    open({});
-    expect(screen.queryAllByRole("group")).toHaveLength(0);
+  it("shows a viewer no Create button", () => {
+    render(<SidebarProvider><SidebarCreateMenu capabilities={{}} /></SidebarProvider>);
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+  });
+
+  it("keeps Create for actions that live only on All options", () => {
+    open({ canCreateVariables: true });
     expect(screen.getByRole("menuitem", { name: "All options" })).toBeInTheDocument();
   });
 });

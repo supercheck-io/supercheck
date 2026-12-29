@@ -77,7 +77,7 @@ export const CREATE_GROUPS: Array<{ id: CreateGroupId; heading: string }> = [
   { id: "monitors", heading: "Create monitor" },
   { id: "statusPages", heading: "Create status page" },
   { id: "variables", heading: "Create variable" },
-  { id: "notifications", heading: "Create notification provider" },
+  { id: "notifications", heading: "Create notification channel" },
 ];
 
 const typed = (tone: TypeTone) => ({ text: TYPE_TEXT[tone], force: TYPE_TEXT_FORCE[tone] });

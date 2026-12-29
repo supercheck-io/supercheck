@@ -920,6 +920,7 @@ export function TestForm({
             disabled={isRunning}
           >
             <SelectTrigger
+              aria-label="Priority"
               className={cn(
                 "h-10",
                 isRunning ? "opacity-70 cursor-not-allowed" : ""

@@ -56,14 +56,14 @@ test.describe('Phone layout @core @ui', () => {
     await page.goto('/requirements/new');
     await waitForHydration(page);
     await page.getByRole('button', { name: 'Link Tests' }).click();
-    await expectDialogOnScreen('Select Tests');
+    await expectDialogOnScreen('Select tests');
 
     await page.goto('/org-admin?tab=members');
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Invite Member', exact: true }).click();
-    const invite = await expectDialogOnScreen('Invite Member');
-    await invite.getByRole('button', { name: 'Send Invitation' }).scrollIntoViewIfNeeded();
-    await expect(invite.getByRole('button', { name: 'Send Invitation' })).toBeInViewport();
+    await page.getByRole('button', { name: 'Invite member', exact: true }).click();
+    const invite = await expectDialogOnScreen('Invite member');
+    await invite.getByRole('button', { name: 'Send invitation' }).scrollIntoViewIfNeeded();
+    await expect(invite.getByRole('button', { name: 'Send invitation' })).toBeInViewport();
   });
 
   test('a status page card keeps its actions on a 390px screen @critical', async ({ page, request, cleanup }) => {

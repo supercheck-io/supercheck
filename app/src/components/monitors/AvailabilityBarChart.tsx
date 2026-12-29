@@ -144,7 +144,8 @@ export function summaryText(rows: { state: AvailabilityState }[]): string {
     .filter((state) => count(state) > 0)
     .map((state) => `${count(state)} ${STATES[state].label.toLowerCase()}`);
   // Outside buckets draw no bar: count them apart, so the bar total matches what is on screen.
-  return `${rows.length - outside} bars: ${parts.join(", ")}.${outside > 0 ? ` ${outside} earlier ${outside === 1 ? "period has" : "periods have"} no data.` : ""}`;
+  const bars = rows.length - outside;
+  return `${bars} ${bars === 1 ? "bar" : "bars"}: ${parts.join(", ")}.${outside > 0 ? ` ${outside} earlier ${outside === 1 ? "period has" : "periods have"} no data.` : ""}`;
 }
 
 export function AvailabilityBarChart({

@@ -90,6 +90,17 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
   },
 ];
 
+/** Words people type that are in neither the group nor the title, by NAV or create-action id. */
+const KEYWORDS: Record<string, string[]> = {
+  onCall: ["escalation"],
+  integrations: ["connector"],
+  "sre-integration": ["connector"],
+  monitors: ["uptime"],
+  notifications: ["channel", "phone"],
+  organization: ["invite", "person"],
+  "admin-member": ["invite", "person"],
+};
+
 interface CommandSearchProps extends Partial<CreateCapabilities> {
   className?: string;
   canInvestigateSre?: boolean;
@@ -185,7 +196,7 @@ export function CommandSearch({
                     {visible.map(({ id, url }) => {
                       const { title, icon: Icon, tone } = NAV[id];
                       return (
-                        <CommandItem key={id} value={`${heading} ${title}`.trim()} onSelect={() => go(url)}>
+                        <CommandItem key={id} value={`${heading} ${title}`.trim()} keywords={KEYWORDS[id]} onSelect={() => go(url)}>
                           <Icon className={`mr-2 h-4 w-4 ${AREA_TEXT[tone]}`} />
                           <span>{title}</span>
                         </CommandItem>
@@ -203,7 +214,7 @@ export function CommandSearch({
                 return (
                   <CommandGroup key={id} heading={heading}>
                     {visible.map(({ id: actionId, title, url, icon: Icon, text }) => (
-                      <CommandItem key={actionId} value={`${heading} ${title}`} onSelect={() => go(url)}>
+                      <CommandItem key={actionId} value={`${heading} ${title}`} keywords={KEYWORDS[actionId] ?? (actionId.startsWith("monitor-") ? ["uptime"] : undefined)} onSelect={() => go(url)}>
                         <Icon className={`mr-2 h-4 w-4 ${text}`} />
                         <span>{title}</span>
                       </CommandItem>

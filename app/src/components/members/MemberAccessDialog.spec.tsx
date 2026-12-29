@@ -49,7 +49,7 @@ describe("MemberAccessDialog validation", () => {
     // The dialog resets its form in a timeout on open; let it run before typing.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: "not-an-email" } });
-    fireEvent.click(screen.getByRole("button", { name: /Send Invitation/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Send invitation/i }));
     expect(toast.error).toHaveBeenCalledWith("Please enter a valid email address");
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -73,7 +73,7 @@ describe("MemberAccessDialog on-call warning", () => {
     await waitFor(() => expect(save().disabled).toBe(false));
     return onSubmit;
   };
-  const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Update Access" });
+  const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Update access" });
 
   it("names the schedules, says where nobody is left, and still lets the change be saved", async () => {
     const fetchMock = answer((query) => (query.get("role") === "project_viewer" ? [primary, nights] : []));
@@ -121,6 +121,30 @@ describe("MemberAccessDialog on-call warning", () => {
     await renderEdit();
     expect(screen.getByRole("alert").textContent).toContain("Could not check the on-call schedules");
     expect(save().disabled).toBe(false);
+  });
+});
+
+describe("MemberAccessDialog with one project", () => {
+  const invite = async () => {
+    render(<MemberAccessDialog open onOpenChange={jest.fn()} mode="invite" projects={[{ id: "p1", name: "Checkout" }]} onSubmit={jest.fn()} actorRole="org_owner" />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  };
+
+  it("ticks it, again after Viewer, and says which role is chosen", async () => {
+    await invite();
+    expect(screen.getByText("(1 selected)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Editor/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByText("Viewer"));
+    fireEvent.click(screen.getByText("Editor"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(screen.getByText("(1 selected)")).toBeTruthy();
+  });
+
+  it("lets it be unticked", async () => {
+    await invite();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(screen.getByText("(0 selected)")).toBeTruthy();
   });
 });
 
@@ -222,8 +246,8 @@ describe("editing one member", () => {
     render(<MemberAccessDialog open onOpenChange={onOpenChange} mode="edit" member={member} projects={[]} onSubmit={onSubmit} />);
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     // Saving waits for the on-call check.
-    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Update Access" }).disabled).toBe(false));
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Update Access" })); });
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Update access" }).disabled).toBe(false));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Update access" })); });
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ id: "u1", role: "project_viewer" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -268,10 +292,10 @@ describe("a batch that does not go to plan", () => {
     const first = held();
     render(<MemberAccessDialog open onOpenChange={jest.fn()} mode="invite" projects={[{ id: "11111111-1111-4111-8111-111111111111", name: "Checkout" }]} onSubmit={() => first.promise} />);
     await settle();
-    fireEvent.click(button("Select All"));
+    fireEvent.click(button("Select all"));
     type("a@x.com");
     await send();
-    for (const name of [/^Viewer/, /^Editor/, "Select All", "Clear"]) expect(button(name).disabled).toBe(true);
+    for (const name of [/^Viewer/, /^Editor/, "Select all", "Clear"]) expect(button(name).disabled).toBe(true);
     expect((screen.getByRole("checkbox") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => first.release());
     expect(button(/^Viewer/).disabled).toBe(false);

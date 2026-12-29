@@ -63,7 +63,7 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
     await page.getByLabel("Title").fill(name);
     await page.getByLabel("Expect a ping every", { exact: true }).fill("1");
     await page.getByLabel("Grace period", { exact: true }).fill("10");
-    await page.getByRole("button", { name: "Next: Alert Settings" }).click();
+    await page.getByRole("button", { name: "Next: alert settings" }).click();
 
     // Alert step: thresholds are hidden; the Warnings group shows while alerts are on, as they start.
     await expect(page.getByLabel("Enable Alerts")).toBeChecked();
