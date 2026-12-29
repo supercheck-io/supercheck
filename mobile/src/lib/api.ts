@@ -5,18 +5,25 @@ const TIMEOUT_MS = 20_000;
 /** The server's own words ask people to buy, which an app in the stores may not do. */
 const NOT_IN_PLAN = "Your plan doesn't include this. An owner can change it on the web.";
 
+/** `at`: when it was known, on this phone's clock. */
+class RequestError extends Error {
+  readonly at = Date.now();
+}
 /** The server answered with an error. `message` is written for the person. */
-export class ApiError extends Error {
+export class ApiError extends RequestError {
   constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
 /** No answer: no network, or the server cannot be reached. `slow`: it did not answer in time, so the network may be fine. */
-export class ConnectionError extends Error {
+export class ConnectionError extends RequestError {
   constructor(readonly slow = false) {
     super(slow ? "Supercheck is taking too long to answer. Try again." : "No connection. Check your network and try again.");
   }
 }
+
+/** Without a clear answer a change may have been made all the same: no answer at all, or one that is not a refusal, such as a gateway's own error. */
+export const unclear = (error: unknown): error is RequestError => error instanceof RequestError && !(error instanceof ApiError && error.status >= 400 && error.status < 500);
 
 type Options = { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; projectId?: string; signal?: AbortSignal };
 
