@@ -21,6 +21,7 @@ export const NO_SHELL_CAPABILITIES: ShellCapabilities = {
   canCreateStatusPages: false,
   canCreateVariables: false,
   canCreateNotifications: false,
+  canCreateOnCallSchedules: false,
 };
 
 export function shellCapabilities(context: PermissionContext): ShellCapabilities {
@@ -44,5 +45,7 @@ export function shellCapabilities(context: PermissionContext): ShellCapabilities
     canCreateStatusPages: can("status_page", "create"),
     canCreateVariables: can("variable", "create"),
     canCreateNotifications: can("notification", "create"),
+    // Same rule as canManageSchedules (lib/on-call/manage), which is too heavy to import into the layouts.
+    canCreateOnCallSchedules: can("sre_incident", "configure") && can("organization", "update"),
   };
 }

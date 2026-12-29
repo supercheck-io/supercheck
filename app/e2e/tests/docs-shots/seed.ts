@@ -78,6 +78,7 @@ async function ensureService(page: Page, services: Row[]): Promise<void> {
   await page.getByTestId('add-service-btn').filter({ visible: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add service' });
   await dialog.getByLabel('Title *').fill('Checkout API');
+  await dialog.getByRole('button', { name: /^Advanced/ }).click();
   await dialog.getByLabel('Environment').fill('production');
   await dialog.getByLabel('Description').fill('Cart, pricing and payment handoff for the storefront.');
   await dialog.getByTestId('submit-service-btn').click();

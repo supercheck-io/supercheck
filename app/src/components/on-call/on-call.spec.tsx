@@ -24,6 +24,7 @@ let mockPathname = "/on-call";
 let mockSearch = "";
 let mockUserRole = "org_admin";
 const mockReplace = jest.fn();
+const mockPush = jest.fn();
 const mockAcknowledge = jest.fn(async (_input: { incidentId: string }) => ({ success: true, message: "Incident acknowledged" }));
 jest.mock("@/actions/sre-incident-lifecycle", () => ({ acknowledgeSreIncident: (input: { incidentId: string }) => mockAcknowledge(input) }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
@@ -33,7 +34,7 @@ jest.mock("@/hooks/use-project-context", () => ({
 }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
   usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
@@ -94,10 +95,10 @@ const pick = async (label: string, option: string) => {
 describe("schedules", () => {
   it("points to the policy step while nobody can be paged, only for people who can set it up", async () => {
     replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
-    const { unmount } = show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    const { unmount } = show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByRole("link", { name: "Set up a policy" })).toHaveAttribute("href", "/on-call?tab=policies");
     unmount();
-    show(<SchedulesPanel canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
     await screen.findByText("Primary");
     expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
   });
@@ -106,7 +107,7 @@ describe("schedules", () => {
     const changed = { ...schedule, unavailable: [sam] };
     replies["/api/on-call/schedules"] = { schedules: [changed] };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...changed, shifts: [] } };
-    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Needs a change")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
     show(<ScheduleDetail id="sch-1" canManage />);
@@ -125,7 +126,7 @@ describe("schedules", () => {
     const shared = { ...schedule, usedBy: [{ id: "p-1", name: "Checkout", skipped: [] }, { id: "p-2", name: "Website", skipped: [sam] }], usedByOthers: true };
     replies["/api/on-call/schedules"] = { schedules: [shared, { ...schedule, id: "sch-2", name: "Spare", usedBy: [] }] };
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...shared, canCover: false, shifts: [] } };
-    const { unmount } = show(<SchedulesPanel canConfigure canManage={false} header={(action) => <div>{action}</div>} />);
+    const { unmount } = show(<SchedulesPanel paging canConfigure canManage={false} header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Checkout, Website, other projects")).toBeInTheDocument();
     expect(screen.getByText("Not used")).toBeInTheDocument();
     expect(screen.getByText(/Shared by all projects/)).toHaveTextContent("Owners and admins can change them.");
@@ -171,7 +172,7 @@ describe("schedules", () => {
   });
 
   it("names who is on call, with You for the viewer, and hides creation without the permission", async () => {
-    show(<SchedulesPanel canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure={false} canManage={false} header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Primary")).toBeInTheDocument();
     expect(screen.getByText("You")).toBeInTheDocument();
     expect(screen.getByText("Sam")).toBeInTheDocument();
@@ -180,7 +181,7 @@ describe("schedules", () => {
 
   it("shows the error with a retry instead of an empty list", async () => {
     replies["/api/on-call/schedules"] = { error: "Nope" };
-    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Schedules could not be loaded")).toBeInTheDocument();
     expect(screen.queryByText("No on-call schedule yet")).toBeNull();
   });
@@ -189,7 +190,7 @@ describe("schedules", () => {
     replies["/api/on-call/schedules"] = { schedules: [] };
     replies["/api/on-call/policies"] = { error: "Down" };
     mockSearch = "tab=schedules";
-    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    show(<SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} />);
     expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
   });
 
@@ -201,7 +202,7 @@ describe("schedules", () => {
     fetchMock.mockImplementation(async (url, init) => { if (url === "/api/on-call/policies") await waiting; return reply(url, init); });
     try {
       const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      render(<QueryClientProvider client={queries}><SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} /></QueryClientProvider>);
+      render(<QueryClientProvider client={queries}><SchedulesPanel paging canConfigure canManage header={(action) => <div>{action}</div>} /></QueryClientProvider>);
       expect(await screen.findByText("No on-call schedule yet")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
       // A failed read is tried again, and can still bring the introduction.
@@ -1395,5 +1396,33 @@ describe("PagingOffNotice", () => {
     rerender(<PagingOffNotice isOwner={false} />);
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Ask an organization owner to choose Plus or Pro.");
+  });
+});
+
+describe("?new=1 on the schedules tab (Create menu, Cmd+K)", () => {
+  const panel = (props: { canManage?: boolean; paging?: boolean } = {}) => show(<SchedulesPanel canConfigure canManage={props.canManage ?? true} paging={props.paging ?? true} header={(action) => <div>{action}</div>} />);
+
+  beforeEach(() => { mockSearch = "tab=schedules&new=1"; });
+
+  it("opens the new schedule form, and closing it keeps the tab", async () => {
+    panel();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(mockReplace).toHaveBeenCalledWith("/on-call?tab=schedules", { scroll: false });
+  });
+
+  it("replaces the ?new=1 entry with the new schedule once it is saved", async () => {
+    replies["POST /api/on-call/schedules"] = { schedule: { ...schedule, id: "sch-new" } };
+    panel();
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Primary two" } });
+    await pick("People, in order", "Sam");
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    await waitFor(() => expect(mockReplace).toHaveBeenLastCalledWith("/on-call/schedules/sch-new"));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it.each([["without permission", { canManage: false }], ["without on-call in the plan", { paging: false }]])("opens nothing %s", async (_name, props) => {
+    panel(props);
+    await screen.findByText("Primary");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

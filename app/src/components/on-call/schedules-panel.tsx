@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
@@ -80,7 +80,7 @@ const columns: ColumnDef<Schedule>[] = [
   },
 ];
 
-export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) {
+export function SchedulesPanel({ canConfigure, canManage, paging, header }: PanelProps & { paging: boolean }) {
   const router = useRouter();
   const schedules = useSchedules();
   const policies = usePolicies();
@@ -88,8 +88,19 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
   const currentUserId = useSession().data?.user?.id;
   const now = useNow();
   const [creating, setCreating] = useState(false);
+  // ?new=1 (the Create menu, Cmd+K) opens the form. Not without on-call in the plan: the page's notice says why.
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const opened = canManage && paging && searchParams.get("new") === "1";
+  const closeForm = () => {
+    setCreating(false);
+    if (!opened) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("new");
+    router.replace(`${pathname}?${params}`, { scroll: false });
+  };
   // Without policies too, the introduction takes the place of this panel, and would drop an open form. Not when this tab was asked for.
-  const requested = useSearchParams().has("tab");
+  const requested = searchParams.has("tab");
   const settled = Boolean(requested || schedules.data?.schedules.length || policies.data);
   const create = canManage && settled ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
 
@@ -126,7 +137,8 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
           <Button asChild variant="outline" size="sm"><Link href="/on-call?tab=policies">Set up a policy</Link></Button>
         </div>
       )}
-      {creating && <ScheduleForm onClose={() => setCreating(false)} onSaved={(id) => router.push(`/on-call/schedules/${id}`)} />}
+      {/* From ?new=1 the saved page replaces that entry, so Back does not reopen an empty form. */}
+      {(creating || opened) && <ScheduleForm onClose={closeForm} onSaved={(id) => router[opened ? "replace" : "push"](`/on-call/schedules/${id}`)} />}
     </div>
   );
 }

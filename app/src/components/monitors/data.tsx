@@ -44,18 +44,18 @@ export const monitorStatuses = [
 
 export const monitorTypes = [
   {
-    label: "HTTP Monitor",
-    value: "http_request",
-    icon: MONITOR_ICON.http_request,
-    color: typeText("monitor", "http_request"),
-    description: "Check HTTP/S endpoints (availability, status, response time)",
-  },
-  {
     label: "Website Monitor",
     value: "website",
     icon: MONITOR_ICON.website,
     color: typeText("monitor", "website"),
     description: "Monitor website availability and performance with optional SSL certificate checking",
+  },
+  {
+    label: "HTTP Monitor",
+    value: "http_request",
+    icon: MONITOR_ICON.http_request,
+    color: typeText("monitor", "http_request"),
+    description: "Check HTTP/S endpoints (availability, status, response time)",
   },
   {
     label: "Ping Monitor",
@@ -70,6 +70,13 @@ export const monitorTypes = [
     icon: MONITOR_ICON.port_check,
     color: typeText("monitor", "port_check"),
     description: "Check specific TCP or UDP port",
+  },
+  {
+    label: "Heartbeat Monitor",
+    value: "heartbeat",
+    icon: MONITOR_ICON.heartbeat,
+    color: typeText("monitor", "heartbeat"),
+    description: "Get alerted when a cron job, backup or scheduled agent stops checking in",
   },
   {
     label: "Synthetic Monitor",
@@ -91,13 +98,6 @@ export const monitorTypes = [
     icon: MONITOR_ICON.ai_endpoint,
     color: typeText("monitor", "ai_endpoint"),
     description: "Check an OpenAI-compatible chat API answers correctly and fast",
-  },
-  {
-    label: "Heartbeat Monitor",
-    value: "heartbeat",
-    icon: MONITOR_ICON.heartbeat,
-    color: typeText("monitor", "heartbeat"),
-    description: "Get alerted when a cron job, backup or scheduled agent stops checking in",
   },
 ];
 
