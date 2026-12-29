@@ -121,9 +121,11 @@ const comparisonFeatures: { category: string; description: string; icon: LucideI
         ]
     },
     {
-        category: 'Team and projects', description: 'People, projects and public status pages.', icon: Users, items: [
+        category: 'Team and projects', description: 'People, projects, on-call and public status pages.', icon: Users, items: [
             { name: 'Team members', plus: `${Number(catalog.plus.limits.maxTeamMembers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxTeamMembers).toLocaleString("en-US")}, then ${usd(catalog.pro.extraMemberPriceCents)}/member/month up to ${fmt(catalog.pro.maxTotalMembers)}`, enterprise: CUSTOM },
             { name: 'Projects', plus: `${Number(catalog.plus.limits.maxProjects).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxProjects).toLocaleString("en-US")}`, enterprise: CUSTOM },
+            { name: 'On-call schedules', hint: 'Who is on call and when, for the whole organization', plus: `${catalog.plus.limits.maxOnCallSchedules}`, pro: 'Up to 50', enterprise: CUSTOM },
+            { name: 'Escalation policies', hint: 'Who is paged next when nobody acknowledges', plus: `${catalog.plus.limits.maxEscalationPolicies}`, pro: 'Up to 50 per project', enterprise: CUSTOM },
             { name: 'Status pages', plus: `${Number(catalog.plus.limits.maxStatusPages).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPages).toLocaleString("en-US")}`, enterprise: CUSTOM },
             { name: 'Subscribers per status page', plus: `${Number(catalog.plus.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, pro: `${Number(catalog.pro.limits.maxStatusPageSubscribers).toLocaleString("en-US")}`, enterprise: CUSTOM },
         ]
