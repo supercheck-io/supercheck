@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { signUp, sendVerificationEmail } from "@/utils/auth-client";
 import { reloadProjectContext } from "@/lib/project-navigation";
 import SignUpPage from "./page";
+import { rememberInviteAccepted, takeInviteAccepted } from "@/lib/auth/invite-accepted";
 
 const push = jest.fn();
 const replace = jest.fn();
@@ -205,9 +206,11 @@ describe("sign-up page (cloud invite)", () => {
 
     it("joins directly without SMTP: no verification email, the invitation is accepted", async () => {
       mockHosting.emailVerification = false;
+      rememberInviteAccepted(VALID_TOKEN);
       await submit();
       await waitFor(() => expect(reloadProjectContext).toHaveBeenCalled(), { timeout: 3000 });
       expect(global.fetch).toHaveBeenCalledWith(`/api/invite/${VALID_TOKEN}`, { method: "POST" });
+      expect(takeInviteAccepted(VALID_TOKEN)).toBe(false);
       expect(sendVerificationEmail).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalledWith(expect.stringContaining("/verify-email"));
     });

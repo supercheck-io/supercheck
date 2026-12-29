@@ -4,6 +4,7 @@ jest.mock("@/lib/project-navigation", () => ({ announceProjectChange: jest.fn(),
 import { hardNavigate } from "@/lib/auth/hard-navigate";
 import { reloadProjectContext } from "@/lib/project-navigation";
 import { continueAfterSignIn } from "./after-sign-in";
+import { rememberInviteAccepted, takeInviteAccepted } from "./invite-accepted";
 
 const push = jest.fn();
 const respond = (ok: boolean, success: boolean) =>
@@ -31,4 +32,11 @@ it("loads next or home in full, so nothing remembered from before the sign-in is
   await continueAfterSignIn({ inviteToken: null, nextPath: null, push });
   expect((hardNavigate as jest.Mock).mock.calls).toEqual([["/api/auth/oauth2/authorize?client_id=a"], ["/device"], ["/"]]);
   expect(push).not.toHaveBeenCalled();
+});
+
+it("leaves no accept behind, so the invitation page does not send a refused one again", async () => {
+  rememberInviteAccepted("tok");
+  respond(false, false);
+  await continueAfterSignIn({ inviteToken: "tok", nextPath: null, push });
+  expect(takeInviteAccepted("tok")).toBe(false);
 });
