@@ -91,6 +91,21 @@ function extractJson(text: string): unknown {
   return undefined;
 }
 
+const REPORT_FIELD = /"(outcome|confidence|conclusion|hypotheses|nextChecks)"\s*:/g;
+
+/**
+ * Whether an answer that failed validation was meant as the report: it holds an outcome only the report has, or two of
+ * its fields, or it is JSON and nothing else (cut off or not). Prose that quotes JSON from a log is not. Fields are matched as text, so broken JSON counts too.
+ */
+export function isUnreadableReport(text: string): boolean {
+  if (/"outcome"\s*:\s*"(?:identified|inconclusive)"/.test(text)) return true;
+  const fields = new Set(Array.from(text.matchAll(REPORT_FIELD), (match) => match[1]));
+  // CI steps also have an outcome with a conclusion, so those two alone do not count.
+  if (fields.size >= 2 && ["confidence", "hypotheses", "nextChecks"].some((field) => fields.has(field))) return true;
+  const answer = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trimEnd();
+  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || !/[}\]]/.test(answer));
+}
+
 /**
  * Validates the agent's final answer. Evidence ids must exist for the incident
  * (`knownEvidenceIds`); unknown citations are dropped. A cause is only

@@ -473,6 +473,19 @@ describe("Copilot assistant-ui chat API", () => {
     expect(prepareStep({ stepNumber: 5 })).toEqual({ toolChoice: "none" });
   });
 
+  it.each([
+    ["finished", () => undefined],
+    ["stopped", () => { streamAborted = true; }],
+    ["failed before any text", () => { assistantResponseText = ""; streamOutcomeFailed = true; }],
+  ])("saves a %s reply next to its own question", async (_name, arrange) => {
+    arrange();
+    const createdAt = new Date("2026-10-01T10:00:00Z");
+    mockAppendSreMessage.mockReset().mockResolvedValueOnce({ id: "u", role: "user", createdAt }).mockResolvedValueOnce({ id: "a", role: "assistant" });
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant" }), { askedAt: createdAt });
+  });
+
   it("saves a tool-call-limit message when the capped turn ends without text", async () => {
     assistantResponseText = "";
     streamFinishReason = "tool-calls";
@@ -691,6 +704,18 @@ describe("Copilot assistant-ui chat API", () => {
     const ids = await sentIds();
     expect(ids).toEqual(["u2"]);
     expect(mockListSreMessages).toHaveBeenCalled();
+  });
+
+  it("hides secrets typed in the chat from the model only, in the question and in earlier turns", async () => {
+    const question = "Investigate Authorization: Bearer fake-1";
+    mockListSreMessagesByIds.mockResolvedValue([storedRow(AID(1), "assistant", "I see password=fake-2")]);
+    await send({ messages: [userTurn("u1", "Why token=fake-3?"), assistantTurn(AID(1), "I see password=fake-2"), userTurn("u2", question)] });
+    const { convertToModelMessages } = await import("ai");
+    const sent = jest.mocked(convertToModelMessages).mock.calls.at(-1)![0] as unknown as { id: string }[];
+    expect(sent.map((message) => message.id)).toEqual(["u1", AID(1), "u2"]);
+    expect(JSON.stringify(sent)).toContain("Investigate Authorization: Bearer [REDACTED]");
+    expect(JSON.stringify(sent)).not.toContain("fake-");
+    expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: question }));
   });
 
   it("keeps a verified branch history in order and drops only the unverified assistant turn", async () => {

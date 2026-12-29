@@ -262,9 +262,10 @@ async function searchMetrics(
     ).filter(isRecord)) {
       total += 1;
       if (records.length >= limit) continue;
-      const data = (Array.isArray(series.data) ? series.data : [])
-        .filter(isRecord)
-        .slice(0, 1000);
+      // All points: the newest come last, and the response size is already capped.
+      const data = (Array.isArray(series.data) ? series.data : []).filter(
+        isRecord,
+      );
       const stats: Record<
         string,
         { latest: number; min: number; max: number; avg: number }
@@ -280,8 +281,8 @@ async function searchMetrics(
         if (!values.length) continue;
         stats[agg] = {
           latest: values[values.length - 1],
-          min: Math.min(...values),
-          max: Math.max(...values),
+          min: values.reduce((a, b) => Math.min(a, b)),
+          max: values.reduce((a, b) => Math.max(a, b)),
           avg: values.reduce((sum, value) => sum + value, 0) / values.length,
         };
       }

@@ -31,7 +31,7 @@ export function buildSreTriagePrompt(input: SreTriagePromptInput) {
   return [
     `Incident title (unverified):\n${fenceUntrustedBlock("incident_title", [input.incidentTitle ?? ""], 500)}`,
     `Severity: ${input.severity}`,
-    `Primary service: ${input.serviceName ?? "unknown"}`,
+    `Primary service (unverified):\n${fenceUntrustedBlock("service_name", [input.serviceName ?? "unknown"], 200)}`,
     `Stored evidence items: ${input.evidenceCount}`,
     `Connector evidence items: ${input.connectorEvidenceCount ?? 0}`,
     "Return: initial classification, likely failure domains, confidence, missing evidence, and next read-only checks.",

@@ -291,6 +291,38 @@ it("redacts the leading part of a secret that a provider cut short and marked wi
   expect(redactExactSecrets("Loading... done", [secret])).toBe("Loading... done");
 });
 
+describe("secret fields inside a quoted JSON string", () => {
+  const nest = (value: unknown, depth: number): string => (depth === 0 ? JSON.stringify(value) : nest({ message: JSON.stringify(value) }, depth - 1));
+
+  it.each([1, 2])("hides the value and keeps the other fields, %s deep", (depth) => {
+    const out = redactConnectorText(nest({ status: 401, dbPassword: 'fake "quoted" value', path: "/pay" }, depth));
+    expect(out).not.toMatch(/fake|quoted|value/);
+    expect(out).toContain("401");
+    expect(out).toContain("/pay");
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it.each([1, 2, 3])("hides the next secret when a value ends in a backslash, %s deep", (depth) => {
+    const out = redactConnectorText(nest({ password: "fake-a\\", token: "fake-b", path: "/pay" }, depth));
+    expect(out).not.toMatch(/fake-/);
+    expect(out).toContain("/pay");
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it("hides a value that was cut off, up to the end of its line", () => {
+    expect(redactConnectorText('{"message":"{\\"password\\":\\"fake-val\nnext line')).toMatch(/^[^\n]*\[REDACTED\][^\n]*\nnext line$/);
+  });
+
+  it("leaves other names alone and stays linear", () => {
+    const plain = nest({ tokenizer: "gpt", token_count: "5" }, 1);
+    expect(redactConnectorText(plain)).toBe(plain);
+    const start = Date.now();
+    redactConnectorText("\\".repeat(60_000));
+    redactConnectorText('\\"password\\":\\"'.repeat(4_000));
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+});
+
 describe("secrets stored as name and value pairs", () => {
   it.each([
     JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-prod-pw" }] }),
@@ -337,5 +369,87 @@ describe("redactStoredEvidence", () => {
   ])("keeps the link %s and its query as they are", (sourceUri, citationQuery) => {
     const stored = { title: "Checkout", sourceUri, citationQuery };
     expect(redactStoredEvidence(stored)).toEqual(stored);
+  });
+});
+
+it.each([
+  `key ${"sck_" + "live_"}fakefakefake`,
+  "GET /api/heartbeat/fakefakefake",
+  "https://discord.com/api/webhooks/1/fakefakefake",
+  "Cookie: session=fakefakefake",
+])("hides our own keys, webhook addresses and cookies: %s", (text) => {
+  expect(redactConnectorText(text)).toMatch(/\[REDACTED/);
+  expect(redactConnectorText(text)).not.toContain("fakefakefake");
+});
+
+it.each([
+  { message: "Cookie: session=fakefakefake; theme=dark", status: 401 },
+  { message: "posted to https://discord.com/api/webhooks/1/fakefakefake", status: 401 },
+  { message: JSON.stringify({ url: "https://discord.com/api/webhooks/1/fakefakefake", path: "/api/heartbeat/fakefakefake" }), status: 401 },
+  { message: 'Set-Cookie: session="fakefakefake"; Path=/', status: 401 },
+])("keeps the rest of a JSON log line readable: %j", (line) => {
+  const text = redactConnectorText(JSON.stringify(line));
+  expect(text).not.toContain("fakefakefake");
+  expect(JSON.parse(text)).toMatchObject({ status: 401 });
+});
+
+describe("cookie fields and line breaks inside JSON strings", () => {
+  const nest = (value: unknown, depth: number): string =>
+    depth === 0 ? JSON.stringify(value, null, 2) : JSON.stringify({ message: nest(value, depth - 1), status: 503 }, null, 2);
+  const headers = {
+    Cookie: "sid=fake-1",
+    "Set-Cookie": ["sid=fake-2; Secure", 'q="fake-3]"; Path=/'],
+    session_cookie: "fake-4",
+    password: "fake-5",
+    env: [{ name: "DB_PASSWORD", value: "fake-6" }],
+    path: "/pay",
+  };
+
+  it.each([0, 1, 2, 3])("hides cookies and secrets in indented JSON, %s deep", (depth) => {
+    const out = redactConnectorText(nest(depth > 1 ? { ...headers, env: [] } : headers, depth));
+    expect(out).not.toMatch(/fake-/);
+    expect(out).toContain("/pay");
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it("hides every value of a cut-off cookie list", () => {
+    expect(redactConnectorText('{"Set-Cookie":["sid=fake-1","sid=fake-2')).toBe('{"Set-Cookie":["[REDACTED]"]');
+    expect(redactConnectorText('{"m":"{\\"Set-Cookie\\":[\\"sid=fake-1\\",\\"sid=fake-2')).toBe('{"m":"{\\"Set-Cookie\\":[\\"[REDACTED]\\"]');
+  });
+
+  it("keeps the lines after a cookie header, and hides one on a later line", () => {
+    const line = JSON.stringify({ message: "GET /a\r\nCookie: sid=fake-1\r\nSet-Cookie: sid=fake-2\nPOST /pay 503", status: 503 });
+    expect(JSON.parse(redactConnectorText(line))).toEqual({
+      message: "GET /a\r\nCookie: [REDACTED]\r\nSet-Cookie: [REDACTED]\nPOST /pay 503",
+      status: 503,
+    });
+  });
+
+  it("hides the value of a cut-off field, and secrets that follow an escaped line break", () => {
+    expect(redactConnectorText('{"Cookie":"sid=fake-1')).toBe('{"Cookie":"[REDACTED]"');
+    const line = JSON.stringify({ message: "GET /\nAuthorization: Basic ZmFrZQ==\r\nstatus 503\n\tghp_fakefakefakefakefake01\nDB_PASSWORD=fake-2" });
+    const out = redactConnectorText(line);
+    expect(out).not.toMatch(/ZmFrZQ|fake/);
+    expect(out).toContain("status 503");
+  });
+
+  it("leaves other cookie fields alone", () => {
+    const plain = '{"cookie_count":"5","cookieConsent":"yes","Set-Cookie":[],"cookie":null}';
+    expect(redactConnectorText(plain)).toBe(plain);
+  });
+
+  it.each([
+    `Cookie: ${"\\".repeat(200_000)}`,
+    '"cookie":['.repeat(20_000),
+    '"cookie":["'.repeat(18_000),
+    '\\"cookie\\":[\\"'.repeat(14_000),
+    `\\"password\\"${"\\n".repeat(100_000)}`,
+    `\\"cookie\\":[\\"a\\"${"\\n, ".repeat(50_000)}`,
+    `"cookie":["${"\\".repeat(200_000)}`,
+    `Cookie: ${'" '.repeat(100_000)}`,
+  ])("stays linear on 200 KB of hostile text (%#)", (hostile) => {
+    const start = Date.now();
+    redactConnectorText(hostile);
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 });

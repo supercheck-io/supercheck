@@ -9,6 +9,7 @@ import {
 } from "@/lib/ai/ai-provider";
 import { createLogger } from "@/lib/logger/index";
 import { NO_EVIDENCE_HEADLINE } from "@/lib/sre/evidence-brief-summary";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { checkSreDailyTokenLimit, recordSreTokenUsage } from "@/lib/sre/sre-daily-token-limit";
 
 const briefLogger = createLogger({ module: "sre-evidence-brief" }) as {
@@ -179,7 +180,7 @@ Required summary markdown format (no title line):
 Do not repeat the incident title, severity or evidence counts, and do not list evidence IDs in the text; cite them only in citedEvidenceIds.
 
 <UNTRUSTED_INCIDENT_DATA>
-${JSON.stringify({ incidentTitle: input.incidentTitle, incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
+${JSON.stringify({ incidentTitle: redactConnectorText(input.incidentTitle), incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
 </UNTRUSTED_INCIDENT_DATA>`;
 }
 
@@ -212,7 +213,7 @@ Use exactly this Markdown structure (no title line):
 Do not repeat the incident title, severity or evidence counts, and do not list evidence IDs in the text.
 
 <UNTRUSTED_INCIDENT_DATA>
-${JSON.stringify({ incidentTitle: input.incidentTitle, incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
+${JSON.stringify({ incidentTitle: redactConnectorText(input.incidentTitle), incidentSeverity: input.incidentSeverity, evidence: evidenceForPrompt(input.evidence) }, null, 2).replace(/</g, "\\u003c")}
 </UNTRUSTED_INCIDENT_DATA>`;
 }
 
@@ -255,6 +256,8 @@ export async function generateEvidenceBrief(input: {
     });
 
     await recordSreTokenUsage(input.organizationId, result.usage);
+    // As in the streamed brief: only "stop" is a finished answer, even when the text so far parses.
+    if (result.finishReason !== "stop") throw new Error(`AI provider ended the brief early (${result.finishReason})`);
     const parsed = briefSchema.safeParse(JSON.parse(extractJson(result.text)));
     if (!parsed.success) {
       return fallbackBrief(input.evidence, modelId);
@@ -345,7 +348,8 @@ export async function streamEvidenceBrief(
       return streamFallback(new Error("AI provider returned an empty brief"));
     }
     const finishReason = await result.finishReason;
-    if (["length", "content-filter", "error"].includes(finishReason)) throw new Error(`AI provider ended the brief early (${finishReason})`);
+    // Every provider reports a finished answer as "stop". A connection that closed early has no reason ("other" or "unknown").
+    if (finishReason !== "stop") throw new Error(`AI provider ended the brief early (${finishReason})`);
 
     // Only ids the text actually names are citations; the prompt asks for none, so this is usually empty.
     const cited = input.evidence.filter((item) => summary.includes(item.id)).slice(0, 8);

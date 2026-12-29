@@ -34,6 +34,12 @@ describe("fenceUntrustedBlock", () => {
     ).toBe("<untrusted>\n- spaced out\n</untrusted>");
   });
 
+  it("removes secrets before it clips a line", () => {
+    const output = fenceUntrustedBlock("untrusted", ["GET /pay?token=fake-secret-1234", "DB_PASSWORD=fake-secret-1234"], 24);
+    expect(output).not.toContain("fake");
+    expect(output).toContain("GET /pay?token=[REDACTED");
+  });
+
   it("caps each line at the configured length", () => {
     const output = fenceUntrustedBlock("untrusted", ["x".repeat(20)], 10);
     expect(output).toBe(`<untrusted>\n- ${"x".repeat(10)}\n</untrusted>`);

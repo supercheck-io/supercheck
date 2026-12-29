@@ -41,6 +41,7 @@ import {
 } from "@/sre/lib/session-store";
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes, restoreCancelledCopilotActions } from "@/lib/sre/copilot-actions";
 import { ACTION_ONLY_REPLY, actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
 import { endedEarly, regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
@@ -575,7 +576,11 @@ export async function POST(request: NextRequest) {
     ];
   }
   const promptMessages = fitPromptHistory(
-    history,
+    // Only the model's copy is redacted: the person sees, and the database keeps, what was typed.
+    history.map((message) => ({
+      ...message,
+      parts: message.parts.map((part) => (part.type === "text" ? { ...part, text: redactConnectorText(part.text) } : part)),
+    })),
     budget.maxPromptChars - system.length,
   );
 
@@ -608,9 +613,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let askedAt: Date | undefined;
   if (parsed.data.trigger === "submit-message") {
     try {
-      await appendSreMessage({
+      const question = await appendSreMessage({
         organizationId: context.organizationId,
         projectId: context.project.id,
         userId: context.userId,
@@ -619,6 +625,7 @@ export async function POST(request: NextRequest) {
         content: latestUserText,
         attachments: [],
       });
+      askedAt = question?.createdAt;
     } catch (error) {
       // The conversation was archived or removed after it was loaded.
       if (error instanceof SreSessionStoreError && error.code === "not_found") {
@@ -755,7 +762,7 @@ export async function POST(request: NextRequest) {
               modelId,
             },
             // The partial regeneration replaces its target, as a finished one does, so a reload shows one reply.
-            ...(supersede ? [{ supersedeMessageId: supersede }] : []),
+            ...(supersede ? [{ supersedeMessageId: supersede }] : askedAt ? [{ askedAt }] : []),
           );
         } catch (error) {
           logger.error({ error }, "Failed to store interrupted Copilot reply");
@@ -794,7 +801,7 @@ export async function POST(request: NextRequest) {
               ...actionAttachments(responseMessage.parts),
             ],
           },
-          ...(regenerating && regenerateTargetId ? [{ supersedeMessageId: regenerateTargetId }] : []),
+          ...(supersede ? [{ supersedeMessageId: supersede }] : askedAt ? [{ askedAt }] : []),
         );
       } catch (error) {
         // The reply already streamed; a failed save (for example an archive mid-stream) must not throw out of the stream.

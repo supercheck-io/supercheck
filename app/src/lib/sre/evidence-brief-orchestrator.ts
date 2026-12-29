@@ -11,6 +11,7 @@ import {
 import { getActualModelName } from "@/lib/ai/ai-provider";
 import { describeEvidenceBrief, reportHeadline } from "@/lib/sre/evidence-brief-summary";
 import { logAuditEvent } from "@/lib/audit-logger";
+import { runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { compactPrivateAgentLogs, parsePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { privateAgentEvidenceTitle } from "@/lib/sre/connectors/providers/knowledge-shared";
@@ -365,7 +366,8 @@ export async function startSreEvidenceBrief(input: BriefScope): Promise<StartedS
       },
       createdByUserId: input.userId,
       startedAt: new Date(),
-      createdAt: new Date(),
+      // From before the evidence was collected, so a reopen during collection still counts as after this run began.
+      createdAt: runStart(collection.incident, new Date(startedAt)),
     });
   } catch (error) {
     if (error instanceof SreOrgConcurrencyError) return { success: false, error: error.message, conflict: true };
@@ -490,8 +492,8 @@ export async function completeSreEvidenceBrief(
 
       // Lock the incident in its own statement first: the guarded update below then takes a fresh snapshot, so an
       // investigation that committed while this waited is seen and its result is kept.
-      await tx
-        .select({ id: sreIncidents.id })
+      const [locked] = await tx
+        .select({ reopenedAt: sreIncidents.reopenedAt })
         .from(sreIncidents)
         .where(
           and(
@@ -502,10 +504,13 @@ export async function completeSreEvidenceBrief(
         )
         .for("update");
 
+      // Reopened since this brief started: it describes the closed outage, so it changes nothing on the open one.
+      const stale = locked?.reopenedAt?.getTime() !== collection.incident.reopenedAt?.getTime();
+
       // The incident keeps a one-paragraph headline (the full brief and its score stay on the run). Only an
-      // investigation rates the incident, and a brief never replaces a completed investigation's result. One completed before
-      // the incident was reopened does not count: the reopen already cleared its result.
-      await tx
+      // investigation rates the incident, and a brief never replaces a completed investigation's result. One started before
+      // the incident was reopened does not count: it is about the closed outage.
+      if (!stale) await tx
         .update(sreIncidents)
         .set({
           rootCauseSummary: reportHeadline(brief.summary, 2000),
@@ -517,12 +522,12 @@ export async function completeSreEvidenceBrief(
             eq(sreIncidents.id, input.incidentId),
             eq(sreIncidents.organizationId, input.organizationId),
             eq(sreIncidents.projectId, input.projectId),
-            sql`not exists (select 1 from ${sreInvestigationRuns} where ${sreInvestigationRuns.organizationId} = ${input.organizationId} and ${sreInvestigationRuns.projectId} = ${input.projectId} and ${sreInvestigationRuns.incidentId} = ${input.incidentId} and ${sreInvestigationRuns.agentType} = 'investigation' and ${sreInvestigationRuns.status} = 'completed' and ${sreInvestigationRuns.completedAt} >= coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))`,
+            sql`not exists (select 1 from ${sreInvestigationRuns} where ${sreInvestigationRuns.organizationId} = ${input.organizationId} and ${sreInvestigationRuns.projectId} = ${input.projectId} and ${sreInvestigationRuns.incidentId} = ${input.incidentId} and ${sreInvestigationRuns.agentType} = 'investigation' and ${sreInvestigationRuns.status} = 'completed' and (${sreIncidents.reopenedAt} is null or ${sreInvestigationRuns.createdAt} >= ${sreIncidents.reopenedAt}))`,
           ),
         );
 
       // Guarded: the incident may have been resolved while the brief was generating.
-      const movedToInvestigating = await tx
+      const movedToInvestigating = stale ? [] : await tx
         .update(sreIncidents)
         .set({ status: "investigating" as const })
         .where(
@@ -566,6 +571,7 @@ export async function completeSreEvidenceBrief(
           citedEvidenceIds: brief.citedEvidenceIds,
           evidenceCount: briefEvidenceRows.length,
           connectorEvidenceCount,
+          ...(stale ? { beforeReopen: true } : {}),
         },
         actorType: "agent",
         agentRunId: run.id,

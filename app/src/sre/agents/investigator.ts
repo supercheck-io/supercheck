@@ -80,7 +80,7 @@ export function buildSreInvestigationPrompt(
       ? `Incident opened at (UTC): ${input.incidentStartedAt.toISOString()}. Anchor live searches here: omit endAt for the latest window, or set endAt shortly after this time. Never use a date earlier than 30 days before the current time.`
       : "Omit endAt in live searches so they cover the latest window.",
     input.serviceId ? `Primary service id (omit serviceId in connector searches, or pass exactly this): ${input.serviceId}` : null,
-    `Primary service: ${input.serviceName ?? "unknown"}${input.serviceOtelName ? ` (OTel service name: ${input.serviceOtelName.replace(/[<>\s]+/g, " ").slice(0, 100)})` : ""}`,
+    `Primary service (unverified):\n${fenceUntrustedBlock("service_name", [input.serviceName ?? "unknown", ...(input.serviceOtelName ? [`OTel service name: ${input.serviceOtelName}`] : [])], 200)}`,
     `Stored evidence items: ${input.evidenceCount}`,
     `Stored connector evidence items: ${input.connectorEvidenceCount ?? 0}`,
     `Live connector tools: ${input.liveConnectorToolsEnabled ? "available" : "not available"}`,

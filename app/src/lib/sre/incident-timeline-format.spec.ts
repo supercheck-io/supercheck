@@ -54,6 +54,14 @@ describe("parsePostmortemTimeline", () => {
     ]);
   });
 
+  it("names an AI finding about the outage before a reopen, and reads that name back from a draft", () => {
+    const title = "AI investigation (before reopening)";
+    expect(describeTimelineEvent({ eventType: "ai_finding", eventData: { type: "sre_investigation", summary: "Old cause.", beforeReopen: true } })).toEqual({ title, body: "Old cause." });
+    expect(parsePostmortemTimeline(`- 4 Sep 2026, 05:46 UTC: ${title}: Old cause.`)).toEqual([
+      expect.objectContaining({ title, detail: "Old cause.", event: { eventType: "ai_finding", eventData: { type: "sre_investigation" } } }),
+    ]);
+  });
+
   it("returns null when any line has another shape, or there is nothing", () => {
     expect(parsePostmortemTimeline("- 4 Sep 2026, 05:46 UTC: Resolved\nThe team rolled back.")).toBeNull();
     expect(parsePostmortemTimeline("- yesterday around noon: Resolved")).toBeNull();

@@ -230,6 +230,29 @@ describe("SRE chat API", () => {
     expect(prompt).not.toContain("junk");
   });
 
+  it("hides a secret in the question from the model, and stores the question as typed", async () => {
+    const message = "Investigate Authorization: Bearer fake-one";
+    await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message }) })));
+    const { prompt } = mockRunSreAgent.mock.calls[0][0];
+    expect(prompt).toContain("Investigate Authorization: Bearer [REDACTED]");
+    expect(prompt).not.toContain("fake-one");
+    expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: message }));
+  });
+
+  it("removes secrets from attachments before cutting them", async () => {
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message: "Why does this fail?",
+        attachments: [{ type: "text", title: "log", content: `{"password":"fake-one"} postgres://app:fake-two@db.example.com/app` }],
+      }),
+    }));
+    await responseText(response);
+    const { prompt } = mockRunSreAgent.mock.calls[0][0];
+    expect(prompt).toContain("db.example.com");
+    expect(prompt).not.toMatch(/fake-(one|two)/);
+  });
+
   it("accepts the longest question, history and attachments within the prompt budget", async () => {
     const conversationId = "018f0000-0000-7000-8000-000000000004";
     mockGetSreConversation.mockResolvedValue({ id: conversationId, incidentId: null, status: "active" });
@@ -480,6 +503,13 @@ describe("SRE chat API", () => {
 
     expect(mockAppendSreMessage).toHaveBeenCalledTimes(1);
     expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user" }));
+  });
+
+  it("saves the reply next to its own question", async () => {
+    const createdAt = new Date("2026-10-01T10:00:00Z");
+    mockAppendSreMessage.mockReset().mockResolvedValueOnce({ id: "u", role: "user", createdAt }).mockResolvedValueOnce({ id: "a", role: "assistant" });
+    await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message: "check" }) })));
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant" }), { askedAt: createdAt });
   });
 
   it("still stores the fallback reply when the agent fails without a stop", async () => {

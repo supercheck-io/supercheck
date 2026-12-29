@@ -23,6 +23,7 @@ import {
   cloudWatchSummary,
   readCloudWatchMetricData,
 } from './providers/cloudwatch-metrics';
+import { expectAnswer, UNEXPECTED_ANSWER } from './providers/provider-core';
 import { executeObservabilityProviderJob } from './providers/provider-executor';
 import {
   executeMcpJob,
@@ -812,7 +813,12 @@ async function cloudWatchRequest(
           `connector request failed with HTTP ${response.status}`,
         );
       }
-      return response.text();
+      const xml = await response.text();
+      // A sign-in page or proxy also answers 200, and would read as "no alarms".
+      if (!xml.includes(`<${parameters.Action}Response`)) {
+        throw new Error(UNEXPECTED_ANSWER);
+      }
+      return xml;
     },
   );
 }
@@ -980,6 +986,7 @@ async function executePrometheus(
     secretFromCredential(job),
     spec.budget.maxSeconds * 1000,
   );
+  expectAnswer('dataResult', payload);
   const result =
     (payload as { data?: { result?: unknown[] } }).data?.result ?? [];
 
@@ -1025,6 +1032,7 @@ async function executeGrafana(
     secretFromCredential(job),
     spec.budget.maxSeconds * 1000,
   );
+  expectAnswer('list', payload);
   const dashboards = Array.isArray(payload) ? payload : [];
 
   return bounded(
@@ -1073,6 +1081,7 @@ async function executeKubernetes(
     secretFromCredential(job),
     spec.budget.maxSeconds * 1000,
   );
+  expectAnswer('kubernetesList', payload);
   const pods = Array.isArray((payload as { items?: unknown[] }).items)
     ? (payload as { items: unknown[] }).items
     : [];
@@ -1321,6 +1330,7 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
     secretFromCredential(job),
     spec.budget.maxSeconds * 1000,
   );
+  expectAnswer('dataResult', payload);
   const streams = Array.isArray(
     (payload as { data?: { result?: unknown[] } }).data?.result,
   )
@@ -1466,6 +1476,7 @@ async function executeElasticsearch(
     spec.budget.maxSeconds * 1000,
     elasticsearchAuthHeaders(secretFromCredential(job)),
   );
+  expectAnswer('elasticsearchHits', payload);
   const hits = Array.isArray(
     (payload as { hits?: { hits?: unknown[] } }).hits?.hits,
   )
@@ -1570,6 +1581,7 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
     secretFromCredential(job),
     spec.budget.maxSeconds * 1000,
   );
+  expectAnswer('tempoSearch', payload);
   const traces = Array.isArray((payload as { traces?: unknown[] }).traces)
     ? (payload as { traces: unknown[] }).traces
     : [];

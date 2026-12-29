@@ -33,6 +33,7 @@ import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evide
 import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const chatRequestSchema = z.object({
   conversationId: z.string().guid().optional().nullable(),
@@ -153,7 +154,7 @@ function safeSummaryText(value: unknown, fallback: string, maxLength = 140) {
     return fallback;
   }
 
-  const redacted = value
+  const redacted = redactConnectorText(value)
     .replace(
       /([?&](?:token|api[_-]?key|access[_-]?token|secret|password)=)[^&#\s]+/gi,
       "$1[REDACTED]",
@@ -439,7 +440,8 @@ export async function POST(request: NextRequest) {
         abortSignal: signal,
         system: buildSreTriageSystemPrompt(),
         prompt: buildChatPrompt({
-          message: parsed.data.message,
+          // As typed for the person and in storage; only the model's copy is redacted.
+          message: redactConnectorText(parsed.data.message),
           incidentId: conversation.incidentId,
           projectName: context.project.name,
           liveConnectorToolsEnabled,
@@ -500,15 +502,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const assistantMessage = await appendSreMessage({
-      organizationId: context.organizationId,
-      projectId: context.project.id,
-      userId: context.userId,
-      conversationId: conversation.id,
-      role: "assistant",
-      content: assistantText,
-      modelId,
-    });
+    const assistantMessage = await appendSreMessage(
+      {
+        organizationId: context.organizationId,
+        projectId: context.project.id,
+        userId: context.userId,
+        conversationId: conversation.id,
+        role: "assistant",
+        content: assistantText,
+        modelId,
+      },
+      ...(userMessage.createdAt ? [{ askedAt: userMessage.createdAt }] : []),
+    );
 
     send("message", {
       id: assistantMessage.id,

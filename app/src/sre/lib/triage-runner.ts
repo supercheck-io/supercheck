@@ -1,5 +1,5 @@
 import { isActiveIncidentRunConflict } from "@/sre/lib/investigation-runner";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { sreEvidenceItems, sreIncidentTimelineEvents, sreIncidents, sreInvestigationRuns, sreServices } from "@/db/schema";
 import { getActualModelName } from "@/lib/ai/ai-provider";
@@ -13,6 +13,7 @@ import { insertSreRun, SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { withSreTriageAdmission, SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
+import { runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { logAuditEvent } from "@/lib/audit-logger";
 
@@ -52,6 +53,7 @@ type TriageIncident = {
   primaryServiceName: string | null;
   evidenceCount: number;
   connectorEvidenceCount: number;
+  reopenedAt: Date | null;
 };
 
 export type StartedSreIncidentTriage = {
@@ -67,6 +69,8 @@ export type StartSreIncidentTriageResult =
   | Extract<RunSreIncidentTriageResult, { success: false }>;
 
 export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): Promise<StartSreIncidentTriageResult> {
+  // Taken before the incident is read, so a reopen while this starts leaves the run on the old outage.
+  const requestedAt = new Date();
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -74,6 +78,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
       severity: sreIncidents.severity,
       status: sreIncidents.status,
       primaryServiceId: sreIncidents.primaryServiceId,
+      reopenedAt: sreIncidents.reopenedAt,
       primaryServiceName: sreServices.name,
       evidenceCount: sql<number>`count(${sreEvidenceItems.id})::int`,
       connectorEvidenceCount: sql<number>`count(${sreEvidenceItems.id}) filter (where ${sreEvidenceItems.sourceType} != 'native')::int`,
@@ -94,6 +99,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
       sreIncidents.severity,
       sreIncidents.status,
       sreIncidents.primaryServiceId,
+      sreIncidents.reopenedAt,
       sreServices.name
     )
     .limit(1);
@@ -129,7 +135,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
         },
         createdByUserId: input.userId,
         startedAt: new Date(startedAt),
-        createdAt: new Date(),
+        createdAt: runStart(incident, requestedAt),
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {
@@ -233,9 +239,10 @@ export async function completeSreIncidentTriage(
         .where(and(eq(sreInvestigationRuns.id, run.id), eq(sreInvestigationRuns.status, "running")))
         .returning({ id: sreInvestigationRuns.id });
       // Stale recovery or a cancel already closed this run: write no finding and send no notification.
-      if (updated.length === 0) return false;
+      if (updated.length === 0) return null;
 
-      await tx
+      // Matches nothing when the incident was reopened since this run started: the result is about the closed outage.
+      const [published] = await tx
         .update(sreIncidents)
         .set({
           triageInvestigationRunId: run.id,
@@ -245,9 +252,11 @@ export async function completeSreIncidentTriage(
           and(
             eq(sreIncidents.id, incident.id),
             eq(sreIncidents.organizationId, input.organizationId),
-            eq(sreIncidents.projectId, input.projectId)
+            eq(sreIncidents.projectId, input.projectId),
+            incident.reopenedAt ? eq(sreIncidents.reopenedAt, incident.reopenedAt) : isNull(sreIncidents.reopenedAt),
           )
-        );
+        )
+        .returning({ id: sreIncidents.id });
 
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: incident.id,
@@ -258,18 +267,19 @@ export async function completeSreIncidentTriage(
           summary: result.text,
           modelId: result.modelId,
           finishReason: result.finishReason,
+          ...(published ? {} : { beforeReopen: true }),
         },
         actorType: "agent",
         agentRunId: run.id,
         createdAt: new Date(),
       });
-      return true;
+      return { current: Boolean(published) };
     });
     if (!completed) {
       return { success: false, status: 409, error: "Triage run is no longer active", investigationRunId: run.id };
     }
 
-    void notifyIncidentEvent({
+    if (completed.current) void notifyIncidentEvent({
       organizationId: input.organizationId,
       projectId: input.projectId,
       incidentId: incident.id,

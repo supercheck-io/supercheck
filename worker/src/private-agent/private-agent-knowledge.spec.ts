@@ -88,3 +88,24 @@ describe('private agent knowledge connectors', () => {
     expect(fence('Jira', '>>> <<<').match(/<<</g)).toHaveLength(1);
   });
 });
+
+it('leaves tickets created after a past window out of a Jira search', async () => {
+  const getJson = jest.fn().mockResolvedValue({ issues: [] });
+  const run = (windowEnd: number) =>
+    executeKnowledgeJob(
+      {
+        ...input,
+        connectorType: 'jira',
+        query: '*',
+        windowEnd: new Date(windowEnd).toISOString(),
+      },
+      deps(getJson),
+    );
+  await run(Date.now() - 300_000);
+  await run(Date.now());
+  const [past, current] = getJson.mock.calls.map(([url]) =>
+    new URL(url as string).searchParams.get('jql'),
+  );
+  expect(past).toMatch(/AND created <= "-5m" ORDER BY updated DESC$/);
+  expect(current).not.toContain('created');
+});
