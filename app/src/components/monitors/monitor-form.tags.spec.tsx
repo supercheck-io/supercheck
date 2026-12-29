@@ -59,6 +59,13 @@ const renderEdit = () => {
 };
 
 describe("monitor form tags", () => {
+  // Opening it once the tags arrive would move the page under the user, so the closed line names them.
+  it("names tags that load later on the closed section", async () => {
+    mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: true };
+    render(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Advanced/, expanded: false })).toHaveTextContent("1 tag"));
+  });
+
   it("keeps the picker disabled in edit until the monitor's tags have loaded", () => {
     renderEdit();
     expect(screen.getByRole("button", { name: /^Tags:/ })).toBeDisabled();

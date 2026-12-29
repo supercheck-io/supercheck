@@ -127,6 +127,14 @@ describe("errors", () => {
     expect(isOpen()).toBe(false);
   });
 
+  it("says that a chosen test is not loaded yet, instead of asking for a title", async () => {
+    form("synthetic_test", { initialData: { name: "", type: "synthetic_test", target: "", interval: "1800", syntheticConfig_testId: "t1" } as FormValues });
+    create();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Validation Error", { description: expect.stringMatching(/^The test is not loaded yet/) }));
+    expect(isOpen()).toBe(false);
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
   it("says at the address when it cannot be a name, and accepts a title then", async () => {
     form("website");
     type("Website address", "https://${x}/");
@@ -135,6 +143,7 @@ describe("errors", () => {
     expect(isOpen()).toBe(false);
     fireEvent.click(advanced());
     type("Title", "Odd host");
+    await waitFor(() => expect(screen.queryByText(/cannot be used as a name/)).toBeNull());
     create();
     expect((await created()).apiData.name).toBe("Odd host");
   });
@@ -142,6 +151,7 @@ describe("errors", () => {
   it.each<[string, string, string]>([
     ["HTTP Headers", "nope", "Headers must be valid JSON"],
     ["Title", "x".repeat(256), "Title must be 255 characters or fewer"],
+    ["Title", "Shop ${env}", "Title must not contain HTML tags"],
   ])("opens Advanced again for each failed save on %s, focuses it, and never closes by itself", async (label, value, message) => {
     form("website");
     type("Website address", "https://shop.example.com");

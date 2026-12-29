@@ -57,6 +57,7 @@ import { Switch } from "@/components/ui/switch";
 import { canCreateMonitors } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { sanitizeString } from "@/lib/input-sanitizer";
 import { newMonitorFailureThreshold } from "@/lib/alert-thresholds";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -153,7 +154,9 @@ export const formSchema = z
       .string()
       // Same limits as the API: 1-255 characters.
       .refine((value) => value.trim().length >= 1, "Enter a title")
-      .refine((value) => [...value].length <= 255, "Title must be 255 characters or fewer"),
+      .refine((value) => [...value].length <= 255, "Title must be 255 characters or fewer")
+      // The API refuses these too (monitorNameError); said here, the message is at the field.
+      .refine((value) => sanitizeString(value, { eventHandlers: value.includes("<") }) === value.trim(), "Title must not contain HTML tags, scripts or ${...}"),
     target: z.string().optional(),
     type: z.enum(
       ["http_request", "website", "ping_host", "port_check", "synthetic_test", "heartbeat", "mcp_server"],
@@ -834,8 +837,9 @@ export function MonitorForm({
 
   // A saved monitor has a name already, and a heartbeat has no address to be named after.
   const titleOnTop = editMode || currentMonitorType === "heartbeat";
-  const titleFor = (values: Pick<FormValues, "type" | "target" | "syntheticConfig_testId">) =>
-    derivedTitle(values.type, values.target, selectedTests.find((test) => test.id === values.syntheticConfig_testId)?.name);
+  type NameSource = Pick<FormValues, "type" | "target" | "syntheticConfig_testId">;
+  const chosenTest = (values: NameSource) => selectedTests.find((test) => test.id === values.syntheticConfig_testId);
+  const titleFor = (values: NameSource) => derivedTitle(values.type, values.target, chosenTest(values)?.name);
 
   const form = useForm<FormValues>({
     // Checks an empty title as the name the monitor will get, and leaves the field empty.
@@ -848,6 +852,9 @@ export function MonitorForm({
       const synthetic = values.type === "synthetic_test";
       // Without an address there is no name either: ask for the address only.
       if (synthetic ? errors.syntheticConfig_testId : errors.target) return { values: {}, errors };
+      if (synthetic && !chosenTest(values)) {
+        return { values: {}, errors: { ...errors, syntheticConfig_testId: { type: "custom", message: "The test is not loaded yet. Try again in a moment, or select it again." } } };
+      }
       return synthetic
         ? checked
         : { values: {}, errors: { ...errors, target: { type: "custom", message: "This address cannot be used as a name. Add a title under Advanced." } } };
@@ -1602,6 +1609,11 @@ export function MonitorForm({
             <Input
               placeholder={autoTitle || (type === "ping_host" ? "Production server" : type === "port_check" ? "Database port" : type === "heartbeat" ? "Nightly database backup" : "My Website")}
               {...field}
+              onChange={(event) => {
+                field.onChange(event);
+                // A title settles an address that cannot be a name.
+                if (form.formState.errors.target) void form.trigger("target");
+              }}
             />
           </FormControl>
           {!titleOnTop && <FormDescription>Left empty, the monitor is named after {type === "synthetic_test" ? "its test" : "its address"}.</FormDescription>}
