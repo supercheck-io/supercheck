@@ -57,7 +57,7 @@ it.each<[string, Props, () => void, string]>([
 ])("saves the same settings for the same answers for %s", async (_name, props, answer, expected) => {
   render(<Harness {...props} />);
   await act(async () => {});
-  const advanced = screen.queryByRole("button", { name: /^Advanced/ });
+  const advanced = screen.queryByRole("button", { name: /^Advanced/, expanded: false });
   if (advanced) fireEvent.click(advanced);
   answer();
   expect(JSON.stringify(saved)).toBe(expected);

@@ -33,7 +33,7 @@ export function OptionalSection({
                 onOpenChange(!open);
               }
             }}
-            className="cursor-pointer rounded-t-lg pb-3 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="cursor-pointer rounded-t-lg px-4 pb-3 sm:px-6 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             data-testid={testId}
           >
             <div className="flex items-center space-x-2">
@@ -45,7 +45,7 @@ export function OptionalSection({
           </CardHeader>
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <CardContent className="pt-0 space-y-4">{children}</CardContent>
+          <CardContent className="space-y-4 px-4 pt-2 sm:px-6">{children}</CardContent>
         </CollapsibleContent>
       </Collapsible>
     </Card>
