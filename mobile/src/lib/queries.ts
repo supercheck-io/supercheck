@@ -1,10 +1,10 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useMutationState, useQuery, useQueryClient, type MutationKey, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
 
-import { ConnectionError, api, ApiError, fetchPicture } from "@/lib/api";
+import { ConnectionError, api, ApiError, fetchPicture, unclear } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
   Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorCheck, MonitorDay, MonitorHistory, MonitorResult, MonitorStats, NotPaged, OnCall, OnCallSchedule, Page, PageStatus, Paging,
-  Permissions, Person, Policy, Project, RecentPage, Run, RunRow, RunStatus, ScheduleDetail, Severity, WhoIsPaged,
+  Permissions, Person, Policy, Project, RecentPage, Run, RunRow, RunStatus, ScheduleDetail, Severity, ShiftView, WhoIsPaged,
 } from "@/lib/types";
 
 const LIVE = 30_000;
@@ -153,7 +153,7 @@ export function useOnCall() {
 export const useSchedules = (projectId: string | undefined, enabled: boolean, onScreen: boolean) =>
   useQuery({
     queryKey: ["on-call", "schedules", projectId],
-    queryFn: ({ signal }) => api<{ schedules: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { usedBy: { id: string; skipped: Person[] }[]; /** By a project this person cannot see. Missing on an older server. */ usedByOthers?: boolean })[] }>("/api/on-call/schedules", { projectId, signal }),
+    queryFn: ({ signal }) => api<{ schedules: (Pick<OnCallSchedule, "id" | "name" | "onCallNow" | "members" | "covers"> & { usedBy: { id: string; skipped: Person[] }[]; /** By a project this person cannot see. Missing on an older server. */ usedByOthers?: boolean; /** Those that start in the next 15 days. */ shifts?: ShiftView[] })[] }>("/api/on-call/schedules", { projectId, signal }),
     enabled: Boolean(projectId) && enabled,
     // No polling behind another tab; coming back reads it again.
     subscribed: onScreen,
@@ -232,10 +232,11 @@ export const usePicture = (path: string) =>
 const unlessLost = (error: unknown, read: Promise<unknown>) => (error instanceof ConnectionError ? undefined : read);
 
 /** A change in the current project. Everything on screen is read again afterwards, also after a failure: a colleague may have been faster. `readFirst`: also wait for that when no answer came. */
-function useProjectMutation<Input, Result = unknown>(send: (input: Input, projectId: string) => Promise<Result>, { readFirst = false } = {}) {
+function useProjectMutation<Input, Result = unknown>(send: (input: Input, projectId: string) => Promise<Result>, { readFirst = false, mutationKey }: { readFirst?: boolean; mutationKey?: MutationKey } = {}) {
   const { projectId } = useProject();
   const client = useQueryClient();
   return useMutation({
+    mutationKey,
     mutationFn: (input: Input) => {
       if (!projectId) throw new Error("No project");
       return send(input, projectId);
@@ -245,25 +246,41 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
   });
 }
 
+/**
+ * The last try of an action that must not happen twice, when it ended without a clear answer. Also after its screen was closed and opened again.
+ * A refusal after it says nothing about it. `checking`: `query`, which shows what it changed, is being read again. `unread`: that failed or cannot start. `read`: it is newer than the try.
+ */
+export function useUnclearTry<Input>(mutationKey: MutationKey, query: Pick<UseQueryResult, "dataUpdatedAt" | "isFetching">) {
+  const last = useMutationState({ filters: { mutationKey, exact: true }, select: ({ state }) => ({ error: state.error, sent: state.variables as Input }) })
+    .filter(({ error }) => !error || unclear(error)).at(-1);
+  const error = last?.error;
+  if (!last || !unclear(error)) return null;
+  const state = query.dataUpdatedAt >= error.at ? "read" : query.isFetching ? "checking" : "unread";
+  return { sent: last.sent, at: error.at, state } as const;
+}
+
 const withRun = (runId: string | null | undefined) => (runId ? `?runId=${runId}` : "");
 const incidentPath = (id: string, action: string) => `/api/sre/incidents/${encodeURIComponent(id)}/${action}`;
 
-/** Acknowledges the incidents on screen one by one, never "everything open". Resolves to the ones that failed, and the error when an answer was lost. */
+/** Acknowledges the incidents on screen one by one, never "everything open". Resolves to the ones someone else already had, those refused and those without a clear answer, and the error when an answer was lost. */
 export function useAcknowledgeAll() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (waiting: OnCall["waiting"]) => {
-      const failed: string[] = [];
+      const taken: string[] = [];
+      const refused: string[] = [];
+      const unconfirmed: string[] = [];
       let lost: unknown;
       for (const item of waiting) {
         try {
-          await api(`${incidentPath(item.id, "acknowledge")}${withRun(item.runId)}`, { method: "POST", projectId: item.project.id });
+          const { acknowledgedBy } = await api<{ acknowledgedBy?: string }>(`${incidentPath(item.id, "acknowledge")}${withRun(item.runId)}`, { method: "POST", projectId: item.project.id });
+          if (acknowledgedBy) taken.push(`#${item.number} by ${acknowledgedBy}`);
         } catch (error) {
-          failed.push(`#${item.number}`);
+          (unclear(error) ? unconfirmed : refused).push(`#${item.number}`);
           if (error instanceof ConnectionError) lost = error;
         }
       }
-      return { failed, lost };
+      return { taken, refused, unconfirmed, lost };
     },
     onSettled: (result) => unlessLost(result?.lost, client.invalidateQueries()),
   });
@@ -335,9 +352,11 @@ export const usePassPage = (id: string) =>
 export const useCheckNow = (id: string) => useProjectMutation((_: void, projectId) => api(`${monitorPath(id)}/check`, { method: "POST", projectId }));
 export const useSetPaused = (id: string) => useProjectMutation((paused: boolean, projectId) => api(`${monitorPath(id)}/status`, { method: "PATCH", projectId, body: { status: paused ? "paused" : "pending" } }));
 
-export const useRunJob = () =>
+export const runJobKey = (jobId: string | undefined) => ["run-job", jobId];
+export const useRunJob = (jobId: string | undefined) =>
   useProjectMutation((job: { id: string; testIds: string[] }, projectId) =>
     api<{ runId?: string }>("/api/jobs/run", { method: "POST", projectId, body: { jobId: job.id, tests: job.testIds.map((id) => ({ id })), trigger: "manual" } }),
+    { mutationKey: runJobKey(jobId) },
   );
 export const useCancelRun = (id: string) => useProjectMutation((_: void, projectId) => api(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST", projectId }));
 
@@ -348,7 +367,7 @@ export type StatusPost = { statusPageId: string; status: PageStatus; message: st
 const IMPACT: Record<Severity, string> = { sev1: "critical", sev2: "major", sev3: "minor", sev4: "minor" };
 
 /** Posts an update to the public incident customers already see, or opens one. */
-export const usePostStatus = () =>
+export const usePostStatus = (mutationKey: MutationKey) =>
   useProjectMutation((post: StatusPost, projectId) => {
     const { statusPageId, status, message, notifySubscribers } = post;
     const path = `/api/status-pages/${encodeURIComponent(statusPageId)}/incidents`;
@@ -369,7 +388,7 @@ export const usePostStatus = () =>
         ...(sreIncidentId ? { sreIncidentId } : {}),
       },
     });
-  });
+  }, { mutationKey });
 
 type DeviceChange = Partial<Pick<DeviceSettings, "breakThrough" | "jobFailures" | "hideDetails" | "quietHours" | "quietStart" | "quietEnd" | "projectLevels">>;
 

@@ -11,13 +11,13 @@ import { Button, Dot, Empty, Heading, List, Row, Txt } from "@/components/ui";
 import { WaitingList } from "@/components/waiting-list";
 import { shiftTime } from "@/lib/format";
 import { keepLink } from "@/lib/links";
-import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
+import { nameOf, onCallText, thenText, turnEnd, turns, type Turn } from "@/lib/on-call";
 import { personTones } from "@/lib/person-tone";
 import { pageProblem, usePhone } from "@/lib/phone";
 import { useAcknowledgeAll, useOnCall, usePolicies, useProject, useRecentPages, useRefreshOnCall, useSchedules } from "@/lib/queries";
 import { getSession } from "@/lib/session";
 import { useColors } from "@/lib/theme";
-import type { OnCallSchedule, Person } from "@/lib/types";
+import type { OnCallSchedule, ShiftView } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
 
 /** Am I on call, will this phone wake me, and who else is? */
@@ -61,8 +61,11 @@ export default function OnCallScreen() {
     ...(all.data?.schedules.filter((schedule) => !mine.has(schedule.id)) ?? []),
   ];
   const toneOf = (id: string) => toneOn(listed.find((schedule) => [...(schedule.members ?? []), ...(schedule.covers ?? []).map((cover) => cover.person)].some((person) => person.id === id)))(id);
-  /** Being on call there wakes nobody. An older server does not say. */
+  // Nothing to show yet, and no answer that says there is nothing.
+  const unread = all.isError || (all.isPaused && !all.data);
+  /** Being on call there wakes nobody. An older server does not say, an old answer may be wrong, and the server lists a person's own schedules only when a policy uses them. */
   const pagesNobody = (id: string) => {
+    if (mine.has(id) || all.isError || all.isPaused) return false;
     const schedule = all.data?.schedules.find((item) => item.id === id);
     return schedule?.usedBy?.length === 0 && schedule.usedByOthers === false;
   };
@@ -76,13 +79,11 @@ export default function OnCallScreen() {
   // Both are about the project on screen, which only needs a name where there are more.
   const inProject = project && me.data && me.data.projects.length > 1 ? ` in ${project.name}` : "";
   const none = !listed.length && !data?.waiting.length && (all.data !== undefined || (me.data !== undefined && !projectId));
-  // Nothing to show yet, and no answer that says there is nothing.
-  const unread = all.isError || (all.isPaused && !all.data);
   const loading = !listed.length && !data?.waiting.length && !none && !data?.off && !unread && !me.isError && !me.isPaused;
-  /** Their own shifts that follow each other are one, as on the card above. */
-  const nowText = (id: string, shift: { person: Person; endsAt: string }) => {
+  /** Shifts of one person that follow each other are one, as on the card above. */
+  const nowText = (id: string, shift: ShiftView) => {
     const mine = shift.person.id === userId ? current.find((turn) => turn.schedule.id === id) : undefined;
-    const end = mine ? mine.endsAt : shift.endsAt;
+    const end = mine ? mine.endsAt : turnEnd(shift, all.data?.schedules.find((item) => item.id === id)?.shifts);
     return nameOf(shift.person, userId) + (end ? ` until ${shiftTime(end)}` : "");
   };
   /** The shift as the schedule has it: the end of a person's own row can be weeks away, or unknown. */
@@ -95,7 +96,15 @@ export default function OnCallScreen() {
           <WaitingList waiting={data.waiting} />
           {data.waiting.length > 1 ? (
             <Button label={data.waiting.every((incident) => incident.asked) ? "Still on all of them" : "Acknowledge all"} busy={acknowledge.isPending} onPress={() => acknowledge.mutate(data.waiting, {
-              onSuccess: ({ failed }) => failed.length ? toast.warn(`Not acknowledged: ${failed.join(", ")}. Open ${failed.length === 1 ? "it" : "them"} and try again.`) : toast.done("Acknowledged. Reminders stop."),
+              onSuccess: ({ taken, refused, unconfirmed }) => {
+                const already = taken.length ? `Already acknowledged: ${taken.join(", ")}.` : "";
+                const problems = [
+                  refused.length ? `Not acknowledged: ${refused.join(", ")}. Open ${refused.length === 1 ? "it" : "them"} and try again.` : "",
+                  unconfirmed.length ? `Could not confirm: ${unconfirmed.join(", ")}. If still listed, acknowledge again.` : "",
+                ].filter(Boolean);
+                if (problems.length) toast.warn([...problems, already].filter(Boolean).join(" "));
+                else toast.done(!already ? "Acknowledged. Reminders stop." : taken.length < data.waiting.length ? `${already} The others are acknowledged now.` : already);
+              },
             })} />
           ) : null}
         </View>

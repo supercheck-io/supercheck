@@ -88,8 +88,28 @@ function serve(can: Permissions, rest: Record<string, unknown>) {
 }
 let client: QueryClient;
 function show(children: ReactNode) {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity, networkMode: "always" } } });
   return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
+}
+
+/** From now on a change arrives (`arrives` says what it does) but its answer is lost. What is read after it: answers, hangs or fails. */
+function loseAnswers(arrives: () => void = () => undefined) {
+  const before = fetchMock.getMockImplementation()!;
+  const net: { reads: "answer" | "hang" | "fail"; lost: boolean } = { reads: "answer", lost: true };
+  let posted = false;
+  fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
+    if (options.method !== "GET") {
+      const answer = await before(url, options);
+      posted = true;
+      arrives();
+      if (net.lost) throw new TypeError("Network request failed");
+      return answer;
+    }
+    if (posted && net.reads === "hang") return new Promise(() => undefined);
+    if (posted && net.reads === "fail") throw new TypeError("Network request failed");
+    return before(url, options);
+  });
+  return net;
 }
 
 /** The menu button lives in the native header, which the tests do not draw. */
@@ -804,6 +824,87 @@ describe("Incident", () => {
     expect(sent).toHaveLength(1);
   });
 
+  describe("when the answer to a public post is lost", () => {
+    const at = (status?: string) => ({ ...incident(), statusPageIncidents: status ? [{ id: "p1", statusPageId: "page", statusPageName: "Shop", status, deliverNotifications: true }] : [] });
+    const PATH = "/api/mobile/incidents/i1";
+    // The first one is in the sheet, the other in the bar below.
+    const inSheet = (name: string) => screen.getAllByRole("button", { name })[0]!;
+    const post = async (reads: "answer" | "hang" | "fail", { step, after }: { step?: string; after?: string | null } = {}) => {
+      serve(ALL, { [PATH]: at("investigating") });
+      const net = loseAnswers(() => { if (after !== undefined) answers[PATH] = at(after ?? undefined); });
+      net.reads = reads;
+      await show(<IncidentScreen />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+      if (step) await fireEvent.press(screen.getByRole("radio", { name: step }));
+      await fireEvent.press(inSheet("Post update"));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      return net;
+    };
+
+    it("offers no second post while it checks, also when the sheet is opened again", async () => {
+      await post("hang");
+      expect(await screen.findByRole("button", { name: "Checking" })).toBeDisabled();
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+      expect(await screen.findByRole("button", { name: "Checking" })).toBeDisabled();
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each(["answer", "fail"] as const)("asks to check the page first when this phone cannot tell, and still allows it (%s)", async (reads) => {
+      const net = await post(reads);
+      const anyway = await screen.findByRole("button", { name: "Post again anyway" });
+      expect(screen.getByText("We could not confirm that this was posted. Check your status page before you post it again.")).toBeTruthy();
+      net.lost = false;
+      await fireEvent.press(anyway);
+      expect(await screen.findByText("Posted to your status page")).toBeTruthy();
+      expect(sent).toHaveLength(2);
+    });
+
+    it.each([["Fix in place", "monitoring"], ["Resolved", null]])("sees that %s was posted, and allows the next update", async (step, after) => {
+      await post("answer", { step, after });
+      expect(await screen.findByText("Your status page shows this now. Check it before you post anything else.")).toBeTruthy();
+      expect(screen.queryByText(/Your text was not sent/)).toBeNull();
+      expect(inSheet("Post update")).toBeDisabled();
+      await fireEvent.press(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+      if (!after) return;
+      await fireEvent.press(await screen.findByRole("button", { name: "Post update" }));
+      expect(inSheet("Post update")).toBeEnabled();
+    });
+
+    it("does not say that it was not sent when a second try is refused because the first one arrived", async () => {
+      const net = await post("fail", { step: "Resolved", after: null });
+      const anyway = await screen.findByRole("button", { name: "Post again anyway" });
+      const lost = fetchMock.getMockImplementation()!;
+      net.reads = "answer";
+      net.lost = false;
+      fetchMock.mockImplementation(async (url: string, options: { method: string }) => {
+        const answer = await lost(url, options);
+        return options.method === "POST" ? { ok: false, status: 409, text: async () => JSON.stringify({ error: "The public incident changed" }) } : answer;
+      });
+      await fireEvent.press(anyway);
+      expect(await screen.findByText("Your status page shows this now. Check it before you post anything else.")).toBeTruthy();
+      expect(screen.queryByText(/Your text was not sent/)).toBeNull();
+    });
+
+    it("offers it as before when the step did not change", async () => {
+      await post("answer", { step: "Fix in place" });
+      await waitFor(() => expect(inSheet("Post update")).toBeEnabled());
+      expect(screen.queryByText(/could not confirm that this was posted\. /)).toBeNull();
+    });
+
+    it("sees a new post from Home", async () => {
+      const page = { id: "page", name: "Shop status" };
+      serve(ALL, { "/api/status-pages/page/components": { components: [{ id: "c1", name: "Checkout", status: "operational" }] }, "/api/mobile/home": home({ incidents: { open: [row], resolved: [] } }) });
+      loseAnswers(() => { answers["/api/mobile/home"] = home({ statusPages: [{ ...page, incident: { id: "p1", name: "Checkout fails", status: "investigating" } }], incidents: { open: [row], resolved: [] } }); });
+      await show(<HomeScreen />);
+      await fireEvent.press(await screen.findByRole("button", { name: /^No incident posted/ }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Post update" })).toBeEnabled());
+      await fireEvent.press(screen.getByRole("button", { name: "Post update" }));
+      expect(await screen.findByText("Your status page shows this now. Check it before you post anything else.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Post update" })).toBeDisabled();
+    });
+  });
+
   it("posts to the status page without emailing anyone unless asked", async () => {
     serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/status-pages/page/components": { components: [{ id: "c1", name: "Checkout", status: "operational" }, { id: "c2", name: "Search", status: "operational" }] } });
     await show(<IncidentScreen />);
@@ -1108,6 +1209,16 @@ describe("Settings", () => {
     expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith("https://supercheck.io/terms");
   });
 
+  it("says so when the phone has no browser", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    for (const name of ["Privacy policy", "Terms of service"]) {
+      jest.mocked(WebBrowser.openBrowserAsync).mockRejectedValueOnce(new Error("No matching browser activity found"));
+      await fireEvent.press(await screen.findByRole("button", { name }));
+      expect(await screen.findByText("Could not open the page.")).toBeTruthy();
+    }
+  });
+
   it("changes the quiet hours in half hours", async () => {
     serve(ALL, {});
     await show(<SettingsScreen />);
@@ -1329,6 +1440,51 @@ describe("Run", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Run job again" }));
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: "/run/[id]", params: { id: "r2" } }));
     expect(sent).toEqual([{ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", tests: [{ id: "t1" }, { id: "t2" }], trigger: "manual" } }]);
+  });
+
+  describe("when the answer to Run job again is lost", () => {
+    const again = () => screen.queryByRole("button", { name: "Run job again" });
+    const start = async (reads: "answer" | "hang" | "fail", arrives?: () => void) => {
+      mockParams.id = "r1";
+      serve(ALL, { "/api/mobile/runs/r1": run });
+      const net = loseAnswers(arrives);
+      net.reads = reads;
+      const view = await show(<RunScreen />);
+      await fireEvent.press(await screen.findByRole("button", { name: "Run job again" }));
+      expect(await screen.findByText("We could not confirm that the job started.")).toBeTruthy();
+      return { net, view };
+    };
+
+    it("offers no second run while it checks, also when the screen is opened again", async () => {
+      const { view } = await start("hang");
+      expect(screen.getByRole("button", { name: "Checking" })).toBeDisabled();
+      expect(again()).toBeNull();
+      await view.unmount();
+      await render(<QueryClientProvider client={client}><ToastProvider><RunScreen /></ToastProvider></QueryClientProvider>);
+      expect(await screen.findByRole("button", { name: "Checking" })).toBeDisabled();
+      expect(again()).toBeNull();
+    });
+
+    it("leads to the run that did start", async () => {
+      await start("answer", () => { answers["/api/mobile/runs/r1"] = { ...run, latestRunId: "r2" }; });
+      expect(await screen.findByRole("button", { name: "Open latest run" })).toBeTruthy();
+      expect(again()).toBeNull();
+    });
+
+    it("offers it as before when no run started", async () => {
+      await start("answer");
+      await waitFor(() => expect(again()).toBeEnabled());
+    });
+
+    it("can be started on purpose when it cannot be checked", async () => {
+      const { net } = await start("fail");
+      const anyway = await screen.findByRole("button", { name: "Run again anyway" });
+      expect(again()).toBeNull();
+      net.lost = false;
+      await fireEvent.press(anyway);
+      await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
+      expect(sent).toHaveLength(2);
+    });
   });
 
   const test = (title: string, status: "failed" | "flaky" | "passed" | "skipped", more = {}) => ({ title, group: null, status, durationMs: 1200, message: null, screenshotUrl: null, ...more });
@@ -1626,14 +1782,49 @@ describe("On-call on the phone", () => {
     expect(await screen.findByText("Already acknowledged by Sam.")).toBeTruthy();
   });
 
-  it("names the refused ones at once, also while nothing else can be read", async () => {
+  it("names the ones without an answer at once, also while nothing else can be read", async () => {
     const waiting = [1, 2].map((number) => ({ id: `i${number}`, number, title: `Outage ${number}`, severity: "sev1", project: { id: "p1", name: "Storefront" } }));
     serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
     await show(<OnCallScreen />);
     const button = await screen.findByRole("button", { name: "Acknowledge all" });
     fetchMock.mockImplementation((_url: string, options: { method: string }) => (options.method === "GET" ? new Promise(() => undefined) : Promise.reject(new TypeError("Network request failed"))));
     await fireEvent.press(button);
-    expect(await screen.findByText("Not acknowledged: #1, #2. Open them and try again.")).toBeTruthy();
+    expect(await screen.findByText("Could not confirm: #1, #2. If still listed, acknowledge again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Acknowledge all" })).toBeEnabled();
+  });
+
+  it("says who already had one of them", async () => {
+    const waiting = [1, 2].map((number) => ({ id: `i${number}`, number, title: `Outage ${number}`, severity: "sev1", project: { id: "p1", name: "Storefront" } }));
+    serve(ALL, { "/api/mobile/on-call": { waiting, schedules: [] } });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) =>
+      options.method === "POST" && url.includes("i1") ? { ok: true, status: 200, text: async () => JSON.stringify({ success: true, alreadyAcknowledged: true, acknowledgedBy: "Sam" }) } : answer(url, options));
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Acknowledge all" }));
+    expect(await screen.findByText("Already acknowledged: #1 by Sam. The others are acknowledged now.")).toBeTruthy();
+  });
+
+  it("does not say that a schedule pages nobody from an old answer, nor of their own schedule", async () => {
+    const own = scheduleData();
+    const other = { ...own, id: "s2", name: "Primary" };
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [own] }, "/api/on-call/schedules": { schedules: [own, other].map((schedule) => ({ ...schedule, usedBy: [], usedByOthers: false })) } });
+    await show(<OnCallScreen />);
+    await screen.findByText("Primary");
+    expect(screen.getAllByText(/Pages nobody/)).toHaveLength(1);
+    delete answers["/api/on-call/schedules"];
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText("Schedules could not be loaded")).toBeTruthy();
+    expect(screen.queryByText(/Pages nobody/)).toBeNull();
+  });
+
+  it("says one end for a colleague's shifts that follow each other", async () => {
+    const sam = { id: "sam", name: "Sam" };
+    const at = (days: number) => iso(new Date(new Date().setHours(9, 0, 0, 0) + days * DAY));
+    const shift = (person: { id: string; name: string }, from: number) => ({ person, startsAt: at(from), endsAt: at(from + 1), cover: false });
+    const shifts = [shift(sam, 0), shift(sam, 1), shift({ id: "me", name: "Maya" }, 2)];
+    serve(ALL, { "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow: shifts[0], usedBy: [{ id: "p1", skipped: [] }], shifts }] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText(`Sam until ${shiftTime(at(2))}`)).toBeTruthy();
   });
 
   it("shows that it loads to someone without a shift, until the schedules answer", async () => {
@@ -1686,6 +1877,33 @@ describe("On-call on the phone", () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+
+  it.each([["On-call", OnCallScreen], ["Home", HomeScreen], ["Monitors", MonitorsScreen], ["an incident", IncidentScreen]])("says that there is no connection when the app starts without one: %s", async (_name, Tab) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/monitors?page=1&limit=100": { data: [], pagination: { hasNextPage: false } } });
+    onlineManager.setOnline(false);
+    try {
+      await show(<Tab />);
+      expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+      expect(screen.queryByLabelText("Loading")).toBeNull();
+    } finally {
+      await act(async () => onlineManager.setOnline(true));
+    }
+    // It goes on by itself.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).toBeNull());
+  });
+
+  // The system does not always say that there is no connection.
+  it("offers to try again when the account could not be loaded, which everything of a project waits for", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident() });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockRejectedValue(new TypeError("Network request failed"));
+    await show(<IncidentScreen />);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    fetchMock.mockImplementation(answer);
+    await fireEvent.press(again);
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
   });
 
   it("warns that a schedule no policy uses pages nobody, unless a project out of sight may use it", async () => {

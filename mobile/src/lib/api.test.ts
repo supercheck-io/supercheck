@@ -1,4 +1,4 @@
-import { api, ApiError, ConnectionError } from "@/lib/api";
+import { api, ApiError, ConnectionError, unclear } from "@/lib/api";
 import { endSession, getSession, setPreferences, startSession } from "@/lib/session";
 
 const fetchMock = globalThis.fetch as unknown as jest.Mock;
@@ -71,4 +71,9 @@ it("gives up on a server that does not answer, or stops halfway", async () => {
     await request;
   }
   jest.useRealTimers();
+});
+
+it("knows after which answers a change may have been made all the same", () => {
+  expect([new ConnectionError(), new ApiError("", 502), new ApiError("", 200)].every(unclear)).toBe(true);
+  expect([new ApiError("", 409), new ApiError("", 404), new Error("No project"), null].some(unclear)).toBe(false);
 });

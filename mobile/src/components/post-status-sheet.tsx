@@ -1,11 +1,12 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { Field, Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, List, Segments, SwitchRow, Txt } from "@/components/ui";
-import { ApiError } from "@/lib/api";
-import { usePageComponents, usePostStatus } from "@/lib/queries";
+import { ApiError, ConnectionError } from "@/lib/api";
+import { usePageComponents, usePostStatus, useUnclearTry, type StatusPost } from "@/lib/queries";
 import { TOUCH, useColors } from "@/lib/theme";
 import type { PageStatus, Severity } from "@/lib/types";
 
@@ -23,20 +24,38 @@ type Props = {
   updateOf: { id: string; name: string; status: PageStatus } | null;
   /** The team's own incident the new post belongs to. */
   incident: { id: string; title: string; severity: Severity } | null;
+  /** Where `updateOf` comes from. */
+  query: Pick<UseQueryResult, "dataUpdatedAt" | "isFetching">;
   onClose: () => void;
 };
 
-export function PostStatusSheet({ onClose, ...props }: Props) {
+export function PostStatusSheet({ onClose, query, ...props }: Props) {
   // What the sheet was opened for: the screen behind it may move on to another incident. Only the step of the same post is followed.
   const [opened] = useState(props);
+  const [openedAt] = useState(Date.now);
   const { page, updateOf } = props.updateOf?.id !== opened.updateOf?.id ? opened : props;
   const { incident } = opened;
   const colors = useColors();
   const toast = useToast();
-  const post = usePostStatus();
+  const key = ["post-status", opened.page.id, opened.updateOf?.id ?? null, opened.updateOf ? null : (incident?.id ?? null)];
+  const post = usePostStatus(key);
+  const lost = useUnclearTry<StatusPost>(key, query);
   const moved = post.error instanceof ApiError && post.error.status === 409;
   // Resolved by someone else: an update would open it again for customers. With a newer one in its place it may still be open: the server decides, and its no is final, since the step the post is at now is not read any more.
   const gone = Boolean(opened.updateOf && (!props.updateOf || (moved && props.updateOf.id !== opened.updateOf.id)));
+  /** What is known about a post without a clear answer. Customers would read, and be emailed, a second one. */
+  const outcome = () => {
+    if (!lost) return null;
+    if (lost.state !== "read") return lost.state;
+    const { sent } = lost;
+    // An update that stays at its step changes nothing that this phone can read.
+    if (sent.updateOf && sent.status === sent.expectedStatus) return "unread";
+    const now = props.updateOf;
+    const posted = !sent.updateOf ? now !== null : sent.status === "resolved" ? now === null : now?.id === sent.updateOf && now.status === sent.status;
+    // Opened again after that, this is the next update.
+    return posted && lost.at >= openedAt ? "posted" : null;
+  };
+  const known = outcome();
   const components = usePageComponents(updateOf ? undefined : page.id);
   // An update stays at the step the post is at, also when that changes meanwhile, until someone picks another.
   const start = updateOf?.status ?? "investigating";
@@ -73,7 +92,8 @@ export function PostStatusSheet({ onClose, ...props }: Props) {
           onClose();
         },
         onError: (error) => {
-          toast.failed(error);
+          if (error instanceof ConnectionError) toast.warn("We could not confirm that this was posted.");
+          else toast.failed(error);
           // A colleague moved the post on: show the step it is at now. The words stay.
           if (error instanceof ApiError && error.status === 409) setChosen(null);
         },
@@ -120,9 +140,13 @@ export function PostStatusSheet({ onClose, ...props }: Props) {
       <List>
         <SwitchRow first title="Email subscribers" detail="Off unless you choose it" value={notify} onChange={setNotify} />
       </List>
-      {gone && !post.isPending ? <Txt kind="small" color="warningText" accessibilityRole="alert">Someone else resolved or changed this post. Your text was not sent.</Txt> : null}
-      <Button primary label="Post update" busy={post.isPending} disabled={gone || !message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
-      <Button label="Cancel" disabled={post.isPending} onPress={close} />
+      {known ? (
+        <Txt kind="small" color="warningText" accessibilityRole="alert">
+          {known === "posted" ? "Your status page shows this now. Check it before you post anything else." : `We could not confirm that this was posted. ${known === "checking" ? "Checking your status page." : "Check your status page before you post it again."}`}
+        </Txt>
+      ) : gone && !post.isPending ? <Txt kind="small" color="warningText" accessibilityRole="alert">Someone else resolved or changed this post. Your text was not sent.</Txt> : null}
+      <Button primary label={known === "checking" ? "Checking" : known === "unread" ? "Post again anyway" : "Post update"} busy={post.isPending || known === "checking"} disabled={known === "posted" || gone || !message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
+      <Button label={known === "posted" ? "Close" : "Cancel"} disabled={post.isPending} onPress={close} />
     </Sheet>
   );
 }
