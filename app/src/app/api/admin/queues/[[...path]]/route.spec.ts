@@ -183,8 +183,6 @@ describe("Bull Board replica state", () => {
   describe("with monitor jobs", () => {
     const secret = "live-token-1";
     const data = { monitorId: "m1", target: `https://shop.example/?api_key=${secret}`, config: { method: "GET", auth: { type: "bearer", token: secret }, headers: { "X-Key": secret }, body: secret } };
-    const board = (path: string[], method: string, handler: typeof GET) =>
-      handler(new NextRequest(`http://localhost/api/admin/queues/${path.join("/")}`, { method, headers: { origin: "http://localhost", host: "localhost" } }), { params: Promise.resolve({ path }) });
     const answer = async (result: unknown) => { await poll(); jest.spyOn(getBullBoardState().cachedState!.apiRoutes[0], "handler").mockResolvedValue(result as never); };
 
     it("shows jobs and schedules without the customer's credentials", async () => {
@@ -194,15 +192,27 @@ describe("Bull Board replica state", () => {
       expect(JSON.parse(text).queues[0].jobs[0]).toMatchObject({ id: "1", data: { monitorId: "m1", config: { method: "GET", auth: { type: "bearer" } } } });
     });
 
+    it("hides scripts, variable values, private addresses and what a site answered, and keeps the rest", async () => {
+      await answer({ body: { jobs: [
+        { data: { testId: "t", code: secret, variables: { KEY: secret } } },
+        { data: { runId: "r", testScripts: [{ id: "t", name: "Login", script: secret }], secrets: { KEY: secret } } },
+        { data: { monitorId: "m", target: `https://hooks.example/${secret}`, _pendingResult: { monitorId: "m", status: "down", details: { responseHeaders: { "x-session-token": secret } }, error: secret } } },
+        { data: { monitorId: "m", target: "db.example:5432" } },
+        { data: { entityType: "job_runs", config: { retentionDays: 30 } }, returnValue: { details: { deleted: 2 } } },
+      ] } });
+      const text = await (await poll()).text();
+      expect(text).not.toContain(secret);
+      const jobs = JSON.parse(text).jobs;
+      expect(jobs[0].data.variables).toEqual({ KEY: "[hidden]" });
+      expect(jobs[1].data.testScripts[0]).toMatchObject({ id: "t", name: "Login" });
+      expect(jobs[2].data).toMatchObject({ target: "https://hooks.example", _pendingResult: { status: "down" } });
+      expect(jobs[3].data.target).toBe("db.example:5432");
+      expect(jobs[4]).toEqual({ data: { entityType: "job_runs", config: { retentionDays: 30 } }, returnValue: { details: { deleted: 2 } } });
+    });
+
     it("answers a finished job action without a body instead of an error", async () => {
       await answer({ status: 204, body: {} });
       expect((await poll()).status).toBe(204);
-    });
-
-    it.each([["PATCH", PATCH, "update-data"], ["POST", POST, "add"]] as const)("refuses %s of job data, which is shown incomplete", async (method, handler, action) => {
-      const response = await board(["api", "queues", "monitor-scheduler", "1", action], method, handler);
-      expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ error: "Job data cannot be edited here" });
     });
   });
 

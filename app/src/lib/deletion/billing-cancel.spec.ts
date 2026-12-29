@@ -3,7 +3,8 @@ const mockGet = jest.fn();
 const mockUpdate = jest.fn();
 const mockRevoke = jest.fn();
 const mockGetState = jest.fn();
-jest.mock("@/utils/db", () => ({ db: {} }));
+const mockOthers = jest.fn(async (): Promise<Array<{ id: string; subscriptionId: string | null }>> => [{ id: "o2", subscriptionId: "sub_other" }]);
+jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => mockOthers() }) }) } }));
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => true, getPolarConfig: () => ({ accessToken: "t", server: "sandbox" }), isSelfHosted: () => false }));
 jest.mock("@/lib/billing/polar-client", () => ({ createPolarClient: () => ({
   subscriptions: { get: (...a: unknown[]) => mockGet(...a), update: (...a: unknown[]) => mockUpdate(...a), revoke: (...a: unknown[]) => mockRevoke(...a) },
@@ -72,10 +73,27 @@ describe("an organization whose stored subscription was replaced without us hear
   it("ends the replacement too, and nothing that is not its own", async () => {
     mockGetState.mockReset().mockResolvedValue({ active_subscriptions: [
       { id: "sub_1", metadata: { referenceId: "o1" } }, { id: "sub_2", metadata: { referenceId: "o1" } },
-      { id: "sub_other", metadata: { referenceId: "o2" } }, { id: "sub_untagged", metadata: {} },
+      { id: "sub_other", metadata: { referenceId: "o2" } },
     ] });
     await revokeRemainingSubscription(org);
     expect(mockRevoke.mock.calls).toEqual([["sub_1"], ["sub_2"]]);
+  });
+
+  it.each([
+    ["names nothing", { id: "sub_x", metadata: {} }],
+    ["names a person, as the oldest checkouts did", { id: "sub_x", metadata: { referenceId: "user_1" } }],
+    ["is the stored one but names another organization", { id: "sub_1", metadata: { referenceId: "o2" } }],
+  ])("ends nothing and asks for help when a subscription %s", async (_label, subscription) => {
+    mockGetState.mockReset().mockResolvedValue({ active_subscriptions: [subscription] });
+    await expect(revokeRemainingSubscription(org)).rejects.toBeInstanceOf(BillingCancellationError);
+    expect(mockRevoke).not.toHaveBeenCalled();
+  });
+
+  it("ends the stored one when it names a person", async () => {
+    mockRevoke.mockReset().mockResolvedValue({});
+    mockGetState.mockReset().mockResolvedValue({ active_subscriptions: [{ id: "sub_1", metadata: { referenceId: "user_1" } }] });
+    await revokeRemainingSubscription(org);
+    expect(mockRevoke.mock.calls).toEqual([["sub_1"]]);
   });
 
   it("is done when the customer is gone, and is tried again when the provider cannot say", async () => {

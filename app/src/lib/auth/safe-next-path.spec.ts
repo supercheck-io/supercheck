@@ -5,6 +5,7 @@ import {
   buildOAuthResumePath,
   isOAuthResumePath,
   sanitizeNextPath,
+  signUpNextPath,
   sanitizeChallengeNext,
 } from "./safe-next-path";
 
@@ -234,5 +235,14 @@ describe("sanitizeChallengeNext", () => {
     expect(sanitizeChallengeNext(`/api/auth/oauth2/authorize?${"x".repeat(5000)}`)).toBeNull();
     expect(sanitizeChallengeNext("/api/auth/oauth2/authorize?a=1\nb")).toBeNull();
     expect(sanitizeChallengeNext(null)).toBeNull();
+  });
+});
+
+describe("signUpNextPath", () => {
+  it("continues anywhere but a page of an existing workspace", () => {
+    expect(signUpNextPath("/device?code=AB")).toBe("/device?code=AB");
+    expect(signUpNextPath("/monitors/create?type=website")).toBe("/monitors/create?type=website");
+    expect(signUpNextPath("/incidents")).toBeNull();
+    expect(signUpNextPath("/monitors/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c")).toBeNull();
   });
 });

@@ -1,11 +1,31 @@
 import type { MonitorConfig } from "@/db/schema";
 import { monitorConfigForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 
-/** A queue dashboard answer as JSON. Monitor jobs and schedules carry the customer's saved login, headers and address codes. */
-export function hideMonitorCredentials(body: unknown): unknown {
+const HIDDEN = "[hidden]";
+
+/** Only the server of an address: a webhook or signed link keeps its secret in the path. Host names and ports stay as they are. */
+function origin(target: string): string {
+  const shown = monitorTargetForRead(target, false);
+  return /^https?:\/\//i.test(shown) && URL.canParse(shown) ? new URL(shown).origin : shown;
+}
+
+/**
+ * A queue dashboard answer as JSON, without what belongs to customers: saved logins, headers, addresses, scripts,
+ * variable values, and what a monitored site answered. An operator needs ids, times and states here.
+ */
+export function hideCustomerData(body: unknown): unknown {
   return JSON.parse(JSON.stringify(body), (key, value) => {
-    if (key === "config" && value && typeof value === "object") return monitorConfigForRead(value as MonitorConfig, false);
-    if (key === "target" && typeof value === "string") return monitorTargetForRead(value, false);
-    return value;
+    if (key === "script" || key === "testCases") return HIDDEN;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    if (key === "variables" || key === "secrets") return Object.fromEntries(Object.keys(value).map((name) => [name, HIDDEN]));
+    if ("testId" in value && "code" in value) return { ...value, code: HIDDEN };
+    if (!("monitorId" in value)) return value;
+    return {
+      ...value,
+      ...("config" in value && { config: monitorConfigForRead(value.config as MonitorConfig, false) }),
+      ...(typeof value.target === "string" && { target: origin(value.target) }),
+      ...("details" in value && { details: HIDDEN }),
+      ...("error" in value && { error: HIDDEN }),
+    };
   });
 }

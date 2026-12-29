@@ -1,6 +1,6 @@
 "use client";
 
-import { buildOAuthResumePath, sanitizeNextPath } from "@/lib/auth/safe-next-path";
+import { buildOAuthResumePath, sanitizeNextPath, signUpNextPath } from "@/lib/auth/safe-next-path";
 import { hardNavigate } from "@/lib/auth/hard-navigate";
 import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
@@ -60,7 +60,7 @@ function SignUpPageContent() {
     if (host) setTimeout(() => setReferrerHost(host), 0);
   }, []);
   const nextPath = useMemo(
-    () => sanitizeNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
+    () => signUpNextPath(searchParams.get("next")) ?? attributionNextPath(searchParams.toString(), referrerHost),
     [searchParams, referrerHost],
   );
   // The sign-in link keeps the campaign tags of this page, rebuilt from their sanitized values.

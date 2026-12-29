@@ -17,5 +17,6 @@ import OnboardingLayout from "./layout";
 it("hands a signed-out visitor to the guard, which remembers the page they opened", async () => {
   const element = await OnboardingLayout({ children: "plans" });
   expect(element.type).toBe(AuthGuard);
-  expect(element.props).toEqual({ initialSession: null, children: null });
+  expect(element.props.initialSession).toBeNull();
+  expect(JSON.stringify(element.props.children)).not.toContain("plans");
 });

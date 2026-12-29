@@ -49,6 +49,12 @@ export function sanitizeNextPath(raw: string | null | undefined): string | null 
   return DEVICE_PATH.test(value) ? value : null;
 }
 
+/** Where a new account continues: like `sanitizeNextPath`, but never a page of an existing workspace. */
+export function signUpNextPath(raw: string | null | undefined): string | null {
+  const next = sanitizeNextPath(raw);
+  return isMemberPage(next) ? null : next;
+}
+
 /** The sanitized `next` of the current page, read in the browser only (event handlers and effects). */
 export function currentNextPath(): string | null {
   if (typeof window === "undefined") return null;

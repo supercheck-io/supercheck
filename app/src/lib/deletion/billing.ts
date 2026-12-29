@@ -1,6 +1,6 @@
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { executionUsageReceipts, usageEvents } from "@/db/schema";
+import { executionUsageReceipts, organization, usageEvents } from "@/db/schema";
 import { getPolarConfig, isPolarEnabled, isSelfHosted } from "@/lib/feature-flags";
 import { createPolarClient } from "@/lib/billing/polar-client";
 
@@ -160,12 +160,24 @@ export async function revokeRemainingSubscription(org: BillingOrg): Promise<{ su
       })
     : null;
   const ids = new Set(org.subscriptionId ? [org.subscriptionId] : []);
-  for (const { id, metadata } of state?.active_subscriptions ?? []) {
-    const referenceId = (metadata as Record<string, unknown> | undefined)?.referenceId;
-    if (referenceId === org.id) ids.add(id);
-    else if (typeof referenceId !== "string") {
-      if (!org.subscriptionId) throw new BillingCancellationError("The billing customer has a subscription that cannot be matched to this organization. Contact support.");
-      if (id !== org.subscriptionId) console.error(`[ORG_DELETION] Subscription ${id} of this customer names no organization and was left running`);
+  const active = (state?.active_subscriptions ?? []).map(({ id, metadata }) => ({
+    id, reference: String((metadata as Record<string, unknown> | undefined)?.referenceId ?? ""),
+  }));
+  for (const { id, reference } of active) if (reference === org.id) ids.add(id);
+  const unproven = active.filter(({ reference }) => reference !== org.id);
+  const others = unproven.length
+    ? await db.select({ id: organization.id, subscriptionId: organization.subscriptionId }).from(organization).where(and(
+        ne(organization.id, org.id),
+        or(inArray(sql<string>`${organization.id}::text`, unproven.map((s) => s.reference)), inArray(organization.subscriptionId, unproven.map((s) => s.id))),
+      ))
+    : [];
+  // Before anything is ended: one that no other organization owns may be this one's (the oldest checkouts name a person),
+  // and would keep charging once the organization is gone.
+  for (const { id, reference } of unproven) {
+    const isOthers = others.some((other) => other.id === reference || other.subscriptionId === id);
+    if (isOthers === (id === org.subscriptionId)) {
+      console.error(`[ORG_DELETION] Subscription ${id} of the customer cannot be matched to an organization`);
+      throw new BillingCancellationError("The billing customer has a subscription that cannot be matched to an organization. Contact support.");
     }
   }
   for (const id of ids) {

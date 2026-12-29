@@ -30,7 +30,14 @@ export default async function OnboardingLayout({
   const session = await getCachedAuthSession();
 
   // In the browser, because a layout does not know its own address: the guard sends the visitor to sign in and back here.
-  if (!session) return <AuthGuard initialSession={null}>{null}</AuthGuard>;
+  // The link shows only when the browser still finds a session that the server refuses.
+  if (!session) {
+    return (
+      <AuthGuard initialSession={null}>
+        <p className="p-8 text-center text-sm"><a href="/sign-in" className="underline underline-offset-4">Sign in again</a> to continue.</p>
+      </AuthGuard>
+    );
+  }
 
   const user = await getCurrentUser();
   if (!user) redirect("/sign-in");
