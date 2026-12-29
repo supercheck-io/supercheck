@@ -56,10 +56,14 @@ export function PostStatusSheet({ onClose, query, ...props }: Props) {
       return seenAt >= lost.at ? null : "posted";
     }
     if (gone) return "gone";
+    // The post has moved on since, and this sheet was opened after that: a new update.
+    if (!moves && now && now.status !== sent.status && seenAt >= lost.at) return null;
     // The server refuses a second move from the same step, but not a second post.
     return moves && sent.updateOf ? null : "unread";
   };
   const known = outcome();
+  // Also from another sheet for the same post.
+  const sending = post.isPending || lost?.state === "sending";
   const components = usePageComponents(updateOf ? undefined : page.id);
   // An update stays at the step the post is at, also when that changes meanwhile, until someone picks another.
   const start = updateOf?.status ?? "investigating";
@@ -151,7 +155,7 @@ export function PostStatusSheet({ onClose, query, ...props }: Props) {
             : `We could not confirm that this was posted. ${known === "checking" ? "Checking your status page." : "Check your status page before you post it again."}`}
         </Txt>
       ) : gone && !post.isPending ? <Txt kind="small" color="warningText" accessibilityRole="alert">Someone else resolved or changed this post. Your text was not sent.</Txt> : null}
-      <Button primary label={known === "checking" ? "Checking" : known === "unread" ? "Post again anyway" : "Post update"} busy={post.isPending || known === "checking"} disabled={known === "posted" || gone || !message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
+      <Button primary label={known === "checking" ? "Checking" : known === "unread" ? "Post again anyway" : "Post update"} busy={sending || known === "checking"} disabled={known === "posted" || gone || !message.trim() || (!updateOf && (!name.trim() || !affected.length))} onPress={send} />
       <Button label={known === "posted" ? "Close" : "Cancel"} disabled={post.isPending} onPress={close} />
     </Sheet>
   );
