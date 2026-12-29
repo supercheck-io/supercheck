@@ -59,3 +59,24 @@ describe("an organization whose subscription id is not stored yet", () => {
     expect(mockRevoke.mock.calls).toEqual([["sub_mine"]]);
   });
 });
+
+describe("an organization whose stored subscription was replaced without us hearing of it", () => {
+  const gone = Object.assign(new Error("gone"), { statusCode: 404 });
+  beforeEach(() => { mockRevoke.mockReset().mockRejectedValueOnce(gone).mockResolvedValue({}); });
+
+  it("ends the replacement too, and nothing that is not its own", async () => {
+    mockGetState.mockReset().mockResolvedValue({ active_subscriptions: [
+      { id: "sub_1", metadata: { referenceId: "o1" } }, { id: "sub_2", metadata: { referenceId: "o1" } },
+      { id: "sub_other", metadata: { referenceId: "o2" } }, { id: "sub_untagged", metadata: {} },
+    ] });
+    await revokeRemainingSubscription(org);
+    expect(mockRevoke.mock.calls).toEqual([["sub_1"], ["sub_2"]]);
+  });
+
+  it("is done when the customer is gone, and is tried again when the provider cannot say", async () => {
+    mockGetState.mockReset().mockRejectedValueOnce(gone);
+    await expect(revokeRemainingSubscription(org)).resolves.toEqual({ subscriptionId: "sub_1" });
+    mockGetState.mockRejectedValueOnce(new Error("provider down"));
+    await expect(revokeRemainingSubscription(org)).rejects.toBeInstanceOf(BillingCancellationError);
+  });
+});

@@ -1412,6 +1412,13 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       ["no customer", { customer_id: undefined, customer: undefined }],
     ];
 
+    it("a new subscription bought for an organization that is gone never goes to the one its customer belongs to now", async () => {
+      const before = await org();
+      await expect(deliver(handleSubscriptionActive, "subscription.active", subscription({ id: "sub_of_gone", metadata: { referenceId: randomUUID() } }), "2026-10-02T00:00:00Z"))
+        .rejects.toThrow("names an organization that does not exist");
+      expect(await org()).toEqual(before);
+    });
+
     // canceled/revoked locate the organization by the subscription id (a unique key),
     // so a payload that merely repeats it with other fields is the same subscription.
     // The meaningful hostile case for them is a different subscription that only
