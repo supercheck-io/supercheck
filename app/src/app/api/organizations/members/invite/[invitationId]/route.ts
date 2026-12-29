@@ -273,6 +273,15 @@ export async function POST(
       );
     }
 
+    // Renewing gives the invitation seven more days, so it needs the same role as creating it.
+    const isExpired = new Date() > invite.expiresAt;
+    if (isExpired && invite.role === "org_admin" && orgRole !== Role.ORG_OWNER) {
+      return NextResponse.json(
+        { error: "This Org Admin invitation has expired. Only an organization owner can send it again." },
+        { status: 403 }
+      );
+    }
+
     // Undeliverable address: nothing to resend, so do not revive the invite, reserve a seat or use a rate-limit slot.
     if (isUndeliverableRecipient(invite.email)) {
       return NextResponse.json({ error: "This address cannot receive email" }, { status: 400 });
@@ -310,8 +319,6 @@ export async function POST(
     }
 
     // Check if invitation is expired - if so, extend the expiry
-    const now = new Date();
-    const isExpired = now > invite.expiresAt;
     const newExpiresAt = new Date();
     newExpiresAt.setDate(newExpiresAt.getDate() + 7);
 

@@ -81,6 +81,30 @@ it("names the person who invited them, and the new date once an expired invitati
   expect(new PgDialect().sqlToQuery(where).params).toEqual(["inviter-1"]);
 });
 
+it("lets only an owner renew an expired Org Admin invitation; an org admin may still resend a live one", async () => {
+  const { getUserOrgRole } = jest.requireMock("@/lib/rbac/middleware");
+  const adminInvite = { ...invite, role: "org_admin", selectedProjects: null };
+  const rows = (row: object) => (db.select as jest.Mock).mockReset()
+    .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [row] }) }) }) });
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
+  (insertWithinPlanLimit as jest.Mock).mockResolvedValue({ ok: true });
+  const expired = { ...adminInvite, expiresAt: new Date(Date.now() - 1000) };
+
+  getUserOrgRole.mockResolvedValueOnce("org_admin");
+  rows(expired);
+  expect((await POST(req("POST"), ctx)).status).toBe(403);
+  expect(insertWithinPlanLimit).not.toHaveBeenCalled();
+  expect(evalMock).not.toHaveBeenCalled();
+
+  getUserOrgRole.mockResolvedValueOnce("org_admin");
+  rows(adminInvite);
+  expect((await POST(req("POST"), ctx)).status).toBe(200);
+
+  rows(expired);
+  expect((await POST(req("POST"), ctx)).status).toBe(200);
+  expect(insertWithinPlanLimit).toHaveBeenCalledTimes(1);
+});
+
 it("does not resend an invitation whose projects were all deleted, and says what to do", async () => {
   (db.select as jest.Mock).mockReset()
     .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 1000) }] }) }) }) })
