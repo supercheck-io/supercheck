@@ -515,3 +515,42 @@ export function timeSeriesResult(
   });
   return { records, truncated: series.size > records.length };
 }
+
+/** Short: a Private Agent cuts its failure text at 100 characters. */
+export const UNEXPECTED_ANSWER =
+  'Endpoint answered with something else (sign-in page or proxy). Check the URL and access.';
+
+const field = (value: unknown, key: string) =>
+  isRecord(value) ? value[key] : undefined;
+
+// The least each provider's own 200 reply holds; compatible backends may omit or add the rest.
+const ANSWER_SHAPES = {
+  // Prometheus and Loki.
+  statusSuccess: (body: unknown) => field(body, 'status') === 'success',
+  // Some compatible backends send null for an empty list.
+  dataResult: (body: unknown) =>
+    Array.isArray(field(field(body, 'data'), 'result')) ||
+    (field(body, 'status') === 'success' && isRecord(field(body, 'data'))),
+  list: (body: unknown) => Array.isArray(body),
+  kubernetesVersion: (body: unknown) =>
+    typeof field(body, 'gitVersion') === 'string' ||
+    typeof field(body, 'major') === 'string',
+  kubernetesList: (body: unknown) =>
+    Array.isArray(field(body, 'items')) || field(body, 'kind') === 'PodList',
+  elasticsearchHealth: (body: unknown) =>
+    ['green', 'yellow', 'red'].includes(String(field(body, 'status'))) ||
+    typeof field(body, 'cluster_name') === 'string',
+  elasticsearchHits: (body: unknown) =>
+    Array.isArray(field(field(body, 'hits'), 'hits')),
+  // Tempo leaves empty fields out, so an answer without matches can be {} or only metrics.
+  tempoSearch: (body: unknown) =>
+    isRecord(body) &&
+    ('traces' in body ||
+      isRecord(body.metrics) ||
+      Object.keys(body).length === 0),
+};
+
+export function expectAnswer(shape: keyof typeof ANSWER_SHAPES, body: unknown) {
+  if (!ANSWER_SHAPES[shape](body)) throw new Error(UNEXPECTED_ANSWER);
+  return body;
+}

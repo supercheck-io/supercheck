@@ -15,6 +15,8 @@ import {
   elasticsearchNewestFirst,
   isPartialAnswer,
   sentryWindowQuery,
+  expectAnswer,
+  UNEXPECTED_ANSWER,
 } from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
@@ -1013,7 +1015,7 @@ export class PrometheusConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/api/v1/query_range?query=${encodeURIComponent("vector(1)")}&start=${now}&end=${now}&step=60`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("statusSuccess", payload));
   }
 
   async search(
@@ -1039,6 +1041,7 @@ export class PrometheusConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("dataResult", payload);
     const result =
       (payload as { data?: { result?: unknown[] } }).data?.result ?? [];
 
@@ -1117,7 +1120,7 @@ export class GrafanaConnector extends BaseDirectConnector {
       url: url.toString(),
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("list", payload));
   }
 
   async search(
@@ -1136,6 +1139,7 @@ export class GrafanaConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("list", payload);
     const dashboards = Array.isArray(payload) ? payload : [];
 
     return this.capped(dashboards, limit).map((dashboard) => {
@@ -1212,7 +1216,7 @@ export class KubernetesConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/version`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("kubernetesVersion", payload));
   }
 
   async search(
@@ -1252,6 +1256,7 @@ export class KubernetesConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("kubernetesList", payload);
     const pods = Array.isArray((payload as { items?: unknown[] }).items)
       ? (payload as { items: unknown[] }).items
       : [];
@@ -1634,7 +1639,7 @@ export class LokiConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/loki/api/v1/labels`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("statusSuccess", payload));
   }
 
   async search(
@@ -1672,6 +1677,7 @@ export class LokiConnector extends BaseDirectConnector {
         return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
       },
     );
+    expectAnswer("dataResult", payload);
     const streams = Array.isArray(
       (payload as { data?: { result?: unknown[] } }).data?.result,
     )
@@ -1805,7 +1811,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/_cluster/health`,
       headers: elasticsearchAuthHeaders(this.secret()),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("elasticsearchHealth", payload));
   }
 
   async search(
@@ -1848,6 +1854,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
         return fetchJson({ url: url.toString(), headers: elasticsearchAuthHeaders(this.secret()), timeoutMs });
       },
     );
+    expectAnswer("elasticsearchHits", payload);
     const hits = Array.isArray(
       (payload as { hits?: { hits?: unknown[] } }).hits?.hits,
     )
@@ -1957,7 +1964,7 @@ export class TempoConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/api/search?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => expectAnswer("tempoSearch", payload));
   }
 
   async search(
@@ -1997,6 +2004,7 @@ export class TempoConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
+    expectAnswer("tempoSearch", payload);
     const traces = Array.isArray((payload as { traces?: unknown[] }).traces)
       ? (payload as { traces: unknown[] }).traces
       : [];
@@ -2264,7 +2272,12 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
       throw new Error(`request failed with HTTP ${response.status}`);
     }
 
-    return response.text();
+    const xml = await response.text();
+    // A sign-in page or proxy also answers 200, and would read as "no alarms".
+    if (!xml.includes(`<${parameters.Action}Response`)) {
+      throw new Error(UNEXPECTED_ANSWER);
+    }
+    return xml;
   }
 
   private parseQuery(query: string): CloudWatchQueryShape {

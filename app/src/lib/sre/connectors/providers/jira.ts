@@ -89,6 +89,11 @@ export class JiraConnector extends KnowledgeConnector {
     );
     // Relative offsets avoid the site-timezone ambiguity of absolute JQL dates.
     const clauses = [`updated >= "-${minutes}m"`];
+    // On creation, not update: a ticket edited after the window can still be related.
+    const sinceEnd = Math.floor(
+      (Date.now() - params.timeWindow.end.getTime()) / 60_000,
+    );
+    if (sinceEnd > 0) clauses.push(`created <= "-${sinceEnd}m"`);
     if (query !== "*")
       clauses.unshift(`text ~ "${escapeQuotedQueryText(query)}"`);
     return `${clauses.join(" AND ")} ORDER BY updated DESC`;
