@@ -297,6 +297,21 @@ it("shows an incident that still hurts before a more severe one that has recover
   expect(home.alsoOpen.incidents.map((incident) => incident.id)).toEqual([over]);
 });
 
+it("does not say recovered while an incident beyond the limit still hurts", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 53; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  const broken = await addMonitor("Cart", { status: "down" });
+  const open = await addIncident("Cart is failing", { severity: "sev2" });
+  await affects(open, broken);
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
+  expect(home.alsoOpen.more).toBe(true);
+});
+
 it("promises that an incident closes only when it really does", async () => {
   const monitor = await addMonitor("Checkout API");
   const incident = await addIncident("Checkout is failing", { status: "verifying" });

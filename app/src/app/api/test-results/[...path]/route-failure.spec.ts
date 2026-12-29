@@ -12,6 +12,8 @@ jest.mock("@/lib/test-results-access", () => ({
   resolveAccessContext: jest.fn(),
 }));
 
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireUserAuthContext } from "@/lib/auth-context";
@@ -54,7 +56,10 @@ describe("report proxy for a run that ended without a report", () => {
   it("does not look for a run by an id that is not a UUID, which Postgres refuses", async () => {
     mockRun({ status: "failed", errorDetails: raw });
     await get();
-    expect(JSON.stringify(runQuery).match(/run-id/g)).toHaveLength(1); // only the test id in the run's metadata
+    const { sql, params } = new PgDialect().sqlToQuery(runQuery as SQL);
+    expect(params).toContain("run-id");
+    expect(sql).toContain("->>'testId' = $");
+    expect(sql).not.toContain('"runs"."id" = $');
   });
 
   it("keeps the app's own failure text on Cloud", async () => {

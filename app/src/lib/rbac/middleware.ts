@@ -1104,7 +1104,7 @@ export function withRateLimit(
 
         return NextResponse.json(
           { error: "Too many requests" },
-          { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil((clientRequests.resetTime - now) / 1000))) } }
+          { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil((clientRequests.resetTime - Date.now()) / 1000))) } }
         );
       } else {
         clientRequests.count++;

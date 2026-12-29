@@ -74,7 +74,10 @@ function providerProblems({ type, config }: Definition): string[] {
   if (type === 'telegram') return []
   return (REQUIRED_PROVIDER_FIELDS[String(type)] ?? []).filter((field) => !isBlank(fields[field])).flatMap((field) => {
     let protocol = ''
-    try { protocol = new URL(String(fields[field])).protocol } catch { /* reported below */ }
+    let path = ''
+    try { ({ protocol, pathname: path } = new URL(String(fields[field]))) } catch { /* reported below */ }
+    // As the server does: a Discord webhook needs its id and its token.
+    if (type === 'discord' && protocol === 'https:' && !/^\/api\/(v\d+\/)?webhooks\/[^/]+\/[^/]+/.test(path)) return [`config.${field} must be a webhook address, like https://discord.com/api/webhooks/...`]
     // A self-hosted server may allow plain http, but only for a generic webhook.
     return protocol === 'https:' || (type === 'webhook' && protocol === 'http:') ? [] : [`config.${field} must be an https:// URL`]
   })

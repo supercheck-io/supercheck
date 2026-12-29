@@ -65,6 +65,7 @@ describe('a config the API would refuse', () => {
     ['unknown location', monitor({ config: { locationConfig: { locations: ['eu', 'mars'] } } }), 'Unknown location code: mars. Available: eu, us'],
     ['requirement tag', { type: 'requirement', name: 'R', definition: { title: 'R', tags: ['a b'] } }, 'tag "a b"'],
     ['Slack webhook', provider('slack', { webhookUrl: 'http://hooks.slack.com/services/T0/B0/secret' }), 'config.webhookUrl must be an https:// URL'],
+    ['Discord webhook without its token', provider('discord', { discordWebhookUrl: 'https://discord.com/api/webhooks/123' }), 'config.discordWebhookUrl must be a webhook address'],
     ['email address', provider('email', { emails: 'nobody' }), 'config.emails must be valid email addresses'],
     ['unset item in an email list', provider('email', { emails: ['ops@example.com', undefined] }), 'config.emails must be valid email addresses'],
     ['notification provider name', monitor({ alertConfig: { enabled: true, notificationProviders: ['Slak'] } }), 'monitor/M: Unresolved notificationProvider reference "Slak"'],

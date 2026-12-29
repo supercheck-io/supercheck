@@ -43,13 +43,15 @@ describe("verify-email page", () => {
 
   it("says the email was not sent, and stops saying it once a resend works", async () => {
     mockQuery.value = `email=unsent%40b.co&invite=${TOKEN}&from=signup&sent=no`;
+    window.history.replaceState(null, "", `/verify-email?${mockQuery.value}`);
     (sendVerificationEmail as jest.Mock).mockResolvedValue({ error: null });
     render(<VerifyEmailPage />);
     expect(screen.getByText("Email not sent")).toBeInTheDocument();
     expect(screen.queryByText(/sent a verification link|spam folder|email shortly/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Send verification email" }));
     expect(await screen.findByText("Check your email")).toBeInTheDocument();
-    expect(window.location.search).not.toContain("sent=no");
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ email: "unsent@b.co", invite: TOKEN, from: "signup" });
+    window.history.replaceState(null, "", "/");
   });
 
   it("shows no social divider when no social sign-in is set up", () => {

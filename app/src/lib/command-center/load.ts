@@ -86,7 +86,8 @@ const isUp = ({ staleIds }: Monitors, row: Monitors["rows"][number]) => row.stat
 
 const incidentScope = (context: AuthContext) => and(eq(sreIncidents.projectId, context.project.id), eq(sreIncidents.organizationId, context.organizationId));
 
-async function loadIncidents(context: AuthContext) {
+/** `only`: these, also when there are more open incidents than are shown. */
+async function loadIncidents(context: AuthContext, only?: string[]) {
   return db
     .select({
       id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
@@ -97,7 +98,7 @@ async function loadIncidents(context: AuthContext) {
     .from(sreIncidents)
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
-    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved")))
+    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved"), only && inArray(sreIncidents.id, only)))
     // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.
     .orderBy(sql`${sreIncidents.status} = 'verifying'`, sreIncidents.severity, sreIncidents.createdAt)
     .limit(MAX_INCIDENTS + 2);
@@ -192,6 +193,13 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
   const incidentsRead = incidentRowsRead.then(async (found) => {
     if (!found || found === "failed") return found;
     const rows = found.data;
+    if (rows.length > MAX_INCIDENTS) {
+      // Many may be over by now: one that was cut off while its monitor is down must still count.
+      const [links, watched] = await Promise.all([linksRead, monitorsRead]);
+      const loaded = new Set(rows.map((row) => row.id));
+      const cut = read(watched)?.rows.flatMap((row) => (row.state === "down" ? read(links)?.get(row.id)?.map((incident) => incident.id).filter((id) => !loaded.has(id)) ?? [] : [])) ?? [];
+      rows.push(...(read(await part("incidents that were cut off", cut.length > 0, () => loadIncidents(context, cut), SECOND_DEADLINE_MS)) ?? []));
+    }
     // Somebody has it: only its own alerts can say that the problem is over, not monitors that are merely up.
     const held = rows.filter((row) => row.acknowledgedAt && row.status !== "verifying").map((row) => row.id);
     const recovered = new Set(read(await part("recovery", held.length > 0, () => recoveredByMonitors(held), SECOND_DEADLINE_MS)));
