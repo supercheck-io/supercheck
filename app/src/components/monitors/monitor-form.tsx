@@ -1897,7 +1897,7 @@ export function MonitorForm({
                       name="portConfig_expectClosed"
                       render={({ field }) => (
                         <FormItem>
-                          <div className="flex items-center gap-2">
+                          <div className="flex h-3.5 items-center gap-2">
                             <FormLabel>Expected Status</FormLabel>
                             <InfoPopover
                               label="About port status monitoring"

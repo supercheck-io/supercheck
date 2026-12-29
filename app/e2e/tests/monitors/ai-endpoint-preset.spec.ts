@@ -14,6 +14,7 @@ test.describe('AI endpoint Monitor type @monitors', () => {
     await page.goto('/monitors/create?type=ai_endpoint');
     await waitForHydration(page);
 
+    await page.getByTestId('monitor-advanced-toggle').click();
     await page.getByRole('textbox', { name: 'Title' }).fill(name);
 
     await expect(page.getByText('AI Endpoint Monitor').first()).toBeVisible();
@@ -24,8 +25,7 @@ test.describe('AI endpoint Monitor type @monitors', () => {
     await page.getByTestId('ai-secret').click();
     await page.getByRole('option', { name: secretKey }).click();
     await page.getByTestId('ai-model').fill('gpt-4o-mini');
-    await page.locator('form button[type="submit"]').click();
-    // The create wizard continues to the alert settings step before saving.
+    await page.getByRole('button', { name: 'Change what happens when it fails' }).click();
     await expect(page).toHaveURL(/wizardStep=alerts/);
     // Alerts start on; off here, so the test adds no channel and sends nothing.
     await page.getByLabel('Enable Alerts').click();
@@ -65,9 +65,10 @@ test.describe('AI endpoint Monitor type @monitors', () => {
     await page.goto('/monitors/create?type=ai_endpoint');
     await waitForHydration(page);
 
+    await page.getByTestId('monitor-advanced-toggle').click();
     await page.getByRole('textbox', { name: 'Title' }).fill(`E2E AI no model ${Date.now()}`);
     await page.getByTestId('ai-no-key').click();
-    await page.locator('form button[type="submit"]').click();
+    await page.getByRole('button', { name: 'Create monitor', exact: true }).click();
 
     await expect(page.getByText('Model is required')).toBeVisible();
     await expect(page).toHaveURL(/\/monitors\/create/);

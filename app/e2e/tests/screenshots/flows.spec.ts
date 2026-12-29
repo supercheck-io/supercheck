@@ -42,7 +42,6 @@ test('create HTTP monitor', async ({ page }, testInfo) => {
   await open(page, '/monitors/create');
   await frame('choose-type');
   await open(page, '/monitors/create?type=http_request');
-  await page.getByLabel(/^Title/).first().fill('Checkout API');
   await page.getByLabel(/^(URL|Target)/).first().fill('https://shop.example.com/api/health');
   await frame('filled');
 });
@@ -122,9 +121,8 @@ test('monitor check results filters', async ({ page }, testInfo) => {
 test('invalid monitor URL', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-monitor-url');
   await open(page, '/monitors/create?type=http_request');
-  await page.getByLabel(/^Title/).first().fill('Checkout API');
   await page.getByLabel(/^(URL|Target)/).first().fill('not-a-url');
-  await page.getByRole('button', { name: /^Next:/ }).click();
+  await page.getByRole('button', { name: 'Create monitor' }).click();
   await expect(page.getByText(/Target must be a valid http/)).toBeVisible();
   await frame('error');
 });
