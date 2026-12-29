@@ -1,6 +1,6 @@
 import { RunDetails } from "@/components/runs/run-details";
 import { getRun } from "@/actions/get-runs";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { notFound } from "next/navigation";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Suspense } from "react";
@@ -34,7 +34,7 @@ export default async function RunPage({ params, searchParams }: Params) {
 
   if (!isUuid(id)) notFound();
   // A failed load goes to the error page, where it can be tried again.
-  const { project } = await requireProjectContext();
+  const { project } = await requirePageContext(`/runs/${id}`);
   const run = await getRun(id, { projectId: project.id });
   if (!run) notFound();
 

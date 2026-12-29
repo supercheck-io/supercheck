@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { sreIncidents } from "@/db/schema";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { db } from "@/utils/db";
 
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
@@ -21,7 +21,7 @@ export default async function SreAiPage({
   if (!parsed.success) notFound();
   if (parsed.data) {
     // A missing or foreign incident 404s here instead of rendering an incident-scoped chat that fails on send.
-    const { organizationId, project } = await requireProjectContext();
+    const { organizationId, project } = await requirePageContext("/copilot");
     const incident = await db.query.sreIncidents.findFirst({
       where: and(
         eq(sreIncidents.id, parsed.data),
