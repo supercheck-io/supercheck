@@ -139,6 +139,19 @@ it("does not project-scope org-level roles", async () => {
   expect(eq).not.toHaveBeenCalledWith(runs.projectId, "project-1");
 });
 
+it.each(["org_admin", "project_viewer"])("keeps a CLI token of an org-wide %s to its own project", async (role) => {
+  jest.mocked(checkCapacityLimits).mockResolvedValue({ runningCapacity: 1, queuedCapacity: 1 });
+  jest.mocked(getUserOrgRole).mockResolvedValue(role as never);
+  jest.mocked(requireAuthContext).mockResolvedValue({
+    userId: "user",
+    organizationId: "org",
+    isCliAuth: true,
+    project: { id: "project-1", userRole: role },
+  } as never);
+  await GET();
+  expect(eq).toHaveBeenCalledWith(runs.projectId, "project-1");
+});
+
 it.each([
   ["an org editor demoted to viewer in this project", "project_editor", true],
   ["an org-wide read-only viewer", "project_viewer", false],
