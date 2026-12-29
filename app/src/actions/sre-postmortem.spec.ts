@@ -216,6 +216,19 @@ describe("generateSrePostmortem root cause", () => {
     expect(generate.mock.calls[0][0]).toMatchObject({ rootCauseSummary: "Unverified, from the evidence brief: cause", confidenceLabel: null });
   });
 
+  it("reads the hypotheses and next checks from the run that supplied the cause, never from a partial one", async () => {
+    const run = {
+      hypotheses: [{ key: "h1", title: "Database outage", state: "validated", rationale: "DB unavailable" }],
+      snapshot: { structured: { nextChecks: ["Check DB"] }, stepLimitReached: true },
+    };
+    queue.push([{ ...resolved, confidenceScore: null }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ hypotheses: [], nextChecks: [] });
+    // Only a run that set the incident's cause has a score, so a later partial re-run is not picked.
+    const queries = wheres.map((where) => new PgDialect().sqlToQuery(where as never));
+    expect(queries.find(({ params }) => params.includes("investigation"))?.sql).toContain('"confidence_score" is not null');
+  });
+
   it("hides a secret in an evidence title that was saved before it was recognized", async () => {
     queue.push([resolved], [], [], [{ count: 0 }], [{ id: "ev", title: "env DB_PASSWORD=hunter2" }], []);
     await generateSrePostmortem({ incidentId });

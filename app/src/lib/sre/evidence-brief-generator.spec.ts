@@ -90,6 +90,25 @@ describe("generateEvidenceBrief", () => {
     expect(checkSreDailyTokenLimit).toHaveBeenCalledWith("org-a");
     expect(generateText).not.toHaveBeenCalled();
   });
+
+  it.each([["length", "fallback"], ["content-filter", "fallback"], ["stop", "ai"]])("uses the AI answer only when it is complete (%s)", async (finishReason, provider) => {
+    process.env.AI_PROVIDER = "openai";
+    process.env.OPENAI_API_KEY = "test-key";
+    const usage = { totalTokens: 1600 };
+    jest.mocked(recordSreTokenUsage).mockClear();
+    jest.mocked(generateText).mockResolvedValueOnce({
+      finishReason, usage, text: JSON.stringify({ suspectedFailureDomain: "db", summary: "AI text", confidenceScore: 0.9, citedEvidenceIds: [] }),
+    } as never);
+
+    const brief = await generateEvidenceBrief({
+      incidentTitle: "Checkout", incidentSeverity: "sev2", userId: "u", organizationId: "org-a",
+      evidence: [{ id: "e1", title: "t", summary: "s", evidenceType: "metric", severity: null, confidence: "0.8", sourceUri: "x", rawContentExcerpt: null, observedAt: new Date() }],
+    });
+
+    expect(brief.provider).toBe(provider);
+    expect(brief.summary === "AI text" && brief.confidenceScore === 0.9).toBe(provider === "ai");
+    expect(recordSreTokenUsage).toHaveBeenCalledWith("org-a", usage);
+  });
 });
 
 describe("streamEvidenceBrief", () => {

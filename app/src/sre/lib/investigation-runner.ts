@@ -17,6 +17,7 @@ import {
   confidenceNotificationDetail,
   findingEmailDetail,
   formatInvestigationMarkdown,
+  isUnreadableReport,
   parseInvestigationOutput,
   toStoredHypotheses,
 } from "@/sre/lib/investigation-output";
@@ -58,9 +59,6 @@ import { logAuditEvent } from "@/lib/audit-logger";
 
 const NATIVE_EVIDENCE_TIMEOUT_MS = 15_000;
 const NATIVE_EVIDENCE_FRESH_MS = 10 * 60 * 1000;
-
-/** An answer that starts as JSON, or holds a field only the report has, was meant as the report. A quoted log line is not. */
-const UNREADABLE_REPORT = /^\s*(?:```(?:json)?\s*)?(?:\{|\[\s*[\]{"])|"outcome"\s*:\s*"(?:identified|inconclusive)"|"hypotheses"\s*:/;
 
 /** The model answered with JSON that is not a valid report. */
 class UnreadableInvestigationError extends Error {
@@ -434,7 +432,7 @@ export async function executeSreIncidentInvestigation(
     // Schema failure degrades to the plain report: no hypotheses, no confidence.
     const structured = parsed.ok ? parsed.output : null;
     // JSON that failed validation, also after an introduction, is not a report: the run fails, so it is not billed and can be retried.
-    if (!structured && UNREADABLE_REPORT.test(result.text)) throw new UnreadableInvestigationError(result.usage);
+    if (!structured && isUnreadableReport(result.text)) throw new UnreadableInvestigationError(result.usage);
     // A capped run answered from partial evidence: say so, and never let it set the incident's cause or confidence.
     const partial = result.stepLimitReached === true;
     const partialPrefix = partial ? "Partial: step limit reached. " : "";

@@ -16,12 +16,15 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // Provider payloads commonly serialize secrets as quoted JSON fields.
   // Field names ending in a secret word, any case or prefix ("clientSecret", "db_password"), so "tokenizer" or
   // "token_count" stay readable; bounded so the scan stays linear.
-  [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi, '$1"[REDACTED]"'],
-  // The same field inside a quoted JSON string, at any depth: the quotes that end the value have as many backslashes as those that open it, after any escaped backslashes that end the value. A cut-off value runs to the end of the line.
-  [/((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi, '$1[REDACTED]$2"'],
+  [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*"/gi, '$1"[REDACTED]"'],
+  // The same field inside a quoted JSON string, at any depth: the quotes that end the value have as many backslashes as those that open it, after any escaped backslashes that end the value. Line breaks between fields are escaped too, with fewer backslashes than the quotes. A cut-off value runs to the end of the line.
+  [/((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi, '$1[REDACTED]$2"'],
+  // Lists of cookies, as header dumps write them, also inside a quoted JSON string or cut off at the end.
+  [/("[A-Za-z0-9_-]{0,40}cookie"\s*:\s*)\[\s*(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)[\s,]*)+\]?/gi, '$1["[REDACTED]"]'],
+  [/((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}cookie\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)\[(?:\s|\\{1,15}[nrt])*(?:\2"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)(?:[\s,]|\\{1,15}[nrt])*)+\]?/gi, '$1[$2"[REDACTED]$2"]'],
   // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables; also inside a quoted JSON string or cut off at the end.
   [/("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi, '$1"[REDACTED]"'],
-  [/(\\"(?:name|key)\\"\s*:\s*\\"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\\"\s*,\s*\\"value\\"\s*:\s*)\\"(?:\\\\(?:\\["\\]|[^\\])|[^"\\])*(?:\\"|\\*$)/gi, '$1\\"[REDACTED]\\"'],
+  [/(\\"(?:name|key)\\"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\\"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\\"(?:\s|\\{1,15}[nrt])*,(?:\s|\\{1,15}[nrt])*\\"value\\"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)\\"(?:\\\\(?:\\["\\]|[^\\])|[^"\\])*(?:\\"|\\*$)/gi, '$1\\"[REDACTED]\\"'],
   // Query parameters, including presigned storage URL signatures.
   [/([?&](?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|x-amz-(?:signature|credential|security-token)|signature|sig)=)[^&#\s]+/gi, "$1[REDACTED]"],
   [/\b(Authorization:\s*Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]"],
@@ -50,8 +53,8 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   [/\bbot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]"],
   [/\bhttps?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
   [/\bhttps?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  // To the end of the line, or of the JSON string that holds it.
-  [/\b(set-cookie|cookie)\s*:\s*[^\r\n]+?(?=\\*"\s{0,8}[,}\]]|[\r\n]|$)/gi, "$1: [REDACTED]"],
+  // To the end of the line, real or escaped, or of the JSON string that holds it. An escaped line break before the name hides its word boundary.
+  [/(?:\b|(?<=\\[nrt]))(set-cookie|cookie)\s*:\s*[^\r\n]+?(?=\\{0,15}"(?:\s|\\{1,15}[nrt])*[,}\]]|\\{1,15}[rn]|[\r\n]|$)/gi, "$1: [REDACTED]"],
   [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[REDACTED_KEY]"],
   // Supercheck's own credentials: CLI and recorder keys (sck_live_, sck_test_), trigger keys (sck_trigger_), and job keys.
   [/\bsck_(?:live|test|trigger)_[A-Za-z0-9_-]{8,}/g, "[REDACTED_KEY]"],

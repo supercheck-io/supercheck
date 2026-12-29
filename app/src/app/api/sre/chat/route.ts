@@ -440,7 +440,8 @@ export async function POST(request: NextRequest) {
         abortSignal: signal,
         system: buildSreTriageSystemPrompt(),
         prompt: buildChatPrompt({
-          message: parsed.data.message,
+          // As typed for the person and in storage; only the model's copy is redacted.
+          message: redactConnectorText(parsed.data.message),
           incidentId: conversation.incidentId,
           projectName: context.project.name,
           liveConnectorToolsEnabled,

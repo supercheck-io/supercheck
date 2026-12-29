@@ -256,6 +256,8 @@ export async function generateEvidenceBrief(input: {
     });
 
     await recordSreTokenUsage(input.organizationId, result.usage);
+    // As in the streamed brief: only "stop" is a finished answer, even when the text so far parses.
+    if (result.finishReason !== "stop") throw new Error(`AI provider ended the brief early (${result.finishReason})`);
     const parsed = briefSchema.safeParse(JSON.parse(extractJson(result.text)));
     if (!parsed.success) {
       return fallbackBrief(input.evidence, modelId);

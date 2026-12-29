@@ -230,6 +230,15 @@ describe("SRE chat API", () => {
     expect(prompt).not.toContain("junk");
   });
 
+  it("hides a secret in the question from the model, and stores the question as typed", async () => {
+    const message = "Investigate Authorization: Bearer fake-one";
+    await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message }) })));
+    const { prompt } = mockRunSreAgent.mock.calls[0][0];
+    expect(prompt).toContain("Investigate Authorization: Bearer [REDACTED]");
+    expect(prompt).not.toContain("fake-one");
+    expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: message }));
+  });
+
   it("removes secrets from attachments before cutting them", async () => {
     const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
       method: "POST",

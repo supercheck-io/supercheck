@@ -536,8 +536,22 @@ describe("executeSreIncidentInvestigation structured output", () => {
   });
 
   it.each([
+    'The log contained {"hypotheses":[]}.',
+    '{"level":"error"} repeats 40 times, so the database is the likely cause.',
+    '```json\n{"level":"error"}\n```\nThis line repeats 40 times.',
+  ])("keeps, and charges, a prose answer that quotes JSON: %s", async (answer) => {
+    (runSreAgent as jest.Mock).mockResolvedValue(agentResult(answer));
+    await expect(completeSreIncidentInvestigation("run-1", incident, input)).resolves.toMatchObject({ success: true });
+    expect(consumeSreInvestigationCredit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
     '{"outcome":"identified","confidence":9,"conclusion":"x"}',
     'Here is the report:\n{"outcome":"identified","confidence":7}',
+    'Here is the report:\n{"outcome":"unknown","confidence":9}',
+    'Here is the report:\n```json\n[{"outcome":"unknown","conclusion":"x"}]\n```',
+    'Here is the report:\n{"confidence":0.8,"conclusion":"The database',
+    '{"cause":"database"}',
     "[]",
   ])("fails, without charging, a run whose JSON is not a valid report, and keeps the incident conclusion: %s", async (answer) => {
     (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult(answer), usage: { inputTokens: 900, outputTokens: 100, totalTokens: 1000 } });

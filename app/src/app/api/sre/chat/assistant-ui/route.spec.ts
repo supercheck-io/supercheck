@@ -706,6 +706,18 @@ describe("Copilot assistant-ui chat API", () => {
     expect(mockListSreMessages).toHaveBeenCalled();
   });
 
+  it("hides secrets typed in the chat from the model only, in the question and in earlier turns", async () => {
+    const question = "Investigate Authorization: Bearer fake-1";
+    mockListSreMessagesByIds.mockResolvedValue([storedRow(AID(1), "assistant", "I see password=fake-2")]);
+    await send({ messages: [userTurn("u1", "Why token=fake-3?"), assistantTurn(AID(1), "I see password=fake-2"), userTurn("u2", question)] });
+    const { convertToModelMessages } = await import("ai");
+    const sent = jest.mocked(convertToModelMessages).mock.calls.at(-1)![0] as unknown as { id: string }[];
+    expect(sent.map((message) => message.id)).toEqual(["u1", AID(1), "u2"]);
+    expect(JSON.stringify(sent)).toContain("Investigate Authorization: Bearer [REDACTED]");
+    expect(JSON.stringify(sent)).not.toContain("fake-");
+    expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: question }));
+  });
+
   it("keeps a verified branch history in order and drops only the unverified assistant turn", async () => {
     mockListSreMessagesByIds.mockResolvedValue([storedRow(AID(1), "assistant", "a1")]);
     await send({

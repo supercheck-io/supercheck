@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -155,6 +155,8 @@ export async function generateSrePostmortem(
             eq(sreInvestigationRuns.projectId, auth.projectId),
             eq(sreInvestigationRuns.agentType, "investigation"),
             eq(sreInvestigationRuns.status, "completed"),
+            // Only a run that set the incident's cause has a score; a later partial or plain-text run did not.
+            isNotNull(sreInvestigationRuns.confidenceScore),
           ),
         )
         .orderBy(desc(sreInvestigationRuns.createdAt))
@@ -197,8 +199,8 @@ export async function generateSrePostmortem(
           ? `Unverified, from the evidence brief: ${storedRootCause(incident.rootCauseSummary)}`
           : null,
       confidenceLabel: !Number.isFinite(score) ? null : score >= 0.75 ? "High" : score >= 0.5 ? "Medium" : score > 0 ? "Low" : "Inconclusive",
-      hypotheses: readStoredHypotheses(investigated ? run?.hypotheses : null).map(({ title, state, rationale }) => ({ title, state, rationale })),
-      nextChecks: Array.isArray(structured?.nextChecks)
+      hypotheses: readStoredHypotheses(causeFromBrief ? null : run?.hypotheses).map(({ title, state, rationale }) => ({ title, state, rationale })),
+      nextChecks: !causeFromBrief && Array.isArray(structured?.nextChecks)
         ? structured.nextChecks.filter((check): check is string => typeof check === "string").slice(0, 5)
         : [],
       evidence: evidence.map(redactStoredEvidence),

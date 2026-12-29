@@ -88,13 +88,27 @@ const REDACTIONS: Array<[RegExp, string]> = [
     '$1[REDACTED]$2',
   ],
   [
-    /("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
+    /("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
     '$1"[REDACTED]"',
   ],
-  // The same field inside a quoted JSON string, at any depth; a cut-off value runs to the end of the line.
+  // The same field inside a quoted JSON string, at any depth, with line breaks between fields escaped too; a cut-off value runs to the end of the line.
   [
-    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)\2"\s*:\s*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
+    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
     '$1[REDACTED]$2"',
+  ],
+  // Lists of cookies, as header dumps write them, also inside a quoted JSON string or cut off at the end.
+  [
+    /("[A-Za-z0-9_-]{0,40}cookie"\s*:\s*)\[\s*(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)[\s,]*)+\]?/gi,
+    '$1["[REDACTED]"]',
+  ],
+  [
+    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}cookie\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)\[(?:\s|\\{1,15}[nrt])*(?:\2"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)(?:[\s,]|\\{1,15}[nrt])*)+\]?/gi,
+    '$1[$2"[REDACTED]$2"]',
+  ],
+  // Cookie headers, to the end of the line, real or escaped, or of the JSON string that holds it.
+  [
+    /(?:\b|(?<=\\[nrt]))(set-cookie|cookie)\s*:\s*[^\r\n]+?(?=\\{0,15}"(?:\s|\\{1,15}[nrt])*[,}\]]|\\{1,15}[rn]|[\r\n]|$)/gi,
+    '$1: [REDACTED]',
   ],
   // Credential-bearing query parameters.
   [

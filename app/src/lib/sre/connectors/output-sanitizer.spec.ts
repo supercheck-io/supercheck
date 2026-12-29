@@ -392,3 +392,56 @@ it.each([
   expect(text).not.toContain("fakefakefake");
   expect(JSON.parse(text)).toMatchObject({ status: 401 });
 });
+
+describe("cookie fields and line breaks inside JSON strings", () => {
+  const nest = (value: unknown, depth: number): string =>
+    depth === 0 ? JSON.stringify(value, null, 2) : JSON.stringify({ message: nest(value, depth - 1), status: 503 }, null, 2);
+  const headers = {
+    Cookie: "sid=fake-1",
+    "Set-Cookie": ["sid=fake-2; Secure", 'q="fake-3]"; Path=/'],
+    session_cookie: "fake-4",
+    password: "fake-5",
+    env: [{ name: "DB_PASSWORD", value: "fake-6" }],
+    path: "/pay",
+  };
+
+  it.each([0, 1, 2, 3])("hides cookies and secrets in indented JSON, %s deep", (depth) => {
+    const out = redactConnectorText(nest(depth > 1 ? { ...headers, env: [] } : headers, depth));
+    expect(out).not.toMatch(/fake-/);
+    expect(out).toContain("/pay");
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it("hides every value of a cut-off cookie list", () => {
+    expect(redactConnectorText('{"Set-Cookie":["sid=fake-1","sid=fake-2')).toBe('{"Set-Cookie":["[REDACTED]"]');
+    expect(redactConnectorText('{"m":"{\\"Set-Cookie\\":[\\"sid=fake-1\\",\\"sid=fake-2')).toBe('{"m":"{\\"Set-Cookie\\":[\\"[REDACTED]\\"]');
+  });
+
+  it("keeps the lines after a cookie header, and hides one on a later line", () => {
+    const line = JSON.stringify({ message: "GET /a\r\nCookie: sid=fake-1\r\nSet-Cookie: sid=fake-2\nPOST /pay 503", status: 503 });
+    expect(JSON.parse(redactConnectorText(line))).toEqual({
+      message: "GET /a\r\nCookie: [REDACTED]\r\nSet-Cookie: [REDACTED]\nPOST /pay 503",
+      status: 503,
+    });
+  });
+
+  it("leaves other cookie fields alone", () => {
+    const plain = '{"cookie_count":"5","cookieConsent":"yes","Set-Cookie":[],"cookie":null}';
+    expect(redactConnectorText(plain)).toBe(plain);
+  });
+
+  it.each([
+    `Cookie: ${"\\".repeat(200_000)}`,
+    '"cookie":['.repeat(20_000),
+    '"cookie":["'.repeat(18_000),
+    '\\"cookie\\":[\\"'.repeat(14_000),
+    `\\"password\\"${"\\n".repeat(100_000)}`,
+    `\\"cookie\\":[\\"a\\"${"\\n, ".repeat(50_000)}`,
+    `"cookie":["${"\\".repeat(200_000)}`,
+    `Cookie: ${'" '.repeat(100_000)}`,
+  ])("stays linear on 200 KB of hostile text (%#)", (hostile) => {
+    const start = Date.now();
+    redactConnectorText(hostile);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+});

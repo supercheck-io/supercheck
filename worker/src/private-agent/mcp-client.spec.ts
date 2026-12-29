@@ -474,3 +474,68 @@ describe('redactMcpText parity with the app sanitizer', () => {
     expect(Date.now() - start).toBeLessThan(2000);
   });
 });
+
+describe('redactMcpText cookie fields and line breaks inside JSON strings', () => {
+  const nest = (value: unknown, depth: number): string =>
+    depth === 0
+      ? JSON.stringify(value, null, 2)
+      : JSON.stringify(
+          { message: nest(value, depth - 1), status: 503 },
+          null,
+          2,
+        );
+
+  it.each([0, 1, 2, 3])(
+    'hides cookies and secrets in indented JSON, %s deep',
+    (depth) => {
+      const out = redactMcpText(
+        nest(
+          {
+            Cookie: 'sid=fake-1',
+            'Set-Cookie': ['sid=fake-2; Secure', 'q="fake-3]"; Path=/'],
+            password: 'fake-4',
+            path: '/pay',
+          },
+          depth,
+        ),
+      );
+      expect(out).not.toMatch(/fake-/);
+      expect(out).toContain('/pay');
+      expect(() => JSON.parse(out) as unknown).not.toThrow();
+    },
+  );
+
+  it('hides cookie headers and keeps the lines around them', () => {
+    const line = JSON.stringify({
+      message:
+        'GET /a\r\nCookie: sid=fake-1\r\nSet-Cookie: sid=fake-2\nPOST /pay 503',
+      status: 503,
+    });
+    expect(JSON.parse(redactMcpText(line))).toEqual({
+      message:
+        'GET /a\r\nCookie: [REDACTED]\r\nSet-Cookie: [REDACTED]\nPOST /pay 503',
+      status: 503,
+    });
+  });
+
+  it('leaves other cookie fields alone', () => {
+    const plain =
+      '{"cookie_count":"5","cookieConsent":"yes","Set-Cookie":[],"cookie":null}';
+    expect(redactMcpText(plain)).toBe(plain);
+  });
+
+  it.each([
+    `Cookie: ${'\\'.repeat(200_000)}`,
+    '"cookie":['.repeat(20_000),
+    '"cookie":["'.repeat(18_000),
+    '\\"cookie\\":[\\"'.repeat(14_000),
+    `\\"password\\"${'\\n'.repeat(100_000)}`,
+    `\\"cookie\\":[\\"a\\"${'\\n, '.repeat(50_000)}`,
+    `"cookie":["${'\\'.repeat(200_000)}`,
+    `Cookie: ${'" '.repeat(100_000)}`,
+  ])('stays linear on 200 KB of hostile text (%#)', (hostile) => {
+    const start = Date.now();
+    redactMcpText(hostile);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+});

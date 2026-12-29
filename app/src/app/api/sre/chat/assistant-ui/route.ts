@@ -41,6 +41,7 @@ import {
 } from "@/sre/lib/session-store";
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes, restoreCancelledCopilotActions } from "@/lib/sre/copilot-actions";
 import { ACTION_ONLY_REPLY, actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
 import { endedEarly, regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
@@ -575,7 +576,11 @@ export async function POST(request: NextRequest) {
     ];
   }
   const promptMessages = fitPromptHistory(
-    history,
+    // Only the model's copy is redacted: the person sees, and the database keeps, what was typed.
+    history.map((message) => ({
+      ...message,
+      parts: message.parts.map((part) => (part.type === "text" ? { ...part, text: redactConnectorText(part.text) } : part)),
+    })),
     budget.maxPromptChars - system.length,
   );
 

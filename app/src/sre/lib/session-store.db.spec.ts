@@ -157,6 +157,18 @@ describe("two questions sent at once in one chat", () => {
     expect(await transcript()).toEqual([paired[0], "Checkout is still up.", ...paired.slice(2)]);
   });
 
+  it.each([0, 1])("keeps each answer under its question when the questions are %s ms apart", async (gap) => {
+    const a = await send("user", "Is checkout down?");
+    // The first question's time is moved to when the second is saved, or just before it.
+    const ahead = new Date(Date.now() + 60_000 - gap);
+    await mockDatabase.update(schema.sreChatMessages).set({ createdAt: ahead }).where(eq(schema.sreChatMessages.id, a.id));
+    const b = await send("user", "Is billing healthy?");
+    expect(b.createdAt!.getTime()).toBe(ahead.getTime() + 2);
+    await send("assistant", "Billing is healthy.", b.createdAt!);
+    await send("assistant", "Checkout is up.", ahead);
+    expect(await transcript()).toEqual(["Is checkout down?", "Checkout is up.", "Is billing healthy?", "Billing is healthy."]);
+  });
+
   it("is not blocked by a question whose answer was never saved", async () => {
     await send("user", "Crashed");
     await new Promise((done) => setTimeout(done, 20));
