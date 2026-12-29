@@ -25,6 +25,7 @@ describe("sanitizeNextPath", () => {
     ["/setup?utm_source=x&next=https://evil.example&evil=1", "/setup?utm_source=x"],
     ["/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
     [encodeURIComponent("/device?code=BCDF-GHJK"), "/device?code=BCDF-GHJK"],
+    ...["/incidents", "/incidents?tab=alerts", "/incidents/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/on-call", "/jobs", "/monitors/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/org-admin?tab=subscription", "/subscribe"].map((path) => [path, path]),
   ])("accepts %s", (input, expected) => {
     expect(sanitizeNextPath(input)).toBe(expected);
   });
@@ -42,6 +43,10 @@ describe("sanitizeNextPath", () => {
     "/device?code=%0d%0aSet-Cookie:x",
     "/dashboard",
     "/devices",
+    "/incidents/../admin",
+    "/incidents?tab=alerts&next=https://evil.example",
+    "/on-call/x",
+    "/org-admin?tab=//evil.example",
     "/notification-run/../admin",
     "/report/run/../admin",
     "/notification-run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?next=https://evil.example",
