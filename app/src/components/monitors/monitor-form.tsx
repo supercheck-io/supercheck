@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
-import { useForm, Resolver } from "react-hook-form";
+import { useForm, type FieldErrors, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 
@@ -32,8 +32,6 @@ import { monitorTypes } from "./data";
 import {
   Loader2,
   SaveIcon,
-  ChevronDown,
-  ChevronRight,
   Shield,
   BellIcon,
   MapPin,
@@ -55,11 +53,6 @@ import {
   CardDescription,
   CardHeader,
 } from "@/components/ui/card";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Switch } from "@/components/ui/switch";
 import { canCreateMonitors } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
@@ -75,10 +68,11 @@ import { useMonitorTags, useSaveMonitorTags } from "@/hooks/use-tags";
 import { MonitorTagsField } from "./monitor-tags-field";
 import { CredentialField } from "./credential-field";
 import { monitorPrefill } from "./monitor-prefill";
-import { addAiEndpointIssues, AiEndpointFields, AI_ENDPOINT_DEFAULT_URL, buildAiEndpointConfig } from "./ai-endpoint-fields";
-import { addMcpIssues, buildMcpConfig, McpServerFields, MCP_DEFAULT_TIMEOUT } from "./mcp-server-fields";
+import { addAiEndpointIssues, AiEndpointAdvancedFields, AiEndpointFields, AI_ENDPOINT_DEFAULT_URL, buildAiEndpointConfig } from "./ai-endpoint-fields";
+import { addMcpIssues, buildMcpConfig, McpAdvancedFields, McpServerFields, MCP_DEFAULT_TIMEOUT } from "./mcp-server-fields";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
-import { OptionalSection } from "./optional-section";
+import { OptionalGroup, OptionalSection } from "./optional-section";
+import { advancedSummary, derivedTitle, isInAdvanced } from "./monitor-advanced";
 import { HeartbeatFields } from "./heartbeat-fields";
 import { heartbeatToMinutes, type HeartbeatUnit } from "./heartbeat-format";
 import { HEARTBEAT_MAX_GRACE_MINUTES, HEARTBEAT_MAX_INTERVAL_MINUTES } from "@/lib/heartbeat/state";
@@ -599,7 +593,8 @@ interface MonitorFormProps {
   title?: string;
   description?: string;
   hideAlerts?: boolean;
-  nextStepLabel?: string;
+  /** Null when there is no step to go to: the form then creates, also for the Enter key. */
+  nextStepLabel?: string | null;
   onSave?: (data: Record<string, unknown>) => void;
   /** Wizard: saves from the first step, with the location and alert settings as they stand. */
   onCreate?: (data: Record<string, unknown>) => void;
@@ -680,8 +675,6 @@ export function MonitorForm({
   const openedProjectId = useOpenedProjectId();
   const normalizedRole = normalizeRole(currentProject?.userRole);
   const canCreate = canCreateMonitors(normalizedRole);
-  const [isAuthSectionOpen, setIsAuthSectionOpen] = useState(false);
-  const [isKeywordSectionOpen, setIsKeywordSectionOpen] = useState(false);
   const [isCustomStatusCode, setIsCustomStatusCode] = useState(false);
   // Store initial alert config for change detection
   const initialAlertConfigValue = useMemo(() => {
@@ -830,14 +823,34 @@ export function MonitorForm({
       return result;
   }) as Resolver<FormValues>;
 
-  const form = useForm<FormValues>({
-    resolver: (async (values, ctx, opts) => {
+  const targetResolver = (async (values, ctx, opts) => {
       const checked = await baseResolver(values, ctx, opts);
       if (!mcpTargetNeedsHttps(values.type, values.target, allowInternalMonitorTargets)) return checked;
       return {
         values: {},
         errors: { ...checked.errors, target: { type: "custom", message: "Target must be a valid HTTPS URL" } },
       } as typeof checked;
+  }) as Resolver<FormValues>;
+
+  // A saved monitor has a name already, and a heartbeat has no address to be named after.
+  const titleOnTop = editMode || currentMonitorType === "heartbeat";
+  const titleFor = (values: Pick<FormValues, "type" | "target" | "syntheticConfig_testId">) =>
+    derivedTitle(values.type, values.target, selectedTests.find((test) => test.id === values.syntheticConfig_testId)?.name);
+
+  const form = useForm<FormValues>({
+    // Checks an empty title as the name the monitor will get, and leaves the field empty.
+    resolver: (async (values, ctx, opts) => {
+      if (titleOnTop || values.name?.trim()) return targetResolver(values, ctx, opts);
+      const checked = await targetResolver({ ...values, name: titleFor(values) }, ctx, opts);
+      if (!Object.keys(checked.errors).length) return { ...checked, values: { ...checked.values, name: values.name } };
+      const { name: nameError, ...errors } = checked.errors as FieldErrors<FormValues>;
+      if (!nameError) return checked;
+      const synthetic = values.type === "synthetic_test";
+      // Without an address there is no name either: ask for the address only.
+      if (synthetic ? errors.syntheticConfig_testId : errors.target) return { values: {}, errors };
+      return synthetic
+        ? checked
+        : { values: {}, errors: { ...errors, target: { type: "custom", message: "This address cannot be used as a name. Add a title under Advanced." } } };
     }) as Resolver<FormValues>,
     mode: "onSubmit", // Only validate on submit, not on every change
     defaultValues: {
@@ -857,7 +870,22 @@ export function MonitorForm({
     if (!formRef.current?.querySelector('[id$="-form-item-message"]')) {
       toast.error("Validation Error", { description: message });
     }
+    // A field in a closed Advanced was not there yet when the form library looked for it.
+    if (!formRef.current?.querySelector('[aria-invalid="true"]:focus')) {
+      formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    }
   }, [submitCount]);
+
+  const advanced = advancedSummary(form.watch(), titleOnTop);
+  // A draft or a saved monitor opens with what someone set there before.
+  const [advancedOpen, setAdvancedOpen] = useState(() => Boolean(initialData) && advanced.changed);
+  // Opens for a new error and after each failed submit, during the render so the message is there for the effect above; never closes by itself.
+  const advancedHasError = Object.keys(form.formState.errors).some((field) => isInAdvanced(field, titleOnTop));
+  const [seen, setSeen] = useState({ submitCount, advancedHasError });
+  if (seen.submitCount !== submitCount || seen.advancedHasError !== advancedHasError) {
+    setSeen({ submitCount, advancedHasError });
+    if (advancedHasError) setAdvancedOpen(true);
+  }
 
   // Memoize the config change detection - must be after form initialization
   const hasAnyConfigChanged = useCallback((): boolean => {
@@ -881,7 +909,7 @@ export function MonitorForm({
   const type = form.watch("type");
   // A certificate needs an https:// target. A new website monitor shows the SSL card before the target is entered.
   const sslTargetIsHttps = isHttpsTarget(form.watch("target"));
-  const httpMethod = form.watch("httpConfig_method");
+  const hasBody = type === "http_request" && ["POST", "PUT", "PATCH"].includes(form.watch("httpConfig_method"));
   const authType = form.watch("httpConfig_authType");
   const expectedStatusCodes = form.watch("httpConfig_expectedStatusCodes");
   const syntheticTestId = form.watch("syntheticConfig_testId");
@@ -950,6 +978,7 @@ export function MonitorForm({
     // A reset, not resetField: the reset above unregisters fields, so resetField in the same pass does nothing.
     if (editMode && initialData && loadedTags) form.reset({ ...initialData, tags: loadedTags }, { keepDirtyValues: true });
   }, [editMode, initialData, loadedTags, form]);
+  const tagsUnknown = editMode && !loadedTags;
 
   // Determine which test ID to fetch for synthetic monitors
   // Priority: initialData (edit mode) > syntheticTestId (form field) > fromTestId (URL param)
@@ -1050,7 +1079,7 @@ export function MonitorForm({
     // Convert form data to API format
     let config: Record<string, unknown> = {};
     const apiData: Record<string, unknown> = {
-      name: sanitizedData.name,
+      name: sanitizedData.name || titleFor(data),
       target: sanitizedData.target || "",
       type: sanitizedData.type,
       // Convert interval from seconds to minutes
@@ -1561,6 +1590,27 @@ export function MonitorForm({
     );
   }
 
+  const autoTitle = titleOnTop ? "" : titleFor(form.getValues());
+  const titleField = (
+    <FormField
+      control={form.control}
+      name="name"
+      render={({ field }) => (
+        <FormItem className="space-y-2">
+          <FormLabel>Title</FormLabel>
+          <FormControl>
+            <Input
+              placeholder={autoTitle || (type === "ping_host" ? "Production server" : type === "port_check" ? "Database port" : type === "heartbeat" ? "Nightly database backup" : "My Website")}
+              {...field}
+            />
+          </FormControl>
+          {!titleOnTop && <FormDescription>Left empty, the monitor is named after {type === "synthetic_test" ? "its test" : "its address"}.</FormDescription>}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
   return (
     <div className="flex flex-1 flex-col p-4">
       {leavePageDialog}
@@ -1619,99 +1669,17 @@ export function MonitorForm({
         <CardContent className="space-y-4">
           <Form {...form}>
             <form
-              onSubmit={submitForm}
+              onSubmit={(event) =>
+                void (nextStepLabel === null && onCreate ? submitTo(onCreate, () => submitForm(event)) : submitForm(event))
+              }
               ref={formRef}
               // The schema validates every field with an inline message; the browser's own check (min on
               // number inputs) would block submit first with a bubble that is easy to miss.
               noValidate
               className="space-y-4"
             >
-              {/* Monitor Name and Check Interval - aligned on same line */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Left column - Monitor Name */}
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem className="space-y-2">
-                      <FormLabel>Title</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder={
-                            type === "ping_host"
-                              ? "Production server"
-                              : type === "port_check"
-                                ? "Database port"
-                                : type === "heartbeat"
-                                  ? "Nightly database backup"
-                                  : "My Website"
-                          }
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+              {titleOnTop && titleField}
 
-                {/* Right column - Check Interval with Info Icon (heartbeat sets its own interval below) */}
-                {type !== "heartbeat" && (
-                <FormField
-                  control={form.control}
-                  name="interval"
-                  render={({ field }) => {
-                    // Use different interval options based on monitor type
-                    const checkIntervalOptions = withCurrentInterval(
-                      type === "synthetic_test"
-                        ? syntheticCheckIntervalOptions
-                        : standardCheckIntervalOptions,
-                      editMode ? initialData?.interval : undefined
-                    );
-
-                    return (
-                      <FormItem className="space-y-2">
-                        <div className="flex h-3.5 items-center gap-2">
-                          <FormLabel>Check Interval</FormLabel>
-                          <InfoPopover
-                            label="Check interval tips"
-                            title="Recommended intervals"
-                            items={[
-                              { title: "Critical", description: "5-10 min" },
-                              { title: "Standard", description: "15-30 min" },
-                              { title: "Low-priority", description: "1+ hour" },
-                            ]}
-                          />
-                        </div>
-                        <Select
-                          onValueChange={field.onChange}
-                          value={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger className="w-full">
-                              <SelectValue placeholder="Select interval" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {checkIntervalOptions.map((option) => (
-                              <SelectItem
-                                key={option.value}
-                                value={option.value}
-                              >
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    );
-                  }}
-                />
-                )}
-
-              </div>
-
-              {/* Test Selector for synthetic monitors - full width */}
               {type === "synthetic_test" && (
                 <TestSelector
                   selectedTests={selectedTests}
@@ -1724,11 +1692,6 @@ export function MonitorForm({
                         shouldValidate: true,
                       });
                       void form.trigger("syntheticConfig_testId");
-                      // Auto-update monitor name if empty
-                      const currentName = form.getValues("name");
-                      if (!currentName) {
-                        form.setValue("name", tests[0].name);
-                      }
                     } else {
                       form.setValue("syntheticConfig_testId", "", {
                         shouldDirty: true,
@@ -1751,760 +1714,42 @@ export function MonitorForm({
 
               {type === "heartbeat" && <HeartbeatFields form={form} editMode={editMode} />}
 
-              {/* Target field for monitors that check something (not synthetic or heartbeat) */}
-              {type !== "synthetic_test" && type !== "heartbeat" && (
-                <div className={(type === "port_check" || type === "ping_host") ? "grid grid-cols-1 md:grid-cols-2 gap-4" : ""}>
-                  <FormField
-                    control={form.control}
-                    name="target"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{type === "mcp_server" ? "Server URL" : type === "website" ? "Website address" : "Target"}</FormLabel>
-                        <FormControl>
-                          <Input
-                            placeholder={
-                              type
-                                ? targetPlaceholders[type]
-                                : "Select Check Type for target hint"
-                            }
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Expected Status dropdown for port_check - same row as Target */}
-                  {type === "port_check" && (
+              {/* The address and how often: all most monitors need. The heartbeat sets its own schedule above. */}
+              {type !== "heartbeat" && (
+                <div
+                  className={cn(
+                    "grid grid-cols-1 gap-4",
+                    type === "synthetic_test" ? "md:grid-cols-3" : type === "port_check" ? "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]" : "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
+                  )}
+                >
+                  {type !== "synthetic_test" && (
                     <FormField
                       control={form.control}
-                      name="portConfig_expectClosed"
+                      name="target"
                       render={({ field }) => (
-                        <FormItem>
-                          <div className="flex items-center gap-2">
-                            <FormLabel>Expected Status</FormLabel>
-                            <InfoPopover
-                              label="About port status monitoring"
-                              title="Port Status Monitoring"
-                              items={[
-                                { title: "Port is Open", description: "Pass when port accepts connections." },
-                                { title: "Port is Closed", description: "Pass when port refuses connections (security monitoring)." },
-                              ]}
-                            />
-                          </div>
+                        <FormItem className="space-y-2">
+                          <FormLabel>{type === "mcp_server" ? "Server URL" : type === "website" ? "Website address" : "Target"}</FormLabel>
                           <FormControl>
-                            <Select
-                              onValueChange={(value) => field.onChange(value === "closed")}
-                              value={field.value ? "closed" : "open"}
-                            >
-                              <FormControl>
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Select expected status" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="open">
-                                  <div className="flex items-center gap-2">
-                                    <span className="h-2 w-2 rounded-full bg-green-500" />
-                                    <span>Port is Open</span>
-                                  </div>
-                                </SelectItem>
-                                <SelectItem value="closed">
-                                  <div className="flex items-center gap-2">
-                                    <span className="h-2 w-2 rounded-full bg-red-500" />
-                                    <span>Port is Closed</span>
-                                  </div>
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
+                            <Input
+                              placeholder={
+                                type
+                                  ? targetPlaceholders[type]
+                                  : "Select Check Type for target hint"
+                              }
+                              {...field}
+                            />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
                   )}
-                </div>
-              )}
-
-              {/* Conditional fields based on type (formerly method) */}
-              {type === "mcp_server" && <McpServerFields form={form} projectId={currentProject?.id} />}
-              {aiPreset && (
-                <AiEndpointFields form={form} projectId={currentProject?.id} locationCount={aiLocationCount} />
-              )}
-              {type === "http_request" && !aiPreset && (
-                <div className="space-y-4 pt-4">
-                  {/* <h3 className=" font-medium">HTTP Request Settings</h3> */}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <FormField
-                      control={form.control}
-                      name="httpConfig_method"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>HTTP Method</FormLabel>
-                          <FormControl>
-                            <Select
-                              onValueChange={field.onChange}
-                              value={field.value}
-                            >
-                              <FormControl>
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Select a method" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                {[
-                                  "GET",
-                                  "POST",
-                                  "PUT",
-                                  "DELETE",
-                                  "PATCH",
-                                  "HEAD",
-                                  "OPTIONS",
-                                ].map((method) => (
-                                  <SelectItem key={method} value={method}>
-                                    <div className="flex items-center">
-                                      <span>{method}</span>
-                                    </div>
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    {/* Expected Status Code */}
-                    <FormField
-                      control={form.control}
-                      name="httpConfig_expectedStatusCodes"
-                      render={({ field }) => {
-                        const presetValues = [
-                          "200-299",
-                          "300-399",
-                          "400-499",
-                          "500-599",
-                        ];
-                        const currentValue = field.value || "200-299";
-
-                        // Determine if current value is a preset or custom
-                        // Determine if current value is a preset or custom
-
-                        const handleDropdownChange = (value: string) => {
-                          if (value === "custom") {
-                            setIsCustomStatusCode(true);
-                            // Don't clear the field, keep current value for editing
-                            if (
-                              !field.value ||
-                              presetValues.includes(field.value)
-                            ) {
-                              field.onChange("200"); // Default to a single code for custom
-                            }
-                          } else {
-                            setIsCustomStatusCode(false);
-                            field.onChange(value);
-                          }
-                        };
-
-                        // Determine dropdown value - ensure proper synchronization
-                        const dropdownValue = isCustomStatusCode
-                          ? "custom"
-                          : presetValues.includes(currentValue)
-                            ? currentValue
-                            : "200-299";
-
-                        return (
-                          <FormItem>
-                            <FormLabel>Expected Status Codes</FormLabel>
-                            <div className="space-y-2">
-                              <Select
-                                value={dropdownValue}
-                                onValueChange={handleDropdownChange}
-                              >
-                                <SelectTrigger className="w-full" aria-label="Expected status code range">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {statusCodePresets.map((preset) => (
-                                    <SelectItem
-                                      key={preset.value}
-                                      value={preset.value}
-                                    >
-                                      {preset.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              {isCustomStatusCode && (
-                                <FormControl>
-                                  <Input
-                                    aria-label="Status codes"
-                                    placeholder="e.g., 200, 404, 500-599"
-                                    value={field.value ?? ""}
-                                    onChange={field.onChange}
-                                  />
-                                </FormControl>
-                              )}
-                            </div>
-                            {/* <FormDescription>
-                              {isCustomStatusCode ? "Enter specific status codes (e.g., 200, 404, 500-599)" : "Current selection: " + (statusCodePresets.find(p => p.value === currentValue)?.label || "Any 2xx (Success)")}
-                            </FormDescription> */}
-                            <FormMessage />
-                          </FormItem>
-                        );
-                      }}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 ">
-                    <FormField
-                      control={form.control}
-                      name="httpConfig_headers"
-                      render={({ field }) => (
-                        <FormItem
-                          className={`${httpMethod === "POST" ||
-                            httpMethod === "PUT" ||
-                            httpMethod === "PATCH"
-                            ? ""
-                            : "md:col-span-2"
-                            }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <FormLabel>
-                              HTTP Headers{" "}
-                              <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                                Optional
-                              </span>
-                            </FormLabel>
-                            <InfoPopover
-                              label="About custom HTTP headers"
-                              title="Custom HTTP Headers"
-                              bullets={[
-                                "Custom User-Agent to bypass bot detection",
-                                "Accept headers for content negotiation",
-                                "Custom API keys or tokens",
-                              ]}
-                            />
-                          </div>
-                          <FormControl>
-                            <Textarea
-                              placeholder='{ "Authorization": "Bearer ..." }'
-                              {...field}
-                              rows={3}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    {(httpMethod === "POST" ||
-                      httpMethod === "PUT" ||
-                      httpMethod === "PATCH") && (
-                        <FormField
-                          control={form.control}
-                          name="httpConfig_body"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>HTTP Body</FormLabel>
-                              <FormControl>
-                                <Textarea
-                                  placeholder="Request body (e.g., JSON)"
-                                  {...field}
-                                  rows={3}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      )}
-                  </div>
-
-                  {/* Authentication and Response Content Validation sections side by side */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-6">
-                    {/* Authentication Section */}
-                    <OptionalSection title="Authentication" description="Configure authentication credentials for protected endpoints" open={isAuthSectionOpen} onOpenChange={setIsAuthSectionOpen}>
-                            <FormField
-                              control={form.control}
-                              name="httpConfig_authType"
-                              render={({ field }) => (
-                                <FormItem className="mb-4">
-                                  <FormLabel>Authentication Type</FormLabel>
-                                  <Select
-                                    onValueChange={field.onChange}
-                                    value={field.value || "none"}
-                                  >
-                                    <FormControl>
-                                      <SelectTrigger>
-                                        <SelectValue placeholder="Select authentication type" />
-                                      </SelectTrigger>
-                                    </FormControl>
-                                    <SelectContent>
-                                      <SelectItem value="none">None</SelectItem>
-                                      <SelectItem value="basic">
-                                        Basic Auth
-                                      </SelectItem>
-                                      <SelectItem value="bearer">
-                                        Bearer Token
-                                      </SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-
-                            {authType === "basic" && (
-                              <div className="space-y-4 mb-4">
-                                <FormField
-                                  control={form.control}
-                                  name="httpConfig_authUsername"
-                                  render={({ field }) => (
-                                    <FormItem>
-                                      <FormLabel>Username</FormLabel>
-                                      <FormControl>
-                                        <Input
-                                          placeholder="Enter username"
-                                          {...field}
-                                        />
-                                      </FormControl>
-                                      <FormMessage />
-                                    </FormItem>
-                                  )}
-                                />
-                                <CredentialField form={form} projectId={currentProject?.id} kind="password" hasStoredInline={Boolean(initialData?.httpConfig_authPassword)} />
-                              </div>
-                            )}
-
-                            {authType === "bearer" && (
-                              <div className="mb-4">
-                                <CredentialField form={form} projectId={currentProject?.id} kind="token" hasStoredInline={Boolean(initialData?.httpConfig_authToken)} />
-                              </div>
-                            )}
-                          </OptionalSection>
-
-                    {/* Response Content Validation Section */}
-                    <OptionalSection title="Response Content Validation" description="Validate response content by checking for specific keywords or text" open={isKeywordSectionOpen} onOpenChange={setIsKeywordSectionOpen}>
-                            <FormField
-                              control={form.control}
-                              name="httpConfig_keywordInBody"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>Keyword</FormLabel>
-                                  <FormControl>
-                                    <Input
-                                      placeholder="success"
-                                      {...field}
-                                      value={field.value || ""}
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-
-                            <FormField
-                              control={form.control}
-                              name="httpConfig_keywordShouldBePresent"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>Keyword Should Be</FormLabel>
-                                  <FormControl>
-                                    <Select
-                                      onValueChange={(value) =>
-                                        field.onChange(
-                                          value === "true"
-                                            ? true
-                                            : value === "false"
-                                              ? false
-                                              : undefined
-                                        )
-                                      }
-                                      value={
-                                        typeof field.value === "boolean"
-                                          ? field.value.toString()
-                                          : "true"
-                                      }
-                                    >
-                                      <FormControl>
-                                        <SelectTrigger className="w-full">
-                                          <SelectValue placeholder="Present or Absent?" />
-                                        </SelectTrigger>
-                                      </FormControl>
-                                      <SelectContent>
-                                        <SelectItem value="true">
-                                          Present
-                                        </SelectItem>
-                                        <SelectItem value="false">
-                                          Absent
-                                        </SelectItem>
-                                      </SelectContent>
-                                    </Select>
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </OptionalSection>
-                  </div>
-                </div>
-              )}
-
-              {type === "website" && (
-                <div className="space-y-4 pt-4">
-                  {/* <h3 className="text-base font-medium">Website Check Settings</h3> */}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Expected Status Code */}
-                    <FormField
-                      control={form.control}
-                      name="httpConfig_expectedStatusCodes"
-                      render={({ field }) => {
-                        const presetValues = [
-                          "200-299",
-                          "300-399",
-                          "400-499",
-                          "500-599",
-                        ];
-                        const currentValue = field.value || "200-299";
-
-                        // Determine if current value is a preset or custom
-                        // Determine if current value is a preset or custom
-
-                        const handleDropdownChange = (value: string) => {
-                          if (value === "custom") {
-                            setIsCustomStatusCode(true);
-                            // Don't clear the field, keep current value for editing
-                            if (
-                              !field.value ||
-                              presetValues.includes(field.value)
-                            ) {
-                              field.onChange("200"); // Default to a single code for custom
-                            }
-                          } else {
-                            setIsCustomStatusCode(false);
-                            field.onChange(value);
-                          }
-                        };
-
-                        // Determine dropdown value - ensure proper synchronization
-                        const dropdownValue = isCustomStatusCode
-                          ? "custom"
-                          : presetValues.includes(currentValue)
-                            ? currentValue
-                            : "200-299";
-
-                        return (
-                          <FormItem>
-                            <FormLabel>Expected Status Codes</FormLabel>
-                            <div className="space-y-2">
-                              <Select
-                                value={dropdownValue}
-                                onValueChange={handleDropdownChange}
-                              >
-                                <SelectTrigger className="w-full" aria-label="Expected status code range">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {statusCodePresets.map((preset) => (
-                                    <SelectItem
-                                      key={preset.value}
-                                      value={preset.value}
-                                    >
-                                      {preset.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              {isCustomStatusCode && (
-                                <FormControl>
-                                  <Input
-                                    aria-label="Status codes"
-                                    placeholder="e.g., 200, 404, 500-599"
-                                    value={field.value ?? ""}
-                                    onChange={field.onChange}
-                                  />
-                                </FormControl>
-                              )}
-                            </div>
-                            {/* <FormDescription>
-                              {isCustomStatusCode
-                                ? "Enter specific status codes (e.g., 200, 404, 500-599)"
-                                : "Current selection: " +
-                                (statusCodePresets.find(
-                                  (p) => p.value === currentValue
-                                )?.label || "Any 2xx (Success)")}
-                            </FormDescription> */}
-                            <FormMessage />
-                          </FormItem>
-                        );
-                      }}
-                    />
-
-                    {/* SSL Certificate Check Section - Compact and Inline for Website.
-                        A new website monitor shows it before the target is entered; only an https:// target can turn it on.
-                        An already-enabled check stays visible so it can be turned off. */}
-                    {(sslTargetIsHttps ||
-                      form.watch("websiteConfig_enableSslCheck") ||
-                      (!editMode && type === "website")) && (
-                    <div className="p-3 border rounded-lg bg-muted/10">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-2">
-                            <Shield className="h-4 w-4 text-green-500" />
-                            <span className="text-sm font-medium">
-                              SSL Check
-                            </span>
-                            <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                              Optional
-                            </span>
-                          </div>
-
-                          <FormField
-                            control={form.control}
-                            name="websiteConfig_enableSslCheck"
-                            render={({ field }) => (
-                              <FormItem>
-                                <FormControl>
-                                  <Switch
-                                    aria-label="SSL Check"
-                                    checked={field.value}
-                                    disabled={!sslTargetIsHttps && !field.value}
-                                    onCheckedChange={(checked) => {
-                                      field.onChange(checked);
-                                    }}
-                                  />
-                                </FormControl>
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-
-                        {!sslTargetIsHttps && (
-                          <p className="text-xs text-muted-foreground">
-                            Available for https:// targets.
-                          </p>
-                        )}
-
-                        {form.watch("websiteConfig_enableSslCheck") && (
-                          <div className="flex items-center space-x-2 pt-2 border-t">
-                            <span className="text-xs text-muted-foreground">
-                              Alert in
-                            </span>
-                            <FormField
-                              control={form.control}
-                              name="websiteConfig_sslDaysUntilExpirationWarning"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Input
-                                      type="number"
-                                      placeholder="30"
-                                      className="w-16 h-7 text-xs"
-                                      {...field}
-                                      value={field.value || ""}
-                                      onChange={(e) => {
-                                        // Empty means the default; text the browser cannot parse (badInput) is reported, not replaced.
-                                        const newValue = e.target.value
-                                          ? parseInt(e.target.value)
-                                          : e.target.validity?.badInput
-                                            ? ""
-                                            : 30;
-                                        field.onChange(newValue);
-                                      }}
-                                    />
-                                  </FormControl>
-                                </FormItem>
-                              )}
-                            />
-                            <span className="text-xs text-muted-foreground">
-                              days
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    )}
-                  </div>
-
-                  {/* HTTP Headers Section - Full width */}
-                  <FormField
-                    control={form.control}
-                    name="httpConfig_headers"
-                    render={({ field }) => (
-                      <FormItem>
-                        <div className="flex items-center gap-2">
-                          <FormLabel>
-                            HTTP Headers{" "}
-                            <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                              Optional
-                            </span>
-                          </FormLabel>
-                          <InfoPopover
-                              label="About custom HTTP headers"
-                              title="Custom HTTP Headers"
-                              bullets={[
-                                "Custom User-Agent to bypass bot detection",
-                                "Accept headers for content negotiation",
-                                "Custom API keys or tokens",
-                              ]}
-                            />
-                        </div>
-                        <FormControl>
-                          <Textarea
-                            placeholder='{ "User-Agent": "Custom Agent" }'
-                            {...field}
-                            rows={2}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Authentication and Content Validation sections side by side for Website */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-4">
-                    {/* Authentication Section */}
-                    <OptionalSection title="Authentication" description="Configure authentication credentials for protected websites" open={isAuthSectionOpen} onOpenChange={setIsAuthSectionOpen}>
-                            <FormField
-                              control={form.control}
-                              name="httpConfig_authType"
-                              render={({ field }) => (
-                                <FormItem className="mb-4">
-                                  <FormLabel>Authentication Type</FormLabel>
-                                  <Select
-                                    onValueChange={field.onChange}
-                                    value={field.value || "none"}
-                                  >
-                                    <FormControl>
-                                      <SelectTrigger>
-                                        <SelectValue placeholder="Select authentication type" />
-                                      </SelectTrigger>
-                                    </FormControl>
-                                    <SelectContent>
-                                      <SelectItem value="none">None</SelectItem>
-                                      <SelectItem value="basic">
-                                        Basic Auth
-                                      </SelectItem>
-                                      <SelectItem value="bearer">
-                                        Bearer Token
-                                      </SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-
-                            {authType === "basic" && (
-                              <div className="space-y-4 mb-4">
-                                <FormField
-                                  control={form.control}
-                                  name="httpConfig_authUsername"
-                                  render={({ field }) => (
-                                    <FormItem>
-                                      <FormLabel>Username</FormLabel>
-                                      <FormControl>
-                                        <Input
-                                          placeholder="Enter username"
-                                          {...field}
-                                        />
-                                      </FormControl>
-                                      <FormMessage />
-                                    </FormItem>
-                                  )}
-                                />
-                                <CredentialField form={form} projectId={currentProject?.id} kind="password" hasStoredInline={Boolean(initialData?.httpConfig_authPassword)} />
-                              </div>
-                            )}
-
-                            {authType === "bearer" && (
-                              <div className="mb-4">
-                                <CredentialField form={form} projectId={currentProject?.id} kind="token" hasStoredInline={Boolean(initialData?.httpConfig_authToken)} />
-                              </div>
-                            )}
-                          </OptionalSection>
-
-                    {/* Content Validation Section */}
-                    <OptionalSection title="Content Validation" description="Check if specific text or keywords exist on your website" open={isKeywordSectionOpen} onOpenChange={setIsKeywordSectionOpen}>
-                            <FormField
-                              control={form.control}
-                              name="httpConfig_keywordInBody"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>Keyword</FormLabel>
-                                  <FormControl>
-                                    <Input
-                                      placeholder="Welcome"
-                                      {...field}
-                                      value={field.value || ""}
-                                    />
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-
-                            <FormField
-                              control={form.control}
-                              name="httpConfig_keywordShouldBePresent"
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormLabel>Keyword Should Be</FormLabel>
-                                  <FormControl>
-                                    <Select
-                                      onValueChange={(value) =>
-                                        field.onChange(
-                                          value === "true"
-                                            ? true
-                                            : value === "false"
-                                              ? false
-                                              : undefined
-                                        )
-                                      }
-                                      value={
-                                        typeof field.value === "boolean"
-                                          ? field.value.toString()
-                                          : "true"
-                                      }
-                                    >
-                                      <FormControl>
-                                        <SelectTrigger className="w-full">
-                                          <SelectValue placeholder="Present or Absent?" />
-                                        </SelectTrigger>
-                                      </FormControl>
-                                      <SelectContent>
-                                        <SelectItem value="true">
-                                          Present
-                                        </SelectItem>
-                                        <SelectItem value="false">
-                                          Absent
-                                        </SelectItem>
-                                      </SelectContent>
-                                    </Select>
-                                  </FormControl>
-                                  <FormMessage />
-                                </FormItem>
-                              )}
-                            />
-                          </OptionalSection>
-                  </div>
-                </div>
-              )}
-
-              {type === "port_check" && (
-                <div className="space-y-4 pt-4">
-                  {/* Port and Protocol row */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {type === "port_check" && (
                     <FormField
                       control={form.control}
                       name="portConfig_port"
                       render={({ field }) => (
-                        <FormItem>
+                        <FormItem className="space-y-2">
                           <FormLabel>Port</FormLabel>
                           <FormControl>
                             <Input
@@ -2522,7 +1767,100 @@ export function MonitorForm({
                         </FormItem>
                       )}
                     />
+                  )}
+                  <FormField
+                    control={form.control}
+                    name="interval"
+                    render={({ field }) => {
+                      // Use different interval options based on monitor type
+                      const checkIntervalOptions = withCurrentInterval(
+                        type === "synthetic_test"
+                          ? syntheticCheckIntervalOptions
+                          : standardCheckIntervalOptions,
+                        editMode ? initialData?.interval : undefined
+                      );
 
+                      return (
+                        <FormItem className="space-y-2">
+                          <div className="flex h-3.5 items-center gap-2">
+                            <FormLabel>Check Interval</FormLabel>
+                            <InfoPopover
+                              label="Check interval tips"
+                              title="Recommended intervals"
+                              items={[
+                                { title: "Critical", description: "5-10 min" },
+                                { title: "Standard", description: "15-30 min" },
+                                { title: "Low-priority", description: "1+ hour" },
+                              ]}
+                            />
+                          </div>
+                          <Select
+                            onValueChange={field.onChange}
+                            value={field.value}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="w-full">
+                                <SelectValue placeholder="Select interval" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {checkIntervalOptions.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      );
+                    }}
+                  />
+                </div>
+              )}
+
+              {type === "mcp_server" && <McpServerFields form={form} projectId={currentProject?.id} />}
+              {aiPreset && (
+                <AiEndpointFields form={form} projectId={currentProject?.id} locationCount={aiLocationCount} />
+              )}
+
+              <OptionalSection
+                title="Advanced"
+                description={advanced.text || (tagsUnknown ? "Tags" : titleOnTop ? "No tags" : "No title or tags")}
+                open={advancedOpen}
+                onOpenChange={setAdvancedOpen}
+                testId="monitor-advanced-toggle"
+              >
+                <div className={cn("grid grid-cols-1 gap-4", !titleOnTop && "md:grid-cols-2")}>
+                  {!titleOnTop && titleField}
+                  <FormField
+                    control={form.control}
+                    name="tags"
+                    render={({ field }) => (
+                      <FormItem className="space-y-2">
+                        <FormLabel>Tags</FormLabel>
+                        <MonitorTagsField
+                          value={field.value ?? []}
+                          onChange={field.onChange}
+                          disabled={isSubmitting || tagsUnknown}
+                        />
+                        {monitorTags.isError && tagsUnknown && (
+                          <p className="text-sm text-muted-foreground">Tags could not be loaded. Reload the page to change them.</p>
+                        )}
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+
+                {type === "mcp_server" && <McpAdvancedFields form={form} />}
+                {aiPreset && <AiEndpointAdvancedFields form={form} />}
+
+                {type === "port_check" && (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <FormField
                       control={form.control}
                       name="portConfig_protocol"
@@ -2554,28 +1892,438 @@ export function MonitorForm({
                         </FormItem>
                       )}
                     />
-                  </div>
-                </div>
-              )}
-
-              <FormField
-                control={form.control}
-                name="tags"
-                render={({ field }) => (
-                  <FormItem className="space-y-2">
-                    <FormLabel>Tags</FormLabel>
-                    <MonitorTagsField
-                      value={field.value ?? []}
-                      onChange={field.onChange}
-                      disabled={isSubmitting || (editMode && !loadedTags)}
+                    <FormField
+                      control={form.control}
+                      name="portConfig_expectClosed"
+                      render={({ field }) => (
+                        <FormItem>
+                          <div className="flex items-center gap-2">
+                            <FormLabel>Expected Status</FormLabel>
+                            <InfoPopover
+                              label="About port status monitoring"
+                              title="Port Status Monitoring"
+                              items={[
+                                { title: "Port is Open", description: "Pass when port accepts connections." },
+                                { title: "Port is Closed", description: "Pass when port refuses connections (security monitoring)." },
+                              ]}
+                            />
+                          </div>
+                          <FormControl>
+                            <Select
+                              onValueChange={(value) => field.onChange(value === "closed")}
+                              value={field.value ? "closed" : "open"}
+                            >
+                              <FormControl>
+                                <SelectTrigger>
+                                  <SelectValue placeholder="Select expected status" />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="open">
+                                  <div className="flex items-center gap-2">
+                                    <span className="h-2 w-2 rounded-full bg-success" />
+                                    <span>Port is Open</span>
+                                  </div>
+                                </SelectItem>
+                                <SelectItem value="closed">
+                                  <div className="flex items-center gap-2">
+                                    <span className="h-2 w-2 rounded-full bg-destructive" />
+                                    <span>Port is Closed</span>
+                                  </div>
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                    {editMode && monitorTags.isError && !loadedTags && (
-                      <p className="text-sm text-muted-foreground">Tags could not be loaded. Reload the page to change them.</p>
-                    )}
-                    <FormMessage />
-                  </FormItem>
+                  </div>
                 )}
-              />
+
+                {((type === "http_request" && !aiPreset) || type === "website") && (
+                  <>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {type === "http_request" && (
+                        <FormField
+                          control={form.control}
+                          name="httpConfig_method"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>HTTP Method</FormLabel>
+                              <FormControl>
+                                <Select
+                                  onValueChange={field.onChange}
+                                  value={field.value}
+                                >
+                                  <FormControl>
+                                    <SelectTrigger>
+                                      <SelectValue placeholder="Select a method" />
+                                    </SelectTrigger>
+                                  </FormControl>
+                                  <SelectContent>
+                                    {[
+                                      "GET",
+                                      "POST",
+                                      "PUT",
+                                      "DELETE",
+                                      "PATCH",
+                                      "HEAD",
+                                      "OPTIONS",
+                                    ].map((method) => (
+                                      <SelectItem key={method} value={method}>
+                                        <div className="flex items-center">
+                                          <span>{method}</span>
+                                        </div>
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+                      <FormField
+                        control={form.control}
+                        name="httpConfig_expectedStatusCodes"
+                        render={({ field }) => {
+                          const presetValues = [
+                            "200-299",
+                            "300-399",
+                            "400-499",
+                            "500-599",
+                          ];
+                          const currentValue = field.value || "200-299";
+
+
+                          const handleDropdownChange = (value: string) => {
+                            if (value === "custom") {
+                              setIsCustomStatusCode(true);
+                              // Don't clear the field, keep current value for editing
+                              if (
+                                !field.value ||
+                                presetValues.includes(field.value)
+                              ) {
+                                field.onChange("200"); // Default to a single code for custom
+                              }
+                            } else {
+                              setIsCustomStatusCode(false);
+                              field.onChange(value);
+                            }
+                          };
+
+                          // Determine dropdown value - ensure proper synchronization
+                          const dropdownValue = isCustomStatusCode
+                            ? "custom"
+                            : presetValues.includes(currentValue)
+                              ? currentValue
+                              : "200-299";
+
+                          return (
+                            <FormItem>
+                              <FormLabel>Expected Status Codes</FormLabel>
+                              <div className="space-y-2">
+                                <Select
+                                  value={dropdownValue}
+                                  onValueChange={handleDropdownChange}
+                                >
+                                  <SelectTrigger className="w-full" aria-label="Expected status code range">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {statusCodePresets.map((preset) => (
+                                      <SelectItem
+                                        key={preset.value}
+                                        value={preset.value}
+                                      >
+                                        {preset.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                                {isCustomStatusCode && (
+                                  <FormControl>
+                                    <Input
+                                      aria-label="Status codes"
+                                      placeholder="e.g., 200, 404, 500-599"
+                                      value={field.value ?? ""}
+                                      onChange={field.onChange}
+                                    />
+                                  </FormControl>
+                                )}
+                              </div>
+                              <FormMessage />
+                            </FormItem>
+                          );
+                        }}
+                      />
+                      {/* A new website monitor shows it before the address is entered; only an https:// address can turn it on.
+                          An already-enabled check stays visible so it can be turned off. */}
+                      {type === "website" && (sslTargetIsHttps ||
+                        form.watch("websiteConfig_enableSslCheck") ||
+                        !editMode) && (
+                      <div className="p-3 border rounded-lg bg-muted/10">
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-2">
+                              <Shield className="h-4 w-4 text-success" />
+                              <span className="text-sm font-medium">
+                                SSL Check
+                              </span>
+                              <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                                Optional
+                              </span>
+                            </div>
+
+                            <FormField
+                              control={form.control}
+                              name="websiteConfig_enableSslCheck"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormControl>
+                                    <Switch
+                                      aria-label="SSL Check"
+                                      checked={field.value}
+                                      disabled={!sslTargetIsHttps && !field.value}
+                                      onCheckedChange={(checked) => {
+                                        field.onChange(checked);
+                                      }}
+                                    />
+                                  </FormControl>
+                                </FormItem>
+                              )}
+                            />
+                          </div>
+
+                          {!sslTargetIsHttps && (
+                            <p className="text-xs text-muted-foreground">
+                              Available for https:// targets.
+                            </p>
+                          )}
+
+                          {form.watch("websiteConfig_enableSslCheck") && (
+                            <div className="flex items-center space-x-2 pt-2 border-t">
+                              <span className="text-xs text-muted-foreground">
+                                Alert in
+                              </span>
+                              <FormField
+                                control={form.control}
+                                name="websiteConfig_sslDaysUntilExpirationWarning"
+                                render={({ field }) => (
+                                  <FormItem>
+                                    <FormControl>
+                                      <Input
+                                        type="number"
+                                        placeholder="30"
+                                        className="w-16 h-7 text-xs"
+                                        {...field}
+                                        value={field.value || ""}
+                                        onChange={(e) => {
+                                          // Empty means the default; text the browser cannot parse (badInput) is reported, not replaced.
+                                          const newValue = e.target.value
+                                            ? parseInt(e.target.value)
+                                            : e.target.validity?.badInput
+                                              ? ""
+                                              : 30;
+                                          field.onChange(newValue);
+                                        }}
+                                      />
+                                    </FormControl>
+                                  </FormItem>
+                                )}
+                              />
+                              <span className="text-xs text-muted-foreground">
+                                days
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      )}
+                      <FormField
+                        control={form.control}
+                        name="httpConfig_headers"
+                        render={({ field }) => (
+                          <FormItem className={hasBody ? "" : "md:col-span-2"}
+                          >
+                            <div className="flex items-center gap-2">
+                              <FormLabel>
+                                HTTP Headers{" "}
+                                <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                                  Optional
+                                </span>
+                              </FormLabel>
+                              <InfoPopover
+                                label="About custom HTTP headers"
+                                title="Custom HTTP Headers"
+                                bullets={[
+                                  "Custom User-Agent to bypass bot detection",
+                                  "Accept headers for content negotiation",
+                                  "Custom API keys or tokens",
+                                ]}
+                              />
+                            </div>
+                            <FormControl>
+                              <Textarea
+                                placeholder={type === "website" ? '{ "User-Agent": "Custom Agent" }' : '{ "Authorization": "Bearer ..." }'}
+                                {...field}
+                                rows={3}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      {hasBody && (
+                        <FormField
+                          control={form.control}
+                          name="httpConfig_body"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>HTTP Body</FormLabel>
+                              <FormControl>
+                                <Textarea
+                                  placeholder="Request body (e.g., JSON)"
+                                  {...field}
+                                  rows={3}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 items-start gap-x-6 gap-y-4 lg:grid-cols-2">
+                      <OptionalGroup title="Authentication" description="For an address behind a login.">
+                        <FormField
+                          control={form.control}
+                          name="httpConfig_authType"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Authentication Type</FormLabel>
+                              <Select
+                                onValueChange={field.onChange}
+                                value={field.value || "none"}
+                              >
+                                <FormControl>
+                                  <SelectTrigger>
+                                    <SelectValue placeholder="Select authentication type" />
+                                  </SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                  <SelectItem value="none">None</SelectItem>
+                                  <SelectItem value="basic">
+                                    Basic Auth
+                                  </SelectItem>
+                                  <SelectItem value="bearer">
+                                    Bearer Token
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+
+                        {authType === "basic" && (
+                          <div className="space-y-4">
+                            <FormField
+                              control={form.control}
+                              name="httpConfig_authUsername"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Username</FormLabel>
+                                  <FormControl>
+                                    <Input
+                                      placeholder="Enter username"
+                                      {...field}
+                                    />
+                                  </FormControl>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                            <CredentialField form={form} projectId={currentProject?.id} kind="password" hasStoredInline={Boolean(initialData?.httpConfig_authPassword)} />
+                          </div>
+                        )}
+
+                        {authType === "bearer" && (
+                          <div>
+                            <CredentialField form={form} projectId={currentProject?.id} kind="token" hasStoredInline={Boolean(initialData?.httpConfig_authToken)} />
+                          </div>
+                        )}
+                      </OptionalGroup>
+
+                      <OptionalGroup title="Content validation" description="Check that the response has, or does not have, a text.">
+                        <FormField
+                          control={form.control}
+                          name="httpConfig_keywordInBody"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Keyword</FormLabel>
+                              <FormControl>
+                                <Input
+                                  placeholder={type === "website" ? "Welcome" : "success"}
+                                  {...field}
+                                  value={field.value || ""}
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+
+                        <FormField
+                          control={form.control}
+                          name="httpConfig_keywordShouldBePresent"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Keyword Should Be</FormLabel>
+                              <FormControl>
+                                <Select
+                                  onValueChange={(value) =>
+                                    field.onChange(
+                                      value === "true"
+                                        ? true
+                                        : value === "false"
+                                          ? false
+                                          : undefined
+                                    )
+                                  }
+                                  value={
+                                    typeof field.value === "boolean"
+                                      ? field.value.toString()
+                                      : "true"
+                                  }
+                                >
+                                  <FormControl>
+                                    <SelectTrigger className="w-full">
+                                      <SelectValue placeholder="Present or Absent?" />
+                                    </SelectTrigger>
+                                  </FormControl>
+                                  <SelectContent>
+                                    <SelectItem value="true">
+                                      Present
+                                    </SelectItem>
+                                    <SelectItem value="false">
+                                      Absent
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </OptionalGroup>
+                    </div>
+                  </>
+                )}
+              </OptionalSection>
 
               {whenItFails?.(
                 <Button
@@ -2600,36 +2348,38 @@ export function MonitorForm({
                 >
                   Cancel
                 </Button>
-                <Button
-                  type="submit"
-                  variant={onCreate ? "outline" : "default"}
-                  className={cn("flex items-center", onCreate && "max-sm:grow")}
-                  disabled={
-                    isSubmitting ||
-                    creating ||
-                    (editMode && !hasAnyConfigChanged()) ||
-                    (!editMode && !canCreate)
-                  }
-                >
-                  {isSubmitting ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    !hideAlerts && <SaveIcon className="mr-2 h-4 w-4" />
-                  )}
-                  {hideAlerts
-                    ? (nextStepLabel ?? "Next: Location Settings")
-                    : type === "mcp_server"
-                      ? "Save and test"
-                      : editMode
-                        ? "Update Monitor"
-                        : "Create"}
-                </Button>
+                {nextStepLabel !== null && (
+                  <Button
+                    type="submit"
+                    variant={onCreate ? "outline" : "default"}
+                    className={cn("flex items-center", onCreate && "max-sm:grow")}
+                    disabled={
+                      isSubmitting ||
+                      creating ||
+                      (editMode && !hasAnyConfigChanged()) ||
+                      (!editMode && !canCreate)
+                    }
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      !hideAlerts && <SaveIcon className="mr-2 h-4 w-4" />
+                    )}
+                    {hideAlerts
+                      ? (nextStepLabel ?? "Next: Location Settings")
+                      : type === "mcp_server"
+                        ? "Save and test"
+                        : editMode
+                          ? "Update Monitor"
+                          : "Create"}
+                  </Button>
+                )}
                 {onCreate && (
                   <Button
-                    type="button"
+                    type={nextStepLabel === null ? "submit" : "button"}
                     className="max-sm:w-full"
                     disabled={isSubmitting || creating || createDisabled || !canCreate}
-                    onClick={() => void submitTo(onCreate, submitForm)}
+                    onClick={nextStepLabel === null ? undefined : () => void submitTo(onCreate, submitForm)}
                   >
                     {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SaveIcon className="mr-2 h-4 w-4" />}
                     {creating ? "Creating..." : "Create monitor"}

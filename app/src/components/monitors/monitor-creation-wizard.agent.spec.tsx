@@ -47,11 +47,12 @@ it("saves the selected agent test with its documented failure threshold and seve
   global.fetch = fetchMock as unknown as typeof fetch;
   render(<MonitorCreationWizard />);
   fireEvent.click(await screen.findByText("pick test"));
-  fireEvent.change(screen.getByLabelText("Title"), {target:{value:"Agent QA"}});
   fireEvent.click(screen.getByRole("button",{name:"Create monitor"}));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   const body = JSON.parse(fetchMock.mock.calls.find(([url])=>url==="/api/monitors")![1]!.body as string);
   expect(body.config.testId).toBe("t1");
+  // Named after its test.
+  expect(body.name).toBe("Bot");
   const result = normalizeMonitorAlertConfig(body.alertConfig, null, body.type);
   if (!result.ok) throw new Error(result.error);
   expect([result.value.failureThreshold, result.value.incidentSeverity ?? alertSeverity("monitor_failure")]).toEqual([3,"sev3"]);

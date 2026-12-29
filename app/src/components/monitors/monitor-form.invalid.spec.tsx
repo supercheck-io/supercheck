@@ -27,6 +27,7 @@ describe("monitor form invalid submit", () => {
   // The selected test has no FormMessage, so without the toast the button would look dead.
   it("toasts the first schema error for a field with no inline message", async () => {
     render(<MonitorForm hideAlerts monitorType="synthetic_test" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Advanced/ }));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Bot check" } });
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 
@@ -42,7 +43,7 @@ describe("monitor form invalid submit", () => {
     render(<MonitorForm hideAlerts monitorType="http_request" />);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 
-    expect(await screen.findByText(/Enter a title/)).toBeInTheDocument();
+    expect(await screen.findByText(/Target is required/)).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
 

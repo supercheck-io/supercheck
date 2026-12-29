@@ -571,7 +571,8 @@ function MonitorCreationWizardContent() {
           )}
           onCancel={handleCancel}
           hideAlerts={true}
-          nextStepLabel={hasMultipleLocations && !isHeartbeat ? "Next: Location Settings" : "Next: Alert Settings"}
+          // "When it fails" already leads to the alerts, so without a location step this is the only step.
+          nextStepLabel={(locationsLoading || hasMultipleLocations) && !isHeartbeat ? "Next: Location Settings" : null}
           monitorType={type as MonitorType}
           aiEndpoint={isAiEndpoint}
           title={typeTitle}
