@@ -167,7 +167,7 @@ describe("summarizeJobSpec", () => {
   });
 });
 
-it.each(["apiKey", "tavilyApiKey", "personal_access_token", "api_key", "x-api-key", "key", "access_token", "token", "client_secret", "sig", "code", "password", "subscription-key"])("treats a new %s as the same MCP server", (name) => {
+it.each(["apiKey", "tavilyApiKey", "personal_access_token", "api_key", "x-api-key", "key", "access_token", "token", "client_secret", "sig", "code", "auth_code", "password", "subscription-key"])("treats a new %s as the same MCP server", (name) => {
   expect(mcpServerIdentity(`https://gw.example.com/mcp?s=1&${name}=a`)).toBe(mcpServerIdentity(`https://gw.example.com/mcp?s=1&${name}=b`));
 });
 

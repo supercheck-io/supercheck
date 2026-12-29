@@ -275,6 +275,26 @@ describe('GET /api/health on-call check', () => {
     expect(mockReport.mock.calls.map(([message]) => message)).toEqual(['On-call paging is behind', 'On-call paging is behind']);
   });
 
+  it('ignores a slow answer that a newer check has replaced', async () => {
+    const now = jest.spyOn(Date, 'now');
+    const get = await loadGet();
+    let answer!: (behind: boolean) => void;
+    now.mockReturnValue(1_800_000_000_000);
+    mockBehind.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve; }));
+    const slow = get();
+    await new Promise((resolve) => setImmediate(resolve));
+    now.mockReturnValue(1_800_000_020_000);
+    mockBehind.mockResolvedValueOnce(true);
+    await get();
+    answer(false);
+    await slow;
+    now.mockReturnValue(1_800_000_040_000);
+    mockBehind.mockResolvedValueOnce(true);
+    await get();
+    now.mockRestore();
+    expect(mockReport).toHaveBeenCalledTimes(1);
+  });
+
   it('is left out when the database is down', async () => {
     jest.spyOn(console, 'error').mockImplementationOnce(() => {});
     mockExecute.mockRejectedValueOnce(new Error('down'));

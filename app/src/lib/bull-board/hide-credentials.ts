@@ -6,7 +6,9 @@ const HIDDEN = "[hidden]";
 /** Only the server of an address: a webhook or signed link keeps its secret in the path. Host names and ports stay as they are. */
 function origin(target: string): string {
   const shown = monitorTargetForRead(target, false);
-  return /^https?:\/\//i.test(shown) && URL.canParse(shown) ? new URL(shown).origin : shown;
+  // Parsed first: "https:/host/key" is a valid address too.
+  const url = URL.canParse(shown) ? new URL(shown) : null;
+  return url && ["http:", "https:"].includes(url.protocol) ? url.origin : shown;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);

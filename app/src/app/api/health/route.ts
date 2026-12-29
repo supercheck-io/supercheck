@@ -23,6 +23,8 @@ function onCallCheck(): Promise<boolean> {
     onCallCache = { at: Date.now(), behind };
     // The page stays 200, so nobody would hear of it: tell us once per outage.
     void behind.then((late) => {
+      // A slow answer that a newer check has replaced says nothing about now.
+      if (onCallCache?.behind !== behind) return;
       if (late && !onCallReported) reportProblem('On-call paging is behind', ['on-call-behind'], {});
       onCallReported = late;
     }, () => undefined);
