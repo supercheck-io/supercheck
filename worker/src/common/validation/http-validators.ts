@@ -112,3 +112,10 @@ export function getStatusCategory(statusCode: number): string {
   if (isServerErrorStatus(statusCode)) return 'Server Error';
   return 'Unknown';
 }
+
+/** True when any 2xx code counts as up, which is also the default for blank codes. */
+export function acceptsSuccessStatus(expectedCodesString?: string): boolean {
+  return Array.from({ length: 100 }, (_, i) => 200 + i).some((code) =>
+    isExpectedStatus(code, expectedCodesString),
+  );
+}

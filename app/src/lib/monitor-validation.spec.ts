@@ -582,3 +582,44 @@ describe("settings that would be ignored or could never work", () => {
     });
   });
 });
+
+describe("config value types the worker compares", () => {
+  const save = (config: object, storedConfig?: object) =>
+    validateMonitorConfiguration({ type: "website", target: "https://example.com", config, incomingConfig: config, storedConfig });
+
+  it.each([
+    ["keywordInBody", 200],
+    ["keywordInBody", ["ok"]],
+    ["keywordInBodyShouldBePresent", "true"],
+    ["keywordInBodyShouldBePresent", "false"],
+    ["expectClosed", "true"],
+    ["expectClosed", 1],
+    ["sslCheckFrequencyHours", "daily"],
+    ["sslCheckFrequencyHours", "24"],
+    ["sslCheckFrequencyHours", 0],
+    ["sslCheckFrequencyHours", 1.5],
+    ["sslCheckFrequencyHours", 8761],
+    ["headers", ["X-Test: 1"]],
+    ["headers", "X-Test: 1"],
+  ])("rejects %s set to %j and names the field", (key, value) => {
+    expect(save({ [key]: value })).toMatchObject({ success: false, details: expect.stringContaining(`config.${key} must be`) });
+  });
+
+  it.each([
+    { keywordInBody: "ok", keywordInBodyShouldBePresent: false, expectClosed: true, sslCheckFrequencyHours: 24, headers: { "X-Test": "1" } },
+    { keywordInBody: "", sslCheckFrequencyHours: 1 },
+    { sslCheckFrequencyHours: 8760 },
+    // A PATCH deletes a setting with null.
+    { keywordInBody: null, keywordInBodyShouldBePresent: null, expectClosed: null, sslCheckFrequencyHours: null, headers: null },
+    { keywordInBody: undefined, keywordInBodyShouldBePresent: undefined, expectClosed: undefined, sslCheckFrequencyHours: undefined },
+  ])("accepts %j", (config) => {
+    expect(save(config)).toEqual({ success: true });
+  });
+
+  it("does not let a stored bad value block an edit, but refuses a new one", () => {
+    const legacy = { sslCheckFrequencyHours: "daily", keywordInBodyShouldBePresent: "true" };
+    expect(save({ ...legacy, timeoutSeconds: 20 }, legacy)).toEqual({ success: true });
+    expect(validateMonitorConfiguration({ type: "website", target: "https://example.com", config: legacy, storedConfig: legacy })).toEqual({ success: true });
+    expect(save({ ...legacy, keywordInBodyShouldBePresent: "false" }, legacy)).toMatchObject({ success: false });
+  });
+});
