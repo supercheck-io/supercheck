@@ -89,7 +89,7 @@ const UNEVALUATED_CONFIG_KEYS = [
 const HTTP_METHODS: string[] = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
 /** Same grammar the worker evaluates: "200", "200-299" or "2xx", comma-separated. Empty means the 2xx default. */
-function isValidStatusCodes(value: unknown): boolean {
+export function isValidStatusCodes(value: unknown): boolean {
   if (typeof value !== "string") return false;
   if (value.trim() === "") return true;
   return value.split(",").every((raw) => {

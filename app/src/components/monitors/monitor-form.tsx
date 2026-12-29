@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { cn } from "@/lib/utils";
-import { validateHeaders } from "@/lib/monitor-validation";
+import { isValidStatusCodes, validateHeaders } from "@/lib/monitor-validation";
 import { channelsOptional } from "@/lib/incident-settings";
 import { AlertSettings } from "@/components/alerts/alert-settings";
 import { MonitorTypesPopover } from "./monitor-types-popover";
@@ -400,6 +400,17 @@ export const formSchema = z
     // AI endpoint preset: its own fields replace the request settings, so authentication below does not apply
     const aiPreset = data.type === "http_request" && data.preset === "ai_endpoint";
     if (aiPreset) addAiEndpointIssues(data, ctx);
+    // Same rule as the API. A blank or malformed value must not be saved as something the user did not type.
+    if (!aiPreset && (data.type === "http_request" || data.type === "website")) {
+      const codes = data.httpConfig_expectedStatusCodes;
+      if (!codes.trim() || !isValidStatusCodes(codes)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Enter codes, ranges or wildcards separated by commas, for example 200-299, 404, 5xx",
+          path: ["httpConfig_expectedStatusCodes"],
+        });
+      }
+    }
     const authFromSecret = (data.httpConfig_authSource ?? "secret") === "secret";
     const secretMissing = !data.httpConfig_authSecretKey || data.httpConfig_authSecretKey.trim() === "";
 

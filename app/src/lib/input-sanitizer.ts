@@ -265,8 +265,8 @@ export function sanitizeStatusCodes(statusCodes: string | null | undefined): str
 
   let sanitized = sanitizeString(statusCodes);
 
-  // Only allow numbers, hyphens, commas, and spaces
-  sanitized = sanitized.replace(/[^0-9\-,\s]/g, '');
+  // Only allow numbers, wildcards (2xx), hyphens, commas, and spaces
+  sanitized = sanitized.replace(/[^0-9x\-,\s]/gi, '');
 
   // Remove extra spaces
   sanitized = sanitized.replace(/\s+/g, ' ');
