@@ -75,6 +75,22 @@ Alert when a cron job or scheduled agent misses a ping or reports a failure
 HTTP, website, ping, port and MCP monitors return `400` when the target is a private, loopback or reserved address, including a hostname that resolves to one. Changing the type or target of an existing monitor is checked the same way. Updates that leave both unchanged are not.
 </Callout>
 
+## Create a monitor
+
+<Steps>
+<Step>
+Select **Create → Monitor** at the top of the sidebar, then a type.
+</Step>
+<Step>
+Enter the address and the **Check Interval**. Some types ask for one or two more things, such as a port, a test or a model.
+</Step>
+<Step>
+Check **When it fails** to see who is told, then select **Create monitor**.
+</Step>
+</Steps>
+
+Everything else is optional and sits under **Advanced**, which shows in one line what is set. A monitor without a **Title** is named after the host of its address, or after its test. **Next: Location Settings** appears when there is more than one location to choose from.
+
 ## HTTP monitor
 
 Checks status code, response time and body content of an API or web service.
@@ -284,7 +300,7 @@ If one location has returned no result for three check intervals while the other
 
 ## Alert configuration
 
-A new monitor starts with alerts on, for failure and recovery, to your project's channels. **When it fails**, on the first step of the form, says who is told, which incident opens and who is paged. Select **Change** to edit it, or **Create monitor** to save with the settings as they are.
+A new monitor starts with alerts on, for failure and recovery, to your project's channels. **When it fails**, on the form, says who is told, which incident opens and who is paged. Select **Change** to edit it, or **Create monitor** to save with the settings as they are.
 
 If the project has no channel yet and alerts stay on, saving adds your own email address as the first one.
 
@@ -293,20 +309,22 @@ If the project has no channel yet and alerts stay on, saving adds your own email
 | Setting | What it does |
 |---------|-------------|
 | **Enable Alerts** | Turns notifications on or off for this monitor |
+| **Who is told?** | The channels that get the alerts. Channels linked through the notifications API appear here too |
 | **Alert on failure** | At most 3 failure alerts per failure streak: the first when the failure threshold is reached, then reminders |
 | **Alert on recovery** | One alert per outage once the recovery threshold is reached |
 | **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
 | **Recovery Threshold** | Consecutive healthy checks before the recovery alert (1–5 in the app; API: 1–100). 2 suits most monitors |
 | **Alert on SSL certificate expiration** | Website monitors with **SSL Check** on. Warns when a certificate is within **Alert in _N_ days** (1–365, default 30), at most once per 24 hours |
-| **Notification Channels** | Where alerts go. Channels linked through the notifications API appear here too |
 
-**Incidents**, in the same Alert Settings:
+The other settings in this table are under **Advanced**.
+
+Incidents, in the same Alert Settings:
 
 | Setting | What it does | Default |
 |---------|-------------|---------|
-| **Open an incident when this alerts** | Opens an incident, or joins the open one for this monitor | On |
-| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. The line below it says [who is paged](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
-| **Resolve automatically on recovery if nobody acknowledged it** | Resolves the incident when the monitor recovers, even if recovery alerts are off. With recovery alerts off, the channels that got the failure alert are told the incident resolved | On |
+| **Open an incident?** | Opens an incident, or joins the open one for this monitor | On |
+| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. **Who is paged?** shows [who that is](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
+| **Resolve automatically on recovery if nobody acknowledged it**, under **Advanced** | Resolves the incident when the monitor recovers, even if recovery alerts are off. With recovery alerts off, the channels that got the failure alert are told the incident resolved | On |
 
 The first check of a new monitor sets its status (down if it fails) but never alerts, even with a threshold of 1. Counting starts at that check, so the alert comes with the next failing check.
 

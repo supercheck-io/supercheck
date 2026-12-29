@@ -64,20 +64,20 @@ Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule emp
 
 | Setting | Description |
 |---------|-------------|
+| **Who is told?** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook channels |
 | **Job failures** | Notify when any test in the job fails, or when a scheduled or queued run cannot start (not when the plan's allowance is used up) |
 | **Job success completion** | Notify when all tests pass (optional) |
 | **Job timeouts** | Notify if the job exceeds its maximum execution time |
-| **Notification Channels** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook |
 
-Thresholds count consecutive runs; failed and errored runs both count as failures. A different outcome breaks the consecutive sequence.
+Alert types and thresholds are under **Advanced**. Thresholds count consecutive runs; failed and errored runs both count as failures. A different outcome breaks the consecutive sequence.
 
-**Incidents**, in the same Alert Settings. These settings appear when a failure or timeout alert is on.
+Incidents, in the same Alert Settings. These settings appear when a failure or timeout alert is on.
 
 | Setting | What it does | Default |
 |---------|-------------|---------|
-| **Open an incident when this alerts** | Opens an incident, or joins the open one for this job. Shown when a failure or timeout alert is on. While this is on, you can leave the channel list empty. | On |
-| **Severity** | *Auto* is SEV2 for failures and SEV1 for timeouts (SEV2 while **Job timeouts** is off), or pick a fixed level. The line below it says [who is paged](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto |
-| **Resolve automatically on recovery if nobody acknowledged it** | Resolves the incident when the job recovers, even if recovery alerts are off | On |
+| **Open an incident?** | Opens an incident, or joins the open one for this job. Shown when a failure or timeout alert is on. While this is on, you can leave the channel list empty. | On |
+| **Severity** | *Auto* is SEV2 for failures and SEV1 for timeouts (SEV2 while **Job timeouts** is off), or pick a fixed level. **Who is paged?** shows [who that is](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto |
+| **Resolve automatically on recovery if nobody acknowledged it**, under **Advanced** | Resolves the incident when the job recovers, even if recovery alerts are off | On |
 
 See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
 
