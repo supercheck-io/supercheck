@@ -76,19 +76,20 @@ export type McpJobInput = {
   maxSeconds: number;
 };
 
+// Rules start with (?:\b|(?<=\\[nrt])): in JSON text the letter of an escaped line break hides the word boundary.
 const REDACTIONS: Array<[RegExp, string]> = [
   // scheme://user:password@host keeps scheme, user and host.
   [
-    /\b([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@)/gi,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@)/gi,
     '$1[REDACTED]$2',
   ],
   // scheme://<token>@host: the whole user part is a credential.
   [
-    /\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?:(?:(?:ghp|gho|ghu|ghs|ghr)_|glpat-|sk-|xox[a-z]-)[A-Za-z0-9_-]+|[A-Za-z0-9_-]{21,200})(@)/gi,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/)(?:(?:(?:ghp|gho|ghu|ghs|ghr)_|glpat-|sk-|xox[a-z]-)[A-Za-z0-9_-]+|[A-Za-z0-9_-]{21,200})(@)/gi,
     '$1[REDACTED]$2',
   ],
   [
-    /("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
+    /("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi,
     '$1"[REDACTED]"',
   ],
   // The same field inside a quoted JSON string, at any depth, with line breaks between fields escaped too; a cut-off value runs to the end of the line.
@@ -115,43 +116,49 @@ const REDACTIONS: Array<[RegExp, string]> = [
     /([?&](?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|x-amz-(?:signature|credential|security-token)|signature|sig)=)[^&#\s]+/gi,
     '$1[REDACTED]',
   ],
-  [/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
+  [/(?:\b|(?<=\\[nrt]))(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
   // Elasticsearch keys are sent encoded, so the stored value may not match. A short value needs a digit, so "ApiKey authentication_error" stays readable.
   [
-    /\b(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi,
+    /(?:\b|(?<=\\[nrt]))(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi,
     '$1[REDACTED]',
   ],
   // Quoted values may contain spaces: password: "abc def", DB_PASSWORD='x y'.
   [
-    /\b((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')/gi,
     '$1=[REDACTED]',
   ],
   [
-    /\b((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*[^\s,;"']+/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*[^\s,;"']+/gi,
     '$1=[REDACTED]',
   ],
   // camelCase names (dbPassword=..., githubToken=...); case-sensitive on purpose.
   [
-    /\b([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*[^\s,;"']+/g,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*[^\s,;"']+/g,
     '$1=[REDACTED]',
   ],
-  [/\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_GITHUB_TOKEN]'],
-  [/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_ACCESS_KEY]'],
-  [/\bAIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED_API_KEY]'],
   [
-    /\b(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sntrys_[A-Za-z0-9_=+/-]{20,}|[rs]k_live_[A-Za-z0-9]{16,})/g,
+    /(?:\b|(?<=\\[nrt]))(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g,
+    '[REDACTED_GITHUB_TOKEN]',
+  ],
+  [/(?:\b|(?<=\\[nrt]))AKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_ACCESS_KEY]'],
+  [/(?:\b|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED_API_KEY]'],
+  [
+    /(?:\b|(?<=\\[nrt]))(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sntrys_[A-Za-z0-9_=+/-]{20,}|[rs]k_live_[A-Za-z0-9]{16,})/g,
     '[REDACTED_API_KEY]',
   ],
-  [/\b(Authorization:\s*Basic\s+)[A-Za-z0-9+/]+=*/gi, '$1[REDACTED]'],
   [
-    /\bhttps:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/gi,
+    /(?:\b|(?<=\\[nrt]))(Authorization:\s*Basic\s+)[A-Za-z0-9+/]+=*/gi,
+    '$1[REDACTED]',
+  ],
+  [
+    /(?:\b|(?<=\\[nrt]))https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/gi,
     '[REDACTED_SLACK_WEBHOOK]',
   ],
   [
     /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])/g,
     '[REDACTED_JWT]',
   ],
-  [/\bsk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_API_KEY]'],
+  [/(?:\b|(?<=\\[nrt]))sk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_API_KEY]'],
   [
     /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
     '[REDACTED_PRIVATE_KEY]',

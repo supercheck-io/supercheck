@@ -425,6 +425,14 @@ describe("cookie fields and line breaks inside JSON strings", () => {
     });
   });
 
+  it("hides the value of a cut-off field, and secrets that follow an escaped line break", () => {
+    expect(redactConnectorText('{"Cookie":"sid=fake-1')).toBe('{"Cookie":"[REDACTED]"');
+    const line = JSON.stringify({ message: "GET /\nAuthorization: Basic ZmFrZQ==\r\nstatus 503\n\tghp_fakefakefakefakefake01\nDB_PASSWORD=fake-2" });
+    const out = redactConnectorText(line);
+    expect(out).not.toMatch(/ZmFrZQ|fake/);
+    expect(out).toContain("status 503");
+  });
+
   it("leaves other cookie fields alone", () => {
     const plain = '{"cookie_count":"5","cookieConsent":"yes","Set-Cookie":[],"cookie":null}';
     expect(redactConnectorText(plain)).toBe(plain);

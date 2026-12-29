@@ -7,16 +7,17 @@ import {
 import { safeEvidenceSourceUri } from "@/lib/sre/evidence-source-uri";
 import { compactLogEvidence, logFetchRows } from "./log-compaction";
 
+// Rules start with (?:\b|(?<=\\[nrt])): in JSON text the letter of an escaped line break hides the word boundary.
 const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.
   // scheme://user:password@host keeps scheme, user and host; must run before the email pattern, which needs a dotted host.
-  [/\b([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@\[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@)/gi, "$1[REDACTED]$2"],
+  [/(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@\[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@)/gi, "$1[REDACTED]$2"],
   // scheme://<token>@host: the whole user part is a credential (ghp_, glpat-, sk-, xox*, or a long opaque string).
-  [/\b([a-z][a-z0-9+.-]{0,30}:\/\/)(?:(?:(?:ghp|gho|ghu|ghs|ghr)_|glpat-|sk-|xox[a-z]-)[A-Za-z0-9_-]+|[A-Za-z0-9_-]{21,200})(@)/gi, "$1[REDACTED]$2"],
+  [/(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/)(?:(?:(?:ghp|gho|ghu|ghs|ghr)_|glpat-|sk-|xox[a-z]-)[A-Za-z0-9_-]+|[A-Za-z0-9_-]{21,200})(@)/gi, "$1[REDACTED]$2"],
   // Provider payloads commonly serialize secrets as quoted JSON fields.
   // Field names ending in a secret word, any case or prefix ("clientSecret", "db_password"), so "tokenizer" or
   // "token_count" stay readable; bounded so the scan stays linear.
-  [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*"/gi, '$1"[REDACTED]"'],
+  [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi, '$1"[REDACTED]"'],
   // The same field inside a quoted JSON string, at any depth: the quotes that end the value have as many backslashes as those that open it, after any escaped backslashes that end the value. Line breaks between fields are escaped too, with fewer backslashes than the quotes. A cut-off value runs to the end of the line.
   [/((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi, '$1[REDACTED]$2"'],
   // Lists of cookies, as header dumps write them, also inside a quoted JSON string or cut off at the end.
@@ -27,41 +28,41 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   [/(\\"(?:name|key)\\"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\\"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\\"(?:\s|\\{1,15}[nrt])*,(?:\s|\\{1,15}[nrt])*\\"value\\"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)\\"(?:\\\\(?:\\["\\]|[^\\])|[^"\\])*(?:\\"|\\*$)/gi, '$1\\"[REDACTED]\\"'],
   // Query parameters, including presigned storage URL signatures.
   [/([?&](?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|x-amz-(?:signature|credential|security-token)|signature|sig)=)[^&#\s]+/gi, "$1[REDACTED]"],
-  [/\b(Authorization:\s*Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]"],
-  [/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))(Authorization:\s*Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]"],
   // Elasticsearch keys are sent encoded, so the stored value may not match. A short value needs a digit, so "ApiKey authentication_error" stays readable.
-  [/\b(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi, "$1[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi, "$1[REDACTED]"],
   // KEY=value whose name ends in a secret word, "_" or "-" separated (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, client_secret).
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
-  [/\b((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass))\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s,;"']+)/gi, "$1=[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass))\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s,;"']+)/gi, "$1=[REDACTED]"],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
-  [/\b([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s,;"']+)/g, "$1=[REDACTED]"],
-  [/\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g, "[REDACTED_GITHUB_TOKEN]"],
-  [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED_SLACK_TOKEN]"],
-  [/\bAKIA[0-9A-Z]{16}\b/g, "[REDACTED_AWS_ACCESS_KEY]"],
-  [/\bAIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g, "[REDACTED_API_KEY]"],
-  [/\b(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sntrys_[A-Za-z0-9_=+/-]{20,}|[rs]k_live_[A-Za-z0-9]{16,})/g, "[REDACTED_API_KEY]"],
-  [/\b(Authorization:\s*Basic\s+)[A-Za-z0-9+/]+=*/gi, "$1[REDACTED]"],
-  [/\bhttps:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/gi, "[REDACTED_SLACK_WEBHOOK]"],
+  [/(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}'|[^\s,;"']+)/g, "$1=[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g, "[REDACTED_GITHUB_TOKEN]"],
+  [/(?:\b|(?<=\\[nrt]))xox[baprs]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED_SLACK_TOKEN]"],
+  [/(?:\b|(?<=\\[nrt]))AKIA[0-9A-Z]{16}\b/g, "[REDACTED_AWS_ACCESS_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g, "[REDACTED_API_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sntrys_[A-Za-z0-9_=+/-]{20,}|[rs]k_live_[A-Za-z0-9]{16,})/g, "[REDACTED_API_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))(Authorization:\s*Basic\s+)[A-Za-z0-9+/]+=*/gi, "$1[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/gi, "[REDACTED_SLACK_WEBHOOK]"],
   // Lookarounds (not \b) keep this linear: "-" is a class member, so \b would restart a scan at every "-eyJ".
   [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])/g, "[REDACTED_JWT]"],
-  [/\bsk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED_API_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))sk-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED_API_KEY]"],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED_PRIVATE_KEY]"],
   // Chat webhook URLs carry their secret in the path (Discord, Microsoft Teams, Telegram bot token).
-  [/\bhttps?:\/\/(?:[a-z0-9-]+\.)*discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bhttps?:\/\/[a-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com|powerplatform\.com)(?::\d+)?\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bbot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]"],
-  [/\bhttps?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
-  [/\bhttps?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/(?:\b|(?<=\\[nrt]))https?:\/\/(?:[a-z0-9-]+\.)*discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/(?:\b|(?<=\\[nrt]))https?:\/\/[a-z0-9.-]+\.(?:webhook\.office\.com|logic\.azure\.com|powerplatform\.com)(?::\d+)?\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/(?:\b|(?<=\\[nrt]))bot\d{5,}:[A-Za-z0-9_-]{20,}/g, "bot[REDACTED]"],
+  [/(?:\b|(?<=\\[nrt]))https?:\/\/hooks\.slack\.com\/(?:workflows|triggers)\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
+  [/(?:\b|(?<=\\[nrt]))https?:\/\/outlook\.office(?:365)?\.com\/webhook\/[^\s"'<>\\]+/gi, "[REDACTED_WEBHOOK_URL]"],
   // To the end of the line, real or escaped, or of the JSON string that holds it. An escaped line break before the name hides its word boundary.
   [/(?:\b|(?<=\\[nrt]))(set-cookie|cookie)\s*:\s*[^\r\n]+?(?=\\{0,15}"(?:\s|\\{1,15}[nrt])*[,}\]]|\\{1,15}[rn]|[\r\n]|$)/gi, "$1: [REDACTED]"],
-  [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[REDACTED_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[REDACTED_KEY]"],
   // Supercheck's own credentials: CLI and recorder keys (sck_live_, sck_test_), trigger keys (sck_trigger_), and job keys.
-  [/\bsck_(?:live|test|trigger)_[A-Za-z0-9_-]{8,}/g, "[REDACTED_KEY]"],
-  [/\bjob_[a-f0-9]{24,}/gi, "[REDACTED_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))sck_(?:live|test|trigger)_[A-Za-z0-9_-]{8,}/g, "[REDACTED_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))job_[a-f0-9]{24,}/gi, "[REDACTED_KEY]"],
   // Heartbeat ping URLs carry their token in the path; strip the path segment and any bare token.
   [/\/api\/heartbeat\/[^\s/?#"'<>\\]+/gi, "/api/heartbeat/[REDACTED]"],
-  [/\bhb_[0-9a-f]{32}\b/gi, "[REDACTED_KEY]"],
+  [/(?:\b|(?<=\\[nrt]))hb_[0-9a-f]{32}\b/gi, "[REDACTED_KEY]"],
   // Start-anchored and length-bounded (local part capped at 254, domain at 255) so a long run without "@" is scanned once.
   [/(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,254}@[A-Z0-9.-]{1,255}\.[A-Z]{2,}\b/gi, "[REDACTED_EMAIL]"],
 ];
