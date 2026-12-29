@@ -4,14 +4,14 @@ import { ScheduleDetail } from "@/components/on-call/schedule-detail";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Card, CardContent } from "@/components/ui/card";
 import { canManageSchedules } from "@/lib/on-call/manage";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isUuid } from "@/lib/uuid";
 
 export const metadata = { title: "On-call schedule | Supercheck" };
 
 export default async function OnCallSchedulePage({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, context] = await Promise.all([params, requireProjectContext()]);
+  const [{ id }, context] = await Promise.all([params, requirePageContext("/on-call")]);
   if (!isUuid(id) || !checkPermissionWithContext("sre_incident", "view", context)) notFound();
   return (
     <div data-fit-viewport className="flex flex-1 flex-col">

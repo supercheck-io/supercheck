@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { jobs, jobTests, tests } from "@/db/schema";
 import type { Job as ApiJob } from "@/hooks/use-jobs";
 import { liveJob } from "@/lib/deletion/visibility";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { loadJobRunSummary, type JobRunSummary } from "@/lib/job-run-summary";
 import { isUuid } from "@/lib/uuid";
@@ -21,7 +21,7 @@ type JobPageProps = { params: Promise<{ id: string }> };
 const getJobDetail = cache(async (id: string): Promise<{ job: ApiJob; summary: JobRunSummary } | null> => {
   if (!isUuid(id)) return null;
   // Only the active project's jobs, like GET /api/jobs/[id] and /api/runs this page calls.
-  const { userId, project } = await requireProjectContext();
+  const { userId, project } = await requirePageContext(`/jobs/${id}`);
   const [job] = await db
     .select({
       id: jobs.id,
