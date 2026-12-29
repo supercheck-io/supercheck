@@ -666,6 +666,8 @@ export function startOnCallTimer() {
     unfinished.add(done);
   }, TICK_MS);
   timer.unref?.();
+  // At once: the shared shutdown first waits for other work, and pages taken meanwhile could be cut off and sent twice.
+  process.once("SIGTERM", () => void stopOnCallTimer());
 }
 
 export async function stopOnCallTimer() {

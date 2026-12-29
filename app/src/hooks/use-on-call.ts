@@ -130,6 +130,8 @@ export function useOnCallSave() {
       if (success) toast.success(typeof success === "string" ? success : success(result));
       return result;
     } catch (error) {
+      // The refresh below can take longer than the person needs to try again.
+      sending.current = null;
       toast.error(error instanceof Error ? error.message : "Something went wrong. Try again.");
       return null;
     } finally {

@@ -1,11 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }), useOpenedProjectId: () => "p1" }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
-import { useOnCallSave } from "./use-on-call";
+import { ON_CALL_QUERY_KEY, useOnCallSave } from "./use-on-call";
 
 const PAGING = "/api/sre/incidents/i-1/paging";
 const pass = (userId: string) => ({ action: "pass", userId, runId: "r-1", position: 1 });
@@ -45,4 +45,17 @@ it("can be tried again after a failure", async () => {
   expect(toast.error).toHaveBeenCalledWith("Already moved on");
   await waitFor(() => expect(result.current.pending).toBe(false));
   await act(async () => { expect(await result.current.save("POST", PAGING, pass("sam"))).toEqual({}); });
+});
+
+it("can be tried again after a failure while the page is still refreshing", async () => {
+  fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Something went wrong" }) });
+  const client = new QueryClient();
+  const { result } = renderHook(() => {
+    useQuery({ queryKey: [...ON_CALL_QUERY_KEY, "slow"], queryFn: () => new Promise(() => {}), initialData: 1, staleTime: Infinity });
+    return useOnCallSave();
+  }, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  await act(async () => { await result.current.save("DELETE", "/api/on-call/policies/p"); });
+  expect(result.current.pending).toBe(true);
+  await act(async () => { await result.current.save("DELETE", "/api/on-call/policies/p"); });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
