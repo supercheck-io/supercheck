@@ -6,18 +6,18 @@ icon: Wrench
 
 import { aiSreSetupWalkthrough } from "../../../../src/lib/walkthroughs";
 
-Organization owners and admins configure AI SRE from **Settings → Organization**. Project admins can read connectors through the API. Responders start from **Respond → Incidents**. **Copilot** is under **Respond** and **Services** under **More**. Open **Setup guide** (under **More** on Integrations, or beside **Add service** and **Add query**) to check setup status.
+Organization owners and admins configure AI SRE from **Settings → Organization**. Project admins can read integrations through the API. Responders start from **Respond → Incidents**. **Copilot** is under **Respond** and **Services** under **More**. Open **Setup guide** (under **More** on Integrations, or beside **Add service** and **Add query**) to check setup status.
 
 <Walkthrough {...aiSreSetupWalkthrough} />
 
-Connectors and Private Agents are optional. Start with stored evidence.
+Integrations and Private Agents are optional. Start with stored evidence.
 
 <Cards className="grid-cols-1 sm:grid-cols-3">
 <Card icon={<Boxes className="text-type-cobalt" />} title="Services">
 Systems responders recognize
 </Card>
 <Card icon={<Cable className="text-type-clay" />} title="Integrations">
-Connectors and saved queries
+Integrations and saved queries
 </Card>
 <Card icon={<RadioTower className="text-type-olive" />} title="Private Agents">
 Providers inside your network
@@ -57,7 +57,7 @@ The detail page has three sections.
 
 Incidents and alerts decide first. Monitors that are paused, waiting for a first check or in maintenance aren't counted.
 
-To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource** and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then select **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched. If a monitor or job is linked to several services, its incidents open on the one it monitors, then one that owns it, then one that only depends on it.
+To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource** and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then select **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and integrations scoped to it are searched. If a monitor or job is linked to several services, its incidents open on the one it monitors, then one that owns it, then one that only depends on it.
 
 ### Service map
 
@@ -71,11 +71,11 @@ Choose **Map** beside **List** to see active services and their dependencies. An
 
 ## Integrations
 
-In **Settings → Organization → Integrations**, select **Add connector**, choose the **Connector type** and set its service scope. Use the narrowest credential and scope your queries need, and validate after setup. See [Connectors](/docs/app/investigate/connectors) for providers.
+In **Settings → Organization → Integrations**, select **Add integration**, choose the **Integration type** and set its service scope. Use the narrowest credential and scope your queries need, and validate after setup. See [Integrations](/docs/app/investigate/connectors) for providers.
 
 <Accordions>
 <Accordion title="Read integrations through the API" id="get-sre-integrations">
-`GET /api/sre/integrations` returns the project's read-only SRE connectors, setup options and notification-to-connector bindings. Connectors and bindings are created and changed in the app only.
+`GET /api/sre/integrations` returns the project's read-only integrations, setup options and notification-to-integration bindings. Integrations and bindings are created and changed in the app only.
 
 Authenticate with a browser session (the active project is used, or send `x-project-id` for another project you can access) or a CLI token (the token's project is used). It needs `sre_connector:view`, which every project role has.
 
@@ -99,10 +99,10 @@ curl https://app.supercheck.io/api/sre/integrations \
 
 | Field | Contents |
 |---|---|
-| `connectors` | Each connector's `id`, `name`, `type`, `status`, `riskLevel`, `executionMode` (`direct` or `private_agent`), `scopedServiceIds`, whether it has credentials, its query limits and its last validation result |
-| `setupOptions` | Active `services` and the `privateAgents` (with status) that can be assigned to a connector |
-| `bindings` | Each binding's `integrationKey`, `correlationStrategy`, notification provider, external connector and bound services |
-| `bindingSetupOptions` | Enabled notification providers, bindable connectors and active services for creating a binding |
+| `connectors` | Each integration's `id`, `name`, `type`, `status`, `riskLevel`, `executionMode` (`direct` or `private_agent`), `scopedServiceIds`, whether it has credentials, its query limits and its last validation result |
+| `setupOptions` | Active `services` and the `privateAgents` (with status) that can be assigned to an integration |
+| `bindings` | Each binding's `integrationKey`, `correlationStrategy`, notification provider, external integration and bound services |
+| `bindingSetupOptions` | Enabled notification providers, bindable integrations and active services for creating a binding |
 
 **Errors:**
 
@@ -117,26 +117,26 @@ curl https://app.supercheck.io/api/sre/integrations \
 
 ## Saved queries (optional)
 
-Saved queries are named templates for read-only questions your team repeats, such as a service's 5xx rate over five minutes. Stored evidence and live connector searches don't need one. In **Settings → Organization → Integrations**, choose **More → Saved queries**, then **Add query**.
+Saved queries are named templates for read-only questions your team repeats, such as a service's 5xx rate over five minutes. Stored evidence and live integration searches don't need one. In **Settings → Organization → Integrations**, choose **More → Saved queries**, then **Add query**.
 
 | Property | Behavior |
 |---|---|
-| **Connector** | Each query is tied to one enabled connector. Names are unique per connector among active queries |
+| **Integration** | Each query is tied to one enabled integration. Names are unique per integration among active queries |
 | **Validation** | Parameters and allowlist are validated |
 | **Limits** | **Max rows** (default 10, up to 10), **Max bytes** (default 256,000, up to 256,000) and **Max seconds** (default 10, up to 15) cap each run. Saved queries above these limits still run, cut to the limits. For logs, **Max rows** counts evidence items after [repeated lines are grouped](/docs/app/investigate/connectors#log-grouping), not raw lines |
-| **Query types** | Depend on the connector, such as PromQL, LogQL, TraceQL and HTTP GET. Kubernetes connectors don't support saved queries, because every search needs a namespace |
+| **Query types** | Depend on the integration, such as PromQL, LogQL, TraceQL and HTTP GET. Kubernetes integrations don't support saved queries, because every search needs a namespace |
 | **Disabling** | Stops future executions. Evidence already collected stays |
 
 ![Saved queries under Integrations](/screenshots/sre-integrations-saved-queries.webp)
 
 <Accordions>
-<Accordion title="Parameter rules and connector settings" id="saved-query-rules">
+<Accordion title="Parameter rules and integration settings" id="saved-query-rules">
 - A template needs at least one parameter, such as `$service`. A template with none is refused.
 - A parameter that can be free text must sit inside quotes, such as `{service="$service"}`.
 - Outside quotes, constrain it with an **enum**, an **allowlist** or a **pattern** that admits only plain tokens (letters, digits and similar, no spaces or query syntax). Over-broad patterns such as `.*` are rejected on save, and so is a pattern too slow to evaluate, such as one with nested quantifiers or overlapping alternatives. A stored pattern that is too slow rejects the value when the query runs.
-- `allowParens` works only on Azure Monitor connectors, in `metrics:` templates.
-- **Grafana** connectors need the service account token saved under `apiKey`, `api_key` or `secret`. Other key names are rejected on save.
-- A connector's **default time window** is 60 minutes unless you change it. A longer search is refused with a message naming the limit. Raise the window or shorten the search.
+- `allowParens` works only on Azure Monitor integrations, in `metrics:` templates.
+- **Grafana** integrations need the service account token saved under `apiKey`, `api_key` or `secret`. Other key names are rejected on save.
+- An integration's **default time window** is 60 minutes unless you change it. A longer search is refused with a message naming the limit. Raise the window or shorten the search.
 </Accordion>
 </Accordions>
 
@@ -147,24 +147,24 @@ Use a Private Agent when a provider is reachable only inside your network. You r
 <Steps>
 <Step>
 ### Register the agent
-In **Settings → Organization → Private Agents**, register it. Filter the list by status, scope or network. Select a row for its version, last heartbeat and the connectors that use it.
+In **Settings → Organization → Private Agents**, register it. Filter the list by status, scope or network. Select a row for its version, last heartbeat and the integrations that use it.
 </Step>
 <Step>
 ### Run it
 [Run it with Docker Compose](/docs/app/deployment/private-agent) in your network until it shows **connected**.
 </Step>
 <Step>
-### Add a connector
-In **Integrations**, add a connector, choose **Private Agent** and select the agent. Keep provider credentials in the connector's credential fields.
+### Add an integration
+In **Integrations**, add an integration, choose **Private Agent** and select the agent. Keep provider credentials in the integration's credential fields.
 </Step>
 <Step>
 ### Validate
-Validate the connector, then enable live sources in an investigation.
+Validate the integration, then enable live sources in an investigation.
 </Step>
 </Steps>
 
 <Callout type="warn">
-**Delete agent** (row menu) also removes the agent's credentials and job history. It is refused while connectors still use the agent, so delete those connectors first. Evidence already collected stays.
+**Delete agent** (row menu) also removes the agent's credentials and job history. It is refused while integrations still use the agent, so delete those integrations first. Evidence already collected stays.
 </Callout>
 
 ## Setup order
@@ -182,16 +182,16 @@ flowchart LR
     Need -->|Yes| Services[Add service,<br/>link incident]
     Services --> Reach{Directly<br/>reachable?}
     Reach -->|No| Agent[Deploy Private<br/>Agent]
-    Reach -->|Yes| Connectors[Add, validate<br/>connector]
-    Agent --> Connectors
-    Connectors --> Live[Enable live<br/>sources,<br/>investigate]
+    Reach -->|Yes| Integrations[Add, validate<br/>integration]
+    Agent --> Integrations
+    Integrations --> Live[Enable live<br/>sources,<br/>investigate]
     Live --> Review
 ```
 
 </div>
 </div>
 
-Optionally save a query for repeated questions, and validate each connector with live sources enabled before an incident.
+Optionally save a query for repeated questions, and validate each integration with live sources enabled before an incident.
 
 <Accordions>
 <Accordion title="Usage limit and stuck runs" id="usage-limit">
@@ -205,7 +205,7 @@ If an investigation stops reporting, wait five minutes, then start a new run. Fa
 
 | Task | Required permission |
 |---|---|
-| Manage integrations, saved queries or Private Agents | Connector configure |
+| Manage integrations, saved queries or Private Agents | Integration configure |
 | Edit service metadata, dependencies or links | Service update |
 | Approve topology suggestions | Service configure |
 | Create or investigate incidents | Matching incident permission |

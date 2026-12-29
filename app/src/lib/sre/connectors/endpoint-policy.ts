@@ -102,7 +102,7 @@ function isForbiddenForPrivateAgent(hostname: string) {
 }
 
 export const METADATA_ADDRESS_ERROR =
-  "Connector endpoints cannot target cloud metadata or link-local addresses.";
+  "Integration endpoints cannot target cloud metadata or link-local addresses.";
 
 const DNS_LOOKUP_TIMEOUT_MS = 10_000;
 
@@ -143,17 +143,17 @@ export async function assertEndpointAllowedForExecution(endpointUrl: string | nu
 
   const url = new URL(endpointUrl);
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("Connector endpoints must use HTTP or HTTPS.");
+    throw new Error("Integration endpoints must use HTTP or HTTPS.");
   }
   if (url.username || url.password) {
     throw new Error(
-      "Connector endpoints cannot include credentials in the URL. Store credentials in the connector credential fields.",
+      "Integration endpoints cannot include credentials in the URL. Store credentials in the integration credential fields.",
     );
   }
 
   if (usesPrivateAgent) {
     if (isForbiddenForPrivateAgent(url.hostname)) {
-      throw new Error("Private Agent connector endpoints cannot target localhost or cloud metadata endpoints. Use an address the agent can reach on your network.");
+      throw new Error("Private Agent integration endpoints cannot target localhost or cloud metadata endpoints. Use an address the agent can reach on your network.");
     }
     return;
   }
@@ -170,20 +170,20 @@ export async function assertEndpointAllowedForExecution(endpointUrl: string | nu
   }
 
   if (url.protocol !== "https:") {
-    throw new Error("Direct cloud connectors must use HTTPS. Use a Private Agent for HTTP private endpoints.");
+    throw new Error("Direct cloud integrations must use HTTPS. Use a Private Agent for HTTP private endpoints.");
   }
 
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (hostname === "localhost" || hostname.endsWith(".localhost")) {
-    throw new Error("Direct cloud connectors cannot target localhost. Use a Private Agent for private networks.");
+    throw new Error("Direct cloud integrations cannot target localhost. Use a Private Agent for private networks.");
   }
 
   if (isIP(hostname) && isPrivateConnectorAddress(hostname)) {
-    throw new Error("Direct cloud connectors cannot target private or reserved IP ranges. Use a Private Agent for private networks.");
+    throw new Error("Direct cloud integrations cannot target private or reserved IP ranges. Use a Private Agent for private networks.");
   }
 
   const addresses = await lookupBounded(hostname);
   if (addresses.some((entry) => isPrivateConnectorAddress(entry.address))) {
-    throw new Error("Direct cloud connectors cannot target private or reserved IP ranges. Use a Private Agent for private networks.");
+    throw new Error("Direct cloud integrations cannot target private or reserved IP ranges. Use a Private Agent for private networks.");
   }
 }

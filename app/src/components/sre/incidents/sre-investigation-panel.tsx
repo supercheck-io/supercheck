@@ -196,7 +196,7 @@ export function SreInvestigationPanel({
                 <div className="space-y-1">
                   <Label htmlFor="live-connectors">Include live sources</Label>
                   <p className="text-xs text-muted-foreground">
-                    Query connected tools for this service. On when the project has a valid connector; read-only and bounded.
+                    Query connected tools for this service. On when the project has a valid integration; read-only and bounded.
                   </p>
                   {!hasPrimaryService && (
                     <p className="text-xs text-muted-foreground">
@@ -212,7 +212,7 @@ export function SreInvestigationPanel({
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Uses saved evidence. Your role does not permit live connector queries.
+                Uses saved evidence. Your role does not permit live integration queries.
               </p>
             )}
             {investigationEnabled && latestInvestigation && latestInvestigation.status !== "running" && (

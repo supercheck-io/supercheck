@@ -103,14 +103,14 @@ describe("getQuickRepliesForAssistantText", () => {
 
     expect(replies.map((reply) => reply.label)).toEqual([
       "Retry read-only check",
-      "Try without connectors",
+      "Try without integrations",
       "Show evidence",
     ]);
     expect(
       replies.every((reply) => !/delete|restart|patch/i.test(reply.prompt)),
     ).toBe(true);
     expect(
-      replies.find((reply) => reply.label === "Try without connectors"),
+      replies.find((reply) => reply.label === "Try without integrations"),
     ).toEqual(expect.objectContaining({ disableLiveConnectors: true }));
   });
 
@@ -152,11 +152,11 @@ describe("getQuickRepliesForAssistantText", () => {
       "3 runs failed in the last 24 hours and the checkout monitor is unavailable.",
     ).map((reply) => reply.label);
     expect(labels).not.toContain("Retry read-only check");
-    expect(labels).not.toContain("Try without connectors");
+    expect(labels).not.toContain("Try without integrations");
   });
 
   it.each([
-    "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+    "Copilot could not complete the read-only check. No failed integration result was treated as evidence.",
     "The Grafana search timed out.",
     "Loki is unavailable right now.",
     "The Datadog query failed with a 502.",
@@ -192,7 +192,7 @@ describe("getQuickRepliesForAssistantText", () => {
       getQuickRepliesForAssistantText("Connector check failed with a timeout."),
     ).toContainEqual(
       expect.objectContaining({
-        label: "Try without connectors",
+        label: "Try without integrations",
         disableLiveConnectors: true,
       }),
     );

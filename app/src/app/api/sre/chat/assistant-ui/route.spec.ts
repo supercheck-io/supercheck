@@ -458,7 +458,7 @@ describe("Copilot assistant-ui chat API", () => {
     );
 
     expect(streamOnError?.(new Error("raw connector failure"))).toBe(
-      "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+      "Copilot could not complete the read-only check. No failed integration result was treated as evidence.",
     );
   });
 
@@ -556,7 +556,7 @@ describe("Copilot assistant-ui chat API", () => {
       expect.objectContaining({
         role: "assistant",
         content:
-          "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+          "Copilot could not complete the read-only check. No failed integration result was treated as evidence.",
       }),
     );
   });

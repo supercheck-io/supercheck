@@ -163,7 +163,7 @@ export const privateAgentWalkthrough: WalkthroughContent = single("Set up a Priv
   { from: "app", to: "you", text: "You get its ID and token." },
   { from: "you", to: "host", text: "Fill in .env and start Compose." },
   { from: "you", to: "app", text: "Check that the agent shows as connected." },
-  { from: "you", to: "app", text: "Add a connector and select the agent." },
+  { from: "you", to: "app", text: "Add an integration and select the agent." },
   { from: "app", to: "you", text: "Validate it and test a query." },
   { from: "you", to: "app", text: "Turn on live sources and investigate." },
   { from: "app", to: "you", text: "You get cited findings, and what evidence is missing." },

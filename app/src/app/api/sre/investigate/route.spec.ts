@@ -189,7 +189,7 @@ describe("SRE investigate API", () => {
     }));
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Insufficient permissions to use live connectors in an investigation" });
+    expect(await response.json()).toEqual({ error: "Insufficient permissions to use live integrations in an investigation" });
     expect(mockStartSreIncidentInvestigation).not.toHaveBeenCalled();
   });
 

@@ -103,7 +103,7 @@ describe("searchSreConnectorEvidence", () => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSearch.mockClear();
     mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {}, expiresAt: new Date(Date.now() - 1000) });
-    expect(await search()).toEqual({ success: false, error: "Connector credential expired. Rotate it and try again." });
+    expect(await search()).toEqual({ success: false, error: "Integration credential expired. Rotate it and try again." });
     expect(mockSearch).not.toHaveBeenCalled();
     log.mockRestore();
   });
@@ -112,7 +112,7 @@ describe("searchSreConnectorEvidence", () => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {} });
     mockDecrypt.mockImplementationOnce(() => { throw new ConnectorCredentialUnreadableError(); });
-    expect(await search()).toEqual({ success: false, error: "The stored connector credential cannot be read. Enter it again." });
+    expect(await search()).toEqual({ success: false, error: "The stored integration credential cannot be read. Enter it again." });
     log.mockRestore();
   });
 

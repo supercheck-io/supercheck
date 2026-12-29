@@ -24,7 +24,7 @@ async function gate(request: NextRequest, params: Promise<{ id: string }>): Prom
   } catch (error) {
     return { error: sreAuthErrorResponse(error, "Unable to authorize Copilot") };
   }
-  if (!isSreEnabled()) return { error: NextResponse.json({ error: "AI SRE is disabled", code: "feature_disabled" }, { status: 503 }) };
+  if (!isSreEnabled()) return { error: NextResponse.json({ error: "Copilot is disabled", code: "feature_disabled" }, { status: 503 }) };
   if (!checkPermissionWithContext("sre_investigation", "investigate", context)) {
     return { error: await permissionDeniedResponse(context.organizationId, "Insufficient permissions to use Copilot") };
   }

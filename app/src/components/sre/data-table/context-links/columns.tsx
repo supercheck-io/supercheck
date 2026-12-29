@@ -60,7 +60,7 @@ export const columns: ColumnDef<SreIntegrationBindingListItem>[] = [
     id: "connector",
     accessorFn: (binding) => binding.externalConnector.name,
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Connector" />
+      <DataTableColumnHeader column={column} title="Integration" />
     ),
     cell: ({ row }) => (
       <div className="flex min-w-0 items-center gap-2">

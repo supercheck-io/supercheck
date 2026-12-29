@@ -379,7 +379,7 @@ export function resolveMcpToolCall(
 ): McpToolCallResolution {
   const parsed = readMcpConfig(config);
   const tool = parsed.allowlist.find((entry) => entry.name === toolName);
-  if (!tool) return { ok: false, error: "Tool is not on the connector allowlist" };
+  if (!tool) return { ok: false, error: "Tool is not on the integration allowlist" };
   // Entries allowlisted before the hint was stored are checked against the last discovery.
   if (tool.destructiveHint === true || parsed.discovered.some((entry) => entry.name === toolName && entry.destructiveHint === true)) {
     return { ok: false, error: "Tool is marked destructive by the server and cannot be called" };

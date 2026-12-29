@@ -55,7 +55,7 @@ describe("connector endpoint policy", () => {
   it("blocks direct cloud HTTP endpoints", async () => {
     process.env.SELF_HOSTED = "false";
 
-    await expect(assertEndpointAllowedForExecution("http://example.com", false)).rejects.toThrow("Direct cloud connectors must use HTTPS");
+    await expect(assertEndpointAllowedForExecution("http://example.com", false)).rejects.toThrow("Direct cloud integrations must use HTTPS");
     expect(mockLookup).not.toHaveBeenCalled();
   });
 

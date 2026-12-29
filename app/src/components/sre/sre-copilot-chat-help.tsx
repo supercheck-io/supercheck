@@ -68,7 +68,7 @@ export function CopilotChatHelp() {
               </li>
               <li>
                 Ask about a service, an error, or the text you paste. Copilot
-                can query available connectors in your current project.
+                can query available integrations in your current project.
               </li>
               <li>
                 Opening Copilot from an incident adds saved evidence from that
@@ -76,7 +76,7 @@ export function CopilotChatHelp() {
               </li>
               <li>
                 <strong className="text-foreground">Live sources</strong> is on
-                by default when you have connector access. Turn it off to answer
+                by default when you have integration access. Turn it off to answer
                 from conversation text and available saved evidence only.
               </li>
             </ul>

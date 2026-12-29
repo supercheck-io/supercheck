@@ -252,7 +252,7 @@ function buildAssistantUiSystemPrompt(input: {
     .join("\n");
 }
 
-const REPLY_FAILED = "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+const REPLY_FAILED = "Copilot could not complete the read-only check. No failed integration result was treated as evidence.";
 const REPLY_FILTERED = "The AI provider filtered this answer. Rephrase the question and try again.";
 const AI_SERVICE_FAILED = "The AI service returned an error. Your question is saved. Try again in a few minutes.";
 
@@ -274,7 +274,7 @@ export async function POST(request: NextRequest) {
   if (!isSreEnabled()) {
     return NextResponse.json(
       {
-        error: "AI SRE is disabled",
+        error: "Copilot is disabled",
         code: "feature_disabled",
         enabledBy: "SRE_ENABLED",
       },

@@ -70,9 +70,9 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     accessorKey: "connectorName",
-    meta: { label: "Connector" },
+    meta: { label: "Integration" },
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Connector" />
+      <DataTableColumnHeader column={column} title="Integration" />
     ),
     cell: ({ row }) => (
       <TruncatedTextWithTooltip
@@ -85,9 +85,9 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
   },
   {
     id: "connectorType",
-    meta: { label: "Connector type" },
+    meta: { label: "Integration type" },
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Connector type" />
+      <DataTableColumnHeader column={column} title="Integration type" />
     ),
     cell: ({ row }) => (
       <ConnectorTypeLabel type={row.original.connectorType} />

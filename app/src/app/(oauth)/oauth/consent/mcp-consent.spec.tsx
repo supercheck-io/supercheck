@@ -54,13 +54,13 @@ describe("McpConsent", () => {
     expect(read).toBeChecked();
     expect(read).toBeDisabled();
     expect(screen.getByText("Always on")).toBeInTheDocument();
-    for (const name of [/manage incidents/i, /ai sre/i]) {
+    for (const name of [/manage incidents/i, /ai investigations/i]) {
       const box = screen.getByRole("checkbox", { name });
       expect(box).not.toBeChecked();
       expect(box).toBeEnabled();
     }
     // The description is tied to the box, so a screen reader hears what it allows, including the allowance it uses.
-    expect(screen.getByRole("checkbox", { name: /ai sre/i })).toHaveAccessibleDescription(/investigation allowance/i);
+    expect(screen.getByRole("checkbox", { name: /ai investigations/i })).toHaveAccessibleDescription(/investigation allowance/i);
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   });
 
@@ -69,7 +69,7 @@ describe("McpConsent", () => {
     expect(screen.getByText("29 tools")).toBeInTheDocument();
     expect(screen.getByText("17 tools")).toBeInTheDocument();
     fireEvent.click(screen.getByText("3 tools"));
-    const sre = screen.getByRole("list", { name: "AI SRE tools" });
+    const sre = screen.getByRole("list", { name: "AI investigations tools" });
     expect(sre).toHaveTextContent(/triage_incident.*investigate_incident.*generate_incident_brief/);
     expect(screen.getByRole("list", { name: "Manage incidents tools" })).toHaveTextContent(/resolve_incident/);
     expect(screen.getByRole("list", { name: "Read tools" })).toHaveTextContent(/get_context/);
@@ -78,7 +78,7 @@ describe("McpConsent", () => {
   it("approves exactly the ticked permissions, and drops one that is unticked again", async () => {
     reply(200, { url: "http://127.0.0.1:8765/callback?code=abc" });
     setup();
-    fireEvent.click(screen.getByRole("checkbox", { name: /ai sre/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /ai investigations/i }));
     fireEvent.click(screen.getByRole("checkbox", { name: /manage incidents/i }));
     fireEvent.click(screen.getByRole("checkbox", { name: /manage incidents/i }));
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -99,10 +99,10 @@ describe("McpConsent", () => {
   it("starts from the chosen project's current grant and follows the project picker", () => {
     render(<McpConsent oauthQuery="q" userEmail="me@example.com" projects={projects} client={unverified} navigate={navigate}
       grantedScopesByProject={{ "p-2": ["mcp:read", "mcp:sre", "offline_access"] }} />);
-    expect(screen.getByRole("checkbox", { name: /ai sre/i })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /ai investigations/i })).toBeChecked();
     expect(screen.getByText(/already connected to this project\. Approving replaces its permissions/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("radio", { name: /alpha/i }));
-    expect(screen.getByRole("checkbox", { name: /ai sre/i })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /ai investigations/i })).not.toBeChecked();
     expect(screen.queryByText(/already connected to this project/i)).toBeNull();
   });
 

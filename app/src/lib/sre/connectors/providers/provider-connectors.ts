@@ -270,7 +270,7 @@ export class ObservabilityProviderConnector implements Connector {
       await this.spec.validate(this.context());
       return { status: "valid", latencyMs: Date.now() - startedAt };
     } catch (error) {
-      const message = describeConnectionError(error, "Connector validation failed");
+      const message = describeConnectionError(error, "Integration validation failed");
       const lowered = message.toLowerCase();
       return {
         status:

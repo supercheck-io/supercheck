@@ -19,7 +19,7 @@ Read-only by default. You approve each connection, and you choose the one projec
 
 The approval screen decides what an app can do, not the app's configuration:
 
-- Every authorization request offers **Manage incidents** and **AI SRE**, even when the app asked only to read. Nothing beyond read is granted unless you tick it. `mcp:read` is required and cannot be unticked.
+- Every authorization request offers **Manage incidents** and **AI investigations**, even when the app asked only to read. Nothing beyond read is granted unless you tick it. `mcp:read` is required and cannot be unticked.
 - The server checks the ticked set against the request and never takes it from the app.
 - When the granted scope differs from the request, the token response names the granted scope (OAuth 2.0, RFC 6749, section 3.3).
 - Approving the same app and project again replaces the earlier choice. Unticking removes a scope from live tokens at their next call, even though a refreshed token still lists it.

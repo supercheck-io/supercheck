@@ -163,7 +163,7 @@ describe("MCP connector actions", () => {
     mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
     mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [] } } });
     mockLockedStatus = "disabled";
-    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "MCP connector not found or disabled" });
+    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "MCP integration not found or disabled" });
     expect(mockUpdateWhere).not.toHaveBeenCalled();
   });
 
@@ -187,10 +187,10 @@ describe("MCP connector actions", () => {
 
   it("says how to fix a discovery that an offline agent or an unreadable credential stopped", async () => {
     mockQueue.mockRejectedValueOnce(new PrivateAgentUnavailableError());
-    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "The connector's Private Agent is not connected. Check that it is running, then try again." });
+    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "The integration's Private Agent is not connected. Check that it is running, then try again." });
     mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
     mockWait.mockResolvedValue({ state: "failed", job: { errorCode: "connector_credential_unreadable" } });
-    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "The stored connector credential cannot be read. Enter it again." });
+    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "The stored integration credential cannot be read. Enter it again." });
   });
 
   it("saves only discovered, supported tools", async () => {

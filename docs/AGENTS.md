@@ -91,7 +91,8 @@ Use these names. Do not mix in synonyms.
 | job | A scheduled or triggered group of tests | pipeline, cron |
 | run | One execution of a test or job | execution |
 | incident | An outage record, internal or on a status page | issue, ticket |
-| connector | An integration the AI SRE reads from | integration, plugin |
+| integration | A read-only evidence source that investigations and Copilot read from | connector, plugin |
+| Copilot | The assistant on app screens | AI SRE (kept for the product area, docs titles and billing) |
 | notification channel | Where alerts go (email, Slack, webhook...) | alert channel, provider |
 | status page | A public page of component status and updates | |
 

@@ -205,9 +205,9 @@ for (const connector of ['GitHub', 'Kubernetes', 'Prometheus', 'Grafana', 'Datad
   test(`connector ${connector}`, async ({ page }, testInfo) => {
     const frame = frames(page, testInfo, `connector-${connector.toLowerCase()}`);
     await open(page, '/org-admin?tab=integrations');
-    await page.getByRole('button', { name: 'Add connector', exact: true }).first().click();
-    const dialog = page.getByRole('dialog', { name: 'Add connector' });
-    await dialog.getByLabel('Connector type').click();
+    await page.getByRole('button', { name: 'Add integration', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add integration' });
+    await dialog.getByLabel('Integration type').click();
     if (connector === 'GitHub') await frame('catalog');
     await page.getByRole('option', { name: connector, exact: true }).click();
     await frame('form');

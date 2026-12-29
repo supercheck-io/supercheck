@@ -322,11 +322,11 @@ test.describe("AI SRE connector catalog @aisre @connectors @critical", () => {
       page.getByRole("tab", { name: "Integrations", exact: true }),
     ).toHaveAttribute("data-state", "active");
     await page
-      .getByRole("button", { name: "Add connector", exact: true })
+      .getByRole("button", { name: "Add integration", exact: true })
       .click();
-    const dialog = page.getByRole("dialog", { name: "Add connector" });
+    const dialog = page.getByRole("dialog", { name: "Add integration" });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Connector type").click();
+    await dialog.getByLabel("Integration type").click();
 
     const implemented = [
       "GitHub",

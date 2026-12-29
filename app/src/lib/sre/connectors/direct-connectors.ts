@@ -92,7 +92,7 @@ async function fetchJson({
   if (response.status === 400 || response.status === 422) {
     // The backend parsed and refused the query: fixable by the agent, not a connector outage.
     throw new ConnectorQueryRejectedError(
-      `request rejected with HTTP ${response.status}; check the query syntax for this connector type`,
+      `request rejected with HTTP ${response.status}; check the query syntax for this integration type`,
       response.status,
     );
   }
@@ -476,7 +476,7 @@ abstract class BaseDirectConnector implements Connector {
       const message =
         error instanceof ConnectorQueryRejectedError && error.httpStatus
           ? `request failed with HTTP ${error.httpStatus}`
-          : describeConnectionError(error, "Connector validation failed");
+          : describeConnectionError(error, "Integration validation failed");
       const lowerMessage = message.toLowerCase();
       return {
         status:
@@ -1231,12 +1231,12 @@ export class KubernetesConnector extends BaseDirectConnector {
         : null;
     if (!namespace) {
       throw new Error(
-        "Kubernetes connector searches require an explicit namespace",
+        "Kubernetes integration searches require an explicit namespace",
       );
     }
     if (!isValidKubernetesLabelSelector(params.query)) {
       throw new Error(
-        "Kubernetes connector query must be a valid label selector or *",
+        "Kubernetes integration query must be a valid label selector or *",
       );
     }
     const labelSelector =
@@ -1495,7 +1495,7 @@ export class DatadogConnector extends BaseDirectConnector {
     const applicationKey = this.applicationKey();
     if (!apiKey || !applicationKey) {
       throw new Error(
-        "credentials rejected: Datadog connector requires apiKey and applicationKey credentials",
+        "credentials rejected: Datadog integration requires apiKey and applicationKey credentials",
       );
     }
 
@@ -2175,7 +2175,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
     const secretAccessKey = this.secret();
     if (!accessKeyId || !secretAccessKey) {
       throw new Error(
-        "AWS CloudWatch connector requires apiKey/accessKeyId and secret/secretAccessKey credentials",
+        "AWS CloudWatch integration requires apiKey/accessKeyId and secret/secretAccessKey credentials",
       );
     }
 
@@ -2561,7 +2561,7 @@ export function createDirectConnector(
         });
       }
       throw new Error(
-        `Direct connector search is not implemented for ${options.type}`,
+        `Direct integration search is not implemented for ${options.type}`,
       );
   }
 }

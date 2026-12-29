@@ -46,7 +46,7 @@ const NOUNS: Record<string, [string, string]> = {
   listNativeEvidence: ["evidence items", "evidence item"],
   listConnectorEvidence: ["evidence items", "evidence item"],
   findSimilarIncidents: ["similar incidents", "similar incident"],
-  listIncidentConnectors: ["connectors", "connector"],
+  listIncidentConnectors: ["integrations", "integration"],
   searchLiveConnectorEvidence: ["live source results", "live source result"],
   callMcpTool: ["live source results", "live source result"],
   listDiagnosticQueries: ["saved queries", "saved query"],

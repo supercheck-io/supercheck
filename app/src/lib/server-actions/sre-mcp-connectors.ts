@@ -84,7 +84,7 @@ function toState(config: Record<string, unknown> | null | undefined): SreMcpTool
 async function loadMcpConnector(id: string, options: { read?: boolean } = {}) {
   const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
   if (!checkPermissionWithContext("sre_connector", "configure", { userId, organizationId, orgPendingDeletion: options.read ? false : orgPendingDeletion, project })) { // reading saved state stays available while the organization is pending deletion
-    return { ok: false as const, error: "Insufficient permissions to configure connectors" as const };
+    return { ok: false as const, error: "Insufficient permissions to configure integrations" as const };
   }
   const connector = await db.query.externalConnectors.findFirst({
     where: and(
@@ -94,10 +94,10 @@ async function loadMcpConnector(id: string, options: { read?: boolean } = {}) {
     ),
   });
   if (!connector || connector.type !== "mcp" || connector.status === "disabled") {
-    return { ok: false as const, error: "MCP connector not found or disabled" as const };
+    return { ok: false as const, error: "MCP integration not found or disabled" as const };
   }
   if (!connector.privateAgentId) {
-    return { ok: false as const, error: "MCP connectors can only run through a Private Agent" as const };
+    return { ok: false as const, error: "MCP integrations can only run through a Private Agent" as const };
   }
   return { ok: true as const, userId, organizationId, orgPendingDeletion, project, connector };
 }
@@ -107,7 +107,7 @@ export async function getSreMcpToolState(
 ): Promise<SreMcpActionResult> {
   try {
     const parsed = connectorIdSchema.safeParse(input);
-    if (!parsed.success) return { success: false, error: "Invalid connector ID" };
+    if (!parsed.success) return { success: false, error: "Invalid integration ID" };
     const loaded = await loadMcpConnector(parsed.data.id, { read: true });
     if (!loaded.ok) return { success: false, error: loaded.error };
     return { success: true, state: toState(loaded.connector.config), message: "Loaded" };
@@ -122,7 +122,7 @@ export async function discoverSreMcpTools(
 ): Promise<SreMcpActionResult> {
   try {
     const parsed = connectorIdSchema.safeParse(input);
-    if (!parsed.success) return { success: false, error: "Invalid connector ID" };
+    if (!parsed.success) return { success: false, error: "Invalid integration ID" };
     const loaded = await loadMcpConnector(parsed.data.id);
     if (!loaded.ok) return { success: false, error: loaded.error };
     const { userId, organizationId, orgPendingDeletion, project, connector } = loaded;
@@ -132,7 +132,7 @@ export async function discoverSreMcpTools(
       return {
         success: false,
         error: rateLimit.unavailable
-          ? "Connector rate limiter is temporarily unavailable. Try again shortly."
+          ? "Integration rate limiter is temporarily unavailable. Try again shortly."
           : "Discovery rate limit reached. Wait a moment and try again.",
       };
     }
@@ -188,7 +188,7 @@ export async function discoverSreMcpTools(
         success: false,
         error:
           code === "connector_credential_expired"
-            ? "Connector credential expired. Rotate it and try again."
+            ? "Integration credential expired. Rotate it and try again."
             : code === "connector_credential_unreadable"
               ? new ConnectorCredentialUnreadableError().message
             : "Tool discovery failed. Check the endpoint, credential and Private Agent.",
@@ -255,7 +255,7 @@ export async function discoverSreMcpTools(
         );
       return merged;
     });
-    if (!config) return { success: false, error: "MCP connector not found or disabled" };
+    if (!config) return { success: false, error: "MCP integration not found or disabled" };
     if (config === "moved") return { success: false, error: "The server address changed while tools were being discovered. Discover them again." };
 
     await logAuditEvent({

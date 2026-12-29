@@ -224,7 +224,7 @@ export async function copyConnectors(scope: CopyScope, ids: string[]): Promise<C
               ),
             )
             .limit(1);
-          if (!source) throw new CopyItemError("Connector not found in the source project");
+          if (!source) throw new CopyItemError("Integration not found in the source project");
           await lockAdoptionKey(tx, "connector", scope, source);
           const [credential] = await tx
             .select()
@@ -271,17 +271,17 @@ export async function copyConnectors(scope: CopyScope, ids: string[]): Promise<C
           const endpointUrl = (source.config as { endpointUrl?: unknown } | null)?.endpointUrl;
           const endpoint = typeof endpointUrl === "string" ? endpointUrl : null;
           if (source.privateAgentId && !isPrivateAgentConnectorType(source.type as SreConnectorType)) {
-            throw new CopyItemError("This connector type does not support a Private Agent");
+            throw new CopyItemError("This integration type does not support a Private Agent");
           }
           // Only MCP may keep a key in its URL (stored redacted); a query string on any other type predates that rule.
           const endpointHasQuery = endpoint !== null && /[?#]/.test(endpoint) && source.type !== "mcp";
           if (endpointHasQuery || providerEndpointRequirementError(source.type, endpoint) || connectorCredentialRequirementError(source.type, plain as ConnectorCredentialValue | null)) {
-            throw new CopyItemError("This connector's settings no longer pass validation");
+            throw new CopyItemError("This integration's settings no longer pass validation");
           }
           try {
             await assertEndpointAllowedForExecution(endpoint, Boolean(source.privateAgentId));
           } catch {
-            throw new CopyItemError("This connector's endpoint is not allowed in the target project");
+            throw new CopyItemError("This integration's endpoint is not allowed in the target project");
           }
           if (source.privateAgentId) {
             const [agent] = await tx
@@ -295,8 +295,8 @@ export async function copyConnectors(scope: CopyScope, ids: string[]): Promise<C
                 ),
               )
               .limit(1);
-            if (!agent) throw new CopyItemError("The connector's private agent is not available in the target project");
-            if (agent.status === "disabled" || !agent.supportsSreConnectors) throw new CopyItemError("The connector's private agent is unavailable for connectors");
+            if (!agent) throw new CopyItemError("The integration's private agent is not available in the target project");
+            if (agent.status === "disabled" || !agent.supportsSreConnectors) throw new CopyItemError("The integration's private agent is unavailable for integrations");
           }
 
           const newId = uuidv7();

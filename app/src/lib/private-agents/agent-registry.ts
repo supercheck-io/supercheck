@@ -39,7 +39,7 @@ const DEFAULT_HEARTBEAT_STALE_AFTER_MS = 90_000;
 /** The connector's agent has missed its heartbeats, so a job for it would only wait. */
 export class PrivateAgentUnavailableError extends Error {
   constructor() {
-    super("The connector's Private Agent is not connected. Check that it is running, then try again.");
+    super("The integration's Private Agent is not connected. Check that it is running, then try again.");
     this.name = "PrivateAgentUnavailableError";
   }
 }
