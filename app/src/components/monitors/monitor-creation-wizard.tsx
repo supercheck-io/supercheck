@@ -571,7 +571,8 @@ function MonitorCreationWizardContent() {
           )}
           onCancel={handleCancel}
           hideAlerts={true}
-          nextStepLabel={hasMultipleLocations && !isHeartbeat ? "Next: Location Settings" : "Next: Alert Settings"}
+          // "When it fails" already leads to the alerts, so without a location step this is the only step.
+          nextStepLabel={(locationsLoading || hasMultipleLocations) && !isHeartbeat ? "Next: Location Settings" : null}
           monitorType={type as MonitorType}
           aiEndpoint={isAiEndpoint}
           title={typeTitle}
@@ -678,7 +679,7 @@ function MonitorCreationWizardContent() {
               ) : (
                 <SaveIcon className="mr-2 h-4 w-4" />
               )}
-              {isCreating ? (type === "mcp_server" ? "Saving..." : "Creating...") : type === "mcp_server" ? "Save and test" : "Create Monitor"}
+              {isCreating ? (type === "mcp_server" ? "Saving..." : "Creating...") : type === "mcp_server" ? "Save and test" : "Create monitor"}
             </Button>
           </div>
         </CardContent>

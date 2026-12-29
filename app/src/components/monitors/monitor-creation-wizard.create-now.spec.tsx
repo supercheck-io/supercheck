@@ -93,7 +93,7 @@ describe.each([[1], [2]])("with %i location(s)", (count) => {
     await press("Next");
     if (count === 2 && type !== "heartbeat") await press("Next: Alert Settings");
     await screen.findByText("Team mail");
-    await press(type === "mcp_server" ? "Save and test" : "Create Monitor");
+    await press(type === "mcp_server" ? "Save and test" : "Create monitor");
     await waitFor(() => expect(posts("/api/monitors")).toHaveLength(1));
     expect(posts("/api/monitors")[0]).toEqual(now);
   });
@@ -135,7 +135,7 @@ it("opens the alerts from an unfinished form, and creates nothing from it", asyn
   render(<MonitorCreationWizard />);
   await press("Change");
   await screen.findByText("Team mail");
-  await press("Create Monitor");
+  await press("Create monitor");
   expect(toast.error).toHaveBeenCalledWith("Fill in the monitor details first");
   expect(await line()).toBeInTheDocument();
   expect(posts("/api/monitors")).toEqual([]);
@@ -231,7 +231,7 @@ it("does not save without channels from the last step when the list could not be
   render(<MonitorCreationWizard />);
   await press("Next");
   expect(await screen.findByText(/Could not load your channels. Reload/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Create Monitor" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Create monitor" })).toBeDisabled();
 });
 
 it("offers no alert settings to edit before the channels are known", async () => {
@@ -259,7 +259,7 @@ it("sets no certificate alert when the target turned the SSL check off", async (
   // The alert step must agree, or the two undo each other for ever.
   await press("Next");
   await screen.findByText("Team mail");
-  await press("Create Monitor");
+  await press("Create monitor");
   await waitFor(() => expect(posts("/api/monitors")).toHaveLength(1));
   expect(posts("/api/monitors")[0].alertConfig.alertOnSslExpiration).toBe(false);
 });
@@ -278,7 +278,7 @@ it("leaves out a location of the draft that is gone", async () => {
   // Straight to the alerts, whose button saves too.
   await press("Change");
   await screen.findByText("Team mail");
-  await press("Create Monitor");
+  await press("Create monitor");
   await waitFor(() => expect(posts("/api/monitors")).toHaveLength(1));
   expect(posts("/api/monitors")[0].config.locationConfig.locations).toEqual(["us"]);
 });

@@ -46,7 +46,7 @@ beforeEach(() => {
 async function createMonitor() {
   render(<MonitorCreationWizard />);
   fireEvent.click(await screen.findByRole("button", { name: "Next" }));
-  fireEvent.click(await screen.findByRole("button", { name: /Create Monitor/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Create monitor/ }));
 }
 
 it("saves the picked tags on the new monitor after it is created, never in the create request", async () => {

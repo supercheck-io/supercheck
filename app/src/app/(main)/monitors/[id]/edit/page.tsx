@@ -23,6 +23,9 @@ import { useMonitorPermissions } from "@/hooks/use-monitor-details";
 //   description: "Edit your monitor configuration",
 // };
 
+/** The API also stores a body as JSON, not only as text; the form edits text. */
+const bodyText = (body: unknown) => (typeof body === "string" ? body : body ? JSON.stringify(body) : "");
+
 export default function EditMonitorPage({
   params,
 }: {
@@ -236,7 +239,7 @@ export default function EditMonitorPage({
         ? JSON.stringify(monitor.config.headers, null, 2)
         : "",
     httpConfig_body:
-      formType === "http_request" ? monitor.config?.body || "" : "",
+      formType === "http_request" ? bodyText(monitor.config?.body) : "",
     httpConfig_keywordInBody:
       formType === "http_request" || formType === "website"
         ? String(monitor.config?.keywordInBody ?? "")

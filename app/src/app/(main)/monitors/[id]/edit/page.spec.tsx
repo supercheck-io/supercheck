@@ -87,3 +87,18 @@ it.each([
   if (accordion?.getAttribute("aria-expanded") === "false") fireEvent.click(accordion);
   expect(await shown()).toBeInTheDocument();
 });
+
+it("opens a monitor whose request body the API stored as JSON", async () => {
+  const client = new QueryClient();
+  client.setQueryData([...MONITOR_PERMISSIONS_KEY, "m1"], { userRole: "project_editor", canEdit: true, canDelete: true, canToggle: true });
+  global.fetch = jest.fn(async (url: string) => ({
+    ok: true,
+    json: async () => url.endsWith("/permissions")
+      ? { data: { userRole: "project_editor", canEdit: true, canDelete: true, canToggle: true } }
+      : { id: "m1", name: "API", type: "http_request", target: "https://example.com", frequencyMinutes: 30, config: { method: "POST", body: { ping: true } }, updatedAt: "2026-12-01T00:00:00.000Z" },
+  })) as unknown as typeof fetch;
+  await act(async () => {
+    render(<QueryClientProvider client={client}><EditMonitorPage params={Promise.resolve({ id: "m1" })} /></QueryClientProvider>);
+  });
+  expect(await screen.findByDisplayValue('{"ping":true}')).toBeInTheDocument();
+});
