@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -88,17 +88,22 @@ export function SchedulesPanel({ canConfigure, canManage, paging, header }: Pane
   const currentUserId = useSession().data?.user?.id;
   const now = useNow();
   const [creating, setCreating] = useState(false);
-  // ?new=1 (the Create menu, Cmd+K) opens the form. Not without on-call in the plan: the page's notice says why.
+  // ?new=1 (the Create menu, Cmd+K) opens the form once and leaves the address, so Back never reopens an empty form.
+  // Not without on-call in the plan: the page's notice says why.
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const opened = canManage && paging && searchParams.get("new") === "1";
-  const closeForm = () => {
-    setCreating(false);
-    if (!opened) return;
+  const asked = canManage && paging && searchParams.get("new") === "1";
+  const [wasAsked, setWasAsked] = useState(false);
+  if (asked !== wasAsked) {
+    setWasAsked(asked);
+    if (asked) setCreating(true);
+  }
+  useEffect(() => {
+    if (!asked) return;
     const params = new URLSearchParams(searchParams.toString());
     params.delete("new");
     router.replace(`${pathname}?${params}`, { scroll: false });
-  };
+  }, [asked, pathname, router, searchParams]);
   // Without policies too, the introduction takes the place of this panel, and would drop an open form. Not when this tab was asked for.
   const requested = searchParams.has("tab");
   const settled = Boolean(requested || schedules.data?.schedules.length || policies.data);
@@ -137,8 +142,7 @@ export function SchedulesPanel({ canConfigure, canManage, paging, header }: Pane
           <Button asChild variant="outline" size="sm"><Link href="/on-call?tab=policies">Set up a policy</Link></Button>
         </div>
       )}
-      {/* From ?new=1 the saved page replaces that entry, so Back does not reopen an empty form. */}
-      {(creating || opened) && <ScheduleForm onClose={closeForm} onSaved={(id) => router[opened ? "replace" : "push"](`/on-call/schedules/${id}`)} />}
+      {creating && <ScheduleForm onClose={() => setCreating(false)} onSaved={(id) => router.push(`/on-call/schedules/${id}`)} />}
     </div>
   );
 }

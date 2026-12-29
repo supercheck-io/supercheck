@@ -24,7 +24,8 @@ let mockPathname = "/on-call";
 let mockSearch = "";
 let mockUserRole = "org_admin";
 const mockReplace = jest.fn();
-const mockPush = jest.fn();
+// One router for every render, like the real one.
+const mockRouter = { push: jest.fn(), replace: (...args: unknown[]) => mockReplace(...args) };
 const mockAcknowledge = jest.fn(async (_input: { incidentId: string }) => ({ success: true, message: "Incident acknowledged" }));
 jest.mock("@/actions/sre-incident-lifecycle", () => ({ acknowledgeSreIncident: (input: { incidentId: string }) => mockAcknowledge(input) }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
@@ -34,7 +35,7 @@ jest.mock("@/hooks/use-project-context", () => ({
 }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  useRouter: () => mockRouter,
   usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
@@ -1404,20 +1405,12 @@ describe("?new=1 on the schedules tab (Create menu, Cmd+K)", () => {
 
   beforeEach(() => { mockSearch = "tab=schedules&new=1"; });
 
-  it("opens the new schedule form, and closing it keeps the tab", async () => {
+  it("opens the new schedule form once and takes the request out of the address, before anything is typed", async () => {
     panel();
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await screen.findByLabelText("Name")).toHaveValue("");
     expect(mockReplace).toHaveBeenCalledWith("/on-call?tab=schedules", { scroll: false });
-  });
-
-  it("replaces the ?new=1 entry with the new schedule once it is saved", async () => {
-    replies["POST /api/on-call/schedules"] = { schedule: { ...schedule, id: "sch-new" } };
-    panel();
-    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Primary two" } });
-    await pick("People, in order", "Sam");
-    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
-    await waitFor(() => expect(mockReplace).toHaveBeenLastCalledWith("/on-call/schedules/sch-new"));
-    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByLabelText("Name")).not.toBeInTheDocument());
   });
 
   it.each([["without permission", { canManage: false }], ["without on-call in the plan", { paging: false }]])("opens nothing %s", async (_name, props) => {
