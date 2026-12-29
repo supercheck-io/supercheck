@@ -83,6 +83,7 @@ describe("an organization whose stored subscription was replaced without us hear
     ["names nothing", { id: "sub_x", metadata: {} }],
     ["names a person, as the oldest checkouts did", { id: "sub_x", metadata: { referenceId: "user_1" } }],
     ["is the stored one but names another organization", { id: "sub_1", metadata: { referenceId: "o2" } }],
+    ["names it but is stored on another organization", { id: "sub_other", metadata: { referenceId: "o1" } }],
   ])("ends nothing and asks for help when a subscription %s", async (_label, subscription) => {
     mockGetState.mockReset().mockResolvedValue({ active_subscriptions: [subscription] });
     await expect(revokeRemainingSubscription(org)).rejects.toBeInstanceOf(BillingCancellationError);

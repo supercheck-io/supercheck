@@ -440,6 +440,9 @@ function sourceUri(endpoint: string, tool: string) {
 const KEY_PARAMETER =
   /^(?:.*(?:api|access)(?:key|token)|x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|(?:o?auth|access)?code|credentials?|jwt)$/i;
 
+/** A short key under an unknown name (k=Ab12cd34): letters and digits in one word. "eu-west-1" or "public" is not one. */
+const KEY_LIKE_VALUE = /^(?=.*\d)(?=.*[a-z])[a-z0-9]{8,}$/i;
+
 /** Keys in the endpoint query that a server could echo. Short ordinary values (region=eu) stay readable. */
 function endpointSecrets(endpoint: string): string[] {
   const secrets = new Set<string>();
@@ -456,6 +459,7 @@ function endpointSecrets(endpoint: string): string[] {
     }
     if (
       decoded.length >= 16 ||
+      KEY_LIKE_VALUE.test(decoded) ||
       KEY_PARAMETER.test(name.replace(/[^a-z0-9]/gi, ''))
     )
       secrets.add(raw).add(decoded).add(encodeURIComponent(decoded));
