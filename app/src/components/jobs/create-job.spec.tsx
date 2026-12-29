@@ -20,3 +20,12 @@ it("warns about missing tests only after Next is pressed, and does not go on", a
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("warns about missing tests when Enter submits the form", async () => {
+  const onSave = jest.fn();
+  render(<CreateJob hideAlerts onSave={onSave} selectedTests={[]} />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly" } });
+  fireEvent.submit(screen.getByLabelText("Title").closest("form")!);
+  expect(await screen.findByText("warns")).toBeInTheDocument();
+  expect(onSave).not.toHaveBeenCalled();
+});
