@@ -48,6 +48,7 @@ test.describe("AI SRE service catalog @aisre @critical", () => {
       const dialog = page.getByRole("dialog", { name: "Add service" });
       await expect(dialog).toBeVisible();
       await dialog.getByLabel("Title *").fill(name);
+      await dialog.getByRole("button", { name: /^Advanced/ }).click();
       await dialog.getByLabel("Environment").fill("staging");
       await dialog.getByLabel("Description").fill(`Created service ${suffix}`);
       await checkpoint(page, "add service dialog");

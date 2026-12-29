@@ -23,7 +23,8 @@ beforeEach(() => { mockMobile = false; });
 
 describe("SidebarCreateMenu", () => {
   it("groups the menu like the sidebar and ends with All options", () => {
-    open({ ...CONTENT, canDeclareIncidents: true, canScheduleMaintenance: true });
+    open({ ...CONTENT, canDeclareIncidents: true, canScheduleMaintenance: true, canCreateOnCallSchedules: true });
+    expect(screen.getByRole("menuitem", { name: "On-call schedule" })).toHaveAttribute("href", "/on-call?tab=schedules&new=1");
     expect(screen.getAllByRole("group").map((g) => g.querySelector("[data-slot=dropdown-menu-label]")?.textContent))
       .toEqual(["Check", "Respond", "Communicate"]);
     for (const name of ["Monitor", "Test", "Job", "Declare incident", "Schedule maintenance", "Status Page", "Notification channel"]) {

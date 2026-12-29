@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
@@ -80,7 +80,7 @@ const columns: ColumnDef<Schedule>[] = [
   },
 ];
 
-export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) {
+export function SchedulesPanel({ canConfigure, canManage, paging, header }: PanelProps & { paging: boolean }) {
   const router = useRouter();
   const schedules = useSchedules();
   const policies = usePolicies();
@@ -88,8 +88,24 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
   const currentUserId = useSession().data?.user?.id;
   const now = useNow();
   const [creating, setCreating] = useState(false);
+  // ?new=1 (the Create menu, Cmd+K) opens the form once and leaves the address, so Back never reopens an empty form.
+  // Not without on-call in the plan: the page's notice says why.
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const asked = canManage && paging && searchParams.get("new") === "1";
+  const [wasAsked, setWasAsked] = useState(false);
+  if (asked !== wasAsked) {
+    setWasAsked(asked);
+    if (asked) setCreating(true);
+  }
+  useEffect(() => {
+    if (!asked) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("new");
+    router.replace(`${pathname}?${params}`, { scroll: false });
+  }, [asked, pathname, router, searchParams]);
   // Without policies too, the introduction takes the place of this panel, and would drop an open form. Not when this tab was asked for.
-  const requested = useSearchParams().has("tab");
+  const requested = searchParams.has("tab");
   const settled = Boolean(requested || schedules.data?.schedules.length || policies.data);
   const create = canManage && settled ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
 

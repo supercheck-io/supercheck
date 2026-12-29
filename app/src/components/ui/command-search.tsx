@@ -94,7 +94,12 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
 const KEYWORDS: Record<string, string[]> = {
   onCall: ["escalation"],
   integrations: ["connector"],
-  "sre-integration": ["connector"],
+  "sre-service": ["sre"],
+  "sre-integration": ["connector", "sre"],
+  "sre-private-agent": ["sre"],
+  "variable-variable": ["create variable"],
+  "variable-secret": ["create variable"],
+  "variable-file": ["create variable"],
   monitors: ["uptime"],
   notifications: ["channel", "phone"],
   organization: ["invite", "person"],

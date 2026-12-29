@@ -99,6 +99,12 @@ describe.each([[1], [2]])("with %i location(s)", (count) => {
   });
 });
 
+it("makes an HTTP monitor from a link without ?type=, whatever is listed first", async () => {
+  mockType = "";
+  render(<MonitorCreationWizard />);
+  expect((await createNow()).type).toBe("http_request");
+});
+
 it("says who is told, which incident opens and who is paged", async () => {
   render(<MonitorCreationWizard />);
   expect(await line()).toHaveTextContent("TellsTeam mailOpensSEV2 incidentPagesPriya Nair (Shop on-call)");
