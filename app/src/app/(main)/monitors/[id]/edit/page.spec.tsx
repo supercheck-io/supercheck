@@ -48,3 +48,21 @@ it("keeps what was typed when the permission check answers after the form has op
   });
   expect(screen.getByLabelText("Title")).toHaveValue("Homepage EU");
 });
+
+it.each([["false", "Absent"], ["true", "Present"]])("reads a keyword choice an older monitor stored as the text %s", async (stored, shown) => {
+  const client = new QueryClient();
+  client.setQueryData([...MONITOR_PERMISSIONS_KEY, "m1"], { userRole: "project_editor", canEdit: true, canDelete: true, canToggle: true });
+  global.fetch = jest.fn(async (url: string) => ({
+    ok: true,
+    json: async () => url.endsWith("/permissions")
+      ? { data: { userRole: "project_editor", canEdit: true, canDelete: true, canToggle: true } }
+      : { id: "m1", name: "Homepage", type: "website", target: "https://example.com", frequencyMinutes: 30, config: { keywordInBody: "down", keywordInBodyShouldBePresent: stored }, updatedAt: "2026-12-01T00:00:00.000Z" },
+  })) as unknown as typeof fetch;
+  await act(async () => {
+    render(<QueryClientProvider client={client}><EditMonitorPage params={Promise.resolve({ id: "m1" })} /></QueryClientProvider>);
+  });
+  await screen.findByLabelText("Title");
+  const accordion = screen.queryByRole("button", { name: /advanced|validation|response/i });
+  if (accordion?.getAttribute("aria-expanded") === "false") fireEvent.click(accordion);
+  expect(await screen.findByText(shown, { selector: "[role=combobox] *" })).toBeInTheDocument();
+});

@@ -242,6 +242,16 @@ describe("MCP connector actions", () => {
     expect(mockUpdateWhere).not.toHaveBeenCalled();
   });
 
+  it("refuses to allow tools from a list that was discovered again since it was reviewed", async () => {
+    const at = "2026-12-01T00:00:00.000Z";
+    mockLockedConfig = { endpointUrl: "https://mcp.internal/mcp", mcp: { discoveredAt: at, discovered: [{ name: "search", description: "Search", inputSchema: schema, unsupportedReason: null }] } };
+    for (const discoveredAt of ["2026-11-01T00:00:00.000Z", null]) {
+      expect(await saveSreMcpToolAllowlist({ id, discoveredAt, tools: [{ name: "search" }] })).toMatchObject({ success: false, error: expect.stringContaining("changed while you were reviewing") });
+    }
+    expect(mockUpdateWhere).not.toHaveBeenCalled();
+    expect(await saveSreMcpToolAllowlist({ id, discoveredAt: at, tools: [{ name: "search" }] })).toMatchObject({ success: true });
+  });
+
   it("scopes both locked reads to the connector id, organization and project", async () => {
     mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
     mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [] } } });

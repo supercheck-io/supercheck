@@ -163,14 +163,6 @@ export async function saveNotificationPolicy(
   }
 
   const channelIds = [...new Set(data.channelIds)];
-  if (channelIds.length > 0) {
-    // Only this project's own channels may be named.
-    const owned = await db
-      .select({ id: notificationProviders.id })
-      .from(notificationProviders)
-      .where(and(inArray(notificationProviders.id, channelIds), eq(notificationProviders.organizationId, organizationId), eq(notificationProviders.projectId, projectId)));
-    if (owned.length !== channelIds.length) return { success: false, error: "Some channels do not belong to this project" };
-  }
   if (data.escalateChannelId && channelChanged) {
     const [channel] = await db
       .select({ type: notificationProviders.type, config: notificationProviders.config, isEnabled: notificationProviders.isEnabled, projectId: notificationProviders.projectId })
@@ -203,16 +195,29 @@ export async function saveNotificationPolicy(
   for (const key of omitted) if (!derived.has(key)) delete updates[key];
   // Stamped when auto-investigate turns on (kept while it stays on, cleared when off), so unrelated saves
   // never move the cut-off that keeps older incidents from being auto-run.
-  await db
-    .insert(notificationPolicies)
-    .values({ organizationId, projectId, ...values, autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? new Date() : null })
-    .onConflictDoUpdate({
-      target: notificationPolicies.projectId,
-      set: {
-        ...updates,
-        autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? sql`coalesce(${notificationPolicies.autoInvestigateEnabledAt}, now())` : null,
-      },
-    });
+  const channelsFound = await db.transaction(async (tx) => {
+    if (channelIds.length > 0) {
+      // Only this project's own channels may be named. Held until the save, so one deleted meanwhile cannot end up in the policy.
+      const owned = await tx
+        .select({ id: notificationProviders.id })
+        .from(notificationProviders)
+        .where(and(inArray(notificationProviders.id, channelIds), eq(notificationProviders.organizationId, organizationId), eq(notificationProviders.projectId, projectId)))
+        .for("share");
+      if (owned.length !== channelIds.length) return false;
+    }
+    await tx
+      .insert(notificationPolicies)
+      .values({ organizationId, projectId, ...values, autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? new Date() : null })
+      .onConflictDoUpdate({
+        target: notificationPolicies.projectId,
+        set: {
+          ...updates,
+          autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? sql`coalesce(${notificationPolicies.autoInvestigateEnabledAt}, now())` : null,
+        },
+      });
+    return true;
+  });
+  if (!channelsFound) return { success: false, error: "Some channels do not belong to this project" };
   await logAuditEvent({
     userId: scope.userId,
     organizationId,

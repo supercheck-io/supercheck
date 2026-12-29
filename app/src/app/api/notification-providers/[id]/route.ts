@@ -410,57 +410,34 @@ export async function DELETE(
       );
     }
 
-    // Check if provider is in use by any monitors or jobs
-    const [monitorUsage, jobUsage] = await Promise.all([
-      db
-        .select({ usageCount: count() })
-        .from(monitorNotificationSettings)
-        .innerJoin(monitors, eq(monitors.id, monitorNotificationSettings.monitorId))
-        .where(and(eq(monitorNotificationSettings.notificationProviderId, id), liveMonitor())),
-      db
-        .select({ usageCount: count() })
-        .from(jobNotificationSettings)
-        .innerJoin(jobs, eq(jobs.id, jobNotificationSettings.jobId))
-        .where(and(eq(jobNotificationSettings.notificationProviderId, id), liveJob())),
-    ]);
-
-    const monitorUsageCount = monitorUsage[0]?.usageCount ?? 0;
-    const jobUsageCount = jobUsage[0]?.usageCount ?? 0;
-    // A deleted channel would leave an on-call step or the incident policy sending to nobody.
-    const channel = (await loadChannelUsage(project.id, [existingProvider.id])).get(existingProvider.id);
-
-    if (monitorUsageCount > 0 || jobUsageCount > 0) {
-      return NextResponse.json(
-        {
-          error: "Cannot delete notification provider",
-          details: `This provider is currently used by ${monitorUsageCount} monitor(s) and ${jobUsageCount} job(s). Please remove it from all monitors and jobs before deleting.`,
-        },
-        { status: 400 }
-      );
-    }
-    if (channel?.policy) {
-      return NextResponse.json(
-        { error: "Cannot delete notification provider", details: "The incident policy uses this channel. Remove it from the incident policy first." },
-        { status: 400 }
-      );
-    }
-    if (channel?.onCall) {
-      return NextResponse.json(
-        { error: "Cannot delete notification provider", details: "An on-call policy pages this channel. Remove it from the policy before deleting." },
-        { status: 400 }
-      );
-    }
-
-    const [deletedProvider] = await db
-      .delete(notificationProviders)
-      .where(
-        and(
-          eq(notificationProviders.id, id),
-          eq(notificationProviders.organizationId, organizationId),
-          eq(notificationProviders.projectId, project.id)
+    // The lock makes a policy or monitor being saved with this channel finish first, so its use is counted here.
+    const { refusal, deletedProvider } = await db.transaction(async (tx) => {
+      await tx.select({ id: notificationProviders.id }).from(notificationProviders).where(eq(notificationProviders.id, existingProvider.id)).for("update");
+      // A deleted channel would leave an on-call step or the incident policy sending to nobody.
+      const channel = (await loadChannelUsage(project.id, [existingProvider.id], tx)).get(existingProvider.id)!;
+      const refusal = channel.monitors > 0 || channel.jobs > 0
+        ? `This provider is currently used by ${channel.monitors} monitor(s) and ${channel.jobs} job(s). Please remove it from all monitors and jobs before deleting.`
+        : channel.policy
+          ? "The incident policy uses this channel. Remove it from the incident policy first."
+          : channel.onCall
+            ? "An on-call policy pages this channel. Remove it from the policy before deleting."
+            : null;
+      if (refusal) return { refusal };
+      const [deletedProvider] = await tx
+        .delete(notificationProviders)
+        .where(
+          and(
+            eq(notificationProviders.id, id),
+            eq(notificationProviders.organizationId, organizationId),
+            eq(notificationProviders.projectId, project.id)
+          )
         )
-      )
-      .returning();
+        .returning();
+      return { refusal, deletedProvider };
+    });
+    if (refusal) {
+      return NextResponse.json({ error: "Cannot delete notification provider", details: refusal }, { status: 400 });
+    }
 
     if (!deletedProvider) {
       return NextResponse.json(

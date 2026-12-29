@@ -107,7 +107,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     const before: Record<string, unknown> = policy ? JSON.parse(initial) : {};
     const edits = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
     if (policy && !changed) return onClose();
-    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", edits, { success: policy ? "Policy saved" : "Policy created. Send a test page from its menu." })) onClose();
+    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", edits, { success: policy ? "Policy saved" : "Policy created. Send a test page to check it." })) onClose();
   };
   const test = () => save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy!.id}/test`, undefined, { success: testPageText });
 

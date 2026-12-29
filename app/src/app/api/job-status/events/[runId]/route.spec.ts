@@ -88,3 +88,25 @@ describe("job-status events for one run: permission", () => {
     expect(mockRunFind).not.toHaveBeenCalled();
   });
 });
+
+it("ends a stream after 15 minutes, so lost access is noticed when the browser reconnects", async () => {
+  jest.clearAllMocks();
+  jest.useFakeTimers();
+  try {
+    const unsubscribe = jest.fn();
+    mockLimit.mockResolvedValue([{ runId, runProjectId: "p", jobId: null, jobOrgId: null, jobProjectId: null }]);
+    mockRunFind.mockResolvedValue({ id: runId, status: "running" });
+    (requireAuthContext as jest.Mock).mockResolvedValue({ organizationId: "o", project: { id: "p" } });
+    (getQueueEventHub as jest.Mock).mockReturnValue({ ready: async () => undefined, subscribe: () => unsubscribe });
+    const reader = (await GET(new Request(`http://localhost/api/job-status/events/${runId}`))).body!.getReader();
+    await jest.advanceTimersByTimeAsync(15 * 60_000 - 1);
+    expect(unsubscribe).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    let end = await reader.read();
+    while (!end.done) end = await reader.read();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});

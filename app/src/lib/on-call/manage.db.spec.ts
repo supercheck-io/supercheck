@@ -29,6 +29,8 @@ jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue("sen
 
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 
+import { saveNotificationPolicy } from "@/lib/sre/notification-policy";
+
 import { onCallTick } from "./engine";
 import { loadRotation } from "./load-rotation";
 import {
@@ -1020,4 +1022,22 @@ describe("recent pages", () => {
     expect(ok(await recentPages(actor("org_admin", project, otherOrg, stranger))).pages).toEqual([]);
     expect(await recentPages(actor("nobody"))).toMatchObject({ code: "forbidden" });
   });
+});
+
+it("never saves a policy with a channel that is being deleted at the same moment", async () => {
+  const doomed = randomUUID();
+  for (const save of [
+    () => createPolicy(actor(), { name: "Doomed", steps: [{ targetType: "channel", targetId: doomed, waitMinutes: 5 }] }).then((r) => r.ok),
+    () => saveNotificationPolicy({ organizationId: org, projectId: project, userId: people.you }, { channelIds: [doomed], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false }).then((r) => r.success),
+  ]) {
+    await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${doomed}, ${org}, ${project}, 'doomed', 'slack', '{}'::jsonb, true)`;
+    let saving!: Promise<boolean>;
+    await client.begin(async (tx) => {
+      await tx`SELECT 1 FROM notification_providers WHERE id = ${doomed} FOR UPDATE`;
+      saving = save();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await tx`DELETE FROM notification_providers WHERE id = ${doomed}`;
+    });
+    expect(await saving).toBe(false);
+  }
 });

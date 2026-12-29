@@ -3,15 +3,17 @@ const select = jest.fn();
 const insert = jest.fn();
 // The stored-policy read (it selects renotifyMax) is answered from `storedPolicy`; other selects come from `select`.
 let storedPolicy: unknown[] = [];
-jest.mock("@/utils/db", () => ({
-  db: {
+jest.mock("@/utils/db", () => {
+  const db = {
+    transaction: (work: (tx: unknown) => unknown) => work(db),
     select: (...a: unknown[]) =>
       a[0] && typeof a[0] === "object" && "renotifyMax" in (a[0] as object)
         ? { from: () => ({ where: () => ({ limit: async () => storedPolicy }) }) }
         : select(...a),
     insert: (...a: unknown[]) => insert(...a),
-  },
-}));
+  };
+  return { db };
+});
 const logAuditEvent = jest.fn();
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAuditEvent(...a) }));
 jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: unknown) => config }));
@@ -28,7 +30,7 @@ const member = "018f0000-0000-7000-8000-0000000000d1";
 const legacy = { channelIds: [], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: 15, autoInvestigateOnOpen: false };
 const base = { ...legacy, renotifyRepeatMinutes: null, renotifyMax: 3, escalateAfterMinutes: null, escalateChannelId: null, escalateUserId: null };
 const whereClauses: unknown[] = [];
-const rows = (r: unknown[]) => ({ from: () => ({ where: (w: unknown) => { whereClauses.push(w); const p = Promise.resolve(r); return Object.assign(p, { limit: async () => r }); } }) });
+const rows = (r: unknown[]) => ({ from: () => ({ where: (w: unknown) => { whereClauses.push(w); const p = Promise.resolve(r); return Object.assign(p, { limit: async () => r, for: async () => r }); } }) });
 let upserted: { values: Record<string, unknown>; set: Record<string, unknown> } | undefined;
 
 beforeEach(() => {

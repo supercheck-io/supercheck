@@ -243,7 +243,7 @@ export default function EditMonitorPage({
         : "",
     httpConfig_keywordShouldBePresent:
       formType === "http_request" || formType === "website"
-        ? monitor.config?.keywordInBodyShouldBePresent !== false
+        ? String(monitor.config?.keywordInBodyShouldBePresent) !== "false" // older monitors can hold text
         : true,
 
     // Auth fields

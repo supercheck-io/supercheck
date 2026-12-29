@@ -8,7 +8,23 @@ const id = "019a0000-0000-7000-8000-000000000001";
 const mockSelect = jest.fn();
 const mockDelete = jest.fn();
 const mockAudit = jest.fn();
-jest.mock("@/utils/db", () => ({ db: { select: (...a: unknown[]) => mockSelect(...a), delete: (...a: unknown[]) => mockDelete(...a) } }));
+const mockLock = jest.fn();
+jest.mock("@/utils/db", () => {
+  const db = {
+    select: (...a: unknown[]) => mockSelect(...a),
+    delete: (...a: unknown[]) => mockDelete(...a),
+    // The first read of the transaction locks the channel; the rest count its uses.
+    transaction: (work: (tx: unknown) => unknown) => {
+      let locked = false;
+      return work({ ...db, select: (...a: unknown[]) => {
+        if (locked) return mockSelect(...a);
+        locked = true;
+        return { from: () => ({ where: () => ({ for: async (mode: string) => mockLock(mode) }) }) };
+      } });
+    },
+  };
+  return { db };
+});
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: async () => ({ userId: "user-1", organizationId: "org-1", project: { id, name: "Proj" } }), isAuthError: () => false,
 }));
@@ -24,7 +40,7 @@ function countChain(rows: unknown[]) {
   const chain: Record<string, unknown> = {
     from: (t: unknown) => { table = t; return chain; },
     innerJoin: () => chain,
-    where: () => Object.assign(Promise.resolve(table === notificationPolicies || table === escalationPolicies ? [] : rows), { groupBy: async () => [] }),
+    where: () => Object.assign(Promise.resolve(table === notificationPolicies || table === escalationPolicies ? [] : rows), { groupBy: async () => rows }),
   };
   return chain;
 }
@@ -33,9 +49,9 @@ describe("DELETE /api/notification-providers/[id] audit", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     let call = 0;
-    // 1st select loads the provider, then the monitor and job counts and the channel usage lookups.
+    // 1st select loads the provider, then come the usage lookups.
     mockSelect.mockImplementation(() => {
-      return countChain(call++ === 0 ? [provider] : [{ usageCount: 0 }]);
+      return countChain(call++ === 0 ? [provider] : []);
     });
     mockDelete.mockReturnValue({ where: () => ({ returning: async () => [provider] }) });
   });
@@ -43,6 +59,7 @@ describe("DELETE /api/notification-providers/[id] audit", () => {
   it("audits a deletion with name and type but never the config", async () => {
     const response = await DELETE(request(), { params: Promise.resolve({ id }) });
     expect(response.status).toBe(200);
+    expect(mockLock).toHaveBeenCalledWith("update");
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
       userId: "user-1", organizationId: "org-1", action: "notification_provider_deleted",
       resource: "notification_provider", resourceId: id, success: true,
@@ -54,7 +71,7 @@ describe("DELETE /api/notification-providers/[id] audit", () => {
   it("does not audit when the provider is still in use", async () => {
     let call = 0;
     mockSelect.mockImplementation(() => {
-      return countChain(call++ === 0 ? [provider] : [{ usageCount: 1 }]);
+      return countChain(call++ === 0 ? [provider] : [{ id, n: 1 }]);
     });
     expect((await DELETE(request(), { params: Promise.resolve({ id }) })).status).toBe(400);
     expect(mockAudit).not.toHaveBeenCalled();
@@ -85,7 +102,6 @@ describe("DELETE /api/notification-providers/[id] audit", () => {
       first = false;
       return { from: () => ({ where: async () => [provider] }) };
     });
-    // The route's own monitor and job counts return no rows, which counts as zero.
     const response = await DELETE(request(), { params: Promise.resolve({ id }) });
     expect(response.status).toBe(400);
     expect((await response.json()).details).toMatch(message);

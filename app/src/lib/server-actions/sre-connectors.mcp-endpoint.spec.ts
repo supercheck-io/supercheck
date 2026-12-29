@@ -216,3 +216,25 @@ it("refuses a non-MCP connector endpoint with a non-http scheme or a query strin
   });
   expect(mockInserted).toHaveLength(0);
 });
+
+it("refuses an endpoint hidden in the credential, on create and on rotate", async () => {
+  const value = { token: "t", endpointUrl: "https://other.example.com/mcp" };
+  mockConnector = { updatedAt: mockSnapshot, id: "018f0000-0000-7000-8000-0000000000c1", organizationId: "o1", projectId: "p1", type: "mcp", status: "configured", config: { endpointUrl: "https://mcp.example.com/mcp" } };
+  expect(await createSreConnector({ ...base, endpointUrl: "https://mcp.example.com/mcp", credential: { credentialType: "bearer_token", value } })).toMatchObject({ success: false });
+  expect(await rotateSreConnectorCredential({ id: "018f0000-0000-7000-8000-0000000000c1", credentialType: "bearer_token", value })).toMatchObject({ success: false });
+  expect(mockInserted).toHaveLength(0);
+});
+
+it("drops reviewed tools when a query parameter that is not a key changes, since it can pick the server", async () => {
+  const context = { organizationId: "o1", projectId: "p1", connectorId: "018f0000-0000-7000-8000-0000000000c1" };
+  const mcp = { discovered: [], allowlist: [{ name: "logs" }] };
+  mockConnector = { updatedAt: mockSnapshot, id: context.connectorId, organizationId: "o1", projectId: "p1", type: "mcp", status: "valid", config: { endpointUrl: "https://gw.example.com/mcp?…", mcp } };
+  mockSelectRows = [{ id: "cr1", ...encryptConnectorCredential({ endpointUrl: "https://gw.example.com/mcp?server=logs&apiKey=one" }, context) }];
+  const mcpAfter = async (endpointUrl: string) => {
+    mockConnectorUpdates.length = 0;
+    await rotateSreConnectorCredential({ id: context.connectorId, credentialType: "bearer_token", value: { token: "new" }, endpointUrl });
+    return (mockConnectorUpdates.find((u) => "config" in u)?.config as { mcp: unknown }).mcp;
+  };
+  expect(await mcpAfter("https://gw.example.com/mcp?apiKey=two&server=logs")).toEqual(mcp);
+  expect(await mcpAfter("https://gw.example.com/mcp?server=admin&apiKey=one")).toEqual({});
+});

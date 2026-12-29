@@ -176,6 +176,7 @@ const JOB_ERRORS: Record<string, string> = {
   connector_disabled: "The connector was disabled",
   connector_reassigned: "The connector was moved to another Private Agent or project",
   mcp_result_unknown: "The Private Agent stopped before it reported the result",
+  mcp_server_changed: "The server address changed while the query waited. Try again",
   mcp_tool_not_allowed: "The tool is not on the allowlist",
   queued_too_long: "No Private Agent picked up the query in time",
   result_too_large: "The result was too large",

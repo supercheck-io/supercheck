@@ -529,6 +529,8 @@ async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], k
   const unknown = await unknownPerson(actor, actor.project.id, of("user"), tx);
   if (unknown) return unknown;
   const channelIds = of("channel");
+  // Held until the policy is saved, so a channel deleted meanwhile cannot end up in a step.
+  if (channelIds.length) await tx.select({ id: notificationProviders.id }).from(notificationProviders).where(inArray(notificationProviders.id, channelIds)).for("share");
   const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds, tx);
   if (channels.length !== channelIds.length) return fail("invalid", "A notification channel was not found in this project, or is switched off");
   if (channels.some((c) => isPagingWebhook(c.type, decryptNotificationProviderConfig(c.config, c.projectId ?? undefined) as Record<string, unknown>))) {

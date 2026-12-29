@@ -35,6 +35,8 @@ const connectorIdSchema = z.object({ id: z.string().guid() });
 
 const saveAllowlistSchema = z.object({
   id: z.string().guid(),
+  /** When the tools the admin reviewed were discovered. */
+  discoveredAt: z.string().nullable().optional(),
   tools: z
     .array(
       z.object({
@@ -303,6 +305,10 @@ export async function saveSreMcpToolAllowlist(
         .for("update");
       const freshConfig = fresh?.config ?? connector.config ?? {};
       const previous = readMcpConfig(freshConfig);
+      // Another admin discovered again meanwhile, perhaps on another server: same names, tools nobody here has read.
+      if (parsed.data.discoveredAt !== undefined && parsed.data.discoveredAt !== previous.discoveredAt) {
+        return { ok: false as const, error: "The tool list changed while you were reviewing it. Close this window and open it again." };
+      }
       const built = buildAllowlist(previous.discovered, parsed.data.tools, previous.allowlist);
       if (!built.ok) return built;
       const merged: Record<string, unknown> = { ...freshConfig, mcp: { ...previous, allowlist: built.allowlist } };

@@ -9,7 +9,7 @@ import { hashApiKey } from "@/lib/security/api-key-hash";
 import { createLogger } from "@/lib/logger/index";
 import { decryptConnectorCredential } from "@/lib/sre/connectors";
 import { resolveMcpToolCall } from "@/lib/sre/connectors/providers/mcp";
-import { redactEndpointQuery } from "@/lib/sre/connectors/endpoint-policy";
+import { redactEndpointQuery, sameMcpServer } from "@/lib/sre/connectors/endpoint-policy";
 import { requeueInterruptedJobs } from "@/lib/sre/private-agent-job-requeue";
 import { db } from "@/utils/db";
 import { authenticatePrivateAgent, unauthorized } from "../auth";
@@ -292,12 +292,18 @@ export async function POST(request: NextRequest) {
       return failLeased("mcp_endpoint_missing");
     }
     const mcpOperation = (leasedJob.jobSpec?.filters as { mcp?: { kind?: string; tool?: string; arguments?: Record<string, unknown>; inputSchema?: unknown; automatic?: boolean } } | undefined)?.mcp;
+    const connector = isMcp && leasedJob.connectorId
+      ? await db.query.externalConnectors.findFirst({
+          where: eq(externalConnectors.id, leasedJob.connectorId),
+          columns: { config: true },
+        })
+      : undefined;
+    // Moved to another server since queueing: the old address must not receive the new server's key.
+    if (isMcp && leasedJob.connectorId && !sameMcpServer(fullEndpoint ?? storedEndpoint, connector?.config?.endpointUrl)) {
+      return failLeased("mcp_server_changed");
+    }
     if (isMcp && mcpOperation?.kind === "call_tool" && leasedJob.connectorId) {
       // Re-check against the connector as it is now: the tool may have been removed or flagged destructive since queueing.
-      const connector = await db.query.externalConnectors.findFirst({
-        where: eq(externalConnectors.id, leasedJob.connectorId),
-        columns: { config: true },
-      });
       const current = connector && resolveMcpToolCall(connector.config, mcpOperation.tool ?? "", mcpOperation.arguments ?? {}, { automatic: mcpOperation.automatic === true });
       // An admin-fixed value or the approved schema that changed since queueing also makes the queued call stale.
       if (

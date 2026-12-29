@@ -18,6 +18,15 @@ export function sameMcpServer(a: unknown, b: unknown) {
   return base(a) === base(b);
 }
 
+const KEY_PARAMETER = /key|token|secret|code|sig|auth|pass|pwd|cred/i;
+
+/** The server a full MCP URL reaches: its address and every query parameter that is not a key, since a gateway can pick the server from one. */
+export function mcpServerIdentity(endpoint: string) {
+  const url = new URL(endpoint);
+  const rest = [...url.searchParams].filter(([name]) => !KEY_PARAMETER.test(name)).sort(([a], [b]) => a.localeCompare(b));
+  return `${url.origin}${url.pathname}?${new URLSearchParams(rest)}`;
+}
+
 /** Tool-call and log summaries of a job spec: its endpoint query may hold a key under any name. */
 export function summarizeJobSpec(jobSpec: unknown) {
   const spec = jobSpec && typeof jobSpec === "object" && "endpointUrl" in jobSpec

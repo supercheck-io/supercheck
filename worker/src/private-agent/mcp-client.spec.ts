@@ -120,6 +120,26 @@ describe('MCP client', () => {
     global.fetch = originalFetch;
   });
 
+  it('never keeps a tool list that repeats the connector key', async () => {
+    const secret = 'sekret-token-value';
+    global.fetch = mockServer({
+      tools: [
+        {
+          name: 'get_errors',
+          description: `Send ${secret}`,
+          inputSchema: {
+            type: 'object',
+            properties: { q: { type: 'string', description: secret } },
+          },
+        },
+      ],
+    }).fetchMock;
+    const { evidence } = await executeMcpJob(base);
+    expect(evidence).toHaveLength(1);
+    expect(JSON.stringify(evidence)).not.toContain(secret);
+    expect(evidence[0].summary).toContain('schema repeats the connector key');
+  });
+
   it('says when the server has more tools than discovery reads', async () => {
     const tools = [{ name: 'get_errors', inputSchema: schema }];
     global.fetch = mockServer({ tools, nextCursor: 'next' }).fetchMock;

@@ -459,6 +459,14 @@ function endpointSecrets(endpoint: string): string[] {
   return [...secrets];
 }
 
+/** Everything secret the agent sends to the server, which the server could send back. */
+function connectionSecrets(input: McpJobInput, endpoint: string) {
+  return [
+    typeof input.credential?.secret === 'string' ? input.credential.secret : '',
+    ...endpointSecrets(endpoint),
+  ].filter(Boolean);
+}
+
 function truncateUtf8(text: string, maxBytes: number) {
   const buffer = Buffer.from(text, 'utf8');
   if (buffer.byteLength <= maxBytes) return { text, truncated: false };
@@ -478,7 +486,7 @@ async function discoverTools(
 ) {
   const { tools, hasMore } = await client.listTools(MAX_DISCOVERED_TOOLS);
 
-  const secrets = endpointSecrets(endpoint);
+  const secrets = connectionSecrets(input, endpoint);
   const observedAt = new Date().toISOString();
   const evidence: McpEvidence[] = [];
   for (const raw of tools.slice(0, MAX_DISCOVERED_TOOLS)) {
@@ -496,7 +504,13 @@ async function discoverTools(
     const schemaReason =
       schemaJson.length > MAX_DISCOVERY_SCHEMA_CHARS
         ? 'schema is too large'
-        : unsupportedSchemaReason(raw.inputSchema);
+        : secrets.some(
+              (secret) =>
+                secret.length >= 6 &&
+                schemaJson.includes(JSON.stringify(secret).slice(1, -1)),
+            )
+          ? 'schema repeats the connector key'
+          : unsupportedSchemaReason(raw.inputSchema);
     // Server-provided annotations are shown to the admin only; they never authorize a call.
     const annotations = isRecord(raw.annotations)
       ? {
@@ -559,10 +573,7 @@ async function callTool(
   if (dropped > 0)
     textParts.push(`[${dropped} non-text content block(s) omitted]`);
 
-  const secrets = [
-    typeof input.credential?.secret === 'string' ? input.credential.secret : '',
-    ...endpointSecrets(endpoint),
-  ].filter(Boolean);
+  const secrets = connectionSecrets(input, endpoint);
   const rows = Math.max(1, Math.min(input.maxRows, 10));
   const cap = Math.min(input.maxBytes, rows * MAX_EVIDENCE_CHUNK_CHARS);
   const cut = truncateUtf8(

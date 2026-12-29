@@ -294,6 +294,7 @@ describe("Private Agent job lease route MCP endpoint", () => {
       const res = await POST(new NextRequest("http://localhost/api/private-agents/jobs/lease", { method: "POST", body: "{}" }));
       return (await res.json()).job.jobSpec;
     };
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp?…" } });
     expect(await lease({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp?…" })).toMatchObject({
       endpointUrl: "https://mcp.example/mcp?key=SECRET",
     });
@@ -319,6 +320,7 @@ describe("Private Agent job lease route MCP endpoint", () => {
   };
 
   it("fails an MCP job whose redacted endpoint cannot be restored, but leases a query-free one", async () => {
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp?…" } });
     const missing = await leaseMcp({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp?…" }, null);
     expect(missing.body).toEqual({ job: null });
     expect(missing.set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorCode: "mcp_endpoint_missing" }));
@@ -328,6 +330,16 @@ describe("Private Agent job lease route MCP endpoint", () => {
     expect(legacy.body.job.jobSpec.endpointUrl).toBe("https://mcp.example/mcp?key=SECRET");
   });
 
+  it.each([
+    ["the connector moved to another server after queueing", "https://mcp.example/mcp", { token: "new" }, "https://other.example/mcp"],
+    ["the credential holds another address", "https://mcp.example/mcp", { token: "t", endpointUrl: "https://hidden.example/mcp" }, "https://mcp.example/mcp"],
+  ])("never sends a key to the wrong server when %s", async (_, queued, credential, saved) => {
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: saved } });
+    const r = await leaseMcp({ connectorType: "mcp", endpointUrl: queued, filters: { mcp: { kind: "discover" } } }, credential);
+    expect(r.body).toEqual({ job: null });
+    expect(r.set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorCode: "mcp_server_changed" }));
+  });
+
   it("fails a queued MCP tool call whose tool is now destructive or no longer allowlisted", async () => {
     const spec = { connectorType: "mcp", endpointUrl: "https://mcp.example/mcp", filters: { mcp: { kind: "call_tool", tool: "wipe", arguments: {} } } };
     const entry = { name: "wipe", description: "", inputSchema: { type: "object", properties: {} }, fixedArguments: {} };
@@ -335,12 +347,12 @@ describe("Private Agent job lease route MCP endpoint", () => {
       { discovered: [], allowlist: [{ ...entry, destructiveHint: true }] },
       { discovered: [], allowlist: [] },
     ]) {
-      mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp } });
+      mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp", mcp } });
       const r = await leaseMcp(spec, null);
       expect(r.body).toEqual({ job: null });
       expect(r.set).toHaveBeenCalledWith(expect.objectContaining({ errorCode: "mcp_tool_not_allowed" }));
     }
-    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp: { discovered: [], allowlist: [entry] } } });
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp", mcp: { discovered: [], allowlist: [entry] } } });
     expect((await leaseMcp(spec, null)).body.job).toBeTruthy();
   });
 
@@ -348,7 +360,7 @@ describe("Private Agent job lease route MCP endpoint", () => {
     const schema = { type: "object", properties: { namespace: { type: "string" } } };
     const spec = { connectorType: "mcp", endpointUrl: "https://mcp.example/mcp", filters: { mcp: { kind: "call_tool", tool: "logs", arguments: { namespace: "old" }, inputSchema: schema } } };
     const lease = (namespace: string, inputSchema: object) => {
-      mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp: { discovered: [], allowlist: [{ name: "logs", description: "", inputSchema, fixedArguments: { namespace } }] } } });
+      mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp", mcp: { discovered: [], allowlist: [{ name: "logs", description: "", inputSchema, fixedArguments: { namespace } }] } } });
       return leaseMcp(spec, null);
     };
     expect((await lease("old", { properties: { namespace: { type: "string" } }, type: "object" })).body.job).toBeTruthy();
@@ -365,7 +377,7 @@ describe("Private Agent job lease route MCP endpoint", () => {
     const queued = (automatic: boolean) => ({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp", filters: { mcp: { kind: "call_tool", tool: "wipe", arguments: {}, ...(automatic ? { automatic: true } : {}) } } });
     const entry = { name: "wipe", description: "", inputSchema: { type: "object", properties: {} }, fixedArguments: {} };
     // The server now says the tool is not read-only (it was, when queued).
-    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { mcp: { discovered: [{ name: "wipe", description: "", inputSchema: entry.inputSchema, unsupportedReason: null, readOnlyHint: false }], allowlist: [{ ...entry, readOnlyHint: true }] } } });
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp", mcp: { discovered: [{ name: "wipe", description: "", inputSchema: entry.inputSchema, unsupportedReason: null, readOnlyHint: false }], allowlist: [{ ...entry, readOnlyHint: true }] } } });
     const refused = await leaseMcp(queued(true), null);
     expect(refused.body).toEqual({ job: null });
     expect(refused.set).toHaveBeenCalledWith(expect.objectContaining({ errorCode: "mcp_tool_not_allowed" }));

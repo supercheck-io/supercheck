@@ -32,7 +32,7 @@ import {
   assertEndpointAllowedForExecution,
   HostResolutionError,
   redactEndpointQuery,
-  sameMcpServer,
+  mcpServerIdentity,
   summarizeJobSpec,
   createDirectConnector,
   connectorRequiresCredentials,
@@ -81,9 +81,13 @@ const credentialTypes = [
 ] as const;
 const riskLevels = ["low", "medium", "high", "critical"] as const;
 
-const flatCredentialValueSchema = z.record(
-  z.string(), z.union([z.string().max(5000), z.number(), z.boolean(), z.null()]),
-);
+const flatCredentialValueSchema = z
+  .record(
+    z.string(),
+    z.union([z.string().max(5000), z.number(), z.boolean(), z.null()]),
+  )
+  // The MCP address has its own checked field; one hidden here would reach the agent unchecked.
+  .refine((value) => !Object.hasOwn(value, "endpointUrl"), "Enter the endpoint URL in its own field");
 
 const createConnectorSchema = z.object({
   name: z.string().trim().min(1, "Connector name is required").max(100),
@@ -1459,7 +1463,7 @@ export async function rotateSreConnectorCredential(
       }
     }
     // Tools were reviewed on the old server; the new one can answer to the same names. A new key in the query is the same server.
-    const serverChanged = suppliedEndpoint !== null && !sameMcpServer(suppliedEndpoint, storedEndpoint);
+    let serverChanged = false;
     try {
       await db.transaction(async (tx) => {
         // Serialise with the lazy MCP endpoint migration, which also locks the connector row first when
@@ -1479,6 +1483,10 @@ export async function rotateSreConnectorCredential(
         let carriedEndpoint: string | null = null;
         if (connector.type === "mcp") {
           if (suppliedEndpoint) {
+            const old = storedEndpoint && urlHasQuery(storedEndpoint)
+              ? await readCarriedMcpEndpoint(tx, connector).catch(() => storedEndpoint.split("?")[0]!)
+              : storedEndpoint;
+            serverChanged = !old || mcpServerIdentity(suppliedEndpoint) !== mcpServerIdentity(old);
             carriedEndpoint = urlHasQuery(suppliedEndpoint) ? suppliedEndpoint : null;
           } else if (storedEndpoint && urlHasQuery(storedEndpoint)) {
             carriedEndpoint = await readCarriedMcpEndpoint(tx, connector);
