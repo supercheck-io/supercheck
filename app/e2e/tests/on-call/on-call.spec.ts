@@ -42,13 +42,13 @@ function removeByName(cleanup: CleanupRegistry, request: APIRequestContext, kind
 }
 
 async function seedSchedule(request: APIRequestContext, cleanup: CleanupRegistry, memberId: string) {
+  const name = `E2E oc schedule ${Date.now()}`;
+  removeByName(cleanup, request, 'schedules', [name]);
   const response = await request.post('/api/on-call/schedules', {
-    data: { name: `E2E oc schedule ${Date.now()}`, rotation: 'weekly', handoffTime: '09:00', handoffWeekday: 1, timezone: 'UTC', memberIds: [memberId] },
+    data: { name, rotation: 'weekly', handoffTime: '09:00', handoffWeekday: 1, timezone: 'UTC', memberIds: [memberId] },
   });
   expect(response.status(), await response.text()).toBe(201);
-  const created = ((await response.json()) as { schedule: Schedule }).schedule;
-  cleanup.add(`schedule ${created.name}`, () => remove(request, `/api/on-call/schedules/${created.id}`));
-  return created;
+  return ((await response.json()) as { schedule: Schedule }).schedule;
 }
 
 /** Tomorrow to the day after, at noon UTC: what a datetime-local input takes for a schedule in UTC. */
@@ -254,8 +254,12 @@ test.describe('On-call @on-call', () => {
     await expect(page.getByRole('radio', { name: 'Choose for this project' })).toBeDisabled();
     await absent('New policy', `Actions for ${name}`, `Send test page for ${name}`);
 
-    const refused = await page.request.patch(`/api/on-call/schedules/${created.id}`, { data: { name: 'viewer rename' } });
-    expect(refused.status(), await refused.text()).toBe(403);
+    const steps = [{ targetType: 'user', targetId: owner.id, waitMinutes: 5 }];
+    for (const refused of [
+      await page.request.patch(`/api/on-call/schedules/${created.id}`, { data: { name: 'viewer rename' } }),
+      await page.request.post(`/api/on-call/schedules/${created.id}/covers`, { data: { userId: owner.id, startsAt: `${from}:00Z`, endsAt: `${until}:00Z` } }),
+      await page.request.post('/api/on-call/policies', { data: { name: 'viewer policy', steps, wholeProject: false } }),
+    ]) expect(refused.status(), await refused.text()).toBe(403);
   });
 
   test('the schedule page stays inside a 390px screen @critical', async ({ orgOwnerPage: page, cleanup }) => {
