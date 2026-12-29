@@ -1,5 +1,4 @@
 import { hardNavigate } from "@/lib/auth/hard-navigate";
-import { isOAuthResumePath } from "@/lib/auth/safe-next-path";
 import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
 
@@ -31,10 +30,9 @@ export async function continueAfterSignIn({
     }
     // Fallback: redirect to invite page for manual acceptance
     push(`/invite/${inviteToken}`);
-  } else if (isOAuthResumePath(nextPath)) {
-    // The authorize endpoint answers with a redirect, so leave the SPA router.
-    hardNavigate(nextPath as string);
   } else {
-    push(nextPath ?? "/");
+    // A full load: this tab may still hold "signed out" from the page that sent the visitor here, and the page guard
+    // would act on it and send them back. The OAuth authorize endpoint also answers with a redirect the router can't follow.
+    hardNavigate(nextPath ?? "/");
   }
 }
