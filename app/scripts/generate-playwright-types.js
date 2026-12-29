@@ -51,9 +51,4 @@ for (const name of packages) {
 }
 const bundle = JSON.stringify({ version, files, licenses });
 fs.writeFileSync(path.join(appRoot, "public/playwright-types.json"), bundle);
-// The code editor is served by the app itself, so it also opens when a public CDN is slow or blocked.
-const editorDir = path.join(appRoot, "public/monaco");
-fs.rmSync(editorDir, { recursive: true, force: true });
-fs.cpSync(path.join(path.dirname(require.resolve("monaco-editor/package.json")), "min/vs"), path.join(editorDir, "vs"), { recursive: true });
-fs.copyFileSync(path.join(path.dirname(require.resolve("monaco-editor/package.json")), "LICENSE"), path.join(editorDir, "LICENSE"));
 console.log(`Generated Playwright ${version} editor types (${Object.keys(files).length} declarations).`);

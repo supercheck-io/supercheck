@@ -38,7 +38,6 @@ const eslintConfig = [
       "build/**",
       "dist/**",
       "next-env.d.ts",
-      "public/monaco/**",
       "node_modules/**",
       "coverage/**",
       ".env*",

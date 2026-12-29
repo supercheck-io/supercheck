@@ -4,7 +4,6 @@ import { AIJobAnalyzeButton } from "./ai-job-analyze-button";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("@monaco-editor/react", () => ({
-  loader: { config: jest.fn() },
   __esModule: true,
   default: ({ value }: { value: string }) => <pre>{value}</pre>,
   useMonaco: () => null,

@@ -9,8 +9,6 @@ test.describe('Playground UI @playground', () => {
     const request = page.request;
     const created = await createTest(request, { title: `E2E Playground ${Date.now()}` });
     cleanup.add(`test ${created.id}`, () => deleteTest(request, created.id));
-    // The editor must open without any public CDN.
-    await page.route(/jsdelivr|unpkg|cdnjs/, (route) => route.abort());
     await page.goto(`/playground/${created.id}`);
     await expect(page).toHaveURL(new RegExp(`/playground/${created.id}$`));
     await expect(page.locator('.monaco-editor')).toBeVisible({ timeout: 60_000 });

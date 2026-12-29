@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MarkdownReportDialog } from "./markdown-report-dialog";
 
 jest.mock("@monaco-editor/react", () => ({
-  loader: { config: jest.fn() },
   __esModule: true,
   default: ({ value }: { value: string }) => <pre data-testid="monaco">{value}</pre>,
   useMonaco: () => null,
