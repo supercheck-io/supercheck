@@ -929,9 +929,10 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
   return { failing, settled: [...settled.values()], recoveredAt };
 }
 
-function incidentAlertStates(executor: Executor, incidentId: string) {
+function incidentAlertStates(executor: Executor, ...incidentIds: string[]) {
   return executor
     .select({
+      incidentId: sreIncidentAlerts.incidentId,
       role: sreIncidentAlerts.role,
       sourceType: sreAlertEvents.sourceType,
       status: sreAlertEvents.status,
@@ -943,7 +944,7 @@ function incidentAlertStates(executor: Executor, incidentId: string) {
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
     .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
-    .where(eq(sreIncidentAlerts.incidentId, incidentId));
+    .where(inArray(sreIncidentAlerts.incidentId, incidentIds));
 }
 
 /** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */
@@ -971,10 +972,16 @@ export async function resolvesWithItsMonitors(incidentId: string): Promise<boole
   );
 }
 
-/** Whether monitor alerts opened or joined this incident and every one of them has recovered. */
-export async function monitorAlertsRecovered(incidentId: string): Promise<boolean> {
-  const alerts = await incidentAlertStates(db, incidentId);
-  return alerts.length > 0 && alerts.every((alert) => alert.sourceType === "monitor" && alert.status === "resolved");
+/**
+ * Those of these incidents that a monitor alert opened and whose alerts are all from monitors and have recovered.
+ * An alert that only joined an incident a person declared says nothing about what that person saw.
+ */
+export async function recoveredByMonitors(incidentIds: string[]): Promise<string[]> {
+  const alerts = await incidentAlertStates(db, ...incidentIds);
+  return incidentIds.filter((id) => {
+    const own = alerts.filter((alert) => alert.incidentId === id);
+    return own.some((alert) => alert.role === "trigger") && own.every((alert) => alert.sourceType === "monitor" && alert.status === "resolved");
+  });
 }
 
 function describeDuration(ms: number) {

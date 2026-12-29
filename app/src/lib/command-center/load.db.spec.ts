@@ -269,6 +269,34 @@ it("stops calling an acknowledged incident broken once the alert that opened it 
   expect(await says()).toBe("Its monitor is up again. Resolve the incident when you are sure.");
 });
 
+it("does not call an incident recovered that a person declared, or whose monitor was not checked lately", async () => {
+  await addMonitor("Checked now");
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  const declared = await addIncident("Payments look wrong", { acknowledgedAt: ago(1) });
+  const joined = await addMonitor("Checkout API");
+  await affects(declared, joined);
+  await addAlert({ sourceId: joined, status: "resolved" }, declared, "related");
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "trigger" });
+  expect(await says()).toContain("up again");
+  await mockDatabase.update(schema.monitors).set({ lastCheckAt: ago(300) }).where(eq(schema.monitors.id, joined));
+  expect(await says()).not.toContain("up again");
+});
+
+it("shows an incident that still hurts before a more severe one that has recovered", async () => {
+  const fine = await addMonitor("Checkout API");
+  const broken = await addMonitor("Cart", { status: "down" });
+  const over = await addIncident("Checkout was failing", { severity: "sev1", acknowledgedAt: ago(1) });
+  const open = await addIncident("Cart is failing", { severity: "sev2" });
+  await affects(over, fine);
+  await affects(open, broken);
+  await addAlert({ sourceId: fine, status: "resolved" }, over);
+  await addAlert({ sourceId: broken }, open);
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
+  expect(home.alsoOpen.incidents.map((incident) => incident.id)).toEqual([over]);
+});
+
 it("promises that an incident closes only when it really does", async () => {
   const monitor = await addMonitor("Checkout API");
   const incident = await addIncident("Checkout is failing", { status: "verifying" });

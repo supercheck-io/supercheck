@@ -15,6 +15,7 @@ describe("notification provider validation", () => {
   it("refuses a Discord address that is not a webhook when it is saved", () => {
     const check = (path: string, mode?: "send") => () => validateProviderConfig("discord", { discordWebhookUrl: `https://discord.com${path}` }, mode);
     expect(check("/not-a-webhook")).toThrow("must be a webhook address");
+    expect(check("/api/webhooks/123")).toThrow("must be a webhook address");
     expect(check("/api/webhooks/1/abc")).not.toThrow();
     expect(check("/api/v10/webhooks/1/abc")).not.toThrow();
     expect(check("/not-a-webhook", "send")).not.toThrow();
