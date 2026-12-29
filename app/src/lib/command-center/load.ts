@@ -198,7 +198,10 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       const [links, watched] = await Promise.all([linksRead, monitorsRead]);
       const loaded = new Set(rows.map((row) => row.id));
       const cut = read(watched)?.rows.flatMap((row) => (row.state === "down" ? read(links)?.get(row.id)?.map((incident) => incident.id).filter((id) => !loaded.has(id)) ?? [] : [])) ?? [];
-      rows.push(...(read(await part("incidents that were cut off", cut.length > 0, () => loadIncidents(context, cut), SECOND_DEADLINE_MS)) ?? []));
+      const more = await part("incidents that were cut off", cut.length > 0, () => loadIncidents(context, cut), SECOND_DEADLINE_MS);
+      // Without them the rest could say "Recovered" while a monitor is down.
+      if (more === "failed") return more;
+      rows.push(...(read(more) ?? []));
     }
     // Somebody has it: only its own alerts can say that the problem is over, not monitors that are merely up.
     const held = rows.filter((row) => row.acknowledgedAt && row.status !== "verifying").map((row) => row.id);

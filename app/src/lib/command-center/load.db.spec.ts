@@ -310,6 +310,19 @@ it("does not say recovered while an incident beyond the limit still hurts", asyn
   const home = await load();
   expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
   expect(home.alsoOpen.more).toBe(true);
+
+  // When that one cannot be read, nothing is said about the others either.
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const select = mockDatabase.select.bind(mockDatabase);
+  let reads = 0;
+  jest.spyOn(mockDatabase, "select").mockImplementation(((fields: Record<string, unknown>) => {
+    if ("outage" in fields && (reads += 1) === 2) throw new Error("connection lost");
+    return select(fields as never);
+  }) as never);
+  const lost = await load();
+  expect(reads).toBe(2);
+  expect(lost.alsoOpen.incidentsKnown).toBe(false);
+  expect(JSON.stringify(lost.line)).not.toMatch(/recovered/i);
 });
 
 it("promises that an incident closes only when it really does", async () => {
