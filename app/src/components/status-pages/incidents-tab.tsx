@@ -135,14 +135,15 @@ export function IncidentsTab({
     null
   );
 
-  const loadIncidents = useCallback(async () => {
+  // quiet: no loading card, which would unmount an open dialog and lose what was typed in it.
+  const loadIncidents = useCallback(async (quiet = false) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       const result = await getIncidents(statusPageId);
 
       if (result.success) {
         setIncidents(result.incidents as Incident[]);
-        setCurrentPage(1);
+        if (!quiet) setCurrentPage(1);
       } else {
         console.error("Failed to fetch incidents:", result.message);
         toast.error("Failed to load incidents", {
@@ -713,6 +714,7 @@ export function IncidentsTab({
         onOpenChange={setIsUpdateDialogOpen}
         statusPageId={statusPageId}
         incident={selectedIncident}
+        onStale={() => loadIncidents(true)}
         onSuccess={() => {
           loadIncidents();
           onDataChange?.();

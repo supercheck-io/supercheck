@@ -56,6 +56,8 @@ type IncidentUpdateDialogProps = {
   statusPageId: string;
   incident: Incident | null;
   onSuccess: () => void;
+  /** The server refused: the incident changed since the dialog opened. */
+  onStale?: () => void;
 };
 
 export const incidentUpdateFormSchema = z
@@ -148,6 +150,7 @@ export function IncidentUpdateDialog({
   statusPageId,
   incident,
   onSuccess,
+  onStale,
 }: IncidentUpdateDialogProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -215,15 +218,19 @@ export function IncidentUpdateDialog({
             : undefined,
       };
 
-      const result = await updateIncidentStatus(updateData);
+      const result = await updateIncidentStatus(updateData, { expectedStatus: incident.status });
 
       if (result.success) {
         toast.success(result.reopened ? "Incident reopened" : "Incident updated");
         onSuccess();
         onOpenChange(false);
       } else {
+        const stale = /changed since/i.test(result.message ?? "");
+        if (stale) onStale?.();
         toast.error("Failed to update incident", {
-          description: result.message || "An unexpected error occurred",
+          description: stale
+            ? "The incident changed since you opened this. Copy your message, then close and reopen it."
+            : result.message || "An unexpected error occurred",
         });
       }
     } catch (error) {

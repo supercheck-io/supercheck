@@ -2,7 +2,6 @@ import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import {
-  escalationPolicies,
   notificationProviders,
   notificationProvidersInsertSchema,
   monitorNotificationSettings,
@@ -13,6 +12,7 @@ import {
   type PlainNotificationProviderConfig,
 } from "@/db/schema";
 import { eq, and, count, sql } from "drizzle-orm";
+import { loadChannelUsage } from "@/lib/notification-providers/channel-usage";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
@@ -426,11 +426,8 @@ export async function DELETE(
 
     const monitorUsageCount = monitorUsage[0]?.usageCount ?? 0;
     const jobUsageCount = jobUsage[0]?.usageCount ?? 0;
-    // A deleted channel would leave an on-call step that pages nobody.
-    const [onCallUsage] = await db
-      .select({ usageCount: count() })
-      .from(escalationPolicies)
-      .where(and(eq(escalationPolicies.projectId, project.id), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "channel", targetId: existingProvider.id }])}::text::jsonb`));
+    // A deleted channel would leave an on-call step or the incident policy sending to nobody.
+    const channel = (await loadChannelUsage(project.id, [existingProvider.id])).get(existingProvider.id);
 
     if (monitorUsageCount > 0 || jobUsageCount > 0) {
       return NextResponse.json(
@@ -441,7 +438,13 @@ export async function DELETE(
         { status: 400 }
       );
     }
-    if (onCallUsage?.usageCount) {
+    if (channel?.policy) {
+      return NextResponse.json(
+        { error: "Cannot delete notification provider", details: "The incident policy uses this channel. Remove it from the incident policy first." },
+        { status: 400 }
+      );
+    }
+    if (channel?.onCall) {
       return NextResponse.json(
         { error: "Cannot delete notification provider", details: "An on-call policy pages this channel. Remove it from the policy before deleting." },
         { status: 400 }

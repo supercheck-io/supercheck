@@ -9943,7 +9943,7 @@
             "description": "Provider deleted"
           },
           "400": {
-            "description": "The provider is still used by a monitor or job."
+            "description": "The provider is still used by a monitor, a job, the incident policy or an on-call policy."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -9993,6 +9993,14 @@
                         },
                         "jobs": {
                           "type": "integer"
+                        },
+                        "policy": {
+                          "type": "boolean",
+                          "description": "The project's incident policy uses this channel."
+                        },
+                        "onCall": {
+                          "type": "boolean",
+                          "description": "An on-call policy pages this channel."
                         },
                         "details": {
                           "type": "object",

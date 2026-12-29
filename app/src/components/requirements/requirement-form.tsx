@@ -57,7 +57,7 @@ import React from "react";
 import { httpUrlSchema } from "@/lib/requirements/http-url-schema";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { canCreateRequirements, canCreateTags, canDeleteTags, canDeleteRequirements, canEditRequirements } from "@/lib/rbac/client-permissions";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
 import { ACTION_ICON } from "@/lib/action-icons";
@@ -117,6 +117,7 @@ export function RequirementForm({
 
     // Get user context for RBAC (matching test-form.tsx pattern)
     const { currentProject } = useProjectContext();
+    const openedProjectId = useOpenedProjectId();
     const { data: session } = useSession();
     const userRole = currentProject?.userRole;
     const userId = session?.user?.id;
@@ -314,7 +315,7 @@ export function RequirementForm({
             let targetId = requirementId;
 
             if (mode === "create") {
-                const result = await createRequirement(cleanedData as CreateRequirementInput);
+                const result = await createRequirement(cleanedData as CreateRequirementInput, openedProjectId);
                 if (!result.success) {
                     throw new Error(result.error || "Failed to create requirement");
                 }

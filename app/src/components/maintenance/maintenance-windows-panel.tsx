@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ListErrorState } from "@/components/shared/list-states";
 import { MONITORS_QUERY_KEY } from "@/hooks/use-monitors";
 import { MAINTENANCE_QUERY_KEY, useMaintenanceWindows, windowAction, type MaintenanceWindowItem } from "@/hooks/use-maintenance-windows";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -157,6 +157,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { projectId, currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const role = currentProject?.userRole ?? "";
   const canWrite = Boolean(role && checkRolePermissionsClient(role, { monitor: ["update"] }));
   const canDelete = Boolean(role && checkRolePermissionsClient(role, { monitor: ["delete"] }));
@@ -183,7 +184,7 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
   const run: WindowRunner = async (window, action, body) => {
     setBusy(window.id);
     try {
-      await windowAction(window.id, action, body);
+      await windowAction(window.id, action, body, openedProjectId);
       toast.success({ end: "Maintenance ended", extend: "Maintenance extended by 30 minutes", cancel: "Maintenance cancelled", delete: "Maintenance window deleted" }[action]);
       await queryClient.invalidateQueries({ queryKey: [...MAINTENANCE_QUERY_KEY, projectId] });
       // The monitors list carries the inMaintenance badge.

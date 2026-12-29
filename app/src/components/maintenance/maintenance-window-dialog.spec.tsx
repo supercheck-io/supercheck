@@ -12,7 +12,7 @@ jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: { services: [{ id: "s-1", name: "Checkout", status: "active" }] } }),
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1", currentProject: { userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1", currentProject: { userRole: "project_editor" } }), useOpenedProjectId: () => "p-1" }));
 type MonitorsMock = { data?: Array<{ id: string; name: string }>; isLoading: boolean; error: null };
 const mockUseAllMonitors = jest.fn((): MonitorsMock => ({ data: [{ id: "m-1", name: "API" }], isLoading: false, error: null }));
 jest.mock("@/hooks/use-all-monitors", () => ({
@@ -48,6 +48,8 @@ describe("MaintenanceWindowDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("/api/maintenance-windows");
+    // Pinned, so a project switch in another tab cannot mute the other project's monitors.
+    expect(init).toMatchObject({ headers: { "x-supercheck-project-id": "p-1" } });
     expect(JSON.parse((init as { body: string }).body)).toMatchObject({
       title: "DB upgrade", scope: "monitors", targets: { serviceIds: [], monitorIds: ["m-1"] }, recurrence: "once",
       timezone: "Europe/Berlin", localStartTime: "02:00", durationMinutes: 90, startsOn: "2099-11-20", statusPages: [], notifySubscribers: false,

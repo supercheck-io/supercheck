@@ -58,6 +58,13 @@ describe.each([
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ name: "Nightly", alertConfig, tests: [{ id: "t1" }] });
   });
 
+  it("moves on without a description, which the edit form and API do not require either", async () => {
+    render(<Wizard />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Nightly" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    expect(await screen.findByRole("button", { name: "Back" })).toBeInTheDocument();
+  });
+
   it("hydrates without a mismatch when the browser has a saved draft", async () => {
     const saved = Object.entries(drafts);
     sessionStorage.clear(); // the server has no draft

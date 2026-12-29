@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { useProjectContext } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 
 export const MAINTENANCE_QUERY_KEY = ["maintenance-windows"] as const;
 
@@ -49,10 +50,10 @@ export function useMaintenanceWindows(filters: { monitorId?: string; state?: "ac
   });
 }
 
-export async function windowAction(id: string, action: "end" | "extend" | "cancel" | "delete", body?: unknown) {
+export async function windowAction(id: string, action: "end" | "extend" | "cancel" | "delete", body?: unknown, projectId?: string) {
   const response = await fetch(action === "delete" ? `/api/maintenance-windows/${id}` : `/api/maintenance-windows/${id}/${action}`, {
     method: action === "delete" ? "DELETE" : "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(projectId ? { [PROJECT_HEADER]: projectId } : {}) },
     body: action === "delete" ? undefined : JSON.stringify(body ?? {}),
   });
   if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "Action failed");
