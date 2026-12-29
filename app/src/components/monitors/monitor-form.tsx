@@ -596,7 +596,7 @@ interface MonitorFormProps {
   /** Wizard: opens the alert step. Gets no `apiData` while the form still has errors. */
   onChangeAlerts?: (data: Record<string, unknown>) => void;
   /** Wizard: the "When it fails" line, with the button that opens the alert step. */
-  whenItFails?: (change: React.ReactNode) => React.ReactNode;
+  whenItFails?: (change: React.ReactNode, agentTest: boolean) => React.ReactNode;
   creating?: boolean;
   createDisabled?: boolean;
   onCancel?: () => void;
@@ -1232,7 +1232,7 @@ export function MonitorForm({
       // If onSave callback is provided (wizard mode), pass the form data and API data
       if (onSave) {
         // Pass both the form values and the API data
-        (sendToRef.current ?? onSave)({ formData: data, apiData }); // Pass both for wizard state management
+        (sendToRef.current ?? onSave)({ formData: { ...data, agentTest }, apiData }); // Pass both for wizard state management
         setIsSubmitting(false);
         return;
       }
@@ -2609,10 +2609,11 @@ export function MonitorForm({
                   size="sm"
                   aria-label="Change what happens when it fails"
                   disabled={isSubmitting || creating || !canCreate}
-                  onClick={() => void submitTo(onChangeAlerts, form.handleSubmit(onSubmit, () => onChangeAlerts?.({ formData: form.getValues() })))}
+                  onClick={() => void submitTo(onChangeAlerts, form.handleSubmit(onSubmit, () => onChangeAlerts?.({ formData: { ...form.getValues(), agentTest } })))}
                 >
                   Change
-                </Button>
+                </Button>,
+                agentTest,
               )}
 
               <div className="flex flex-wrap justify-end gap-x-2 gap-y-3 sm:gap-x-4">

@@ -196,15 +196,18 @@ function MonitorCreationWizardContent() {
   /** Off for an http:// target, although the switch may still be on. */
   const sslChecked = (form: FormValues | undefined, payload: Record<string, unknown> | undefined) =>
     form?.type === "website" && Boolean(form.websiteConfig_enableSslCheck) && (payload?.config as { enableSslCheck?: boolean } | undefined)?.enableSslCheck !== false;
-  const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined): AlertConfig => ({
+  /** The form adds this to its values: an agent test replies slowly and unevenly, so its defaults are milder. */
+  const onAgentTest = (form: FormValues | undefined) => Boolean((form as { agentTest?: boolean } | undefined)?.agentTest);
+  const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined, agentTest = onAgentTest(form)): AlertConfig => ({
     ...(alertEdit ?? {
       enabled: true,
       notificationProviders: providers.filter((channel) => channel.isEnabled && !(channel as { configUnavailable?: boolean }).configUnavailable).slice(0, maxMonitorNotificationChannels).map(({ id }) => id),
       alertOnFailure: true,
       alertOnRecovery: true,
       alertOnSslExpiration: false,
-      failureThreshold: newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
+      failureThreshold: agentTest ? 3 : newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
       recoveryThreshold: 1,
+      ...(agentTest && { incidentSeverity: "sev3" as const }),
       // Left out for the other types: switching their alerts off then also stops the incident.
       ...((isHeartbeat || isMcp) && { incidentEnabled: true, incidentSeverity: "sev2" as const }),
       ...(isHeartbeat && { autoResolveIncident: true, warnings: { heartbeat_late: false } }),
@@ -563,8 +566,8 @@ function MonitorCreationWizardContent() {
           onChangeAlerts={handleChangeAlerts}
           creating={isCreating}
           createDisabled={channelsUnknown || (locationsLoading && !isHeartbeat)}
-          whenItFails={(change) => (
-            <WhenItFails config={alertConfig} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} action={change} />
+          whenItFails={(change, agentTest) => (
+            <WhenItFails config={alertConfigFor(monitorData, apiData, agentTest)} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} action={change} />
           )}
           onCancel={handleCancel}
           hideAlerts={true}
@@ -658,6 +661,7 @@ function MonitorCreationWizardContent() {
             onChannelAdded={refreshChannels}
             monitorType={monitorData?.type || type}
             aiEndpoint={(monitorData as { preset?: string } | undefined)?.preset === "ai_endpoint"}
+            agentTest={onAgentTest(monitorData)}
             sslCheckEnabled={sslChecked(monitorData, apiData)}
           />
           )}
