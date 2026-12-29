@@ -139,6 +139,13 @@ describe('monitor result detail reads', () => {
     expect(JSON.stringify(out)).not.toMatch(/private-/);
     expect(out.responseHeaders).toMatchObject({ 'x-request-id': 'visible' });
   });
+  it('hides the code of a login redirect in results stored before it was cut at the source', () => {
+    const out = monitorResultDetailsForRead({ responseHeaders: {
+      Location: 'https://user:private-pass@auth.example/signin?code=private-code', refresh: '0; url=/done#token=private-token', 'content-location': '/a?b=c',
+    } });
+    expect(out.responseHeaders).toEqual({ Location: 'https://auth.example/signin?[REDACTED]', refresh: '0; url=/done#[REDACTED]', 'content-location': '/a?b=c' });
+    expect(monitorResultDetailsForRead(out)).toEqual(out);
+  });
   it('returns details without headers, and null or undefined, untouched', () => {
     const plain = { statusCode: 500, errorMessage: 'boom' };
     expect(monitorResultDetailsForRead(plain)).toBe(plain);

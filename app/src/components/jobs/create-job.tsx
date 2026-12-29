@@ -92,7 +92,11 @@ export function CreateJob({
 
   // Handle form submission
   const onSubmit = form.handleSubmit(async (values: FormData) => {
-    if (hideAlerts && selectedTests.length === 0) return;
+    if (hideAlerts && selectedTests.length === 0) {
+      // Enter in a field submits without pressing the button.
+      setTriedToGoOn(true);
+      return;
+    }
     setIsSubmitting(true);
     try {
       const jobData = {
