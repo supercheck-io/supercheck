@@ -419,7 +419,7 @@ export function validateMonitorConfiguration({
     // null means "not set" (a PATCH deletes with it), and a stored legacy value sent back unchanged must not block an edit.
     const stored = isRecord(storedConfig) ? storedConfig : {};
     const mistyped = TYPED_CONFIG_KEYS.find(
-      ([key, isValid]) => incomingConfig[key] != null && incomingConfig[key] !== stored[key] && !isValid(incomingConfig[key]),
+      ([key, isValid]) => incomingConfig[key] != null && JSON.stringify(incomingConfig[key]) !== JSON.stringify(stored[key]) && !isValid(incomingConfig[key]),
     );
     if (mistyped) return invalid("Invalid monitor configuration", `config.${mistyped[0]} ${mistyped[2]}`);
   }

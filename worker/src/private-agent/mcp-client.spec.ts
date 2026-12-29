@@ -257,6 +257,19 @@ describe('MCP client', () => {
     expect(discovered.evidence[0].summary).not.toContain('fakeFn');
   });
 
+  it('keeps tools named after an address parameter that only looks like a key', async () => {
+    global.fetch = mockServer({
+      tools: [
+        { name: 'public.list_tables', description: 'Lists', inputSchema: {} },
+      ],
+    }).fetchMock;
+    const discovered = await executeMcpJob({
+      ...base,
+      endpointUrl: 'https://mcp.internal/mcp?keyspace=public',
+    });
+    expect(JSON.stringify(discovered.evidence)).toContain('public.list_tables');
+  });
+
   it('refuses a tool reply that carries no result, and accepts an empty one', async () => {
     const run = (callResult: Record<string, unknown>) => {
       global.fetch = mockServer({ callResult }).fetchMock;

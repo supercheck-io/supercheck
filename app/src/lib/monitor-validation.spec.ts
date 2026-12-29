@@ -497,6 +497,10 @@ describe("stored legacy location policy", () => {
   ])("still rejects another bad %s", (field, change) => {
     expect(run({ locationConfig: { ...legacy.locationConfig, ...change } }, legacy)).toMatchObject({ success: false, details: expect.stringContaining(field) });
   });
+  it("accepts another saved setting of the wrong type that comes back unchanged, and rejects a changed one", () => {
+    expect(run({ keywordInBody: ["ok"] }, { keywordInBody: ["ok"] })).toEqual({ success: true });
+    expect(run({ keywordInBody: ["new"] }, { keywordInBody: ["ok"] })).toMatchObject({ success: false });
+  });
   it("still rejects a bad value on a monitor that stored none", () => {
     expect(run(legacy, {})).toMatchObject({ success: false });
     expect(run(legacy, undefined)).toMatchObject({ success: false });
