@@ -1,4 +1,5 @@
 import { hardNavigate } from "@/lib/auth/hard-navigate";
+import { takeInviteAccepted } from "@/lib/auth/invite-accepted";
 import { clearProjectsCache } from "@/hooks/use-project-context";
 import { announceProjectChange, reloadProjectContext } from "@/lib/project-navigation";
 
@@ -16,6 +17,7 @@ export async function continueAfterSignIn({
   push: (path: string) => void;
 }): Promise<void> {
   if (inviteToken) {
+    takeInviteAccepted(inviteToken);
     try {
       const acceptResponse = await fetch(`/api/invite/${inviteToken}`, { method: "POST" });
       const acceptResult = await acceptResponse.json();

@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "rea
 import { SignupForm } from "@/components/auth/signup-form";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { AuthLoading } from "@/components/auth/auth-shell";
+import { takeInviteAccepted } from "@/lib/auth/invite-accepted";
 import { parseInviteToken, type SignupFormData } from "@/lib/validations/auth";
 import type { TurnstileCaptchaRef } from "@/components/auth/turnstile-captcha";
 
@@ -316,6 +317,7 @@ function SignUpPageContent() {
     // If user signed up with an invite token, AUTO-ACCEPT the invitation
     // This eliminates the redundant step of showing the accept page again
     if (inviteToken) {
+      takeInviteAccepted(inviteToken);
       try {
         const acceptResponse = await fetch(`/api/invite/${inviteToken}`, {
           method: "POST",

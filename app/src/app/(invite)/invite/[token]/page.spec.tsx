@@ -290,8 +290,17 @@ describe("invite accept page", () => {
       expect(joins()).toHaveLength(0);
     });
 
+    it("asks again when signing in took longer than 15 minutes", async () => {
+      await acceptSignedOut();
+      jest.setSystemTime(Date.now() + 15 * 60_000);
+      mockReturn({ email: EMAIL });
+      load();
+      expect(await screen.findByRole("button", { name: /accept invitation/i })).toBeEnabled();
+      expect(joins()).toHaveLength(0);
+    });
+
     it("does not carry the answer to another invitation", async () => {
-      sessionStorage.setItem("invite-accepted", "01a149f7-ce26-70e2-997b-806e9f48d9df");
+      sessionStorage.setItem("invite-accepted", `01a149f7-ce26-70e2-997b-806e9f48d9df ${Date.now()}`);
       mockReturn({ email: EMAIL });
       load();
       await screen.findByRole("button", { name: /accept invitation/i });
