@@ -210,6 +210,19 @@ describe("Bull Board replica state", () => {
       expect(jobs[4]).toEqual({ data: { entityType: "job_runs", config: { retentionDays: 30 } }, returnValue: { details: { deleted: 2 } } });
     });
 
+    it("hides the error text of a run, and keeps the reason another job failed", async () => {
+      await answer({ body: { jobs: [
+        { data: { testId: "t" }, failedReason: secret, stacktrace: [secret], returnValue: { success: false, error: secret, results: [{ error: secret }] } },
+        { data: { sourceFailure: { sourceId: "m", message: secret } } },
+        { data: { entityType: "job_runs" }, failedReason: "Redis is busy", stacktrace: ["at clean.ts"], returnValue: { error: "late" } },
+      ] } });
+      const text = await (await poll()).text();
+      expect(text).not.toContain(secret);
+      const jobs = JSON.parse(text).jobs;
+      expect(jobs[0].returnValue.success).toBe(false);
+      expect(jobs[2]).toMatchObject({ failedReason: "Redis is busy", stacktrace: ["at clean.ts"], returnValue: { error: "late" } });
+    });
+
     it("answers a finished job action without a body instead of an error", async () => {
       await answer({ status: 204, body: {} });
       expect((await poll()).status).toBe(204);

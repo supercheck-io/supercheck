@@ -23,7 +23,7 @@ const MAX_ATTRIBUTION_PATH = 1000;
 
 /** Pages of an existing workspace. Someone who creates an account instead goes through setup, not to one of these. */
 export function isMemberPage(path: string | null | undefined): boolean {
-  return /^\/(?:incidents|on-call|jobs|monitors\/[0-9a-fA-F-]{36}|org-admin|subscribe)(?:[/?]|$)/.test(path ?? "");
+  return /^\/(?:incidents|on-call|jobs|monitors\/[0-9a-fA-F-]{36}|org-admin|subscribe|switch-organization|(?:notification-|report\/)(?:run|monitor))(?:[/?]|$)/.test(path ?? "");
 }
 
 export function sanitizeNextPath(raw: string | null | undefined): string | null {

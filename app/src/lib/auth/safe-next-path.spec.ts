@@ -243,6 +243,9 @@ describe("signUpNextPath", () => {
     expect(signUpNextPath("/device?code=AB")).toBe("/device?code=AB");
     expect(signUpNextPath("/monitors/create?type=website")).toBe("/monitors/create?type=website");
     expect(signUpNextPath("/incidents")).toBeNull();
+    for (const page of ["/switch-organization?org=", "/notification-run/", "/report/run/", "/notification-monitor/", "/report/monitor/"]) {
+      expect(signUpNextPath(`${page}01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c`)).toBeNull();
+    }
     expect(signUpNextPath("/monitors/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c")).toBeNull();
   });
 });
