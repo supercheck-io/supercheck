@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { sql } from 'drizzle-orm';
 import { onCallIsBehind } from '@/lib/on-call/health';
+import { reportProblem } from '@/lib/sentry-lazy';
 import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 
 type S3Check = { status: 'ok' | 'error'; latencyMs?: number; error?: string };
@@ -14,9 +15,18 @@ const S3_CHECK_TTL_MS = 8000;
 let s3CheckCache: { key: string; at: number; result: S3Check } | null = null;
 // Public like the rest, so one query serves everyone for a while.
 let onCallCache: { at: number; behind: Promise<boolean> } | null = null;
+let onCallReported = false;
 
 function onCallCheck(): Promise<boolean> {
-  if (!onCallCache || Date.now() - onCallCache.at > 15_000) onCallCache = { at: Date.now(), behind: onCallIsBehind() };
+  if (!onCallCache || Date.now() - onCallCache.at > 15_000) {
+    const behind = onCallIsBehind();
+    onCallCache = { at: Date.now(), behind };
+    // The page stays 200, so nobody would hear of it: tell us once per outage.
+    void behind.then((late) => {
+      if (late && !onCallReported) reportProblem('On-call paging is behind', ['on-call-behind'], {});
+      onCallReported = late;
+    }, () => undefined);
+  }
   return onCallCache.behind;
 }
 
