@@ -200,7 +200,9 @@ function describeAdvanced(
           ? config.alertOnFailure
             ? "on timeout"
             : `on timeout after ${count(failures, "failure")}`
-          : "not on timeout",
+          : config.alertOnFailure
+            ? "timeouts count as failures"
+            : "not on timeout",
         !config.alertOnTimeout,
       );
       add(
@@ -403,10 +405,11 @@ export function AlertSettings({
 
       const alertTypesSelected = [
         config.alertOnFailure,
-        config.alertOnRecovery,
+        // A job has no recovery or SSL alert to choose, but its stored settings can hold one.
+        context === "monitor" && config.alertOnRecovery,
         config.alertOnSuccess,
         config.alertOnTimeout,
-        config.alertOnSslExpiration,
+        context === "monitor" && config.alertOnSslExpiration,
         context === "monitor" && !!monitorType && hasWarningOn(monitorType, config.warnings),
       ].some(Boolean);
 

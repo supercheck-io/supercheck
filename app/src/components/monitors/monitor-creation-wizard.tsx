@@ -679,7 +679,7 @@ function MonitorCreationWizardContent() {
               ) : (
                 <SaveIcon className="mr-2 h-4 w-4" />
               )}
-              {isCreating ? (type === "mcp_server" ? "Saving..." : "Creating...") : type === "mcp_server" ? "Save and test" : "Create Monitor"}
+              {isCreating ? (type === "mcp_server" ? "Saving..." : "Creating...") : type === "mcp_server" ? "Save and test" : "Create monitor"}
             </Button>
           </div>
         </CardContent>

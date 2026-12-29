@@ -31,6 +31,15 @@ export function derivedTitle(type: FormValues["type"], target: string | undefine
   return synthetic || clean === raw ? clean : "";
 }
 
+/** Parsed like the form's URL validation, so what validates as https shows the SSL section. */
+export function isHttpsTarget(target: unknown): boolean {
+  try {
+    return new URL(String(target ?? "").trim()).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 const isSet = (value: string | undefined) => Boolean(value?.trim());
 
 /** What Advanced holds right now, as one line without any secret, and whether any of it is not the default. */
@@ -57,7 +66,9 @@ export function advancedSummary(values: FormValues, titleOnTop: boolean): { text
     const range = /^([1-5])00-(?:\1)99$/.exec(codes);
     if (values.type === "http_request") always(method, method !== "GET");
     always(`expects ${range ? `any ${range[1]}xx` : codes}`, codes !== "200-299");
-    if (values.type === "website") always(`SSL check ${values.websiteConfig_enableSslCheck ? "on" : "off"}`, Boolean(values.websiteConfig_enableSslCheck));
+    // As it is saved: an http:// address has no certificate to check.
+    const ssl = Boolean(values.websiteConfig_enableSslCheck) && isHttpsTarget(values.target);
+    if (values.type === "website") always(`SSL check ${ssl ? "on" : "off"}`, ssl);
     when(isSet(values.httpConfig_headers), "own headers");
     when(values.type === "http_request" && isSet(values.httpConfig_body), "request body");
     when(values.httpConfig_authType === "basic", "basic auth");

@@ -73,7 +73,7 @@ import { addAiEndpointIssues, AiEndpointAdvancedFields, AiEndpointFields, AI_END
 import { addMcpIssues, buildMcpConfig, McpAdvancedFields, McpServerFields, MCP_DEFAULT_TIMEOUT } from "./mcp-server-fields";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import { OptionalGroup, OptionalSection } from "./optional-section";
-import { advancedSummary, derivedTitle, isInAdvanced } from "./monitor-advanced";
+import { advancedSummary, derivedTitle, isHttpsTarget, isInAdvanced } from "./monitor-advanced";
 import { HeartbeatFields } from "./heartbeat-fields";
 import { heartbeatToMinutes, type HeartbeatUnit } from "./heartbeat-format";
 import { HEARTBEAT_MAX_GRACE_MINUTES, HEARTBEAT_MAX_INTERVAL_MINUTES } from "@/lib/heartbeat/state";
@@ -100,15 +100,6 @@ export function mcpTargetNeedsHttps(type: unknown, target: unknown, allowInterna
     return new URL(String(target ?? "").trim()).protocol === "http:";
   } catch {
     return false; // the schema reports an unparsable target
-  }
-}
-
-/** Parsed like the form's URL validation, so what validates as https shows the SSL section. */
-function isHttpsTarget(target: unknown): boolean {
-  try {
-    return new URL(String(target ?? "").trim()).protocol === "https:";
-  } catch {
-    return false;
   }
 }
 

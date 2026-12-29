@@ -29,7 +29,7 @@ test.describe('AI endpoint Monitor type @monitors', () => {
     await expect(page).toHaveURL(/wizardStep=alerts/);
     // Alerts start on; off here, so the test adds no channel and sends nothing.
     await page.getByLabel('Enable Alerts').click();
-    await page.getByRole('button', { name: 'Create Monitor', exact: true }).click();
+    await page.getByRole('button', { name: 'Create monitor', exact: true }).click();
 
     await expect(page).toHaveURL(/\/monitors\/[0-9a-f-]{36}$/);
     const monitorId = new URL(page.url()).pathname.split('/').pop() as string;

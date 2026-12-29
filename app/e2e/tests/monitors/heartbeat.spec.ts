@@ -77,7 +77,7 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
     const createResponse = page.waitForResponse(
       (response) => response.url().endsWith("/api/monitors") && response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Create Monitor" }).click();
+    await page.getByRole("button", { name: "Create monitor" }).click();
     const created = await createResponse;
     expect(created.status(), await created.text()).toBe(201);
     const body = (await created.json()) as { id: string; heartbeat?: { pingUrl?: string } };

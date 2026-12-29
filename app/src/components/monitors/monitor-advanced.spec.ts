@@ -48,6 +48,7 @@ describe("advancedSummary", () => {
   it.each<[Partial<FormValues>, string]>([
     [{ type: "http_request" }, "GET, expects any 2xx"],
     [{ type: "website", websiteConfig_enableSslCheck: false }, "Expects any 2xx, SSL check off"],
+    [{ type: "website", target: "http://example.com", websiteConfig_enableSslCheck: true }, "Expects any 2xx, SSL check off"],
     [{ type: "port_check", portConfig_protocol: "tcp" }, "TCP, expects an open port"],
     [{ type: "ping_host" }, ""],
     [{ type: "synthetic_test" }, ""],
@@ -62,7 +63,7 @@ describe("advancedSummary", () => {
       { type: "http_request", httpConfig_method: "POST", httpConfig_expectedStatusCodes: "200, 404", httpConfig_headers: '{"X-Key":"s3cret"}', httpConfig_body: "s3cret", httpConfig_authType: "bearer", httpConfig_authToken: "s3cret", httpConfig_keywordInBody: "ok" },
       "POST, expects 200, 404, own headers, request body, bearer token, content check",
     ],
-    [{ type: "website", httpConfig_expectedStatusCodes: "300-399", websiteConfig_enableSslCheck: true, httpConfig_authType: "basic", httpConfig_authUsername: "s3cret" }, "Expects any 3xx, SSL check on, basic auth"],
+    [{ type: "website", target: "https://example.com", httpConfig_expectedStatusCodes: "300-399", websiteConfig_enableSslCheck: true, httpConfig_authType: "basic", httpConfig_authUsername: "s3cret" }, "Expects any 3xx, SSL check on, basic auth"],
     [{ type: "port_check", portConfig_protocol: "udp", portConfig_expectClosed: true }, "UDP, expects a closed port"],
     [
       { type: "mcp_server", mcpConfig_timeoutSeconds: "20", mcpConfig_requiredTools: ["a"], mcpConfig_toolName: "a", mcpConfig_slowMs: "2000", mcpConfig_protocol: "2026" },

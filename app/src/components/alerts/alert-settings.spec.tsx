@@ -594,6 +594,7 @@ describe("AlertSettings layout", () => {
     ["a heartbeat", { failureThreshold: 1 }, { monitorType: "heartbeat" }, "When a run is missed or fails, also on recovery, warnings off, automatic resolve on"],
     ["an MCP server with one warning off", { warnings: { mcp_slow: false } }, { monitorType: "mcp_server" }, "After 2 failures, also on recovery, some warnings on, automatic resolve on"],
     ["a job", { failureThreshold: 1, alertOnTimeout: true }, { context: "job" }, "After 1 failure, on timeout, on success, automatic resolve on"],
+    ["a job without timeout alerts", { failureThreshold: 1, alertOnTimeout: false }, { context: "job" }, "After 1 failure, timeouts count as failures, on success, automatic resolve on"],
     ["a job with timeouts only", { alertOnFailure: false, alertOnTimeout: true, alertOnSuccess: false }, { context: "job" }, "Not on failure, on timeout after 2 failures, not on success, automatic resolve on"],
     ["alerts off", { enabled: false, incidentEnabled: true }, {}, "Automatic resolve on, no runbook link"],
     ["incidents off, with a runbook link", { incidentEnabled: false, runbookUrl: "https://wiki.example.com" }, {}, "After 2 failures, also on recovery, runbook link"],
@@ -633,6 +634,12 @@ describe("AlertSettings layout", () => {
     expect(screen.getByText("At least one alert type must be selected when alerts are enabled")).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Alert on failure"));
     opened();
+  });
+
+  it("opens for a job without an alert type, whatever its stored recovery setting", () => {
+    view({ alertOnFailure: false, alertOnTimeout: false, alertOnSuccess: false, alertOnRecovery: true }, { context: "job" });
+    opened();
+    expect(screen.getByText("At least one alert type must be selected when alerts are enabled")).toBeInTheDocument();
   });
 
   it("shows the error on the closed section instead of what is set", () => {
