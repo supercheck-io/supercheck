@@ -18,9 +18,9 @@ function span(ms: number): string {
 
 export function clock(at: string, now: number): string {
   const date = new Date(at);
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   if (date.toDateString() === new Date(now).toDateString()) return time;
-  const day = Math.abs(date.getTime() - now) < 6 * 86_400_000 ? date.toLocaleDateString(undefined, { weekday: "long" }) : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  const day = Math.abs(date.getTime() - now) < 6 * 86_400_000 ? date.toLocaleDateString("en-US", { weekday: "long" }) : date.toLocaleDateString("en-US", { day: "numeric", month: "short" });
   return `${day} ${time}`;
 }
 

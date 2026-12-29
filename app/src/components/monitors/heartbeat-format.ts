@@ -98,13 +98,13 @@ export function formatRunningFor(since: Date, now: number = Date.now()): string 
 }
 
 /**
- * "Dec 5, 2026, 14:03:09 GMT+5:30": a timestamp in the monitor's time zone with the zone named.
+ * "Dec 5, 2026, 2:03:09 PM GMT+5:30": a timestamp in the monitor's time zone with the zone named.
  * No zone (interval monitors) or an unknown one shows the viewer's own zone, still labelled.
  */
 export function formatStampInZone(at: Date, timeZone?: string | null): string {
   const options: Intl.DateTimeFormatOptions = {
     month: "short", day: "numeric", year: "numeric",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "short",
+    hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
   };
   let fmt: Intl.DateTimeFormat;
   try {

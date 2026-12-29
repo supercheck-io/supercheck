@@ -35,7 +35,7 @@ export function coverSpans(shift: { startsAt: string; endsAt: string }, now: Dat
   }
   if (!day) return [whole];
   const only = { startsAt: new Date(Math.max(startsAt.getTime(), day.start.getTime())), endsAt: new Date(Math.min(endsAt.getTime(), day.end.getTime())) };
-  const name = day.start.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
+  const name = day.start.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "short" });
   return only.startsAt.getTime() === startsAt.getTime() && only.endsAt.getTime() === endsAt.getTime() ? [whole] : [{ label: `Only ${name}`, ...only }, whole];
 }
 

@@ -9,7 +9,7 @@ type DeletedProject = { id: string; name: string; description: string | null; cr
 
 /** Restore deadline as the owner reads it: date, time and time zone (the window ends at an exact moment). */
 export const formatRestoreDeadline = (purgeAfter: string) =>
-  new Date(purgeAfter).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  new Date(purgeAfter).toLocaleString("en-US", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
 /**
  * Owners and admins: recently deleted projects that can still be restored, as rows for the projects table, plus the

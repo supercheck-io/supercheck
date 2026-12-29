@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useAppConfig } from "@/hooks/use-app-config";
-import { formatDistanceToNow } from "@/lib/date-utils";
+import { formatDistanceToNow, formatTimestamp } from "@/lib/date-utils";
 
 export interface Phone {
   id: string;
@@ -30,7 +30,7 @@ const PHONES_KEY = ["mobile-devices"];
 
 function When({ value }: { value: string }) {
   const date = new Date(value);
-  return <time dateTime={value} title={date.toLocaleString()}>{formatDistanceToNow(date)}</time>;
+  return <time dateTime={value} title={formatTimestamp(date)}>{formatDistanceToNow(date)}</time>;
 }
 
 /** The signed-in person's phones with the mobile app. */

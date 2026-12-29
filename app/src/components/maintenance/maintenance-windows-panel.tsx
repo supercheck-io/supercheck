@@ -321,12 +321,12 @@ export function MaintenanceWindowsPanel({ tabs }: { tabs?: ReactNode } = {}) {
 
 /** "Nov 18, 14:30 CET" in the window's own timezone, so a multi-day window is not read as ending today. */
 export function maintenanceEndLabel(end: Date, timeZone: string): string {
-  const options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" } as const;
+  const options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const;
   try {
-    return end.toLocaleString(undefined, { ...options, timeZone });
+    return end.toLocaleString("en-US", { ...options, timeZone });
   } catch {
     // An unknown zone name (stored before validation) falls back to the viewer's zone, and says so.
-    return `${end.toLocaleString(undefined, options)} (your time)`;
+    return `${end.toLocaleString("en-US", options)} (your time)`;
   }
 }
 

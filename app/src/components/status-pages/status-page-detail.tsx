@@ -298,7 +298,7 @@ export function StatusPageDetail({
             <div className="flex items-center gap-3 mb-2 flex-wrap">
               <h1 className="min-w-0 max-w-full break-words text-xl sm:text-2xl font-semibold">{statusPage.name}</h1>
               <Badge
-                className={`text-xs px-2 py-1 rounded-md ${getStatusBadgeColor(
+                className={`text-xs px-2 py-1 rounded-md capitalize ${getStatusBadgeColor(
                   statusPage.status
                 )}`}
               >
@@ -520,7 +520,7 @@ export function StatusPageDetail({
                   <div className="min-w-0">
                     <div className="text-xl font-bold lg:text-2xl">{stats?.failedMonitors ?? 0}</div>
                     <div className="text-sm text-muted-foreground">
-                      Failed Monitors
+                      Failed monitors
                     </div>
                   </div>
                 </div>
@@ -534,7 +534,7 @@ export function StatusPageDetail({
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
                   <Activity className="h-5 w-5 text-muted-foreground" />
-                  <h3 className="text-lg font-semibold">Linked Monitors</h3>
+                  <h3 className="text-lg font-semibold">Linked monitors</h3>
                 </div>
                 <Badge variant="secondary">
                   {linkedMonitors.length} {linkedMonitors.length === 1 ? "monitor" : "monitors"}

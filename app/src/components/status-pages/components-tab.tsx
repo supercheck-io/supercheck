@@ -432,7 +432,7 @@ export function ComponentsTab({
                   <TableHead>Title</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Description</TableHead>
-                  <TableHead>Linked Monitors</TableHead>
+                  <TableHead>Linked monitors</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -551,7 +551,7 @@ export function ComponentsTab({
                         </button>
                       </TableHead>
                       <TableHead>Description</TableHead>
-                      <TableHead>Linked Monitors</TableHead>
+                      <TableHead>Linked monitors</TableHead>
                       <TableHead>
                         <button
                           className={cn(

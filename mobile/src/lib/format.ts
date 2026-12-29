@@ -18,7 +18,7 @@ export const since = (from: When, now = Date.now()) => {
   return date ? duration(now - date.getTime()) : "";
 };
 
-export const clock = (value: When) => toDate(value)?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) ?? "";
+export const clock = (value: When) => toDate(value)?.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) ?? "";
 
 export function day(value: When, now = new Date()): string {
   const date = toDate(value);
@@ -27,7 +27,7 @@ export function day(value: When, now = new Date()): string {
   const days = Math.round((start(now) - start(date)) / 86_400_000);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
-  return date.toLocaleDateString([], { day: "numeric", month: "short", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return date.toLocaleDateString("en-US", { day: "numeric", month: "short", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 
 /** "14:05" today, "Yesterday, 14:05" or "21 Dec, 14:05" before that. */
@@ -38,17 +38,17 @@ export function shiftTime(value: When, now = new Date()): string {
   const date = toDate(value);
   if (!date) return "";
   const near = Math.abs(date.getTime() - now.getTime()) < 6 * 86_400_000;
-  const name = day(date, now) === "Today" ? "" : `${date.toLocaleDateString([], near ? { weekday: "short" } : { weekday: "short", day: "numeric", month: "short" })} `;
+  const name = day(date, now) === "Today" ? "" : `${date.toLocaleDateString("en-US", near ? { weekday: "short" } : { weekday: "short", day: "numeric", month: "short" })} `;
   return `${name}${clock(date)}`;
 }
 export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: string }) => {
-  const at = (value: string) => `${new Date(value).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${clock(value)}`;
+  const at = (value: string) => `${new Date(value).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" })}, ${clock(value)}`;
   const sameDay = new Date(startsAt).toDateString() === new Date(endsAt).toDateString();
   return `${at(startsAt)} to ${sameDay ? clock(endsAt) : at(endsAt)}`;
 };
 
 /** "Mon 29 Dec". */
-export const shiftDay = (value: string) => new Date(value).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+export const shiftDay = (value: string) => new Date(value).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 
 /** Only what falls on this day: "All day", "Until 09:00", "From 09:00" or both times. */
 export function dayPart({ startsAt, endsAt }: { startsAt: string; endsAt: string }, { start, end }: { start: Date; end: Date }): string {

@@ -169,11 +169,11 @@ export function HeartbeatPingHistory({
                         {timeZone ? (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <span tabIndex={0}>{format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}</span>
+                              <span tabIndex={0}>{format(new Date(row.checkedAt), "MMM d, h:mm:ss a")}</span>
                             </TooltipTrigger>
                             <TooltipContent>{formatStampInZone(new Date(row.checkedAt), timeZone)}</TooltipContent>
                           </Tooltip>
-                        ) : format(new Date(row.checkedAt), "MMM d, HH:mm:ss")}
+                        ) : format(new Date(row.checkedAt), "MMM d, h:mm:ss a")}
                       </TableCell>
                       <TableCell className="px-4">
                         <TableBadge tone={RESULT[kind].tone} compact>

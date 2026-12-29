@@ -16,9 +16,9 @@ export function formatCheckedAgo(at: Date, now: number): string {
   return seconds < 60 ? `${Math.max(0, seconds)}s ago` : formatPingAgo(at, now);
 }
 
-/** "Down since 10:42" when the change was today, with the date when it was earlier. */
+/** "Down since 10:42 AM" when the change was today, with the date when it was earlier. */
 export function formatSince(at: Date, now: number): string {
   const sameDay = new Date(now).toDateString() === at.toDateString();
-  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return sameDay ? time : `${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
 }

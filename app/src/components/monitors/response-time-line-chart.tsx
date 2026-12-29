@@ -77,7 +77,7 @@ export function niceAxis(max: number): { top: number; ticks: number[] } {
   return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, i) => Math.round(i * step * 1000) / 1000) };
 }
 
-const TICK_FORMAT = { "24h": "HH:mm", "7d": "EEE HH:mm", "30d": "MMM d" } as const;
+const TICK_FORMAT = { "24h": "h:mm a", "7d": "EEE h a", "30d": "MMM d" } as const;
 
 /** Local wall-clock ticks inside [first, last]: 3-hourly (24h), 12-hourly (7d) or daily (30d), so a label never repeats. */
 export function timeTicks(range: "24h" | "7d" | "30d", first: number, last: number): number[] {

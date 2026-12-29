@@ -89,7 +89,7 @@ const OTHER_EVIDENCE = { label: "Evidence", icon: Database, tone: "slate" } as c
 
 function formatTime(value: Date | string | null) {
   if (!value) return null;
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 type EvidenceItem = SreIncidentDetail["evidence"][number];

@@ -640,7 +640,7 @@ export function MonitorDetailClient({
 
     // Labels need the day once the points span more than a day (a daily heartbeat always runs at the same time).
     const times = filteredResults.map((r) => new Date(r.checkedAt).getTime());
-    const nameFormat = Math.max(...times) - Math.min(...times) > 24 * 3_600_000 ? "MMM d" : "HH:mm";
+    const nameFormat = Math.max(...times) - Math.min(...times) > 24 * 3_600_000 ? "MMM d" : "h:mm a";
     const chartData = filteredResults
       .map((r) => {
         const date =
@@ -655,7 +655,7 @@ export function MonitorDetailClient({
           name: format(date, nameFormat),
           time: r.responseTimeMs ?? null, // null leaves a gap for failed checks instead of plotting 0 ms
           firstToken: typeof aiDetails(r)?.firstTokenMs === "number" ? Math.round(aiDetails(r)!.firstTokenMs as number) : null,
-          fullDate: format(date, "MMM dd, HH:mm"), // Keep full date for tooltips
+          fullDate: format(date, "MMM d, h:mm a"), // Keep full date for tooltips
           isUp: r.isUp, // Keep status for conditional styling
           status: r.status,
           locationCode: r.location ?? null,
@@ -916,7 +916,7 @@ export function MonitorDetailClient({
       const outside = b.total > 0 ? undefined : end <= created ? "created" as const : end <= retained ? "retention" as const : undefined;
       return { t: b.t, end, total: b.total, up: b.up, outside };
     });
-    const label = history.range === "24h" ? "HH:mm" : history.range === "7d" ? "MMM d, HH:mm" : "MMM d";
+    const label = history.range === "24h" ? "h:mm a" : history.range === "7d" ? "MMM d, h:mm a" : "MMM d";
     const response = history.buckets.map((b, i) => ({
       name: format(new Date(b.t), label),
       t: b.t,
@@ -1138,7 +1138,7 @@ export function MonitorDetailClient({
           <Button variant="outline" size="sm" className="h-8">
             <CalendarIcon className="h-3 w-3 mr-1" />
             {selectedDate
-              ? format(selectedDate, "MMM dd")
+              ? format(selectedDate, "MMM d")
               : "Filter by date"}
           </Button>
         </PopoverTrigger>
@@ -1201,9 +1201,9 @@ export function MonitorDetailClient({
 
         {/* Status and Type Header */}
         <div className="border rounded-lg p-4 mb-4 shadow-sm bg-card shrink-0" data-testid="monitor-detail-header">
-          {/* One line on desktop: the name and target truncate (full text in the title) so the actions never wrap. */}
-          <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap">
-            <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
+          {/* The actions move below a name that does not fit beside them. The target takes no part in that: it truncates (full text in the title). */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 max-w-full flex-1 basis-60 items-center gap-3 lg:basis-auto">
               {!isNotificationView && (
                 <Button
                   variant="outline"
@@ -1222,11 +1222,11 @@ export function MonitorDetailClient({
                       className={`h-6 w-6 shrink-0 ${monitorTypeInfo.color}`}
                     />
                   )}
-                  <span className="truncate" title={monitor.name} data-testid="monitor-detail-name">
+                  <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={monitor.name} data-testid="monitor-detail-name">
                     {monitor.name}
                   </span>
                 </h1>
-                <div className={isHeartbeat ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap"}>
+                <div className={isHeartbeat ? "flex flex-wrap items-center gap-x-2 gap-y-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:w-0 lg:min-w-full lg:flex-nowrap"}>
                   {heartbeat && <HeartbeatStateBadge state={heartbeat.state} />}
                   {/* Only when the badge and the stored status agree: an unswept /fail shows Down before the status moves. */}
                   {heartbeat && heartbeat.state === currentActualStatus && (heartbeat.state === "up" || heartbeat.state === "down") && statusHint && (
@@ -1364,7 +1364,7 @@ export function MonitorDetailClient({
                         ? "bg-warning/10 border-warning/30"
                         : "bg-success/10 border-success/30"
                       }`}
-                    title={sslCertificateInfo.validTo && hydrated ? `Certificate valid until ${new Date(sslCertificateInfo.validTo).toLocaleDateString()}` : "SSL enabled"}
+                    title={sslCertificateInfo.validTo && hydrated ? `Certificate valid until ${formatTimestamp(sslCertificateInfo.validTo)}` : "SSL enabled"}
                   >
                     <Shield
                       className={`h-4 w-4 mr-1 ${sslCertificateInfo.daysRemaining <= 7 || sslCertificateInfo.valid === false
@@ -1780,7 +1780,7 @@ export function MonitorDetailClient({
                 }}
                 footer={
                   rangeCharts?.purged
-                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, HH:mm")} are no longer kept.`
+                    ? `Checks before ${format(new Date(rangeCharts.purged), "MMM d, h:mm a")} are no longer kept.`
                     : undefined
                 }
                 headerActions={

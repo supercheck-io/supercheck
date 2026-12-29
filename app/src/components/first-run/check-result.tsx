@@ -58,7 +58,7 @@ export function RunningCheck({ host, result, slow, waitSeconds, onContinue }: { 
       <ul className="divide-y rounded-lg border">
         <Line done>Found the address</Line>
         {certificate?.valid && certificate.validTo ? (
-          <Line done detail={`The certificate is valid until ${new Date(certificate.validTo).toLocaleDateString(undefined, { dateStyle: "long" })}`}>
+          <Line done detail={`The certificate is valid until ${new Date(certificate.validTo).toLocaleDateString("en-US", { dateStyle: "long" })}`}>
             Connected securely
           </Line>
         ) : null}

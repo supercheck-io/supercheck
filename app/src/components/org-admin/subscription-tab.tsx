@@ -306,7 +306,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
     : null;
   // Exact end in the viewer's own time zone, named, so "days left" never reads as a different calendar day.
   const periodEndLabel = daysRemaining
-    ? `${data.subscription.status === "canceled" ? "Ends" : "Renews"} ${periodEnd!.toLocaleString(undefined, {
+    ? `${data.subscription.status === "canceled" ? "Ends" : "Renews"} ${periodEnd!.toLocaleString("en-US", {
         day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
       })}.`
     : "";
