@@ -2052,6 +2052,8 @@ export class ExecutionService implements OnModuleDestroy {
   private determinePlaywrightTestOutcome(
     test: PlaywrightTestEntry,
   ): 'passed' | 'flaky' | 'failed' | 'unknown' {
+    // A test.fail() test that failed as expected on a retry has no passed attempt.
+    if (test.status === 'flaky') return 'flaky';
     const statuses = this.extractPlaywrightAttemptStatuses(test);
     const hasPassed = statuses.includes('passed');
     const hasFailure = statuses.some((status) =>

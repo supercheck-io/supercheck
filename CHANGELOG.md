@@ -61,7 +61,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
 - **Request body.** A monitor now sends the body exactly as you typed it.
 - **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
-- **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped.
+- **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.
 - **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
 - **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.

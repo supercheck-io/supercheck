@@ -196,6 +196,7 @@ export async function GET(request: Request) {
       };
 
       if (isClosed) return;
+      lifetime = setTimeout(cleanup, MAX_STREAM_LIFETIME_MS);
       unsubscribe = hub.subscribe(sendPayload);
 
       safeEnqueue(encoder.encode(": connected\n\n"));
@@ -220,7 +221,6 @@ export async function GET(request: Request) {
       keepAlive = setInterval(() => {
         safeEnqueue(encoder.encode(": ping\n\n"));
       }, 30000);
-      lifetime = setTimeout(cleanup, MAX_STREAM_LIFETIME_MS);
     },
     cancel() {
       cancelled = true;

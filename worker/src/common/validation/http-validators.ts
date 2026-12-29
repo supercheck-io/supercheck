@@ -3,6 +3,27 @@
  * Provides functions to validate HTTP status codes, methods, and responses
  */
 
+/** The status ranges a pattern like "2xx,301,400-404" accepts; blank means 2xx. */
+function expectedStatusRanges(expectedCodesString?: string) {
+  if (!expectedCodesString?.trim()) return [[200, 299]];
+  const ranges: number[][] = [];
+  // Malformed entries never match (a typo must not widen what counts as up); the API rejects them on write.
+  for (const part of expectedCodesString.toLowerCase().split(',')) {
+    const entry = part.trim();
+    const range = /^(\d{3})\s*-\s*(\d{3})$/.exec(entry);
+    if (/^[1-5]xx$/.test(entry)) {
+      const min = Number(entry[0]) * 100;
+      ranges.push([min, min + 99]);
+    } else if (range) {
+      const [min, max] = [Number(range[1]), Number(range[2])];
+      if (min >= 100 && max <= 599 && min <= max) ranges.push([min, max]);
+    } else if (/^[1-5]\d\d$/.test(entry)) {
+      ranges.push([Number(entry), Number(entry)]);
+    }
+  }
+  return ranges;
+}
+
 /**
  * Checks if status code matches the expected pattern
  * Supports patterns like:
@@ -15,39 +36,9 @@ export function isExpectedStatus(
   actualStatus: number,
   expectedCodesString?: string,
 ): boolean {
-  if (!expectedCodesString || expectedCodesString.trim() === '') {
-    // Default to 2xx if no specific codes are provided
-    return actualStatus >= 200 && actualStatus < 300;
-  }
-
-  // Malformed entries never match (a typo must not widen what counts as up); the API rejects them on write.
-  for (const part of expectedCodesString.toLowerCase().split(',')) {
-    const entry = part.trim();
-    const wildcard = /^([1-5])xx$/.exec(entry);
-    if (wildcard) {
-      if (Math.floor(actualStatus / 100) === Number(wildcard[1])) return true;
-      continue;
-    }
-    const range = /^(\d{3})\s*-\s*(\d{3})$/.exec(entry);
-    if (range) {
-      const [min, max] = [Number(range[1]), Number(range[2])];
-      if (
-        min >= 100 &&
-        max <= 599 &&
-        min <= max &&
-        actualStatus >= min &&
-        actualStatus <= max
-      ) {
-        return true;
-      }
-      continue;
-    }
-    if (/^[1-5]\d\d$/.test(entry) && Number(entry) === actualStatus) {
-      return true;
-    }
-  }
-
-  return false;
+  return expectedStatusRanges(expectedCodesString).some(
+    ([min, max]) => actualStatus >= min && actualStatus <= max,
+  );
 }
 
 /**
@@ -113,9 +104,10 @@ export function getStatusCategory(statusCode: number): string {
   return 'Unknown';
 }
 
-/** True when any 2xx code counts as up, which is also the default for blank codes. */
-export function acceptsSuccessStatus(expectedCodesString?: string): boolean {
-  return Array.from({ length: 100 }, (_, i) => 200 + i).some((code) =>
-    isExpectedStatus(code, expectedCodesString),
-  );
+/** True when the monitor checks the redirect itself: some 3xx code counts as up and no 2xx code does. */
+export function expectsRedirect(expectedCodesString?: string): boolean {
+  const ranges = expectedStatusRanges(expectedCodesString);
+  const accepts = (from: number) =>
+    ranges.some(([min, max]) => min <= from + 99 && max >= from);
+  return accepts(300) && !accepts(200);
 }

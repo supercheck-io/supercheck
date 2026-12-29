@@ -162,7 +162,7 @@ export async function saveNotificationPolicy(
     return { success: false, error: "Choose who to escalate to" };
   }
 
-  const channelIds = [...new Set(data.channelIds)];
+  const channelIds = [...new Set(data.channelIds.map((id) => id.toLowerCase()))];
   if (data.escalateChannelId && channelChanged) {
     const [channel] = await db
       .select({ type: notificationProviders.type, config: notificationProviders.config, isEnabled: notificationProviders.isEnabled, projectId: notificationProviders.projectId })
@@ -196,14 +196,15 @@ export async function saveNotificationPolicy(
   // Stamped when auto-investigate turns on (kept while it stays on, cleared when off), so unrelated saves
   // never move the cut-off that keeps older incidents from being auto-run.
   const channelsFound = await db.transaction(async (tx) => {
-    if (channelIds.length > 0) {
+    const held = [...new Set([...channelIds, ...(data.escalateChannelId && channelChanged ? [data.escalateChannelId] : [])].map((id) => id.toLowerCase()))];
+    if (held.length > 0) {
       // Only this project's own channels may be named. Held until the save, so one deleted meanwhile cannot end up in the policy.
       const owned = await tx
         .select({ id: notificationProviders.id })
         .from(notificationProviders)
-        .where(and(inArray(notificationProviders.id, channelIds), eq(notificationProviders.organizationId, organizationId), eq(notificationProviders.projectId, projectId)))
+        .where(and(inArray(notificationProviders.id, held), eq(notificationProviders.organizationId, organizationId), eq(notificationProviders.projectId, projectId)))
         .for("share");
-      if (owned.length !== channelIds.length) return false;
+      if (owned.length !== held.length) return false;
     }
     await tx
       .insert(notificationPolicies)

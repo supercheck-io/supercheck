@@ -65,7 +65,9 @@ import {
 } from "@/lib/sre/connectors/providers/provider-credentials";
 import {
   McpEndpointMissingError,
+  currentMcpServer,
   readCarriedMcpEndpoint,
+  readStoredCredential,
   urlHasQuery,
   withMcpEndpoint,
 } from "@/lib/sre/connectors/mcp-endpoint-secret";
@@ -1481,21 +1483,23 @@ export async function rotateSreConnectorCredential(
         // Rotation replaces the whole blob, so carry the encrypted MCP endpoint URL over (this also moves a
         // legacy URL out of config). Resolved only now, from the row verified under the lock.
         let carriedEndpoint: string | null = null;
+        let value = parsed.data.value as ConnectorCredentialValue;
         if (connector.type === "mcp") {
           if (suppliedEndpoint) {
-            const old = storedEndpoint && urlHasQuery(storedEndpoint)
-              ? await readCarriedMcpEndpoint(tx, connector).catch(() => storedEndpoint.split("?")[0]!)
-              : storedEndpoint;
-            serverChanged = !old || mcpServerIdentity(suppliedEndpoint) !== mcpServerIdentity(old);
+            // An address that cannot be read may have been another server.
+            serverChanged = mcpServerIdentity(suppliedEndpoint) !== (await currentMcpServer(tx, connector));
             carriedEndpoint = urlHasQuery(suppliedEndpoint) ? suppliedEndpoint : null;
           } else if (storedEndpoint && urlHasQuery(storedEndpoint)) {
             carriedEndpoint = await readCarriedMcpEndpoint(tx, connector);
           }
+          // The form asks only for the new key; without its custom header the server would not find it.
+          const headerName = serverChanged ? undefined : (await readStoredCredential(tx, connector).catch(() => undefined))?.headerName;
+          if (headerName && !value.headerName) value = { ...value, headerName };
         }
         const encrypted = encryptConnectorCredential(
           carriedEndpoint
-            ? withMcpEndpoint(parsed.data.value as ConnectorCredentialValue, carriedEndpoint)
-            : (parsed.data.value as ConnectorCredentialValue),
+            ? withMcpEndpoint(value, carriedEndpoint)
+            : value,
           {
             organizationId,
             projectId: project.id,

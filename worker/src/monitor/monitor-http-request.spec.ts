@@ -52,6 +52,10 @@ const pages: Record<string, [contentType: string, body: Buffer]> = {
   ],
   '/quoted': ['text/html; Charset="ISO-8859-1"', Buffer.from('é', 'latin1')],
   '/utf8': ['text/html', Buffer.from('Verfügbar')],
+  '/other-parameter': [
+    'text/html; x-charset=iso-8859-1',
+    Buffer.from('Verfügbar'),
+  ],
   '/unknown-charset': ['text/html; charset=nope', Buffer.from('Verfügbar')],
   '/json': ['application/json', Buffer.from('{"status": "ok"}')],
   '/huge': ['text/html; charset=iso-8859-1', Buffer.alloc(3_000_000, 'x')],
@@ -71,6 +75,10 @@ beforeAll(async () => {
       });
       if (redirects[url]) {
         res.writeHead(301, { location: redirects[url] }).end();
+      } else if (url === '/login-page') {
+        res
+          .writeHead(302, { location: '/signin?code=s3cret' })
+          .end('<a href="/signin?code=s3cret">Moved</a>');
       } else if (url === '/no-location') {
         res.writeHead(301).end();
       } else if (url === '/temporary') {
@@ -133,8 +141,6 @@ describe('expected redirect status', () => {
     ['/moved', {}, 'up', 200],
     ['/moved', { expectedStatusCodes: '200-399' }, 'up', 200],
     ['/moved-to-missing', { expectedStatusCodes: '200-399' }, 'down', 404],
-    // Not the redirect that was asked for, so the destination is still judged.
-    ['/moved', { expectedStatusCodes: '302' }, 'down', 200],
   ])(
     '%s with %j still checks the destination',
     async (path, config, status, code) => {
@@ -143,6 +149,39 @@ describe('expected redirect status', () => {
       expect(seen).toHaveLength(2);
     },
   );
+
+  // A login that redirects elsewhere than expected must not pass or fail on what the other page answers.
+  it.each(['302', '302,404', '300,302-399'])(
+    'judges another redirect than %s by its own code',
+    async (codes) => {
+      const result = await check('/moved-to-missing', {
+        expectedStatusCodes: codes,
+      });
+      expect(result).toMatchObject({
+        status: 'down',
+        details: { statusCode: 301 },
+      });
+      expect(seen).toHaveLength(1);
+    },
+  );
+
+  it('never stores the page of a redirect, which repeats its address', async () => {
+    const plain = await check('/login-page', { expectedStatusCodes: '3xx' });
+    expect(plain.isUp).toBe(true);
+    const missing = await check('/login-page', {
+      expectedStatusCodes: '3xx',
+      keywordInBody: 'absent',
+    });
+    expect(missing.isUp).toBe(false);
+    expect(missing.details.errorMessage).toContain('absent');
+    const found = await check('/login-page', {
+      expectedStatusCodes: '3xx',
+      keywordInBody: 'Moved',
+      keywordInBodyShouldBePresent: false,
+    });
+    expect(found.isUp).toBe(false);
+    expect(JSON.stringify([plain, missing, found])).not.toContain('s3cret');
+  });
 
   it.each([
     ['/login', '/signin?[REDACTED]'],
@@ -210,6 +249,7 @@ describe('response body charset', () => {
     ['/quoted', 'é', 1],
     ['/utf8', 'Verfügbar', 10],
     ['/unknown-charset', 'Verfügbar', 10],
+    ['/other-parameter', 'Verfügbar', 10],
     ['/json', '"status": "ok"', 16],
   ])('%s matches the keyword %s', async (path, keywordInBody, size) => {
     const result = await check(path, { keywordInBody });

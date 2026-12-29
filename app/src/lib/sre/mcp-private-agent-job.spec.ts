@@ -86,3 +86,17 @@ it("tells an agent that is offline for now apart from one that can never run the
   routeSreConnectorQuery.mockReturnValueOnce({ routed: false, code: "private_agent_outdated", reason: "Upgrade it" });
   await expect(queueMcpPrivateAgentJob(input)).rejects.toThrow("Upgrade it");
 });
+
+it("does not reuse a queued job after the connector moved to another server by its query, but does for a new key", async () => {
+  const { resolveMcpEndpointUrl } = jest.requireMock("@/lib/sre/connectors/mcp-endpoint-secret") as { resolveMcpEndpointUrl: jest.Mock };
+  db.query.privateAgents.findFirst.mockResolvedValue({ id: "a" });
+  const keyFor = async (url: string) => {
+    mockValues.mockClear();
+    resolveMcpEndpointUrl.mockResolvedValueOnce(url);
+    await queueMcpPrivateAgentJob(input);
+    return (mockValues.mock.calls[0][0] as { idempotencyKey: string }).idempotencyKey;
+  };
+  const logs = await keyFor("https://mcp.example/mcp?server=logs&key=ONE");
+  expect(await keyFor("https://mcp.example/mcp?server=logs&key=TWO")).toBe(logs);
+  expect(await keyFor("https://mcp.example/mcp?server=admin&key=ONE")).not.toBe(logs);
+});

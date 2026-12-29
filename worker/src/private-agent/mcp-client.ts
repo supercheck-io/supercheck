@@ -496,6 +496,8 @@ async function discoverTools(
       !TOOL_NAME.test(raw.name)
     )
       continue;
+    // A name that repeats the connector key would store it in the tool list.
+    if (redactMcpText(raw.name, secrets) !== raw.name) continue;
     const description = redactMcpText(
       typeof raw.description === 'string' ? raw.description : '',
       secrets,

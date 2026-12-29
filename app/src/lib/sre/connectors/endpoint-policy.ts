@@ -18,12 +18,13 @@ export function sameMcpServer(a: unknown, b: unknown) {
   return base(a) === base(b);
 }
 
-const KEY_PARAMETER = /key|token|secret|code|sig|auth|pass|pwd|cred/i;
+// Whole names only: "regionCode" or "keyspace" can pick the server. An unknown name counts as part of the address, so its change asks for a new review.
+const KEY_PARAMETER = /^(?:x?(?:api|access|auth|client|secret|private|service|subscription|bearer|functions?|user)?(?:key|token|secret)|sig(?:nature)?|auth(?:orization)?|pass(?:word|wd)?|pwd|code|credentials?|jwt)$/i;
 
 /** The server a full MCP URL reaches: its address and every query parameter that is not a key, since a gateway can pick the server from one. */
 export function mcpServerIdentity(endpoint: string) {
   const url = new URL(endpoint);
-  const rest = [...url.searchParams].filter(([name]) => !KEY_PARAMETER.test(name)).sort(([a], [b]) => a.localeCompare(b));
+  const rest = [...url.searchParams].filter(([name]) => !KEY_PARAMETER.test(name.replace(/[^a-z0-9]/gi, ""))).sort(([a], [b]) => a.localeCompare(b));
   return `${url.origin}${url.pathname}?${new URLSearchParams(rest)}`;
 }
 

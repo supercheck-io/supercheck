@@ -299,7 +299,8 @@ export async function POST(request: NextRequest) {
         })
       : undefined;
     // Moved to another server since queueing: the old address must not receive the new server's key.
-    if (isMcp && leasedJob.connectorId && !sameMcpServer(fullEndpoint ?? storedEndpoint, connector?.config?.endpointUrl)) {
+    const moved = [storedEndpoint, fullEndpoint ?? storedEndpoint].some((endpoint) => !sameMcpServer(endpoint, connector?.config?.endpointUrl));
+    if (isMcp && leasedJob.connectorId && moved) {
       return failLeased("mcp_server_changed");
     }
     if (isMcp && mcpOperation?.kind === "call_tool" && leasedJob.connectorId) {

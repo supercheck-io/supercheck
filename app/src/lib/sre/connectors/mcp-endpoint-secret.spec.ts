@@ -58,7 +58,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
-import { McpEndpointMissingError, resolveMcpEndpointUrl } from "./mcp-endpoint-secret";
+import { currentMcpServer, McpEndpointMissingError, resolveMcpEndpointUrl } from "./mcp-endpoint-secret";
 import { decryptConnectorCredential, encryptConnectorCredential } from "./credential-vault";
 
 const STAMP = new Date("2026-01-01T00:00:00Z");
@@ -165,4 +165,13 @@ describe("resolveMcpEndpointUrl", () => {
     expect(JSON.stringify(spy.mock.calls)).toContain("40P01");
     spy.mockRestore();
   });
+});
+
+it("names the server a connector reaches now, from its encrypted address when it has a query", async () => {
+  const { db } = jest.requireMock("@/utils/db");
+  expect(await currentMcpServer(db, row("https://mcp.example.com/mcp"))).toBe("https://mcp.example.com/mcp?");
+  expect(await currentMcpServer(db, row(undefined))).toBeNull();
+  expect(await currentMcpServer(db, row("https://mcp.example.com/mcp?…"))).toBeNull();
+  mockCredentialRows = [{ id: "cr1", updatedAt: STAMP, ...encryptConnectorCredential({ endpointUrl: "https://mcp.example.com/mcp?server=logs&apiKey=s3cret" }, context) }];
+  expect(await currentMcpServer(db, row("https://mcp.example.com/mcp?…"))).toBe("https://mcp.example.com/mcp?server=logs");
 });

@@ -10,7 +10,7 @@ import {
   type ConnectorOutputLimits,
 } from "@/lib/sre/connectors";
 import { joinPrivateAgentJob } from "@/lib/sre/private-agent-job-cancel";
-import { redactEndpointQuery } from "@/lib/sre/connectors/endpoint-policy";
+import { mcpServerIdentity, redactEndpointQuery } from "@/lib/sre/connectors/endpoint-policy";
 import { resolveMcpEndpointUrl } from "@/lib/sre/connectors/mcp-endpoint-secret";
 import { db } from "@/utils/db";
 
@@ -87,7 +87,8 @@ export async function queueMcpPrivateAgentJob(input: {
 
   // Resolved to confirm a usable endpoint exists; only the redacted form is persisted in job_spec.
   // The lease route restores the full URL from the encrypted credential.
-  const endpointUrl = redactEndpointQuery(await resolveMcpEndpointUrl(connector));
+  const fullEndpoint = await resolveMcpEndpointUrl(connector);
+  const endpointUrl = redactEndpointQuery(fullEndpoint);
   const now = new Date();
   const route = routeSreConnectorQuery({
     organizationId: input.organizationId,
@@ -110,6 +111,8 @@ export async function queueMcpPrivateAgentJob(input: {
     throw route.code === "private_agent_unhealthy" ? new PrivateAgentUnavailableError() : new Error(route.reason);
   }
 
+  // The job holds only the redacted address, so a connector moved by its query must not join the old server's job.
+  const idempotencyKey = hashConnectorPayload({ key: route.idempotencyKey, server: fullEndpoint && mcpServerIdentity(fullEndpoint) });
   const [inserted] = await db
     .insert(privateAgentJobs)
     .values({
@@ -127,7 +130,7 @@ export async function queueMcpPrivateAgentJob(input: {
       }),
       jobSpecHash: route.jobSpecHash,
       jobSpec: route.jobSpec,
-      idempotencyKey: route.idempotencyKey,
+      idempotencyKey,
       waiters: 1,
     })
     .onConflictDoNothing()
@@ -137,7 +140,7 @@ export async function queueMcpPrivateAgentJob(input: {
     ? null
     : await db.query.privateAgentJobs.findFirst({
         where: and(
-          eq(privateAgentJobs.idempotencyKey, route.idempotencyKey),
+          eq(privateAgentJobs.idempotencyKey, idempotencyKey),
           eq(privateAgentJobs.organizationId, input.organizationId),
           eq(privateAgentJobs.projectId, input.projectId),
         ),

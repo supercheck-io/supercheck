@@ -5,7 +5,7 @@ jest.mock("node:dns/promises", () => ({
 }));
 
 import { lookup } from "node:dns/promises";
-import { assertEndpointAllowedForExecution, HostResolutionError, isMetadataOrLinkLocalAddress, isPrivateConnectorAddress, redactEndpointQuery, summarizeJobSpec } from "./endpoint-policy";
+import { assertEndpointAllowedForExecution, HostResolutionError, isMetadataOrLinkLocalAddress, isPrivateConnectorAddress, mcpServerIdentity, redactEndpointQuery, summarizeJobSpec } from "./endpoint-policy";
 
 const mockLookup = lookup as jest.MockedFunction<typeof lookup>;
 
@@ -165,4 +165,12 @@ describe("summarizeJobSpec", () => {
     expect(summary).not.toContain("topsecret");
     expect(summary).toContain("https://mcp.example.com/mcp?…");
   });
+});
+
+it.each(["apiKey", "api_key", "x-api-key", "key", "access_token", "token", "client_secret", "sig", "code", "password", "subscription-key"])("treats a new %s as the same MCP server", (name) => {
+  expect(mcpServerIdentity(`https://gw.example.com/mcp?s=1&${name}=a`)).toBe(mcpServerIdentity(`https://gw.example.com/mcp?s=1&${name}=b`));
+});
+
+it.each(["regionCode", "keyspace", "design", "author", "passage", "server", "tokenizer"])("treats another %s as another MCP server", (name) => {
+  expect(mcpServerIdentity(`https://gw.example.com/mcp?${name}=a`)).not.toBe(mcpServerIdentity(`https://gw.example.com/mcp?${name}=b`));
 });

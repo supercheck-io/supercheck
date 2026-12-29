@@ -11,7 +11,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { assertEndpointAllowedForExecution, ConnectorCredentialUnreadableError } from "@/lib/sre/connectors";
-import { sameMcpServer } from "@/lib/sre/connectors/endpoint-policy";
+import { currentMcpServer } from "@/lib/sre/connectors/mcp-endpoint-secret";
 import {
   MAX_MCP_ALLOWLIST_TOOLS,
   MCP_DISCOVERY_SERVICE_ID,
@@ -139,6 +139,7 @@ export async function discoverSreMcpTools(
 
     await assertEndpointAllowedForExecution(mcpEndpointUrl(connector), true);
 
+    const server = await currentMcpServer(db, connector);
     const scopeRows = await db
       .select({ serviceId: externalConnectorServices.serviceId })
       .from(externalConnectorServices)
@@ -209,7 +210,7 @@ export async function discoverSreMcpTools(
     // allowlist save or endpoint rotation is not overwritten.
     const config = await db.transaction(async (tx) => {
       const [fresh] = await tx
-        .select({ config: externalConnectors.config, status: externalConnectors.status })
+        .select()
         .from(externalConnectors)
         .where(
           and(
@@ -223,7 +224,7 @@ export async function discoverSreMcpTools(
       if (fresh?.status === "disabled") return null;
       const freshConfig = fresh?.config ?? connector.config ?? {};
       // The connector moved to another server during the wait: these are the old server's tools.
-      if (!sameMcpServer(freshConfig.endpointUrl, connector.config?.endpointUrl)) return "moved" as const;
+      if (fresh && (await currentMcpServer(tx, fresh)) !== server) return "moved" as const;
       const previous = readMcpConfig(freshConfig);
       const merged: Record<string, unknown> = {
         ...freshConfig,
@@ -306,7 +307,7 @@ export async function saveSreMcpToolAllowlist(
       const freshConfig = fresh?.config ?? connector.config ?? {};
       const previous = readMcpConfig(freshConfig);
       // Another admin discovered again meanwhile, perhaps on another server: same names, tools nobody here has read.
-      if (parsed.data.discoveredAt !== undefined && parsed.data.discoveredAt !== previous.discoveredAt) {
+      if ((parsed.data.discoveredAt ?? null) !== previous.discoveredAt) {
         return { ok: false as const, error: "The tool list changed while you were reviewing it. Close this window and open it again." };
       }
       const built = buildAllowlist(previous.discovered, parsed.data.tools, previous.allowlist);

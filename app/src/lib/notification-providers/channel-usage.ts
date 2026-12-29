@@ -29,7 +29,7 @@ export async function loadChannelUsage(projectId: string, providerIds: string[],
   const onCall = await executor.select({ steps: escalationPolicies.steps }).from(escalationPolicies).where(eq(escalationPolicies.projectId, projectId));
   for (const row of monitorCounts) { const u = usage.get(row.id); if (u) u.monitors = Number(row.n); }
   for (const row of jobCounts) { const u = usage.get(row.id); if (u) u.jobs = Number(row.n); }
-  for (const id of [...(policy?.channelIds ?? []), policy?.escalateChannelId]) { const u = id ? usage.get(id) : undefined; if (u) u.policy = true; }
-  for (const step of onCall.flatMap((p) => p.steps)) { const u = step.targetType === "channel" ? usage.get(step.targetId) : undefined; if (u) u.onCall = true; }
+  for (const id of [...(policy?.channelIds ?? []), policy?.escalateChannelId]) { const u = id ? usage.get(id.toLowerCase()) : undefined; if (u) u.policy = true; }
+  for (const step of onCall.flatMap((p) => p.steps)) { const u = step.targetType === "channel" ? usage.get(step.targetId.toLowerCase()) : undefined; if (u) u.onCall = true; }
   return usage;
 }

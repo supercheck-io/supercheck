@@ -812,6 +812,24 @@ describe('ExecutionService per-test retries for job runs', () => {
     });
   });
 
+  it('flags a test.fail() test that only failed as expected on a retry', async () => {
+    writeResults(directory, {
+      suites: [
+        {
+          file: `001-${A}.spec.ts`,
+          specs: [
+            {
+              tests: [
+                { ...test('a', ['timedOut', 'failed']), status: 'flaky' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await expect(read()).resolves.toEqual({ [A]: { retries: 1, flaky: true } });
+  });
+
   it('does not call a test that never passed flaky', async () => {
     writeResults(directory, {
       suites: [

@@ -333,6 +333,7 @@ describe("Private Agent job lease route MCP endpoint", () => {
   it.each([
     ["the connector moved to another server after queueing", "https://mcp.example/mcp", { token: "new" }, "https://other.example/mcp"],
     ["the credential holds another address", "https://mcp.example/mcp", { token: "t", endpointUrl: "https://hidden.example/mcp" }, "https://mcp.example/mcp"],
+    ["the job was queued for another address than the credential holds", "https://old.example/mcp?…", { token: "t", endpointUrl: "https://mcp.example/mcp?key=k" }, "https://mcp.example/mcp?…"],
   ])("never sends a key to the wrong server when %s", async (_, queued, credential, saved) => {
     mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: saved } });
     const r = await leaseMcp({ connectorType: "mcp", endpointUrl: queued, filters: { mcp: { kind: "discover" } } }, credential);

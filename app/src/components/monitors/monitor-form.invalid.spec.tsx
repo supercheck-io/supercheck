@@ -89,6 +89,14 @@ describe("form rules match the server", () => {
     expect(errorPaths({ type: "port_check", target, portConfig_port: 80, portConfig_protocol: "tcp" })).not.toContain("target");
   });
 
+  it("accepts a full host name that ends in a dot, as the server does", () => {
+    for (const type of ["ping_host", "port_check"]) {
+      const r = formSchema.safeParse({ ...base, type, target: "example.com.", ...(type === "port_check" && { portConfig_port: 443, portConfig_protocol: "tcp" }) });
+      expect(r.error?.issues.filter((i) => i.path[0] === "target") ?? []).toEqual([]);
+    }
+    expect(formSchema.safeParse({ ...base, type: "ping_host", target: "example.com.." }).success).toBe(false);
+  });
+
   it.each(["2001:db8::zz", "1:2:3", "[::1]"])("still rejects the invalid target %s", (target) => {
     expect(errorPaths({ target })).toContain("target");
   });

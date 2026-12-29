@@ -110,3 +110,20 @@ it("ends a stream after 15 minutes, so lost access is noticed when the browser r
     jest.useRealTimers();
   }
 });
+
+it("ends a stream after 15 minutes even while its first database read hangs", async () => {
+  jest.clearAllMocks();
+  jest.useFakeTimers();
+  try {
+    const unsubscribe = jest.fn();
+    mockLimit.mockResolvedValue([{ runId, runProjectId: "p", jobId: null, jobOrgId: null, jobProjectId: null }]);
+    mockRunFind.mockReturnValue(new Promise(() => undefined));
+    (requireAuthContext as jest.Mock).mockResolvedValue({ organizationId: "o", project: { id: "p" } });
+    (getQueueEventHub as jest.Mock).mockReturnValue({ ready: async () => undefined, subscribe: () => unsubscribe });
+    await GET(new Request(`http://localhost/api/job-status/events/${runId}`));
+    await jest.advanceTimersByTimeAsync(15 * 60_000);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});

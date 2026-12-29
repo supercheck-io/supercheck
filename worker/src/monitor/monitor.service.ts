@@ -73,7 +73,7 @@ import {
 import {
   validatePingTarget,
   validatePortCheckTarget,
-  acceptsSuccessStatus,
+  expectsRedirect,
   isExpectedStatus,
   sanitizeResponseBody,
   limitResponseHeaders,
@@ -155,7 +155,7 @@ const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 
 /** Decodes with the charset of the Content-Type header; UTF-8 when it names none or an unknown one. */
 function decodeBody(body: Buffer, contentType: unknown): string {
-  const charset = /charset\s*=\s*["']?([^\s;"']+)/i.exec(
+  const charset = /(?:^|;)\s*charset\s*=\s*["']?([^\s;"']+)/i.exec(
     typeof contentType === 'string' ? contentType : '',
   )?.[1];
   try {
@@ -2072,9 +2072,7 @@ export class MonitorService {
           allowInternalTargets: allowInternalMonitorTargets(),
           maxRedirects: SECURITY.MAX_REDIRECTS,
           // A monitor that expects the redirect itself; one that also accepts a 2xx checks the destination.
-          isFinalRedirect: (code) =>
-            isExpectedStatus(code, config?.expectedStatusCodes) &&
-            !acceptsSuccessStatus(config?.expectedStatusCodes),
+          isFinalRedirect: () => expectsRedirect(config?.expectedStatusCodes),
         },
         async (validatedConfig) => {
           const hop = await firstValueFrom(
@@ -2128,11 +2126,17 @@ export class MonitorService {
             .toLowerCase()
             .includes(keyword.toLowerCase());
 
-          // Store sanitized response for debugging (security improvement)
-          details.responseBodySnippet = sanitizeResponseBody(
-            responseBody,
-            MEMORY_LIMITS.RESPONSE_BODY_SNIPPET_LENGTH,
-          );
+          // Store sanitized response for debugging. A redirect's page repeats its address, which can hold a sign-in code.
+          const isRedirect = response.status >= 300 && response.status < 400;
+          if (!isRedirect) {
+            details.responseBodySnippet = sanitizeResponseBody(
+              responseBody,
+              MEMORY_LIMITS.RESPONSE_BODY_SNIPPET_LENGTH,
+            );
+          }
+          const shown = isRedirect
+            ? ''
+            : ` Response: ${details.responseBodySnippet}`;
 
           this.logger.debug(
             `Keyword search: looking for '${keyword}' in response body (${responseBody.length} chars): found=${keywordFound}`,
@@ -2141,11 +2145,11 @@ export class MonitorService {
           if (shouldBePresent && !keywordFound) {
             status = 'down';
             isUp = false;
-            details.errorMessage = `Keyword '${keyword}' not found in response body. Response: ${details.responseBodySnippet}`;
+            details.errorMessage = `Keyword '${keyword}' not found in response body.${shown}`;
           } else if (!shouldBePresent && keywordFound) {
             status = 'down';
             isUp = false;
-            details.errorMessage = `Keyword '${keyword}' was found in response but should be absent. Response: ${details.responseBodySnippet}`;
+            details.errorMessage = `Keyword '${keyword}' was found in response but should be absent.${shown}`;
           }
         }
       } else {
@@ -2225,7 +2229,11 @@ export class MonitorService {
           if (received === undefined || keyword) {
             // Without a status or the full body the check cannot be judged either way.
             status = 'error';
-          } else if (received >= 300 && received < 400) {
+          } else if (
+            received >= 300 &&
+            received < 400 &&
+            !expectsRedirect(config?.expectedStatusCodes)
+          ) {
             // A redirect with an oversized body is not followed, so the destination was never checked.
             status = 'error';
             details.errorMessage = `Response too large to verify the redirect (status ${received})`;
