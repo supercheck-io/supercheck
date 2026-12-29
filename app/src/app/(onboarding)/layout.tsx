@@ -1,6 +1,7 @@
 import { getCachedAuthSession } from "@/lib/session-cache";
 import { redirect } from "next/navigation";
 import { QueryProvider } from "@/lib/query-provider";
+import { AuthGuard } from "@/components/auth-guard";
 import { CheckIcon } from "@/components/logo/supercheck-logo";
 import { SignOutButton } from "@/components/sign-out-button";
 import type { Metadata } from "next";
@@ -28,9 +29,8 @@ export default async function OnboardingLayout({
 }>) {
   const session = await getCachedAuthSession();
 
-  if (!session) {
-    redirect("/sign-in");
-  }
+  // In the browser, because a layout does not know its own address: the guard sends the visitor to sign in and back here.
+  if (!session) return <AuthGuard initialSession={null}>{null}</AuthGuard>;
 
   const user = await getCurrentUser();
   if (!user) redirect("/sign-in");

@@ -21,6 +21,11 @@ const MAX_MONITOR_CREATE_PATH = 6600;
 /** `/setup` carrying campaign tags: only the utm_* keys and `ref`, rebuilt from the sanitized values. */
 const MAX_ATTRIBUTION_PATH = 1000;
 
+/** Pages of an existing workspace. Someone who creates an account instead goes through setup, not to one of these. */
+export function isMemberPage(path: string | null | undefined): boolean {
+  return /^\/(?:incidents|on-call|jobs|monitors\/[0-9a-fA-F-]{36}|org-admin|subscribe)(?:[/?]|$)/.test(path ?? "");
+}
+
 export function sanitizeNextPath(raw: string | null | undefined): string | null {
   if (typeof raw !== "string" || raw.length === 0) return null;
   if (raw.startsWith("/setup?utm_") || raw.startsWith("/setup?ref=")) {
