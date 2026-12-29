@@ -24,9 +24,9 @@ const ui = (client: QueryClient) => (
 );
 
 beforeEach(() => {
-  // The tag picker fetches /api/tags (a plain array); every other call here is the locations API.
+  // The tags and the notification channels are plain arrays; every other call here is the locations API.
   global.fetch = jest.fn(async (url: RequestInfo | URL) => {
-    const body = String(url).startsWith("/api/tags") ? [] : { success: true, data: locations };
+    const body = /^\/api\/(tags|notification-providers)/.test(String(url)) ? [] : { success: true, data: locations };
     return { ok: true, status: 200, json: async () => body } as Response;
   }) as unknown as typeof fetch;
 });

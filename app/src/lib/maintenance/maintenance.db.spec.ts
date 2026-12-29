@@ -700,14 +700,25 @@ describe("updates", () => {
 
   it.each([
     ["daily", {}],
-    ["monthly", { monthDay: Math.min(28, new Date().getUTCDate()) }],
+    ["monthly", { monthDay: 15 }],
   ] as const)("starts a %s series at once when its start is moved to now", async (recurrence, extra) => {
-    const series = await createMaintenanceWindow(actor, { ...oneOff(300), recurrence, ...extra }, "api");
-    if (!series.ok) throw new Error(series.error);
-    const { startsOn, localStartTime } = oneOff(-1);
-    const moved = await updateMaintenanceWindow(actor, series.window.id, { startsOn, localStartTime, ...(recurrence === "monthly" ? { monthDay: Number(startsOn.slice(8)) } : {}) });
-    expect(moved).toMatchObject({ ok: true, window: { state: "active" } });
-    expect(await isMonitorInMaintenance(monA, new Date())).toBe(true);
+    // A monthly series cannot start on the 29th to 31st, so the test always runs on the 15th of next month.
+    const real = new Date();
+    jest.useFakeTimers({
+      now: Date.UTC(real.getUTCFullYear(), real.getUTCMonth() + 1, 15, 12),
+      doNotFake: ["hrtime", "nextTick", "performance", "queueMicrotask", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
+    testStart = Date.now();
+    try {
+      const series = await createMaintenanceWindow(actor, { ...oneOff(300), recurrence, ...extra }, "api");
+      if (!series.ok) throw new Error(series.error);
+      const { startsOn, localStartTime } = oneOff(-1);
+      const moved = await updateMaintenanceWindow(actor, series.window.id, { startsOn, localStartTime, ...extra });
+      expect(moved).toMatchObject({ ok: true, window: { state: "active" } });
+      expect(await isMonitorInMaintenance(monA, new Date())).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("does not bring back an occurrence ended moments ago when the series stops repeating", async () => {
