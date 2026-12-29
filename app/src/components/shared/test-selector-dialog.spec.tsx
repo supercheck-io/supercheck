@@ -68,7 +68,7 @@ it("adds the tests ticked in every search, not only in the last one", () => {
       fireEvent.click(within(dialog).getByText(name));
     }
     expect(dialog).toHaveTextContent("2 tests selected");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add Selected Tests" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add selected tests" }));
     expect(onTestsSelected.mock.calls[0][0].map((test: { id: string }) => test.id)).toEqual(["test-7", "test-3"]);
   } finally {
     jest.useRealTimers();

@@ -340,7 +340,7 @@ export default function TestSelector({
       : performanceMode
         ? "Select performance test"
         : useSingleSelection
-          ? "Select Test"
+          ? "Select test"
           : "Select tests");
 
   const dialogDescriptionText =
@@ -370,8 +370,8 @@ export default function TestSelector({
     ) : undefined;
 
   const selectedTestsTitle = performanceMode
-    ? "Selected Performance Test"
-    : "Selected Tests";
+    ? "Selected performance test"
+    : "Selected tests";
 
   const selectedTestsDescription = performanceMode
     ? `Only one performance test can be attached to k6 ${entityName}.`
@@ -925,7 +925,7 @@ export default function TestSelector({
                     // Nothing to add; with existing tests, confirming an empty set still clears them.
                     disabled={tests.length === 0 && !Object.values(testSelections).some((order) => order > 0)}
                   >
-                    {useSingleSelection ? "Select Test" : "Add Selected Tests"}
+                    {useSingleSelection ? "Select test" : "Add selected tests"}
                   </Button>
                 </DialogFooter>
               </div>

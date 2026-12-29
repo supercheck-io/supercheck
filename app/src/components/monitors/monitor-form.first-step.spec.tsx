@@ -97,4 +97,9 @@ it("shows the status code field only for Specific Code, and keeps a saved code v
   fireEvent.change(code()!, { target: { value: "200-299" } });
   fireEvent.change(code()!, { target: { value: "200-299,404" } });
   expect(code()).toHaveValue("200-299,404");
+  // Cleared stays cleared, so a new code is not typed onto a default.
+  fireEvent.change(code()!, { target: { value: "" } });
+  expect(code()).toHaveValue("");
+  fireEvent.change(code()!, { target: { value: "404" } });
+  expect(code()).toHaveValue("404");
 });

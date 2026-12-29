@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SignupForm } from "./signup-form";
 
 const social = jest.fn();
-jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isGoogleEnabled: true, isFetched: true }) }));
+const mockConfig = { isGoogleEnabled: true, isFetched: true };
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => mockConfig }));
 jest.mock("./social-auth-buttons", () => ({ SocialAuthButtons: (p: { callbackUrl?: string }) => { social(p.callbackUrl); return null; } }));
 jest.mock("./turnstile-captcha", () => ({ TurnstileCaptcha: () => null }));
 jest.mock("@/hooks/use-captcha", () => ({
@@ -75,6 +76,13 @@ describe("SignupForm invitation sign-in routes", () => {
     render(<SignupForm {...baseProps} inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_editor" }} />);
     expect(screen.getByRole("link", { name: /sign in instead/i })).toHaveAttribute("href", "/sign-in?invite=tok");
     expect(social).toHaveBeenLastCalledWith("/invite/tok");
+  });
+
+  it("shows no social divider when no social sign-in is set up", () => {
+    mockConfig.isGoogleEnabled = false;
+    render(<SignupForm {...baseProps} inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_editor" }} />);
+    expect(screen.queryByText("Or continue with")).not.toBeInTheDocument();
+    mockConfig.isGoogleEnabled = true;
   });
 
   it("shows no social buttons without an invitation", () => {

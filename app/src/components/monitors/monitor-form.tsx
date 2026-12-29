@@ -914,6 +914,7 @@ export function MonitorForm({
     if (!editMode && urlType && urlType !== type) {
       // Create fresh default values for the new monitor type
       // Reset form completely
+      setIsCustomStatusCode(false);
       form.reset({ ...creationDefaultValues, ...getDefaultValues(), type: urlType });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1576,7 +1577,7 @@ export function MonitorForm({
                     />
                   )
               )}
-              <h1 className="text-2xl font-semibold leading-none tracking-tight">
+              <h1 className="text-2xl font-semibold tracking-tight">
                 {title || (editMode ? "Edit Monitor" : "Create Monitor")}
               </h1>
               <MonitorTypesPopover />
@@ -1585,7 +1586,7 @@ export function MonitorForm({
               {description ||
                 (editMode
                   ? "Update monitor configuration"
-                  : type === "website" ? "Check a page and get told when it is down" : "Check it and get told when it is down")}
+                  : type === "website" ? "Check a page and get told when it is down" : "Get told when it fails")}
             </CardDescription>
           </div>
           {editMode && (
@@ -1942,7 +1943,7 @@ export function MonitorForm({
                                   <Input
                                     aria-label="Status codes"
                                     placeholder="e.g., 200, 404, 500-599"
-                                    value={currentValue}
+                                    value={field.value ?? ""}
                                     onChange={field.onChange}
                                   />
                                 </FormControl>
@@ -2224,7 +2225,7 @@ export function MonitorForm({
                                   <Input
                                     aria-label="Status codes"
                                     placeholder="e.g., 200, 404, 500-599"
-                                    value={currentValue}
+                                    value={field.value ?? ""}
                                     onChange={field.onChange}
                                   />
                                 </FormControl>
@@ -2616,7 +2617,7 @@ export function MonitorForm({
                     !hideAlerts && <SaveIcon className="mr-2 h-4 w-4" />
                   )}
                   {hideAlerts
-                    ? (nextStepLabel ?? "Next: location settings")
+                    ? (nextStepLabel ?? "Next: Location Settings")
                     : type === "mcp_server"
                       ? "Save and test"
                       : editMode

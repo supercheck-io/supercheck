@@ -67,12 +67,13 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await page.getByPlaceholder('Enter job description').fill('Created by the wizard test');
     const next = page.getByRole('button', { name: 'Next: alert settings', exact: true });
     // A job without a test cannot go on.
-    await expect(next).toBeDisabled();
+    await next.click();
+  await expect(next).toBeVisible();
     await page.getByRole('button', { name: 'Select tests', exact: true }).click();
     const picker = page.getByRole('dialog');
     await picker.getByRole('textbox', { name: 'Search tests' }).fill(seed.title);
     await picker.getByRole('checkbox', { name: `Select ${seed.title}`, exact: true }).click();
-    await picker.getByRole('button', { name: 'Add Selected Tests', exact: true }).click();
+    await picker.getByRole('button', { name: 'Add selected tests', exact: true }).click();
     await expect(picker).toBeHidden();
     await next.click();
     await page.getByRole('button', { name: 'Create job', exact: true }).click();

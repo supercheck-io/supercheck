@@ -51,7 +51,7 @@ it("hydrates without a mismatch when the browser has a saved draft and saved loc
   });
 
   expect(onRecoverableError).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("Next: location settings");
+  expect(container.textContent).toContain("Next: Location Settings");
   act(() => root?.unmount());
   container.remove();
 });
