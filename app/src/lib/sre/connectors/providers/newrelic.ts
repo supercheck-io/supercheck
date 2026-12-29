@@ -218,7 +218,8 @@ export async function searchNewRelic(
   const { apiKey, accountId } = nerdGraphAccess(ctx);
   const limit =
     recordType(params.query) === 'log' ? logRowLimit(params) : rowLimit(params);
-  const nrql = prepareNrql(params.query, params.timeWindow, limit);
+  // One more than kept, so a cut result is known to be cut.
+  const nrql = prepareNrql(params.query, params.timeWindow, limit + 1);
   const timeoutSeconds = clampInt(params.maxSeconds, 1, 30);
   const payload = await graphql(
     ctx,

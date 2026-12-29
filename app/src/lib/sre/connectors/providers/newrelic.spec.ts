@@ -70,15 +70,15 @@ describe("new relic provider", () => {
     const { http, calls } = mockHttp([ok([{ count: 3, beginTimeSeconds: 1761562800 }])]);
     const result = await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Log TIMESERIES", { maxRows: 5, logFetchRows: 100 }));
     expect(result.records[0].evidenceType).toBe("metric");
-    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 5 ");
+    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 6 ");
   });
 
   it("over-fetches only Log queries when the app asks for it", async () => {
     const { http, calls } = mockHttp([ok([]), ok([])]);
     await searchNewRelic(makeContext(http, cred), params("SELECT message FROM Log", { maxRows: 5, logFetchRows: 100 }));
-    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 100");
+    expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 101");
     await searchNewRelic(makeContext(http, cred), params("SELECT count(*) FROM Transaction", { maxRows: 5, logFetchRows: 100 }));
-    expect(JSON.parse(calls[1].body as string).variables.nrql).toContain("LIMIT 5 ");
+    expect(JSON.parse(calls[1].body as string).variables.nrql).toContain("LIMIT 6 ");
   });
 
   it("truncates results to the row budget", async () => {
@@ -141,4 +141,16 @@ describe("new relic time series", () => {
     const result = await search([200, 500].flatMap((facet) => buckets(() => ({ facet, count: facet === 500 ? 7 : 90 }))));
     expect(result.records.map((r) => r.title)).toEqual(["New Relic series: count (facet=200)", "New Relic series: count (facet=500)"]);
   });
+});
+
+it("asks for one facet more than it keeps, so a cut page is marked", async () => {
+  const { http, calls } = mockHttp([
+    { json: { data: { actor: { account: { nrql: { results: [{ facet: "api", count: 3 }, { facet: "web", count: 2 }, { facet: "cart", count: 1 }] } } } } } },
+  ]);
+  const result = await searchNewRelic(
+    makeContext(http, { apiKey: "k", accountId: "123" }),
+    params("SELECT count(*) FROM Transaction FACET appName", { maxRows: 2 }),
+  );
+  expect(JSON.parse(calls[0].body as string).variables.nrql).toContain("LIMIT 3 ");
+  expect([result.records.length, result.truncated]).toEqual([2, true]);
 });

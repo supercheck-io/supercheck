@@ -161,6 +161,11 @@ async function searchJira(input: KnowledgeJobInput, deps: KnowledgeDeps) {
       Math.ceil((Date.now() - new Date(input.windowStart).getTime()) / 60_000),
     );
     const clauses = [`updated >= "-${minutes}m"`];
+    // On creation, not update: a ticket edited after the window can still be related.
+    const sinceEnd = Math.floor(
+      (Date.now() - new Date(input.windowEnd).getTime()) / 60_000,
+    );
+    if (sinceEnd > 0) clauses.push(`created <= "-${sinceEnd}m"`);
     if (query !== '*') clauses.unshift(`text ~ "${quote(query)}"`);
     jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
   }
