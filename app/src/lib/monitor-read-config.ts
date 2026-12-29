@@ -125,7 +125,7 @@ export function monitorResultDetailsForRead<T extends object | null | undefined>
     redacted[name] = SENSITIVE_RESPONSE_HEADER.test(name)
       ? "[REDACTED]"
       : // Results stored before the worker did this: a login redirect carries its code in the query or fragment.
-        /^(?:location|refresh)$/i.test(name) ? String(value).replace(/\/\/[^/?#\s]*@/, "//").replace(/([?#]).*$/s, "$1[REDACTED]") : value;
+        /^(?:location|refresh)$/i.test(name) ? String(value).replace(/\/\/[^/?#\s]*@/, "//").replace(/([?#])[^]*$/, "$1[REDACTED]") : value;
   }
   return { ...details, responseHeaders: redacted };
 }

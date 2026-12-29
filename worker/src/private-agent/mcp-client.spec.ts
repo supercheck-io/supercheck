@@ -257,18 +257,21 @@ describe('MCP client', () => {
     expect(discovered.evidence[0].summary).not.toContain('fakeFn');
   });
 
-  it.each(['auth_code', 'k'])('hides a short authorization code in the address (%s)', async (name) => {
-    global.fetch = mockServer({
-      tools: [
-        { name: 'logs', description: 'for Ab12cd34 only', inputSchema: {} },
-      ],
-    }).fetchMock;
-    const discovered = await executeMcpJob({
-      ...base,
-      endpointUrl: `https://mcp.internal/mcp?${name}=Ab12cd34`,
-    });
-    expect(JSON.stringify(discovered.evidence)).not.toContain('Ab12cd34');
-  });
+  it.each(['auth_code', 'k'])(
+    'hides a short authorization code in the address (%s)',
+    async (name) => {
+      global.fetch = mockServer({
+        tools: [
+          { name: 'logs', description: 'for Ab12cd34 only', inputSchema: {} },
+        ],
+      }).fetchMock;
+      const discovered = await executeMcpJob({
+        ...base,
+        endpointUrl: `https://mcp.internal/mcp?${name}=Ab12cd34`,
+      });
+      expect(JSON.stringify(discovered.evidence)).not.toContain('Ab12cd34');
+    },
+  );
 
   it('keeps tools named after an address parameter that only looks like a key', async () => {
     global.fetch = mockServer({
