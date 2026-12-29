@@ -95,13 +95,15 @@ const REPORT_FIELD = /"(outcome|confidence|conclusion|hypotheses|nextChecks)"\s*
 
 /**
  * Whether an answer that failed validation was meant as the report: it holds an outcome only the report has, or two of
- * its fields, or it is JSON and nothing else. Prose that quotes JSON from a log is not. Fields are matched as text, so broken JSON counts too.
+ * its fields, or it is JSON and nothing else (cut off or not). Prose that quotes JSON from a log is not. Fields are matched as text, so broken JSON counts too.
  */
 export function isUnreadableReport(text: string): boolean {
   if (/"outcome"\s*:\s*"(?:identified|inconclusive)"/.test(text)) return true;
-  if (new Set(Array.from(text.matchAll(REPORT_FIELD), (match) => match[1])).size >= 2) return true;
+  const fields = new Set(Array.from(text.matchAll(REPORT_FIELD), (match) => match[1]));
+  // CI steps also have an outcome with a conclusion, so those two alone do not count.
+  if (fields.size >= 2 && ["confidence", "hypotheses", "nextChecks"].some((field) => fields.has(field))) return true;
   const answer = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trimEnd();
-  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || extractJson(text) === undefined);
+  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || !/[}\]]/.test(answer));
 }
 
 /**
