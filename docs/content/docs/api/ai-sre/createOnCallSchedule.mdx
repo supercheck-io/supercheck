@@ -13,7 +13,7 @@ _openapi:
       - content: Creates a schedule shared by every project in the organization. People
           take turns in the order of `memberIds`; each must be able to work on
           incidents in at least one project. Weekly rotations need
-          `handoffWeekday` (0 is Sunday); daily rotations ignore it. Once an
+          `handoffWeekday` (0 is Sunday); daily rotations reject it. Once an
           escalation policy uses the schedule, the next person is told when
           their shift starts. Needs an organization owner or admin.
 ---

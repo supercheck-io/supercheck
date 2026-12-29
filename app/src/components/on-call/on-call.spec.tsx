@@ -185,6 +185,36 @@ describe("schedules", () => {
     expect(screen.queryByText("No on-call schedule yet")).toBeNull();
   });
 
+  it("offers a first schedule on its own tab also when the policies cannot be read", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    replies["/api/on-call/policies"] = { error: "Down" };
+    mockSearch = "tab=schedules";
+    show(<SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} />);
+    expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
+  });
+
+  it("offers a first schedule only once it is known that the introduction does not take its place", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [] };
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    const reply = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => { if (url === "/api/on-call/policies") await waiting; return reply(url, init); });
+    try {
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={queries}><SchedulesPanel canConfigure canManage header={(action) => <div>{action}</div>} /></QueryClientProvider>);
+      expect(await screen.findByText("No on-call schedule yet")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
+      // A failed read is tried again, and can still bring the introduction.
+      replies["/api/on-call/policies"] = { error: "Down" };
+      answer();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
+      replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"], defaultSeverities: ["sev1"], usesDefault: false };
+      await act(() => queries.invalidateQueries());
+      expect(await screen.findByRole("button", { name: "New schedule" })).toBeInTheDocument();
+    } finally { fetchMock.mockImplementation(reply); }
+  });
+
   it("an edit sends only what changed, so the current shift does not move", async () => {
     const onClose = jest.fn();
     replies["PATCH /api/on-call/schedules/sch-1"] = { schedule };
@@ -337,6 +367,16 @@ describe("cover", () => {
 });
 
 describe("policy form", () => {
+  it("an edit sends only what changed, so a service that moved to another policy meanwhile stays there", async () => {
+    const onClose = jest.fn();
+    replies["PATCH /api/on-call/policies/pol-1"] = { policy };
+    show(<PolicyForm policy={{ ...policy, services: [{ id: "s-1", name: "Checkout" }] }} policies={[policy]} onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Main" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sent("PATCH")).toEqual([{ url: "/api/on-call/policies/pol-1", body: { name: "Main" } }]);
+  });
+
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const calls = (value: unknown) => { replies["/api/on-call/calls/setup"] = { calls: value }; };
   const callSwitch = () => screen.findByRole("switch", { name: "Call people who don't answer" });
@@ -412,7 +452,7 @@ describe("policy form", () => {
     expect(screen.getByRole("button", { name: /^Send test page/ })).toBeEnabled();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Prod" } });
     save();
-    await waitFor(() => expect(sent("PATCH")[0]?.body.steps).toEqual([onCall, { ...onCall, next: true }]));
+    await waitFor(() => expect(sent("PATCH")[0]?.body).toEqual({ name: "Prod" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Remove step 1" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Remove step 1" }));
     expect(screen.getByText("Page the schedule itself before the next person in it.")).toBeInTheDocument();
@@ -503,7 +543,7 @@ describe("policy form", () => {
     await waitFor(() => expect(screen.queryByText(/^Replaces/)).toBeNull());
     fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(sent("PATCH")[0]?.body).toMatchObject({ wholeProject: false, serviceIds: ["s-1"] }));
+    await waitFor(() => expect(sent("PATCH")[0]?.body).toEqual({ serviceIds: ["s-1"] }));
   });
 
   it("closes without saving when cancelled or when nothing changed", () => {

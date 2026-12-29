@@ -13,6 +13,7 @@ import { Badge, Button, Dot, Facts, Heading, List, Row, Segments, Txt } from "@/
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { milliseconds, moment, percent, place, since } from "@/lib/format";
 import { MONITOR_STATE, MONITOR_TYPE, monitorState } from "@/lib/labels";
+import { useKeptItem } from "@/lib/open-item";
 import { useMonitor, useMonitorHistory, useMonitorResults, useMonitorStats, useProject, useSetPaused } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { HistoryRange, MonitorResult } from "@/lib/types";
@@ -28,6 +29,7 @@ function every(minutes: number) {
 
 export default function MonitorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  useKeptItem("monitor", id);
   const toast = useToast();
   const colors = useColors();
   const { can } = useProject();

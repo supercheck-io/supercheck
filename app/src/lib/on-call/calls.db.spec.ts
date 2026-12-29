@@ -474,7 +474,25 @@ describe("calling someone who does not answer", () => {
     for (const id of [first, second, third]) expect(await state(id)).toEqual({ by: people.you, done: true });
   });
 
-  it("does not call for a page that went out quietly", async () => {
+  it("calls for a page that went out quietly once someone else took the one it was quiet for", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)]);
+    const first = await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(60);
+    expect((await client`SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE r.incident_id = ${second} AND d.joined_id IS NOT NULL`).length).toBeGreaterThan(0);
+    await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${first}`;
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("Second");
+    expect(dialled[0]!.twiml).not.toContain("First");
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+  });
+
+  it("calls for a page that went out quietly while maintenance holds the one it was quiet for", async () => {
     await phone("you");
     await addPhone(people.you);
     await policy([step(people.you)]);
@@ -482,9 +500,72 @@ describe("calling someone who does not answer", () => {
     await onCallTick();
     await incident({ title: "Second" });
     await tickAfter(60);
+    await maintain(first);
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("Second");
+    expect(dialled[0]!.twiml).not.toContain("First");
+  });
+
+  it("calls for a page that went out quietly when its maintenance ends after the call it was left out of", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)]);
+    await incident({ title: "First" });
+    await onCallTick();
+    const second = await incident({ title: "Second" });
+    await tickAfter(60);
+    const over = await maintain(second);
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).not.toContain("Second");
+    await ended(dialled[0]!);
+    await over();
+    await tickAfter(15);
+    expect(dialled).toHaveLength(2);
+    // Like every call, about the whole group: nobody has answered for the first one either.
+    expect(dialled[1]!.twiml).toContain("2 incidents need you now.");
+    await ended(dialled[1]!);
+    await tickAfter(125);
+    expect(dialled).toHaveLength(2);
+  });
+
+  it("still calls when the page it was quiet for has a policy that never calls", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)], { calls: false });
+    const silent = await incident({ title: "Never calls" });
+    const wanted = await incident({ title: "Calls" });
+    await onCallTick();
+    expect((await client`SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id WHERE r.incident_id = ${wanted} AND d.joined_id IS NOT NULL`).length).toBe(2);
+    // As if the second incident belonged to a service whose own policy calls.
+    await client`UPDATE on_call_runs SET call_unanswered = true WHERE incident_id = ${wanted}`;
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+    await press(dialled[0]!, "1");
+    for (const id of [silent, wanted]) expect(await state(id)).toEqual({ by: people.you, done: true });
+    await tickAfter(125);
+    expect(dialled).toHaveLength(1);
+  });
+
+  it("looks at the page that rang last, not at the first of the group, for whether a call comes", async () => {
+    await phone("you");
+    await addPhone(people.you);
+    await policy([step(people.you)]);
+    const first = await incident({ severity: "sev2", title: "Calls" });
+    await onCallTick();
+    const louder = await incident({ severity: "sev1", title: "Never calls" });
+    await tickAfter(10);
+    await client`UPDATE on_call_runs SET call_unanswered = false WHERE incident_id = ${louder}`;
+    const last = await incident({ severity: "sev1", title: "Calls too" });
+    await tickAfter(40);
+    await tickAfter(5);
+    const joined = await client`SELECT f.incident_id FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id JOIN on_call_deliveries t ON t.id = d.joined_id JOIN on_call_runs f ON f.id = t.run_id WHERE r.incident_id = ${last} AND d.method = 'push'`;
+    expect(joined).toEqual([{ incident_id: louder }]);
     await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${first}`;
     await tickAfter(125);
-    expect(dialled).toHaveLength(0);
+    expect(dialled).toHaveLength(1);
+    expect(dialled[0]!.twiml).toContain("2 incidents need you now.");
   });
 
   it("does not dial when someone acknowledges in the last moment", async () => {

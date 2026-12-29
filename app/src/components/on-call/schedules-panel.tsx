@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
@@ -88,7 +88,10 @@ export function SchedulesPanel({ canConfigure, canManage, header }: PanelProps) 
   const currentUserId = useSession().data?.user?.id;
   const now = useNow();
   const [creating, setCreating] = useState(false);
-  const create = canManage ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
+  // Without policies too, the introduction takes the place of this panel, and would drop an open form. Not when this tab was asked for.
+  const requested = useSearchParams().has("tab");
+  const settled = Boolean(requested || schedules.data?.schedules.length || policies.data);
+  const create = canManage && settled ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
 
   return (
     <div className="space-y-4">

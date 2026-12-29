@@ -44,3 +44,10 @@ it("renders no empty label row for an unlabelled group", () => {
   expect(container.querySelector("[data-sidebar=group-label]")).toBeNull();
   expect(screen.getByText("Monitors")).toBeVisible();
 });
+
+it("scrolls the current page into view, which can be below the edge of a low window", () => {
+  const scrolled = jest.fn();
+  Element.prototype.scrollIntoView = function () { scrolled(this.textContent); };
+  renderGroup({ items: [...items, { title: "Command Center", url: "/", icon: Globe }], collapsible: true, defaultOpen: false });
+  expect(scrolled.mock.calls).toEqual([["Command Center"]]);
+});
