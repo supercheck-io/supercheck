@@ -24,7 +24,14 @@
  * ```
  */
 
+import { loader } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
+
+// Our own copy (scripts/generate-playwright-types.js), not the loader's default CDN.
+// A full URL: the editor's workers start from a blob and cannot resolve a path.
+if (typeof window !== "undefined") {
+  loader.config({ paths: { vs: `${window.location.origin}/monaco/vs` } });
+}
 
 // ============================================================================
 // THEME CONSTANTS

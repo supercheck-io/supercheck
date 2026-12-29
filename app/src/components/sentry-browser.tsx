@@ -91,8 +91,8 @@ async function loadSentry(initialConfig?: SentryBrowserConfig): Promise<SentryRe
     sendDefaultPii: false,
     maxBreadcrumbs: 0,
     beforeBreadcrumb: () => null,
-    // The code editor loads from a CDN; its internal errors (one keystroke can fire dozens) are not ours to fix.
-    denyUrls: [/cdn\.jsdelivr\.net\/npm\/monaco-editor@/],
+    // Errors inside the code editor library (one keystroke can fire dozens) are not ours to fix.
+    denyUrls: [/\/monaco\/vs\//],
     beforeSend: (event) => (onExcludedPage() ? null : scrubEvent(event)),
     beforeSendTransaction: (event) =>
       onExcludedPage() ? null : scrubTransaction(event),

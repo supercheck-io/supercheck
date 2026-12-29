@@ -23,6 +23,7 @@ let mockEditorOnChange: ((value: string | undefined) => void) | undefined;
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 jest.mock("@monaco-editor/react", () => ({
+  loader: { config: jest.fn() },
   useMonaco: () => null,
   Editor: (props: { value: string; onChange?: (value: string | undefined) => void; onMount?: (editor: unknown) => void }) => {
     const { useEffect, useRef } = jest.requireActual("react") as typeof import("react");

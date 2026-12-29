@@ -53,7 +53,7 @@ function scheduleIdleTask(
 /**
  * Preload Monaco editor library
  * Uses loader.init() which:
- * 1. Loads Monaco from CDN
+ * 1. Loads Monaco from /monaco/vs
  * 2. Loads Monaco CSS (prevents unstyled flash)
  * 3. Caches the monaco instance for instant access
  */
@@ -61,6 +61,8 @@ async function preloadMonacoLibrary(): Promise<void> {
     try {
         // Import the loader (small ~2KB)
         const { loader } = await import("@monaco-editor/react");
+        // Points the loader at our own copy; must run before init().
+        await import("@/lib/monaco-config");
 
         // Initialize Monaco - this loads the full Monaco library + CSS
         // Once initialized, subsequent Editor components mount instantly
