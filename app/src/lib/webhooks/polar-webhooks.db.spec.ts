@@ -1419,6 +1419,15 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       expect(await org()).toEqual(before);
     });
 
+    it("still accepts one whose checkout named the user instead of the organization", async () => {
+      const [{ id: owner }] = await mockDatabase.insert(schema.user).values({ name: "Owner", email: `${randomUUID()}@example.com` }).returning();
+      await mockDatabase.insert(schema.member).values({ userId: owner, organizationId: orgId, role: "org_owner", createdAt: new Date() });
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({
+        id: "sub_legacy", metadata: { referenceId: owner }, customer: { id: CUS, external_id: owner, metadata: {} },
+      }), "2026-10-02T00:00:00Z");
+      expect((await org()).subscriptionId).toBe("sub_legacy");
+    });
+
     // canceled/revoked locate the organization by the subscription id (a unique key),
     // so a payload that merely repeats it with other fields is the same subscription.
     // The meaningful hostile case for them is a different subscription that only

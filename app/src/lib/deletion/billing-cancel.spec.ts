@@ -40,15 +40,20 @@ describe("an organization whose subscription id is not stored yet", () => {
     mockRevoke.mockReset().mockResolvedValue({});
   });
 
-  it.each([
-    ["one that names no organization", [mine, { id: "sub_untagged", metadata: {} }]],
-    ["two of its own", [mine, { ...mine, id: "sub_second" }]],
-  ])("ends nothing when the customer has %s", async (_name, active_subscriptions) => {
-    mockGetState.mockResolvedValue({ active_subscriptions });
+  it("ends nothing when the customer has one that names no organization", async () => {
+    mockGetState.mockResolvedValue({ active_subscriptions: [mine, { id: "sub_untagged", metadata: {} }] });
     await expect(cancelSubscriptionAtPeriodEnd(unstored)).rejects.toBeInstanceOf(BillingPreWriteError);
     await expect(revokeRemainingSubscription(unstored)).rejects.toBeInstanceOf(BillingCancellationError);
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(mockRevoke).not.toHaveBeenCalled();
+  });
+
+  it("cancels neither of two of its own at request time, and ends both when it is purged", async () => {
+    mockGetState.mockResolvedValue({ active_subscriptions: [mine, { ...mine, id: "sub_second" }] });
+    await expect(cancelSubscriptionAtPeriodEnd(unstored)).rejects.toBeInstanceOf(BillingPreWriteError);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    await revokeRemainingSubscription(unstored);
+    expect(mockRevoke.mock.calls).toEqual([["sub_mine"], ["sub_second"]]);
   });
 
   it("ends its own subscription and leaves another organization's alone", async () => {

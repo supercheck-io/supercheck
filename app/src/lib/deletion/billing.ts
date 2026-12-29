@@ -151,29 +151,31 @@ export async function revokeRemainingSubscription(org: BillingOrg): Promise<{ su
     if ((hasCancellableSubscription(org) || org.polarCustomerId) && !isSelfHosted()) throw new BillingCancellationError("Billing is not configured, so the subscription cannot be cancelled");
     return { subscriptionId: null };
   }
-  const subscriptionId = await resolveSubscriptionId(org);
-  if (!subscriptionId) return { subscriptionId: null };
-  const revoke = async (id: string) => {
+  // Also when one is stored: it may have ended, and a replacement that never reached us would keep charging.
+  const state = org.polarCustomerId
+    ? await polar.customers.getState(org.polarCustomerId).catch((error: unknown) => {
+        if (isAlreadyGone(error)) return null;
+        console.error("[ORG_DELETION] Failed to look up the customer's subscriptions:", providerErrorSummary(error));
+        throw new BillingCancellationError("Could not check the organization's subscription with the billing provider. The purge retries.");
+      })
+    : null;
+  const ids = new Set(org.subscriptionId ? [org.subscriptionId] : []);
+  for (const { id, metadata } of state?.active_subscriptions ?? []) {
+    const referenceId = (metadata as Record<string, unknown> | undefined)?.referenceId;
+    if (referenceId === org.id) ids.add(id);
+    else if (typeof referenceId !== "string") {
+      if (!org.subscriptionId) throw new BillingCancellationError("The billing customer has a subscription that cannot be matched to this organization. Contact support.");
+      if (id !== org.subscriptionId) console.error(`[ORG_DELETION] Subscription ${id} of this customer names no organization and was left running`);
+    }
+  }
+  for (const id of ids) {
     try {
       await polar.subscriptions.revoke(id);
     } catch (error) {
-      if (isAlreadyGone(error)) return;
+      if (isAlreadyGone(error)) continue;
       console.error(`[ORG_DELETION] Failed to revoke subscription ${id}:`, providerErrorSummary(error));
       throw new BillingCancellationError("Could not cancel the subscription with the billing provider. Organization records are unchanged; the purge retries.");
     }
-  };
-  await revoke(subscriptionId);
-  // The stored one may be an ended subscription whose replacement never reached us: that one would keep charging.
-  if (org.subscriptionId && org.polarCustomerId) {
-    const state = await polar.customers.getState(org.polarCustomerId).catch((error: unknown) => {
-      if (isAlreadyGone(error)) return null;
-      console.error("[ORG_DELETION] Failed to look up the customer's subscriptions:", providerErrorSummary(error));
-      throw new BillingCancellationError("Could not check the organization's subscription with the billing provider. The purge retries.");
-    });
-    for (const subscription of state?.active_subscriptions ?? []) {
-      const referenceId = (subscription.metadata as Record<string, unknown> | undefined)?.referenceId;
-      if (subscription.id !== subscriptionId && referenceId === org.id) await revoke(subscription.id);
-    }
   }
-  return { subscriptionId };
+  return { subscriptionId: [...ids][0] ?? null };
 }

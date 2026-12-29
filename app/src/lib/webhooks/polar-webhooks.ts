@@ -2021,7 +2021,8 @@ function orderedHandler(
     }
     if (!org && orgId) org = await findOrganizationById(orgId);
     // Checkout named an organization that is gone. Its customer may belong to another one by now, which did not buy this.
-    if (!org && orgId && subscriptionId) throw new UnrecoverableWebhookError("Polar subscription names an organization that does not exist");
+    // The oldest checkouts named the user instead, who is looked up below.
+    if (!org && orgId && orgId !== userId && subscriptionId) throw new UnrecoverableWebhookError("Polar subscription names an organization that does not exist");
     if (!org && customerId)
       org = await findOrganizationByCustomerId(customerId);
     if (!org && userId) org = await findOrganizationByUserId(userId);
