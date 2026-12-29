@@ -265,7 +265,11 @@ it("keeps what is watched when only the uptime fails", async () => {
   jest.useFakeTimers();
   await show();
   await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
-  expect(card("what-we-watch")).toHaveTextContent("The uptime of the last 30 days could not be loaded.Website");
+  expect(card("what-we-watch")).toHaveTextContent("The uptime of the last 30 days could not be loaded.Try againWebsite");
+  const calls = fetchMock.mock.calls.length;
+  fireEvent.click(within(card("what-we-watch")!).getByRole("button", { name: "Try again" }));
+  await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
 });
 
 it("leaves out every part this person may not see", async () => {

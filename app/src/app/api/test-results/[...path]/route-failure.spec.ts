@@ -20,12 +20,14 @@ import { GET } from "./route";
 
 const raw = "Unable to verify Kubernetes execution state: connect ECONNREFUSED 10.43.0.1:443";
 
+let runQuery: unknown;
+
 // First select reads the (empty) reports table; the second reads the run that ended without a report.
 function mockRun(run: Record<string, unknown>) {
   (db.select as jest.Mock)
     .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => Promise.resolve([]) }) }) })
     .mockReturnValueOnce({
-      from: () => ({ where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([{ id: "run-id", projectId: "p", jobId: "j", metadata: null, ...run }]) }) }) }),
+      from: () => ({ where: (condition: unknown) => (runQuery = condition, { orderBy: () => ({ limit: () => Promise.resolve([{ id: "run-id", projectId: "p", jobId: "j", metadata: null, ...run }]) }) }) }),
     });
 }
 
@@ -47,6 +49,12 @@ describe("report proxy for a run that ended without a report", () => {
     expect(response.status).toBe(500);
     expect(body.details).toBe(CLOUD_RUN_FAILURE_REASON);
     expect(JSON.stringify(body)).not.toContain("10.43.0.1");
+  });
+
+  it("does not look for a run by an id that is not a UUID, which Postgres refuses", async () => {
+    mockRun({ status: "failed", errorDetails: raw });
+    await get();
+    expect(JSON.stringify(runQuery).match(/run-id/g)).toHaveLength(1); // only the test id in the run's metadata
   });
 
   it("keeps the app's own failure text on Cloud", async () => {

@@ -143,9 +143,14 @@ const GOOD_DAY = 99;
 const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
 
 function UptimeBars() {
-  const { data, isError, isLoading } = useProjectUptime(true);
+  const { data, isError, isLoading, refetch } = useProjectUptime(true);
   if (isLoading) return <Skeleton className="h-8 w-full" />;
-  if (isError) return <p className="text-sm text-muted-foreground">The uptime of the last 30 days could not be loaded.</p>;
+  if (isError) return (
+    <div className="flex items-center gap-3">
+      <p className="min-w-0 flex-1 text-sm text-muted-foreground">The uptime of the last 30 days could not be loaded.</p>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+    </div>
+  );
   if (!data || data.percent === null) return null;
   const worst = data.days.filter((day) => day.percent !== null).sort((a, b) => a.percent! - b.percent!)[0]!;
   return (

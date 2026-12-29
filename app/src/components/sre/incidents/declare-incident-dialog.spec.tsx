@@ -68,6 +68,7 @@ describe("DeclareIncidentDialog", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
     fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
     const declare = screen.getByRole("button", { name: "Declare incident" });
+    expect(screen.getByText("Visitors see the incident title and the public message. Initial notes stay private.")).toBeInTheDocument();
     expect(declare).toBeDisabled();
     expect(declare).toHaveAccessibleDescription("Choose a status page, or turn off Post to a status page.");
     fireEvent.click(screen.getByRole("combobox", { name: /status page/i }));

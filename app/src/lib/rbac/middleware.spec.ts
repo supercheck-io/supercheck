@@ -23,6 +23,7 @@ jest.mock("next/server", () => ({
   NextResponse: {
     json: jest.fn((body, init) => ({
       status: init?.status || 200,
+      headers: new Headers(init?.headers),
       json: async () => body,
     })),
   },
@@ -90,6 +91,7 @@ import { db } from "@/utils/db";
 import { auth } from "@/utils/auth";
 import { headers } from "next/headers";
 import { NextRequest } from "next/server";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { Role } from "./permissions";
 import { normalizeRole } from "./role-normalizer";
 import { isSuperAdmin } from "./super-admin";
@@ -1363,6 +1365,9 @@ describe("rate limit boundary", () => {
     expect(handler).toHaveBeenCalledTimes(1);
     const blocked = await limiter(request("proxy-b"), handler);
     expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("60");
+    // The audit log's user column takes only a real user.
+    expect(jest.mocked(logAuditEvent).mock.lastCall![0]).not.toHaveProperty("userId");
     expect(handler).toHaveBeenCalledTimes(1);
   });
 });

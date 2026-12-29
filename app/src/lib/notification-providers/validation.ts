@@ -192,6 +192,9 @@ export function validateProviderConfig(
         );
       }
       validateProviderWebhookUrl(config.discordWebhookUrl as string, "discord", "Discord Webhook URL");
+      if (mode === "write" && !/^\/api\/(v\d+\/)?webhooks\/./.test(new URL(config.discordWebhookUrl as string).pathname)) {
+        throw new Error("Discord Webhook URL must be a webhook address, like https://discord.com/api/webhooks/...");
+      }
       break;
     case "teams":
       if (missing("teamsWebhookUrl")) {
