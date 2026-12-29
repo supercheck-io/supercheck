@@ -57,6 +57,12 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
+- **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
+- **Request body.** A monitor now sends the body exactly as you typed it.
+- **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
+- **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped.
+- **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
 - **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
 - **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
