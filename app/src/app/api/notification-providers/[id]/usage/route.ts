@@ -9,6 +9,7 @@ import {
   notificationProviders,
 } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
+import { loadChannelUsage } from "@/lib/notification-providers/channel-usage";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
@@ -49,7 +50,7 @@ export async function GET(
       );
     }
 
-    // Check if provider is in use by any monitors or jobs
+    // What sends to this provider: monitors, jobs, the incident policy and on-call policies
     const [monitorUsage, jobUsage] = await Promise.all([
       db
         .select({ monitorId: monitorNotificationSettings.monitorId })
@@ -63,13 +64,18 @@ export async function GET(
         .where(and(eq(jobNotificationSettings.notificationProviderId, id), liveJob())),
     ]);
 
-    const isInUse = monitorUsage.length > 0 || jobUsage.length > 0;
+    const channel = (await loadChannelUsage(project.id, [provider.id])).get(provider.id);
+    const policy = channel?.policy ?? false;
+    const onCall = channel?.onCall ?? false;
+    const isInUse = monitorUsage.length > 0 || jobUsage.length > 0 || policy || onCall;
 
     return NextResponse.json({
       isInUse,
       usage: {
         monitors: monitorUsage.length,
         jobs: jobUsage.length,
+        policy,
+        onCall,
         details: {
           monitorIds: monitorUsage.map((m) => m.monitorId),
           jobIds: jobUsage.map((j) => j.jobId),

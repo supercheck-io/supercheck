@@ -110,7 +110,7 @@ describe("notify subscribers checkbox", () => {
     fireEvent.click(notify);
     fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Fixed and verified" } });
     fireEvent.click(screen.getByRole("button", { name: "Post update" }));
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true })));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true }), { expectedStatus: "investigating" }));
   });
 });
 
@@ -218,7 +218,7 @@ describe("maintenance start and end notices", () => {
     expect(notices).not.toBeChecked();
     fireEvent.click(notices);
     post();
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: true, deliverNotifications: false })));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: true, deliverNotifications: false }), { expectedStatus: "scheduled" }));
   });
 
   it("offers it for maintenance in progress, whose end notice is still to come", async () => {
@@ -227,7 +227,7 @@ describe("maintenance start and end notices", () => {
     expect(screen.getByRole("checkbox", { name: label })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: label }));
     post();
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: false })));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: false }), { expectedStatus: "monitoring" }));
   });
 
   it("sends nothing when the box is left as it was, so a stale dialog cannot undo a newer change", async () => {
@@ -235,7 +235,7 @@ describe("maintenance start and end notices", () => {
     renderDialog({ autoTransitionDeliverNotificationsAtEnd: true, scheduledFor: new Date(Date.now() + 3_600_000), scheduledUntil: new Date(Date.now() + 7_200_000) });
     expect(screen.getByRole("checkbox", { name: label })).toBeChecked();
     post();
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: undefined })));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: undefined }), { expectedStatus: "scheduled" }));
   });
 
   it("is absent, and not sent, for an incident with no notices to come", async () => {
@@ -243,6 +243,32 @@ describe("maintenance start and end notices", () => {
     renderDialog({ status: "monitoring", scheduledUntil: null });
     expect(screen.queryByRole("checkbox", { name: label })).toBeNull();
     post();
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: undefined })));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ maintenanceNotifications: undefined }), { expectedStatus: "monitoring" }));
   });
+});
+
+it("sends the status it was opened on, and keeps the typed text when the incident has changed since", async () => {
+  mockUpdate.mockReset();
+  mockUpdate.mockResolvedValue({ success: false, message: "The public incident changed since it was read; refresh and try again" });
+  const onStale = jest.fn();
+  const onOpenChange = jest.fn();
+  render(
+    <IncidentUpdateDialog
+      open
+      onOpenChange={onOpenChange}
+      onStale={onStale}
+      statusPageId="sp-1"
+      onSuccess={jest.fn()}
+      incident={{ id: "i-1", name: "Checkout slow", status: "investigating", affectedComponentsCount: 0 }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Still working on it" } });
+  fireEvent.click(screen.getByRole("button", { name: "Post update" }));
+  await waitFor(() => expect(onStale).toHaveBeenCalled());
+  expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ incidentId: "i-1" }), { expectedStatus: "investigating" });
+  expect(toast.error).toHaveBeenCalledWith("Failed to update incident", {
+    description: "The incident changed since you opened this. Copy your message, then close and reopen it.",
+  });
+  expect(screen.getByLabelText("Update Message *")).toHaveValue("Still working on it");
+  expect(onOpenChange).not.toHaveBeenCalled();
 });

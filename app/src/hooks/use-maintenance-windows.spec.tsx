@@ -3,7 +3,7 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 
-import { MAINTENANCE_QUERY_KEY, useMaintenanceWindows } from "./use-maintenance-windows";
+import { MAINTENANCE_QUERY_KEY, useMaintenanceWindows, windowAction } from "./use-maintenance-windows";
 
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
 
@@ -24,4 +24,11 @@ describe("useMaintenanceWindows", () => {
     unmount();
     client.clear();
   });
+});
+
+it.each(["end", "extend", "cancel", "delete"] as const)("pins %s to the given project", async (action) => {
+  const fetchMock = jest.fn().mockResolvedValue({ ok: true });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  await windowAction("w1", action, undefined, "p1");
+  expect(fetchMock.mock.calls[0]![1].headers).toMatchObject({ "x-supercheck-project-id": "p1" });
 });

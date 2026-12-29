@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { extractRequirementsFromDocument } from "@/actions/extract-requirements";
+import { createRequirement } from "@/actions/requirements";
+import { toast } from "sonner";
 import { UploadDocumentDialog } from "./upload-document-dialog";
 
 jest.mock("@/actions/extract-requirements", () => ({
@@ -8,6 +10,8 @@ jest.mock("@/actions/extract-requirements", () => ({
 }));
 jest.mock("@/actions/requirements", () => ({ createRequirement: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
+
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
 
 function renderDialog() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -135,4 +139,17 @@ it("names each requirement's checkbox and toggles it once per click", async () =
   expect(checkbox).not.toBeChecked();
   fireEvent.click(screen.getByText("Login works"));
   expect(checkbox).toBeChecked();
+});
+
+it("pins the opened project, and keeps the extracted rows when creating is refused", async () => {
+  (extractRequirementsFromDocument as jest.Mock).mockResolvedValue({ success: true, requirements: [{ title: "Login works" }], documentId: "doc-1" });
+  (createRequirement as jest.Mock).mockResolvedValue({ id: "", success: false, error: "Project changed in another tab" });
+  renderDialog();
+  drop(getDropzone(), testFile("prd.md", "text/markdown", 2048));
+  await screen.findByText("Login works");
+  expect((extractRequirementsFromDocument as jest.Mock).mock.calls[0]![1]).toBe("p1");
+  fireEvent.click(screen.getByRole("button", { name: /^create/i }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Project changed in another tab"));
+  expect((createRequirement as jest.Mock).mock.calls[0]![1]).toBe("p1");
+  expect(screen.getByText("Login works")).toBeInTheDocument();
 });
