@@ -87,6 +87,23 @@ describe("incident triage admission", () => {
     }));
   });
 
+  it("dates the run before the incident is read, so a reopen meanwhile leaves it on the old outage", async () => {
+    let readAt = 0;
+    const chain: Record<string, unknown> = {};
+    for (const name of ["from", "leftJoin", "where", "groupBy"]) chain[name] = () => chain;
+    chain.limit = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      readAt = Date.now();
+      return [{ id: input.incidentId }];
+    };
+    (db.select as jest.Mock).mockReturnValue(chain);
+    const values = jest.fn(() => ({ returning: async () => [{ id: "run-1" }] }));
+    (db.insert as jest.Mock).mockReturnValue({ values });
+    await startSreIncidentTriage(input);
+    const [[row]] = values.mock.calls as unknown as [[{ createdAt: Date }]];
+    expect(row.createdAt.getTime()).toBeLessThan(readAt);
+  });
+
   it("records the tier the run was admitted under", async () => {
     admissionTier = "trial";
     const values = jest.fn(() => ({ returning: async () => { throw new Error("stop after insert"); } }));

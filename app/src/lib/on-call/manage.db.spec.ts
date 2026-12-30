@@ -1043,6 +1043,28 @@ it("never saves a policy with a channel that is being deleted at the same moment
   }
 });
 
+it("stores uppercase channel UUIDs in lowercase", async () => {
+  const id = "fedcba98-7654-4321-8fed-cba987654321";
+  await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${id}, ${org}, ${project}, 'lower', 'slack', '{}'::jsonb, true)`;
+  const saved = await saveNotificationPolicy(
+    { organizationId: org, projectId: project, userId: people.you },
+    {
+      channelIds: [id.toUpperCase()],
+      emailServiceOwnersOnSev12: false,
+      renotifyUnackedMinutes: null,
+      renotifyRepeatMinutes: null,
+      renotifyMax: 3,
+      escalateAfterMinutes: 30,
+      escalateChannelId: id.toUpperCase(),
+      escalateUserId: null,
+      autoInvestigateOnOpen: false,
+    },
+  );
+  expect(saved).toEqual({ success: true });
+  const [row] = await client`SELECT channel_ids, escalate_channel_id FROM notification_policies WHERE project_id = ${project}`;
+  expect(row).toEqual({ channel_ids: [id], escalate_channel_id: id });
+});
+
 it("counts a channel as used when a policy stored its id in upper case", async () => {
   const id = "abcdefab-cdef-4abc-8def-abcdefabcdef";
   await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${id}, ${org}, ${project}, 'upper', 'slack', '{}'::jsonb, true)`;
