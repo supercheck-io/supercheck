@@ -74,9 +74,11 @@ async function getJson(api: APIRequestContext, url: string): Promise<Record<stri
 type Row = { id?: string; type?: string; status?: string; name?: string; title?: string; isUp?: boolean; testExecutionId?: string; testReportS3Url?: string; details?: { reportUrl?: string } };
 const rows = (body: Record<string, unknown>, key: string) => (body[key] as Row[] | undefined) ?? [];
 
-/** Switches the session to the named project of the demo organization (a session-row update only). */
-export async function useProject(page: Page, baseUrl: string, name: string): Promise<void> {
-  const api = page.request;
+/**
+ * Switches the session to the named project of the demo organization (a session-row update only).
+ * Pass the `request` fixture: it has the browser's session and, unlike `page.request`, the Access headers.
+ */
+export async function useProject(api: APIRequestContext, baseUrl: string, name: string): Promise<void> {
   const projects = rows(await getJson(api, '/api/projects'), 'data');
   const project = projects.find((p) => p.name === name);
   expect(project?.id, `project "${name}" not found`).toBeTruthy();

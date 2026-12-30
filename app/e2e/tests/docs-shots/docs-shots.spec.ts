@@ -248,19 +248,19 @@ test.describe('docs screenshots', () => {
   });
 
   for (const [name, shot] of Object.entries(SHOTS)) {
-    test(name, async ({ page }) => {
+    test(name, async ({ page, request }) => {
       const { baseUrl, host } = assertStagingTarget();
       const project = shot.project ?? 'Storefront';
-      await useProject(page, baseUrl, project);
+      await useProject(request, baseUrl, project);
       if (!idsByProject.has(project)) {
         // The first shot of a project seeds what the showcase lacks, then looks up the route ids.
         test.setTimeout(900_000); // two k6 job runs on a first seed
-        const seed = project === 'Storefront' ? seedShowcase(page, baseUrl) : Promise.resolve();
-        idsByProject.set(project, seed.then(() => lookupIds(page.request)));
+        const seed = project === 'Storefront' ? seedShowcase(page, request, baseUrl) : Promise.resolve();
+        idsByProject.set(project, seed.then(() => lookupIds(request)));
       }
       await shot.go({ page, ids: await (idsByProject.get(project) as Promise<Ids>) });
       const outputs: Output[] = shot.files.map((file) => ({ file, size: isLanding(file) ? LANDING_SIZE : shot.sre ? SRE_SIZE : DOCS_SIZE }));
-      await capture(page, await stagingHosts(page.request, host), outputs);
+      await capture(page, await stagingHosts(request, host), outputs);
     });
   }
 });
