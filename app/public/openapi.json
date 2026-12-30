@@ -18942,7 +18942,7 @@
       "put": {
         "operationId": "updateOnCallSettings",
         "summary": "Choose which severities page people",
-        "description": "Sets which incident severities page people for the whole project, or `null` to use the default (SEV1 and SEV2). At least one severity is required and each may appear once. This also applies to unacknowledged incidents of an added severity opened in the last 2 days. Needs permission to configure incidents.",
+        "description": "Sets which incident severities page people for the whole project, or `null` to go back to the default. At least one severity is required and each may appear once. This also applies to unacknowledged incidents of an added severity opened in the last 2 days. Needs permission to configure incidents.",
         "tags": [
           "AI SRE"
         ],
@@ -18971,7 +18971,7 @@
                         "sev4"
                       ]
                     },
-                    "description": "Null uses the default severities."
+                    "description": "Null goes back to `defaultSeverities`."
                   }
                 },
                 "required": [
@@ -19536,6 +19536,10 @@
                     "type": "boolean",
                     "description": "Phone the people of a step who have not acknowledged two minutes after they were paged, for SEV1 and SEV2. Only people with a verified number are called, and only on a plan with phone calls."
                   },
+                  "keepCurrent": {
+                    "type": "boolean",
+                    "description": "With `wholeProject: true`, answer 409 instead of replacing another policy that already covers the project."
+                  },
                   "wholeProject": {
                     "type": "boolean",
                     "default": false
@@ -19616,7 +19620,7 @@
             "description": "Escalation policy not found"
           },
           "409": {
-            "description": "An escalation policy with that name already exists"
+            "description": "An escalation policy with that name already exists, or `keepCurrent` was sent and another policy covers the project"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"

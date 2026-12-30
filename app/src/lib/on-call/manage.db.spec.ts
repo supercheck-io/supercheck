@@ -539,6 +539,17 @@ describe("policies", () => {
     expect(await updatePolicy(actor(), policy.id, { askAgainMinutes: 45 })).toMatchObject({ ok: false });
   });
 
+  it("lets only one of two unused policies take the project when neither may replace the other", async () => {
+    const [a, b] = [ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)] })), ok(await createPolicy(actor(), { name: "B", steps: [toUser(people.sam)] }))];
+    const take = (id: string) => updatePolicy(actor(), id, { wholeProject: true, keepCurrent: true });
+    const results = await Promise.all([take(a.policy.id), take(b.policy.id)]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ code: "conflict" });
+    const [winner, loser] = results[0]!.ok ? [a, b] : [b, a];
+    ok(await take(winner.policy.id));
+    expect(ok(await updatePolicy(actor(), loser.policy.id, { wholeProject: true })).policy.wholeProject).toBe(true);
+  });
+
   it("keeps the start moment when nothing about the link changes", async () => {
     const { policy } = ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true, serviceIds: [service] }));
     await client`UPDATE notification_policies SET escalation_policy_since = '2026-01-01'`;

@@ -101,7 +101,8 @@ const policyFields = {
   serviceIds: z.array(uuid).max(500).refine(unique, "List each service once"),
 };
 export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), askAgainMinutes: policyFields.askAgainMinutes.default(60), callUnanswered: policyFields.callUnanswered.default(false), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
-export const policyUpdateSchema = z.strictObject(policyFields).partial();
+/** `keepCurrent`: with `wholeProject`, refuse instead of replacing another policy that already covers the project. */
+export const policyUpdateSchema = z.strictObject({ ...policyFields, keepCurrent: z.boolean() }).partial();
 /** The short form: one schedule, and a policy that uses it for the whole project. */
 export const setUpInputSchema = z.strictObject({ ...scheduleFields, waitMinutes }).omit({ name: true });
 const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
@@ -639,12 +640,16 @@ export async function updatePolicy(actor: OnCallActor, id: string, input: unknow
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "configure");
   if (refused) return refused;
-  const { wholeProject, serviceIds, ...fields } = parsed.data;
+  const { wholeProject, serviceIds, keepCurrent, ...fields } = parsed.data;
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
       const [before] = await tx.select().from(escalationPolicies).where(scopedPolicy(actor, id)).for("update");
       if (!before) throw new Refused(fail("not_found", "Escalation policy not found"));
+      if (wholeProject && keepCurrent) {
+        const [current] = await tx.select({ id: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id));
+        if (current?.id && current.id !== id) throw new Refused(fail("conflict", "Another escalation policy already covers this project. Edit this policy to replace it."));
+      }
       if (fields.steps) orRefuse(await stepsError(actor, tx, fields.steps, before.steps));
       const [updated] = await tx.update(escalationPolicies).set({ ...fields, updatedAt: new Date() }).where(eq(escalationPolicies.id, id)).returning();
       if (fields.steps) await checkSchedules(tx, fields.steps);

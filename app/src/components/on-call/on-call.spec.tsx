@@ -591,8 +591,8 @@ describe("use for this project", () => {
   it("covers the project with an unused policy in one click, and sends nothing else", async () => {
     listed([unused]);
     show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use Production for this project" }));
-    await waitFor(() => expect(sent("PATCH")).toEqual([{ url: "/api/on-call/policies/pol-1", body: { wholeProject: true } }]));
+    fireEvent.click(await screen.findByRole("button", { name: "Use for this project: Production" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ url: "/api/on-call/policies/pol-1", body: { wholeProject: true, keepCurrent: true } }]));
   });
 
   it("is not offered while another policy pages for the project, or to someone who may only read", async () => {

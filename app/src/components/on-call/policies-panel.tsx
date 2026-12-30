@@ -56,7 +56,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                   {canConfigure && (
                     <>
                       {/* Only while the project has none: replacing the policy that pages people now is a choice for Edit, which names it. */}
-                      {!usedForText(policy) && !list.some((other) => other.wholeProject) && <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" aria-label={`Use ${policy.name} for this project`} disabled={pending} onClick={() => void save("PATCH", `/api/on-call/policies/${policy.id}`, { wholeProject: true }, { success: "New incidents in this project now use this policy" })}><Check className="h-4 w-4" />Use for this project</Button>}
+                      {!usedForText(policy) && !list.some((other) => other.wholeProject) && <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" aria-label={`Use for this project: ${policy.name}`} disabled={pending} onClick={() => void save("PATCH", `/api/on-call/policies/${policy.id}`, { wholeProject: true, keepCurrent: true }, { success: "New incidents in this project now use this policy" })}><Check className="h-4 w-4" />Use for this project</Button>}
                       <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" aria-label={`Send test page for ${policy.name}`} disabled={pending} onClick={() => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText })}><Send className="h-4 w-4" />Send test page</Button>
                       <RowActionsMenu
                         label={`Actions for ${policy.name}`}
