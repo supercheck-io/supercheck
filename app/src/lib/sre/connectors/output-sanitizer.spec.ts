@@ -461,6 +461,11 @@ describe("secrets in headers and quoted values", () => {
     JSON.stringify({ m: 'GET /\nCookie: a="x", b=fake-1', status: 503 }),
     JSON.stringify({ m: 'Cookie: prefs={"theme":"dark","n":1}; sid=fake-1', status: 503 }),
     JSON.stringify({ m: JSON.stringify({ h: 'Cookie: a="x", b=fake-1' }), status: 503 }),
+    `it's 5" Set-Cookie: sid="q"; t=fake-1`,
+    'disk 5" full, Cookie: a="x", b=fake-1',
+    JSON.stringify({ m: 'disk 5" full, Cookie: a="x", b=fake-1', status: 503 }),
+    "Authorization:\n  Basic fake-1",
+    JSON.stringify({ m: "Authorization:\r\n Token fake-1", status: 503 }),
     "Authorization: Token fake-1",
     'Authorization: Token token="x", nonce="fake-1"',
     "Authorization: fake-1",
@@ -469,6 +474,9 @@ describe("secrets in headers and quoted values", () => {
     JSON.stringify({ log: 'DB_PASSWORD="fake-1"\nstart', status: 503 }),
     JSON.stringify({ log: '\npassword: "my fake-1"', status: 503 }),
     'DB_PASSWORD="fake-1',
+    'DB_PASSWORD=",fake-1"',
+    'dbPassword="}fake-1"',
+    JSON.stringify({ log: 'DB_PASSWORD=", fake-1"', status: 503 }),
     "dbPassword='fake-1",
     `DB_PASSWORD="${"x".repeat(600)}fake-1"`,
     '{"AWS_SECRET_ACCESS_KEY":"fake-1","SecretAccessKey":"fake-1","private_key":"fake-1"}',
@@ -487,7 +495,8 @@ describe("secrets in headers and quoted values", () => {
   it("keeps what is around them", () => {
     expect(redactConnectorText('curl -H "Cookie: a=fake-1" https://x.example/pay')).toBe('curl -H "Cookie: [REDACTED]" https://x.example/pay');
     expect(redactConnectorText("Authorization: Bearer fake-1 status 503")).toBe("Authorization: Bearer [REDACTED] status 503");
-    for (const text of ['{"m":"token=","x":"y"}', '{"primary_key":"id","issueKey":"PAY-1"}', "- name: LOG_LEVEL\n  value: debug"]) expect(redactConnectorText(text)).toBe(text);
+    expect(redactConnectorText('{"m":"Cookie: a=","status":503}')).toBe('{"m":"Cookie: [REDACTED]","status":503}');
+    for (const text of ["authorization:\n  type: oauth\n  retries: 3", '{"m":"token=","x":"y"}', '[{"m":"token="}, {"x":1}]', JSON.stringify({ a: '{"m":"token=","x":"y"}' }), '{"primary_key":"id","issueKey":"PAY-1"}', "- name: LOG_LEVEL\n  value: debug"]) expect(redactConnectorText(text)).toBe(text);
   });
 
   it.each([

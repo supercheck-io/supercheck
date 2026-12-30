@@ -489,6 +489,26 @@ describe('redactMcpText extra secrets', () => {
   });
 });
 
+it('leaves out a tool whose schema repeats a short key from the address', async () => {
+  const { fetchMock } = mockServer({
+    tools: [
+      {
+        name: 'get',
+        inputSchema: {
+          type: 'object',
+          properties: { q: { type: 'string', description: '12345' } },
+        },
+      },
+    ],
+  });
+  global.fetch = fetchMock;
+  const result = await executeMcpJob({
+    ...base,
+    endpointUrl: 'https://mcp.example.com/mcp?key=12345',
+  });
+  expect(JSON.stringify(result)).not.toContain('12345');
+});
+
 it('hides a short key from the address only where it stands alone', () => {
   expect(redactMcpText('key 12345, port 123456', ['12345'])).toBe(
     'key [REDACTED], port 123456',

@@ -239,6 +239,15 @@ describe("sanitizeChallengeNext", () => {
 });
 
 describe("signUpNextPath", () => {
+  it.each([
+    "/monitors", "/tests", "/runs", "/create", "/copilot", "/services", "/status-pages", "/notifications", "/variables", "/requirements",
+    ...["jobs", "runs", "services", "status-pages", "on-call/schedules"].map((page) => `/${page}/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c`),
+  ])("returns to %s after a session ended, but not after a sign-up", (path) => {
+    expect(sanitizeNextPath(path)).toBe(path);
+    expect(signUpNextPath(path)).toBeNull();
+    for (const bad of [`${path}//evil.example`, `${path}?next=x`, `${path}@evil.example`, `/${path}`]) expect(sanitizeNextPath(bad)).toBeNull();
+  });
+
   it("continues anywhere but a page of an existing workspace", () => {
     expect(signUpNextPath("/device?code=AB")).toBe("/device?code=AB");
     expect(signUpNextPath("/monitors/create?type=website")).toBe("/monitors/create?type=website");

@@ -69,14 +69,15 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   // KEY=value whose name ends in a secret word, "_" or "-" separated (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, client_secret).
   // The value may be quoted, also inside a JSON string, and a cut-off one runs to the end of the line.
+  // A quote before the end of a JSON object or before its next field closes the string around the name: there is no value.
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword))\s*[:=]\s*(?:"(?!\s*[,}\]])(?:\\.|[^"\\\n])*"?|(\\{1,15})"(?!\s*[,}\]])[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword))\s*[:=]\s*(?:"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))(?:\\.|[^"\\\n])*"?|(\\{1,15})"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?!\\{1,15}")[^\s,;"']+)/gi,
     '$1=[REDACTED]',
   ],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?!\s*[,}\]])(?:\\.|[^"\\\n])*"?|(\\{1,15})"(?!\s*[,}\]])[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/g,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))(?:\\.|[^"\\\n])*"?|(\\{1,15})"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?!\\{1,15}")[^\s,;"']+)/g,
     '$1=[REDACTED]',
   ],
   [
@@ -144,7 +145,9 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
 ];
 
 const HEADER_TOKENS =
-  /(?<!\\)(\\*)"|(?<!\\)\\+[rn]|[\r\n]|(?:\b|(?<=\\[nrt]))(?:set-cookie|cookie|(?:proxy-)?(authorization))[ \t]*:[ \t]*/gi;
+  /(?<!\\)(\\*)"|(?<!\\)\\+[rn]|[\r\n]|(?:\b|(?<=\\[nrt]))(?:set-cookie|cookie|(?:proxy-)?(authorization))[ \t]*:[ \t]*(?:(?:\r?\n|(?:\\r)?\\n)[ \t]+(?=(?:Bearer|Basic|Digest|Token)[ \t]))?/gi;
+// What follows a quote that ends a JSON string.
+const AFTER_STRING = /\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$)/y;
 const ONE_TOKEN_SCHEME =
   /(?:Bearer|Basic)[ \t]+(?:[A-Za-z0-9._~+/-]+=*|\[REDACTED\])(?![^\s"'\\,;)}\]])/iy;
 const OTHER_SCHEME =
@@ -159,6 +162,7 @@ function redactHeaders(text: string): string {
   let out = '';
   let copied = 0;
   let valueStart = -1;
+  let inQuotedPart = false;
   const open: number[] = [];
   const endValue = (end: number) => {
     if (end > valueStart) {
@@ -166,6 +170,7 @@ function redactHeaders(text: string): string {
       copied = end;
     }
     valueStart = -1;
+    inQuotedPart = false;
   };
   for (const match of text.matchAll(HEADER_TOKENS)) {
     const end = match.index + match[0].length;
@@ -176,6 +181,15 @@ function redactHeaders(text: string): string {
         slashes < depth || (slashes - depth) % (2 * depth + 2) === 0;
       if (valueStart >= 0) {
         if (open.length === 0 || !closes(open[open.length - 1])) continue;
+        // A stray quote earlier in the line can look open: a quoted cookie value (`a="x"`) does not end the header.
+        AFTER_STRING.lastIndex = end;
+        if (
+          inQuotedPart ||
+          (text[match.index - 1] === '=' && !AFTER_STRING.test(text))
+        ) {
+          inQuotedPart = !inQuotedPart;
+          continue;
+        }
         endValue(end - 1 - Math.min(slashes, open[open.length - 1]));
       }
       while (open.length > 0 && slashes < open[open.length - 1]) open.pop();
@@ -189,7 +203,8 @@ function redactHeaders(text: string): string {
       if (!match[2]) continue;
       ONE_TOKEN_SCHEME.lastIndex = end;
       OTHER_SCHEME.lastIndex = end;
-      if (ONE_TOKEN_SCHEME.test(text)) valueStart = -1;
+      const folded = /[\\\n]/.test(match[0]);
+      if (!folded && ONE_TOKEN_SCHEME.test(text)) valueStart = -1;
       else if (OTHER_SCHEME.test(text)) valueStart = OTHER_SCHEME.lastIndex;
     }
   }

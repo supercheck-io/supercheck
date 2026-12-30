@@ -85,35 +85,41 @@ const REDACTIONS: Array<[RegExp, string]> = [
     '$1=[REDACTED]',
   ],
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:\[REDACTED\]|[^\s,;"']+)/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:\[REDACTED\]|(?!\\{1,15}")[^\s,;"']+)/gi,
     '$1=[REDACTED]',
   ],
 ];
 
-export function redactMcpText(value: string, extraSecrets: string[] = []) {
-  let out = value.length > 256 * 1024 ? value.slice(0, 256 * 1024) : value;
-  // Find every match in the original text and redact the merged spans in one pass, so a
-  // secret that overlaps or prefixes another can't leave part of it behind.
+/** Where a text repeats one of these secrets. */
+function secretSpans(text: string, secrets: string[]) {
   const spans: Array<[number, number]> = [];
-  for (const secret of extraSecrets) {
+  for (const secret of secrets) {
     if (secret.length < 4) continue;
     // A short one can be part of an ordinary word or number.
     const alone = secret.length < 6;
     for (
-      let i = out.indexOf(secret);
+      let i = text.indexOf(secret);
       i !== -1;
-      i = out.indexOf(secret, i + 1)
+      i = text.indexOf(secret, i + 1)
     ) {
       const end = i + secret.length;
       if (
         alone &&
-        (/[A-Za-z0-9]/.test(out[i - 1] ?? '') ||
-          /[A-Za-z0-9]/.test(out[end] ?? ''))
+        (/[A-Za-z0-9]/.test(text[i - 1] ?? '') ||
+          /[A-Za-z0-9]/.test(text[end] ?? ''))
       )
         continue;
       spans.push([i, end]);
     }
   }
+  return spans;
+}
+
+export function redactMcpText(value: string, extraSecrets: string[] = []) {
+  let out = value.length > 256 * 1024 ? value.slice(0, 256 * 1024) : value;
+  // Find every match in the original text and redact the merged spans in one pass, so a
+  // secret that overlaps or prefixes another can't leave part of it behind.
+  const spans = secretSpans(out, extraSecrets);
   if (spans.length > 0) {
     spans.sort((a, b) => a[0] - b[0]);
     let redacted = '';
@@ -481,11 +487,10 @@ async function discoverTools(
     const schemaReason =
       schemaJson.length > MAX_DISCOVERY_SCHEMA_CHARS
         ? 'schema is too large'
-        : secrets.some(
-              (secret) =>
-                secret.length >= 6 &&
-                schemaJson.includes(JSON.stringify(secret).slice(1, -1)),
-            )
+        : secretSpans(
+              schemaJson,
+              secrets.map((secret) => JSON.stringify(secret).slice(1, -1)),
+            ).length > 0
           ? 'schema repeats the connector key'
           : unsupportedSchemaReason(raw.inputSchema);
     // Server-provided annotations are shown to the admin only; they never authorize a call.

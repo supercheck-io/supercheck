@@ -170,10 +170,10 @@ describe("finding notifications", () => {
 });
 
 describe("isUnreadableReport", () => {
-  it.each(['{"hypotheses":[],"other":"unfinished', '{"a":{"b":[1]},"c":', '```json\n{"hypotheses":[{"title":"x"}', '{"other":"a } b"', '{"a":1}'])("rejects JSON that is cut off or alone: %s", (text) => {
+  it.each(['{"hypotheses":[],"other":"unfinished', '{"a":{"b":[1]},"c":', '```json\n{"hypotheses":[{"title":"x"}', '{"other":"a } b"', 'Here is the report:\n{"hypotheses":[],"conclusion', '{"a":1}'])("rejects JSON that is cut off or alone: %s", (text) => {
     expect(isUnreadableReport(text)).toBe(true);
   });
-  it.each(['{"level":"error","tags":["db"]} was logged just before the restart.', "The pool {size: 5} was full.", "[db] is slow"])("keeps prose: %s", (text) => {
+  it.each(['{"level":"error","tags":["db"]} was logged just before the restart.', "The pool {size: 5} was full.", "[db] is slow", 'The build step said {"conclusion":"failure"} and stopped {early.'])("keeps prose: %s", (text) => {
     expect(isUnreadableReport(text)).toBe(false);
   });
   it("stays fast on hostile text", () => {

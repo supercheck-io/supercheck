@@ -4,9 +4,9 @@ import { attributionFromQuery, attributionQuery } from "../attribution";
  * Post-authentication continuation targets are restricted to an explicit
  * allowlist of local paths, so a crafted `?next=` can never become an open
  * redirect. Only the device-approval page, an invitation, the organization admin page (re-sign-in before deleting an
- * organization), organization switching, project setup, account deletion, the pages our emails and alerts link to, mobile app sign-in and the pre-filled monitor form may be resumed.
+ * organization), organization switching, project setup, account deletion, the main pages of the app, the pages our emails and alerts link to, mobile app sign-in and the pre-filled monitor form may be resumed.
  */
-const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin(?:\?tab=[a-z-]{1,30})?|on-call|subscribe|incidents(?:\/[0-9a-fA-F-]{36}|\?tab=alerts)?|jobs|monitors\/[0-9a-fA-F-]{36}|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?|account\/delete|(?:notification-|report\/)run\/[0-9a-fA-F-]{36}|(?:notification-|report\/)monitor\/[0-9a-fA-F-]{36}(?:\?report=[0-9a-fA-F-]{36})?|mobile\/authorize\?code_challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{16,32})$/;
+const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin(?:\?tab=[a-z-]{1,30})?|on-call|subscribe|incidents(?:\/[0-9a-fA-F-]{36}|\?tab=alerts)?|monitors|tests|jobs|runs|create|copilot|services|status-pages|notifications|variables|requirements|(?:monitors|jobs|runs|services|status-pages|on-call\/schedules)\/[0-9a-fA-F-]{36}|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?|account\/delete|(?:notification-|report\/)run\/[0-9a-fA-F-]{36}|(?:notification-|report\/)monitor\/[0-9a-fA-F-]{36}(?:\?report=[0-9a-fA-F-]{36})?|mobile\/authorize\?code_challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{16,32})$/;
 
 /**
  * "Monitor this" from the free tools on supercheck.io: a pre-filled monitor form. Values stay
@@ -23,7 +23,7 @@ const MAX_ATTRIBUTION_PATH = 1000;
 
 /** Pages of an existing workspace. Someone who creates an account instead goes through setup, not to one of these. */
 export function isMemberPage(path: string | null | undefined): boolean {
-  return /^\/(?:incidents|on-call|jobs|monitors\/[0-9a-fA-F-]{36}|org-admin|subscribe|switch-organization|(?:notification-|report\/)(?:run|monitor))(?:[/?]|$)/.test(path ?? "");
+  return /^\/(?:incidents|on-call|monitors(?!\/create)|tests|jobs|runs|create|copilot|services|status-pages|notifications|variables|requirements|org-admin|subscribe|switch-organization|(?:notification-|report\/)(?:run|monitor))(?:[/?]|$)/.test(path ?? "");
 }
 
 export function sanitizeNextPath(raw: string | null | undefined): string | null {

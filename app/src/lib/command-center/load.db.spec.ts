@@ -310,15 +310,18 @@ it("shows an incident that still hurts before a more severe one that has recover
   expect(home.alsoOpen.incidents.map((incident) => incident.id)).toEqual([over]);
 });
 
-it("does not say recovered while an incident without a monitor waits behind a full list of recovered ones", async () => {
+it("does not say recovered while an incident without a monitor waits behind many recovered ones, in few reads", async () => {
   const fine = await addMonitor("Checkout API");
-  for (let i = 0; i < 52; i += 1) {
+  for (let i = 0; i < 160; i += 1) {
     const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
     await affects(over, fine);
     await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
   }
   await addIncident("Payments look wrong", { severity: "sev2" });
-  expect((await load()).line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  const reads = jest.spyOn(mockDatabase, "select");
+  const home = await load();
+  expect(reads.mock.calls.filter(([fields]) => fields && "outage" in fields)).toHaveLength(2);
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
 });
 
 it("does not say recovered while an incident beyond the limit still hurts", async () => {
