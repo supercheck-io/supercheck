@@ -583,7 +583,7 @@ it("hides a value after its auth scheme however it is written, and keeps the fie
   const names = ["Authorization=", "authorization = ", "DB_TOKEN=", "db_password: ", "clientSecret=", "apiKey: "];
   const schemes = ["Basic", "Bearer", "APIKEY", "Token", "bAsIc", "Splunk"];
   const values = [
-    "YTpiYw", "YTpiYw==", "YWJjZA=", "YTpiYw/x+YTpiYw=", '"YTpiYw=="', "'YTpiYw=='", 'token="YTpiYw"', "token='YTpiYw'", "token=YTpiYw",
+    "YTpiYw", "YTpiYw==", "YWJjZA=", "YTpiYw/x+YTpiYw=", '"YTpiYw=="', "'YTpiYw=='", 'token="YTpiYw"', "token='YTpiYw'", "token=YTpiYw", 'token = "YTpiYw"', "token = YTpiYw",
     "'x\\'YTpiYw'", '"x\\"YTpiYw"', '\\"YTpiYw==\\"', '\\"x\\\\\\"YTpiYw\\"', 'token=\\"YTpiYw\\"',
   ];
   const wrong: string[] = [];
@@ -598,6 +598,16 @@ it("hides a value after its auth scheme however it is written, and keeps the fie
 
 it.each(["token=basic status=503", 'clientSecret=bAsIc status="503"', "token=basic retries=0"])("keeps the field after a value that is only a scheme's name: %s", (line) => {
   expect(redactConnectorText(line)).toBe(line.replace(/=(basic|bAsIc)/, "=[REDACTED]"));
+});
+
+it.each(['Authorization=token="YTpiYw"', 'Authorization=token = "YTpiYw"', "Authorization=token = YTpiYw"])("hides a named value without a scheme: %s", (line) => {
+  expect(redactConnectorText(line)).not.toContain("YTpiYw");
+});
+
+it("hides a named Bearer value in a JSON log and the proof in a Digest header", () => {
+  expect(redactConnectorText('{"message":"HTTP 401: invalid Bearer token=YTpiYw"}')).not.toContain("YTpiYw");
+  const proof = "1234567890abcdef".repeat(2);
+  expect(redactConnectorText(`headers={Authorization=Digest username="a", nonce="n", response="${proof}"}`)).not.toContain(proof);
 });
 
 it("stays fast on long text after a scheme", () => {
