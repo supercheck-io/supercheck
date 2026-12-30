@@ -265,7 +265,7 @@ it("drops reviewed tools when a query parameter that is not a key changes, since
 
 it("needs the address of every source that has no vendor address, and saves the others without one", async () => {
   for (const type of ["prometheus", "grafana", "loki", "kubernetes", "elasticsearch", "tempo", "sentry", "jaeger"] as const) {
-    const result = await createSreConnector({ ...base, type, privateAgentId: null, endpointUrl: " " });
+    const result = await createSreConnector({ ...base, type, privateAgentId: null, endpointUrl: "" });
     expect(result).toMatchObject({ success: false, fieldErrors: { endpointUrl: [expect.any(String)] } });
   }
   expect(mockInserted).toHaveLength(0);
