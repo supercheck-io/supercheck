@@ -5,7 +5,7 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // One cut off before its "@" runs to the end of the text.
   // scheme://user:password@host keeps scheme, user and host; must run before the email pattern, which needs a dotted host.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@|$)/gi,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))(?:[^\s]{1,500}(@)|[^\s"')}\]>,]{1,500}$)/gi,
     '$1[REDACTED]$2',
   ],
   // scheme://<token>@host: the whole user part is a credential (ghp_, glpat-, sk-, xox*, or a long opaque string).
