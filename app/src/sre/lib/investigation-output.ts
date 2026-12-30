@@ -105,6 +105,8 @@ export function isUnreadableReport(text: string): boolean {
   // After an introduction too: cut-off JSON with a field only the report has (a quoted CI log also has a conclusion).
   const cutOff = unclosedJson(text);
   if (cutOff && /"(?:confidence|hypotheses|nextChecks)"\s*:/.test(cutOff)) return true;
+  // Or it opens a code block that never closes; a quoted log closes its own.
+  if (cutOff && /```(?:json)?\s*\{\s*"(?:outcome|conclusion)"\s*:(?:(?!```)[\s\S])*$/i.test(text)) return true;
   const answer = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trimEnd();
   return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || unclosedJson(answer) === answer);
 }

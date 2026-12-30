@@ -517,3 +517,23 @@ describe("secrets in headers and quoted values", () => {
     expect(Date.now() - start).toBeLessThan(300);
   });
 });
+
+it("hides a password that is cut off before the end of the text", () => {
+  for (const after of ["\nretry failed", "\r\nretry failed", " [TRUNCATED]", "… status=500", "... status=500", "\\nretry failed"]) {
+    const out = redactConnectorText(`dial postgres://app:fake-1${after}`);
+    expect(out).not.toContain("fake-1");
+    expect(out).toContain("dial postgres://app:[REDACTED]");
+    expect(out).toMatch(/failed$|TRUNCATED\]$|500$/);
+  }
+  for (const text of ["dial http://db:5432\nretry failed", "dial http://db:5432.\nretry failed", "dial http://db:5432:\nretry failed", "dial http://db:5432... retry", "dial http://db:5432\\nretry failed", "dial http://db:5432 [TRUNCATED]"]) expect(redactConnectorText(text)).toBe(text);
+});
+
+it("hides session headers listed as name and value", () => {
+  const headers = [{ name: "Cookie", value: "sid=fake-1" }, { name: "set-cookie", value: "sid=fake-1" }, { name: "Authorization", value: "Basic ZmFrZS0x" }, { name: "Proxy-Authorization", value: "Digest fake-1" }, { name: "Accept", value: "text/html" }];
+  const json = JSON.stringify(headers);
+  for (const text of [json, JSON.stringify({ body: json }), JSON.stringify(json), `seen ${json}`, `seen ${JSON.stringify({ body: json })}`, "- name: Cookie\n  value: sid=fake-1\n- name: Accept\n  value: text/html"]) {
+    const out = redactConnectorText(text);
+    expect(out).not.toMatch(/fake-1|ZmFrZS0x/);
+    expect(out).toContain("text/html");
+  }
+});

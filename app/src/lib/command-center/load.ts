@@ -218,8 +218,9 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       for (const id of ids) if (mine.get(id)?.every(Boolean)) recovered.add(id);
     };
     await findRecovered(rows);
-    // All that were read have recovered: one that still hurts may come after them.
-    if (rows.length > MAX_INCIDENTS && rows.every((row) => row.status === "verifying" || recovered.has(row.id))) {
+    // Too few of those read still hurt to fill the list: more that do may come after them.
+    const hurts = rows.filter((row) => row.status !== "verifying" && !recovered.has(row.id)).length;
+    if (rows.length > MAX_INCIDENTS && hurts <= MAX_INCIDENTS) {
       const more = await part("incidents after those that recovered", true, async () => {
         const rest = await db.select({ id: sreIncidents.id, acknowledgedAt: sreIncidents.acknowledgedAt, status: sreIncidents.status }).from(sreIncidents)
           .where(and(incidentScope(context), notInArray(sreIncidents.status, ["resolved", "verifying"]), notInArray(sreIncidents.id, rows.map((row) => row.id))))
@@ -228,7 +229,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
         const hurting = rest.filter((row) => !recovered.has(row.id)).slice(0, MAX_INCIDENTS + 1).map((row) => row.id);
         return hurting.length ? loadIncidents(context, hurting) : [];
       }, Math.max(1, INCIDENTS_DEADLINE_MS - (Date.now() - startedAt)));
-      if (more === "failed") return more;
+      if (more === "failed" && !hurts) return more;
       rows.push(...(read(more) ?? []));
     }
     if (recovered.size) {

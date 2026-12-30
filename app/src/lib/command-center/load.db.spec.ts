@@ -329,6 +329,31 @@ it("does not say recovered while an incident without a monitor waits behind many
   expect(full.alsoOpen.incidents).toHaveLength(50);
 });
 
+it("lists every incident that still hurts when only some of those read first do", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 51; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1), createdAt: ago(60) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  await addIncident("Payments look wrong", { severity: "sev1", createdAt: ago(30) });
+  for (let i = 0; i < 3; i += 1) await addIncident(`Hurts ${i}`, { severity: "sev2" });
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  expect(home.alsoOpen.incidents.slice(0, 4).map((incident) => incident.title.slice(0, 5))).toEqual(["Hurts", "Hurts", "Hurts", "Over "]);
+
+  // When the others cannot be read, the one that is known still shows.
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const select = mockDatabase.select.bind(mockDatabase);
+  let reads = 0;
+  jest.spyOn(mockDatabase, "select").mockImplementation(((fields: Record<string, unknown>) => {
+    if ("outage" in fields && (reads += 1) === 2) throw new Error("connection lost");
+    return select(fields as never);
+  }) as never);
+  expect((await load()).line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  expect(reads).toBe(2);
+});
+
 it("does not say recovered while an incident beyond the limit still hurts", async () => {
   const fine = await addMonitor("Checkout API");
   for (let i = 0; i < 53; i += 1) {

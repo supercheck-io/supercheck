@@ -2,10 +2,10 @@
 // Rules start with (?:\b|(?<=\\[nrt])): in JSON text the letter of an escaped line break hides the word boundary.
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.
-  // One cut off before its "@" runs to the end of the text.
+  // One cut off before its "@" runs to the end of its line, real or escaped, or to a mark that says text was cut.
   // scheme://user:password@host keeps scheme, user and host; must run before the email pattern, which needs a dotted host.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))(?:[^\s]{1,500}(@)|[^\s"')}\]>,]{1,500}$)/gi,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|\\{1,15}[nrt]|[.:;…]+(?:\s|$)|$))(?:[^\s]{1,500}(@)|[^\s"')}\]>,]{1,500}(?:(?=[\r\n]|\\{1,15}[rn]|[ \t]*\[TRUNCATED\]|$)|(?<=\.{3}|…)))/gi,
     '$1[REDACTED]$2',
   ],
   // scheme://<token>@host: the whole user part is a credential (ghp_, glpat-, sk-, xox*, or a long opaque string).
@@ -34,18 +34,18 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)\[(?:\s|\\{1,15}[nrt])*(?:\2"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)(?:[\s,]|\\{1,15}[nrt])*)+\]?/gi,
     '$1[$2"[REDACTED]$2"]',
   ],
-  // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables; also inside a quoted JSON string or cut off at the end.
+  // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables and browsers list headers; also inside a quoted JSON string or cut off at the end.
   [
-    /("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi,
+    /("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi,
     '$1"[REDACTED]"',
   ],
   [
-    /((?<!\\)(\\{1,15})"(?:name|key)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\2"(?:\s|\\{1,15}[nrt])*,(?:\s|\\{1,15}[nrt])*\2"value\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
+    /((?<!\\)(\\{1,15})"(?:name|key)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)\2"(?:\s|\\{1,15}[nrt])*,(?:\s|\\{1,15}[nrt])*\2"value\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
     '$1[REDACTED]$2"',
   ],
   // The same pair in YAML.
   [
-    /^([ \t-]*name:[ \t]*["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)["']?[ \t]*\r?\n[ \t]*value:[ \t]*)[^\s][^\r\n]*/gim,
+    /^([ \t-]*name:[ \t]*["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?[ \t]*\r?\n[ \t]*value:[ \t]*)[^\s][^\r\n]*/gim,
     '$1[REDACTED]',
   ],
   // A field of a printed Python or JavaScript object.
