@@ -697,7 +697,7 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
     const person = userId && (await pageablePerson(actor.organizationId, actor.project.id, userId));
     if (person) people.set(person.id, { id: person.id, name: person.name });
   }
-  if (!people.size) return fail("conflict", "Nobody would be paged right now");
+  if (!people.size) return fail("conflict", policy.steps.some((step) => step.targetType === "channel") ? "No person would be paged right now. Test the channels under Notifications" : "Nobody would be paged right now");
   const tooMany = limited(await checkOnCallTestRateLimit(actor.project.id), "Too many test pages. Try again in a few minutes.");
   if (tooMany) return tooMany;
   const ids = [...people.keys()];

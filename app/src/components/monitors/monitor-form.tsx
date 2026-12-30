@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { cn } from "@/lib/utils";
-import { isValidStatusCodes, validateHeaders } from "@/lib/monitor-validation";
+import { endsInNumber, isValidStatusCodes, validateHeaders } from "@/lib/monitor-validation";
 import { channelsOptional } from "@/lib/incident-settings";
 import { AlertSettings } from "@/components/alerts/alert-settings";
 import { MonitorTypesPopover } from "./monitor-types-popover";
@@ -238,7 +238,7 @@ export const formSchema = z
     // Port Check specific
     portConfig_port: z.coerce
       .number()
-      .int()
+      .int("Port must be a whole number")
       .min(1, "Port must be at least 1")
       .max(65535, "Port must be 65535 or less")
       .optional(),
@@ -352,7 +352,7 @@ export const formSchema = z
 
           // A bare IPv6 literal, as the server accepts it (bracketed forms are not dialled).
           const isIpv6 = target.includes(":") && /^[0-9a-fA-F:.]+$/.test(target) && ipv6Parses(target);
-          if (!hostnameRegex.test(target) && !ipRegex.test(target) && !isIpv6) {
+          if ((!hostnameRegex.test(target) || endsInNumber(target)) && !ipRegex.test(target) && !isIpv6) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               message: "Target must be a valid hostname or IP address",
@@ -1766,9 +1766,8 @@ export function MonitorForm({
                               placeholder="443"
                               {...field}
                               onChange={(e) => {
-                                const value = parseInt(e.target.value);
-                                // Unparseable input stays empty so the schema reports it, instead of saving a guessed port.
-                                field.onChange(isNaN(value) ? "" : value);
+                                // As typed: the schema reports what is no whole number, instead of saving a guessed port.
+                                field.onChange(e.target.value);
                               }}
                             />
                           </FormControl>

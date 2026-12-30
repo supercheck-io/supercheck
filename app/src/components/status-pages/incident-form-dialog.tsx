@@ -298,17 +298,17 @@ export function IncidentFormDialog({
       const result = await createIncident(createData);
 
       if (result.success) {
-        toast.success("Incident created successfully");
+        toast.success("Status update created");
         onSuccess();
         onOpenChange(false);
       } else {
-        toast.error("Failed to create incident", {
+        toast.error("Failed to create status update", {
           description: result.message || "An unexpected error occurred",
         });
       }
     } catch (error) {
       console.error("Failed to create incident:", error);
-      toast.error("Failed to create incident", {
+      toast.error("Failed to create status update", {
         description: "An unexpected error occurred",
       });
     } finally {

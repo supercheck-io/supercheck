@@ -553,6 +553,13 @@ describe("settings that would be ignored or could never work", () => {
     expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config, incomingConfig: config })).toEqual({ success: true });
   });
 
+  it("refuses a new host that ends in a number and is no IPv4 address, but keeps a saved one editable", () => {
+    const ping = (target: string, incomingTarget?: string) => validateMonitorConfiguration({ type: "ping_host", target, incomingTarget, config: {}, incomingConfig: {} });
+    for (const bad of ["999.1.1.1", "1.2.3", "host.256"]) expect(ping(bad, bad)).toMatchObject({ success: false, error: "Invalid monitor target" });
+    for (const good of ["10.0.0.1", "4.example.com", "db1", "::1"]) expect(ping(good, good)).toEqual({ success: true });
+    expect(ping("999.1.1.1")).toEqual({ success: true });
+  });
+
   describe("ports Supercheck Cloud cannot reach", () => {
     const selfHosted = process.env.SELF_HOSTED;
     afterEach(() => {

@@ -111,7 +111,13 @@ describe("schedules", () => {
     expect(await screen.findByText("Needs a change")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
     show(<ScheduleDetail id="sch-1" canManage />);
-    expect(await screen.findByText(/Sam can no longer work on incidents in any project/)).toHaveTextContent("Edit the schedule to replace them.");
+    expect(await screen.findByText(/Sam can no longer work on incidents in any project/)).toHaveTextContent("Someone else is paged in their turn. Edit the schedule to replace them.");
+  });
+
+  it("does not promise that someone else is paged when nobody is left", async () => {
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, members: [sam], unavailable: [sam], shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage />);
+    expect(await screen.findByText(/Sam can no longer work on incidents/)).toHaveTextContent("Nobody is left in this rotation, so pages skip it. Edit the schedule to replace them.");
   });
 
   it("warns about phones silent mode can mute, and about people who can only be paged by email", async () => {

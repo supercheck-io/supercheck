@@ -72,6 +72,24 @@ describe("form rules match the server", () => {
     expect(errorPaths({ name: "   " })).toContain("name");
   });
 
+  it("rejects a number that is no IPv4 address as a host, and a port that is no whole number", () => {
+    for (const target of ["999.1.1.1", "1.2.3", "host.256"]) expect(errorPaths({ target })).toContain("target");
+    for (const target of ["10.0.0.1", "db1.example.com", "4.example.com", "::1"]) expect(errorPaths({ target })).toEqual([]);
+    const port = (portConfig_port: unknown) => errorPaths({ type: "port_check", portConfig_port });
+    for (const bad of ["80.9", "", "70000"]) expect(port(bad)).toContain("portConfig_port");
+    expect(port("443")).toEqual([]);
+  });
+
+  it("shows an error for the port as typed, instead of saving a cut one", async () => {
+    const onSave = jest.fn();
+    render(<MonitorForm hideAlerts monitorType="port_check" onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText("Target"), { target: { value: "example.com" } });
+    fireEvent.change(screen.getByLabelText("Port"), { target: { value: "80.9" } });
+    fireEvent.click(screen.getByRole("button", { name: /Next/ }));
+    expect(await screen.findByText("Port must be a whole number")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("rejects a headers array but accepts an object", () => {
     expect(errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: '["a"]' })).toContain("httpConfig_headers");
     expect(errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: '{"X-A":"1"}' })).not.toContain("httpConfig_headers");

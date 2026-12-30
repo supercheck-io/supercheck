@@ -53,6 +53,8 @@ export type OpenIncident = {
   openingAt: string;
   acknowledgedAt: string | null;
   assignee: { id: string; name: string } | null;
+  /** Who stopped the paging. Not always the assignee: acknowledging keeps the one it has. */
+  acknowledgedBy?: { id: string; name: string } | null;
 };
 export type Paging = {
   /** The outage on screen, so an old page never acknowledges a later one. */
@@ -94,9 +96,14 @@ export type TopLineInput = {
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
+/** Acknowledged by one person and assigned to another: neither may be told that the other has it. */
+export const splitHolders = ({ acknowledgedAt, acknowledgedBy, assignee }: OpenIncident) => (acknowledgedAt && acknowledgedBy && acknowledgedBy.id !== assignee?.id ? acknowledgedBy : null);
+
 function handledBy(input: TopLineInput, incident: OpenIncident, paging: Part<Paging>): Words {
   const mine = incident.assignee?.id === input.userId;
   if (incident.acknowledgedAt) {
+    const by = splitHolders(incident);
+    if (by) return [`${by.id === input.userId ? "You" : by.name} acknowledged it. ${incident.assignee ? `It is assigned to ${mine ? "you" : incident.assignee.name}.` : "It is assigned to nobody."}`];
     if (mine) return ["You are handling it. Nobody else is paged."];
     return [incident.assignee ? `${incident.assignee.name} is handling it.` : "It is acknowledged."];
   }
@@ -114,6 +121,8 @@ function handledBy(input: TopLineInput, incident: OpenIncident, paging: Part<Pag
 }
 
 function pagerOf(incident: OpenIncident, paging: Part<Paging>): Pager[] {
+  const by = splitHolders(incident);
+  if (by) return [{ ...by, note: ["Acknowledged ", { at: incident.acknowledgedAt!, as: "clock" }] }, ...(incident.assignee ? [{ ...incident.assignee, note: ["Assigned"] }] : [])];
   if (incident.acknowledgedAt) return incident.assignee ? [{ ...incident.assignee, note: ["Has it since ", { at: incident.acknowledgedAt, as: "clock" }] }] : [];
   if (!paging || paging === "failed") return [];
   const { now, next } = paging.data;
