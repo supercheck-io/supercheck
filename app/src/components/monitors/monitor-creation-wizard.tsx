@@ -32,7 +32,7 @@ import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { WhenItFails } from "@/components/alerts/when-it-fails";
 import { emailChannel } from "@/components/first-run/first-monitor";
 import { useNotificationProviders } from "@/hooks/use-alerts";
-import { canCreateNotifications } from "@/lib/rbac/client-permissions";
+import { canConfigureOnCall, canCreateNotifications } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useSession } from "@/utils/auth-client";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -581,7 +581,7 @@ function MonitorCreationWizardContent() {
           creating={isCreating}
           createDisabled={channelsUnknown || (locationsLoading && !isHeartbeat)}
           whenItFails={(change, agentTest) => (
-            <WhenItFails config={alertConfigFor(monitorData, apiData, agentTest)} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} action={change} />
+            <WhenItFails config={alertConfigFor(monitorData, apiData, agentTest)} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} canConfigureOnCall={canConfigureOnCall(normalizeRole(currentProject?.userRole))} action={change} />
           )}
           onCancel={handleCancel}
           hideAlerts={true}

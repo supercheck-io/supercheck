@@ -1,9 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { BellOff, Mail, PhoneCall, Siren } from "lucide-react";
+import { BellOff, Mail, PhoneCall, PhoneOff, Siren } from "lucide-react";
 
-import { incidentTriggers } from "@/components/alerts/paging-line";
+import { incidentTriggers, PoliciesLink } from "@/components/alerts/paging-line";
 import { IconFact } from "@/components/shared/icon-fact";
 import type { AlertConfig } from "@/db/schema";
 import { useWhoIsPaged } from "@/hooks/use-on-call";
@@ -19,7 +19,7 @@ function names(all: string[]) {
 }
 
 /** What a failure of this monitor does with the settings as they are: who is told, the incident, and who is paged. */
-export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, sourceId, action }: {
+export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, canConfigureOnCall = false, sourceId, action }: {
   config: Partial<AlertConfig>;
   /** All channels of the project. */
   channels: AlertChannel[];
@@ -27,6 +27,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
   /** The address that becomes the first channel when the monitor is saved. */
   newEmail?: string;
   mayNotAddChannel?: boolean;
+  canConfigureOnCall?: boolean;
   sourceId?: string;
   action?: ReactNode;
 }) {
@@ -61,6 +62,8 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
         ? who.person ? `${who.person} (${who.target})` : who.target
         : who.reason === "nobody_reachable" ? "Nobody can be reached, so only project admins" : who.reason === "severity_not_paged" ? `Nobody for ${severity?.toUpperCase()}` : "Nobody: no escalation policy";
 
+  const fix = !canConfigureOnCall || !who || who.paged || paged.isError ? null : { no_policy: "Set up on-call", severity_not_paged: "Change severities", nobody_reachable: "Edit the policy", not_in_plan: null }[who.reason];
+
   return (
     <section
       aria-label="When it fails"
@@ -78,7 +81,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
             </IconFact>
             {(known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens">{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
             {(severity || loading) && !(who && !who.paged && who.reason === "not_in_plan") && (
-              <IconFact icon={PhoneCall} tone="text-respond" label="Pages">{loading ? "Checking..." : pages}</IconFact>
+              <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : <>{pages}{fix && <>. <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></>}</>}</IconFact>
             )}
           </>
         )}

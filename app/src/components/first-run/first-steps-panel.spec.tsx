@@ -68,10 +68,9 @@ describe("the panel", () => {
     expect(within(screen.getByTestId("explore-more")).getAllByRole("link")).toHaveLength(7);
   });
 
-  it("opens the picture again", async () => {
+  it("shows how Supercheck works without a click", async () => {
     renderPanel();
-    fireEvent.click(await screen.findByRole("button", { name: "See the picture" }));
-    expect(within(screen.getByRole("dialog")).getByTestId("how-it-works")).toBeInTheDocument();
+    expect(within(await screen.findByRole("region", { name: "How Supercheck works" })).getAllByRole("listitem")).toHaveLength(5);
   });
 
   it("leaves out steps this person or this install does not have, and counts only the rest", async () => {
