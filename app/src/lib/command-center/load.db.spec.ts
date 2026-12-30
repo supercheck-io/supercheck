@@ -500,6 +500,15 @@ it("does not list an incident they have, but are asked about, as one that nobody
   expect(data((await load()).elsewhere)).toEqual([]);
 });
 
+it("tells the assignee when somebody else acknowledged", async () => {
+  await addMonitor("site");
+  await addIncident("Checkout is failing", { assigneeUserId: me, acknowledgedAt: ago(2), acknowledgedByUserId: sam });
+  const { line } = await load();
+  const [{ name }] = await mockDatabase.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, sam)) as [{ name: string }];
+  expect(sentence(line.text, NOW.getTime())).toBe(`${name} acknowledged it. It is assigned to you.`);
+  expect(line.pager?.map((person) => person.id)).toEqual([sam, me]);
+});
+
 it("reads the health of all services at once, worst first", async () => {
   const up = await addMonitor("up");
   const down = await addMonitor("down", { status: "down" });
