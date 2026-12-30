@@ -48,7 +48,7 @@ describe("evaluateConnectorPolicy", () => {
     expect(decision).toEqual({
       allowed: true,
       effectiveLimits: { maxRows: 50, maxBytes: 5_000, maxSeconds: 5 },
-      reason: "Connector query allowed",
+      reason: "Integration query allowed",
     });
   });
 

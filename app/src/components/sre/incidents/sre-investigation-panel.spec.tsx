@@ -457,7 +457,7 @@ describe("SreInvestigationPanel", () => {
       screen.queryByLabelText("Include live sources"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText(/role does not permit live connector queries/i),
+      screen.getByText(/role does not permit live integration queries/i),
     ).toBeInTheDocument();
   });
 

@@ -325,7 +325,7 @@ async function validateDeployPlanAgainstDatabase(
     if (!connector || connector.status === "disabled") {
       errors.push({
         path: `${bindingPath}.externalConnectorId`,
-        message: "SRE connector not found or disabled.",
+        message: "Integration not found or disabled.",
       });
       continue;
     }
@@ -339,7 +339,7 @@ async function validateDeployPlanAgainstDatabase(
         path: `${bindingPath}.integrationKey`,
         message:
           derivedIntegrationKey === null
-            ? "Notification provider type does not support SRE connector binding."
+            ? "This alert provider type cannot be linked to an integration."
             : `Integration key must match provider config (${derivedIntegrationKey}).`,
       });
     }
@@ -347,7 +347,7 @@ async function validateDeployPlanAgainstDatabase(
     if (!canBindIntegrationToConnector(binding.integrationKey, connector.type)) {
       errors.push({
         path: `${bindingPath}.externalConnectorId`,
-        message: "Connector type does not match the notification integration.",
+        message: "Integration type does not match the alert provider.",
       });
     }
 
@@ -359,7 +359,7 @@ async function validateDeployPlanAgainstDatabase(
     if (outOfScopeServiceId) {
       errors.push({
         path: `${bindingPath}.serviceIds`,
-        message: `Service ${outOfScopeServiceId} is not in scope for this connector.`,
+        message: `Service ${outOfScopeServiceId} is not in scope for this integration.`,
       });
     }
   }
@@ -426,7 +426,7 @@ async function validateActiveBindingUniqueness(
       errors.push({
         path: `$.sreIntegrationBindings[${binding.index}]`,
         message:
-          "An active binding already exists for this provider and connector.",
+          "An active binding already exists for this provider and integration.",
       });
     }
   }

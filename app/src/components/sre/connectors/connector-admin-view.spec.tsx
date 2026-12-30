@@ -126,7 +126,7 @@ describe("ConnectorAdminView", () => {
       screen.getByRole("button", { name: /switch project/i }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("dialog", { name: "Add connector" }),
+      screen.queryByRole("dialog", { name: "Add integration" }),
     ).not.toBeInTheDocument();
   });
 
@@ -156,17 +156,17 @@ describe("ConnectorAdminView", () => {
     );
 
     fireEvent.click(
-      screen.getAllByRole("button", { name: /add connector/i })[0],
+      screen.getAllByRole("button", { name: /add integration/i })[0],
     );
 
-    const dialog = screen.getByRole("dialog", { name: "Add connector" });
+    const dialog = screen.getByRole("dialog", { name: "Add integration" });
     expect(dialog).toHaveClass("w-full");
     expect(dialog).toHaveClass("sm:max-w-3xl");
     expect(screen.getByText("Connection")).toBeInTheDocument();
     // No source is preselected; the later stages appear once one is chosen.
-    expect(screen.getByRole("button", { name: "Add connector" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add integration" })).toBeDisabled();
     expect(screen.queryByText("Endpoint and read-only access")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("Connector type"));
+    fireEvent.click(screen.getByLabelText("Integration type"));
     fireEvent.click(screen.getByRole("option", { name: "Prometheus" }));
     expect(
       screen.getByText("Endpoint and read-only access"),
@@ -302,7 +302,7 @@ describe("ConnectorAdminView", () => {
     );
 
     const dialog = screen.getByRole("dialog", {
-      name: "Preview connector data",
+      name: "Preview integration data",
     });
     expect(dialog).toHaveClass("max-w-2xl");
     expect(screen.getByText("Read-only query")).toBeInTheDocument();
@@ -376,7 +376,7 @@ describe("ConnectorAdminView", () => {
   it("explains failed Private Agent jobs without implying they are pending", async () => {
     jest.mocked(searchSreConnectorEvidence).mockResolvedValueOnce({
       success: true,
-      message: "Queued Private Agent connector search",
+      message: "Queued Private Agent integration search",
       privateAgentJobId: "018f0000-0000-7000-8000-000000000040",
       evidence: [],
       truncated: false,
@@ -456,7 +456,7 @@ describe("ConnectorAdminView", () => {
   it("does not call an incomplete empty Private Agent job a search without matches", async () => {
     jest.mocked(searchSreConnectorEvidence).mockResolvedValueOnce({
       success: true,
-      message: "Queued Private Agent connector search",
+      message: "Queued Private Agent integration search",
       privateAgentJobId: "018f0000-0000-7000-8000-000000000040",
       evidence: [],
       truncated: false,
@@ -662,7 +662,7 @@ describe("ConnectorAdminView", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /add connector/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /add integration/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /setup guide/i })).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("button", { name: /more/i }), {
       key: "Enter",
@@ -976,12 +976,12 @@ describe("ConnectorAdminView", () => {
 
     async function confirmDelete() {
       await openRowMenu();
-      fireEvent.click(screen.getByRole("menuitem", { name: "Delete connector" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete integration" }));
       const dialog = await screen.findByRole("alertdialog", {
-        name: "Delete connector?",
+        name: "Delete integration?",
       });
       fireEvent.click(
-        within(dialog).getByRole("button", { name: "Delete connector" }),
+        within(dialog).getByRole("button", { name: "Delete integration" }),
       );
       return dialog;
     }
@@ -994,11 +994,11 @@ describe("ConnectorAdminView", () => {
           lastValidatedAt: new Date("2026-11-30T10:00:00.000Z"),
           lastValidationStatus: "valid",
         },
-        message: "Connector validation passed",
+        message: "Integration validation passed",
       });
       renderView();
       await openRowMenu();
-      fireEvent.click(screen.getByRole("menuitem", { name: "Validate connector" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Validate integration" }));
       await waitFor(() =>
         expect(validateSreConnector).toHaveBeenCalledWith({ id: connector.id }),
       );
@@ -1008,14 +1008,14 @@ describe("ConnectorAdminView", () => {
     it("shows the error when validating a connector fails", async () => {
       jest.mocked(validateSreConnector).mockResolvedValue({
         success: false,
-        error: "Connector validation rate limit reached. Wait a moment and try again.",
+        error: "Integration validation rate limit reached. Wait a moment and try again.",
       });
       renderView();
       await openRowMenu();
-      fireEvent.click(screen.getByRole("menuitem", { name: "Validate connector" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Validate integration" }));
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          "Connector validation rate limit reached. Wait a moment and try again.",
+          "Integration validation rate limit reached. Wait a moment and try again.",
         ),
       );
     });
@@ -1024,10 +1024,10 @@ describe("ConnectorAdminView", () => {
       jest.mocked(validateSreConnector).mockRejectedValue(new Error("offline"));
       renderView();
       await openRowMenu();
-      fireEvent.click(screen.getByRole("menuitem", { name: "Validate connector" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Validate integration" }));
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          "Could not validate the connector. Try again.",
+          "Could not validate the integration. Try again.",
         ),
       );
     });
@@ -1035,7 +1035,7 @@ describe("ConnectorAdminView", () => {
     it("deletes a connector and its context link after confirmation", async () => {
       jest.mocked(deleteSreConnector).mockResolvedValue({
         success: true,
-        message: "Connector deleted",
+        message: "Integration deleted",
       });
       render(
         <ConnectorAdminView
@@ -1088,13 +1088,13 @@ describe("ConnectorAdminView", () => {
       expect(
         screen.queryByText("PagerDuty primary (webhook)"),
       ).not.toBeInTheDocument();
-      expect(toast.success).toHaveBeenCalledWith("Connector deleted");
+      expect(toast.success).toHaveBeenCalledWith("Integration deleted");
     });
 
     it("keeps the connector when the server refuses the delete", async () => {
       jest.mocked(deleteSreConnector).mockResolvedValue({
         success: false,
-        error: "Connector not found or access denied",
+        error: "Integration not found or access denied",
       });
       renderView();
 
@@ -1102,7 +1102,7 @@ describe("ConnectorAdminView", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          "Connector not found or access denied",
+          "Integration not found or access denied",
         ),
       );
       // Radix hides the page behind the modal, so assert on the row's text.
@@ -1118,7 +1118,7 @@ describe("ConnectorAdminView", () => {
 
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
-          "Could not delete the connector. Try again.",
+          "Could not delete the integration. Try again.",
         ),
       );
       // Radix hides the page behind the modal, so assert on the row's text.

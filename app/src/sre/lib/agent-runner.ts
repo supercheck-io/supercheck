@@ -60,7 +60,7 @@ export class SreAgentIncompleteResponseError extends Error {
 }
 
 export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSreAgentInput<TTools>) {
-  if (!isSreEnabled()) throw new Error("AI SRE is disabled");
+  if (!isSreEnabled()) throw new Error("Copilot is disabled");
   const budget = resolveSreAgentBudget(input.budget);
   const prompt = input.prompt.trim();
   const system = input.system.trim();

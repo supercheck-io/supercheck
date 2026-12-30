@@ -123,7 +123,7 @@ const builders: Record<string, ConnectorQueryBuilder> = {
         id: "periodSeconds",
         label: "Period seconds",
         placeholder: "60",
-        help: "Connector clamps periods to the safe CloudWatch range.",
+        help: "Integration clamps periods to the safe CloudWatch range.",
       },
     ],
     defaults: (serviceName) => ({

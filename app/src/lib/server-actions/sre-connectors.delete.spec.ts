@@ -78,7 +78,7 @@ describe("deleteSreConnector", () => {
 
     const result = await deleteSreConnector({ id });
 
-    expect(result).toEqual({ success: true, message: "Connector deleted" });
+    expect(result).toEqual({ success: true, message: "Integration deleted" });
     expect(mockDelete).toHaveBeenCalledWith(externalConnectors);
     expect(mockCan).toHaveBeenCalledWith(
       "sre_connector",
@@ -112,7 +112,7 @@ describe("deleteSreConnector", () => {
   it("rejects a malformed id before any permission check or delete", async () => {
     const result = await deleteSreConnector({ id: "not-a-uuid" });
 
-    expect(result).toEqual({ success: false, error: "Invalid connector ID" });
+    expect(result).toEqual({ success: false, error: "Invalid integration ID" });
     expect(mockCan).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
   });
@@ -122,7 +122,7 @@ describe("deleteSreConnector", () => {
 
     const result = await deleteSreConnector({ id });
 
-    expect(result).toMatchObject({ success: false, error: "Insufficient permissions to delete connectors" });
+    expect(result).toMatchObject({ success: false, error: "Insufficient permissions to delete integrations" });
     expect(mockDelete).not.toHaveBeenCalled();
     expect(logAuditEvent).not.toHaveBeenCalled();
   });
@@ -132,7 +132,7 @@ describe("deleteSreConnector", () => {
 
     const result = await deleteSreConnector({ id });
 
-    expect(result).toEqual({ success: false, error: "Connector not found or access denied" });
+    expect(result).toEqual({ success: false, error: "Integration not found or access denied" });
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
     expect(logAuditEvent).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe("deleteSreConnector", () => {
 
     const result = await deleteSreConnector({ id });
 
-    expect(result).toEqual({ success: false, error: "Failed to delete connector" });
+    expect(result).toEqual({ success: false, error: "Failed to delete integration" });
     expect(logAuditEvent).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });

@@ -92,7 +92,7 @@ const flatCredentialValueSchema = z
   .refine((value) => !Object.hasOwn(value, "endpointUrl"), "Enter the endpoint URL in its own field");
 
 const createConnectorSchema = z.object({
-  name: z.string().trim().min(1, "Connector name is required").max(100),
+  name: z.string().trim().min(1, "Integration name is required").max(100),
   type: z.enum(SRE_CONNECTOR_TYPES),
   riskLevel: z.enum(riskLevels).default("low"),
   endpointUrl: z
@@ -353,7 +353,7 @@ function normalizeEndpointUrl(value: string | null | undefined, connectorType?: 
     throw new EndpointInputError("Enter a valid endpoint URL");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new EndpointInputError("Connector endpoint must use http or https");
+    throw new EndpointInputError("Integration endpoint must use http or https");
   }
   // Connectors append their own paths and queries, so a query string is rejected, except for MCP:
   // some hosted MCP servers carry their key in the URL. That stored URL is treated as secret.
@@ -596,7 +596,7 @@ export async function getSreConnectors(
     if (!canView) {
       return {
         success: false,
-        error: "Insufficient permissions to view connectors",
+        error: "Insufficient permissions to view integrations",
         connectors: [],
       };
     }
@@ -728,7 +728,7 @@ export async function getSreConnectors(
     console.error("Error fetching SRE connectors:", error);
     return {
       success: false,
-      error: "Failed to fetch connectors",
+      error: "Failed to fetch integrations",
       connectors: [],
     };
   }
@@ -846,7 +846,7 @@ export async function getSreConnectorSetupOptions(
     if (!canView) {
       return {
         success: false,
-        error: "Insufficient permissions to view connector setup options",
+        error: "Insufficient permissions to view integration setup options",
         options: emptyOptions,
       };
     }
@@ -907,7 +907,7 @@ export async function getSreConnectorSetupOptions(
     console.error("Error fetching SRE connector setup options:", error);
     return {
       success: false,
-      error: "Failed to fetch connector setup options",
+      error: "Failed to fetch integration setup options",
       options: emptyOptions,
     };
   }
@@ -922,13 +922,13 @@ export async function createSreConnector(
     if (!parsed.success) {
       return {
         success: false,
-        error: "Invalid connector data",
+        error: "Invalid integration data",
         fieldErrors: formatValidationErrors(parsed.error),
       };
     }
     // Native evidence is read directly from Supercheck; the catalog marks it not addable.
     if (parsed.data.type === "supercheck_native") {
-      return { success: false, error: "Supercheck evidence is built in and cannot be added as a connector" };
+      return { success: false, error: "Supercheck evidence is built in and cannot be added as an integration" };
     }
 
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
@@ -940,7 +940,7 @@ export async function createSreConnector(
     );
 
     if (!canConfigure) {
-      return await permissionDeniedResult(organizationId, "Insufficient permissions to configure connectors");
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to configure integrations");
     }
 
     const uniqueServiceIds = Array.from(new Set(parsed.data.serviceIds));
@@ -987,11 +987,11 @@ export async function createSreConnector(
       if (!parsed.data.privateAgentId) {
         return {
           success: false,
-          error: "MCP connectors run only through a Private Agent",
+          error: "MCP integrations run only through a Private Agent",
         };
       }
       if (!endpointUrl) {
-        return { success: false, error: "MCP connectors require an endpoint URL" };
+        return { success: false, error: "MCP integrations require an endpoint URL" };
       }
     }
 
@@ -1038,7 +1038,7 @@ export async function createSreConnector(
       ) {
         return {
           success: false,
-          error: "Selected Private Agent is unavailable for SRE connectors",
+          error: "Selected Private Agent is unavailable for integrations",
         };
       }
     }
@@ -1138,7 +1138,7 @@ export async function createSreConnector(
           organizationId,
           project.id,
         )) ?? undefined,
-      message: "Connector configured",
+      message: "Integration configured",
     };
   } catch (error) {
     console.error("Error creating SRE connector:", error);
@@ -1147,7 +1147,7 @@ export async function createSreConnector(
       error:
         error instanceof EndpointInputError
           ? error.message
-          : "Failed to configure connector",
+          : "Failed to configure integration",
     };
   }
 }
@@ -1161,7 +1161,7 @@ export async function validateSreConnector(
   try {
     const parsed = validateConnectorSchema.safeParse(input);
     if (!parsed.success) {
-      return { success: false, error: "Invalid connector ID" };
+      return { success: false, error: "Invalid integration ID" };
     }
 
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
@@ -1173,7 +1173,7 @@ export async function validateSreConnector(
     );
 
     if (!canConfigure) {
-      return await permissionDeniedResult(organizationId, "Insufficient permissions to validate connectors");
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to validate integrations");
     }
 
     const row = await db.query.externalConnectors.findFirst({
@@ -1185,13 +1185,13 @@ export async function validateSreConnector(
     });
 
     if (!row) {
-      return { success: false, error: "Connector not found or access denied" };
+      return { success: false, error: "Integration not found or access denied" };
     }
 
     if (row.status === "disabled") {
       return {
         success: false,
-        error: "Disabled connectors cannot be validated",
+        error: "Disabled integrations cannot be validated",
       };
     }
 
@@ -1204,14 +1204,14 @@ export async function validateSreConnector(
         return {
           success: false,
           error:
-            "Connector validation rate limiter is temporarily unavailable. Try again shortly.",
+            "Integration validation rate limiter is temporarily unavailable. Try again shortly.",
         };
       }
 
       return {
         success: false,
         error:
-          "Connector validation rate limit reached. Wait a moment and try again.",
+          "Integration validation rate limit reached. Wait a moment and try again.",
       };
     }
 
@@ -1238,14 +1238,14 @@ export async function validateSreConnector(
       | "unreachable"
       | "invalid_credentials"
       | "policy_blocked" = "valid";
-    let outputSummary = "Connector validation passed";
+    let outputSummary = "Integration validation passed";
 
     if (row.type === "mcp" && !row.privateAgentId) {
       status = "policy_blocked";
-      outputSummary = "MCP connectors run only through a Private Agent";
+      outputSummary = "MCP integrations run only through a Private Agent";
     } else if (!credentialRow && connectorRequiresCredentials(row.type)) {
       status = "invalid_credentials";
-      outputSummary = "Connector is missing credentials";
+      outputSummary = "Integration is missing credentials";
     } else if (credentialExpired(credentialRow)) {
       status = "invalid_credentials";
       outputSummary = CREDENTIAL_EXPIRED;
@@ -1268,13 +1268,13 @@ export async function validateSreConnector(
       ) {
         status = "unreachable";
         outputSummary =
-          "Configured Private Agent is not healthy or does not support SRE connectors";
+          "Configured Private Agent is not healthy or does not support integrations";
       } else {
         status = "policy_blocked";
         outputSummary =
           row.type === "mcp"
             ? "Private Agent is connected. Use Discover tools to verify the MCP endpoint and access."
-            : "Private Agent is connected. Run a bounded evidence search to verify the connector endpoint and access.";
+            : "Private Agent is connected. Run a bounded evidence search to verify the integration endpoint and access.";
       }
     } else {
       const policyError = await assertEndpointAllowedForExecution(endpointUrl, false).then(
@@ -1309,12 +1309,12 @@ export async function validateSreConnector(
         outputSummary =
           validation.message ??
           (validation.status === "valid"
-            ? "Connector validation passed"
-            : "Connector validation failed");
+            ? "Integration validation passed"
+            : "Integration validation failed");
       } else {
         // Only rows of a removed type can reach this; never send them anywhere.
         status = "policy_blocked";
-        outputSummary = "This connector type is not supported";
+        outputSummary = "This integration type is not supported";
       }
     }
 
@@ -1379,7 +1379,7 @@ export async function validateSreConnector(
       },
       success: status === "valid",
     });
-    if (!stillEnabled) return { success: false, error: "Disabled connectors cannot be validated" };
+    if (!stillEnabled) return { success: false, error: "Disabled integrations cannot be validated" };
 
     revalidatePath("/org-admin");
     revalidatePath("/org-admin/integrations");
@@ -1389,17 +1389,17 @@ export async function validateSreConnector(
         (await getConnectorListItem(row.id, organizationId, project.id)) ??
         undefined,
       message:
-        status === "valid" ? "Connector validation passed" : outputSummary,
+        status === "valid" ? "Integration validation passed" : outputSummary,
     };
   } catch (error) {
     console.error("Error validating SRE connector:", error);
-    return { success: false, error: "Failed to validate connector" };
+    return { success: false, error: "Failed to validate integration" };
   }
 }
 
 class ConnectorChangedError extends Error {}
 
-const CREDENTIAL_EXPIRED = "Connector credential expired. Rotate it and try again.";
+const CREDENTIAL_EXPIRED = "Integration credential expired. Rotate it and try again.";
 
 function credentialExpired(row: { expiresAt: Date | null } | undefined) {
   return Boolean(row?.expiresAt && row.expiresAt.getTime() <= Date.now());
@@ -1414,7 +1414,7 @@ export async function rotateSreConnectorCredential(
     if (!parsed.success) {
       return {
         success: false,
-        error: "Invalid connector credential",
+        error: "Invalid integration credential",
         fieldErrors: formatValidationErrors(parsed.error),
       };
     }
@@ -1428,7 +1428,7 @@ export async function rotateSreConnectorCredential(
     );
 
     if (!canConfigure) {
-      return await permissionDeniedResult(organizationId, "Insufficient permissions to rotate connector credentials");
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to rotate integration credentials");
     }
 
     const connector = await db.query.externalConnectors.findFirst({
@@ -1440,7 +1440,7 @@ export async function rotateSreConnectorCredential(
     });
 
     if (!connector || connector.status === "disabled") {
-      return { success: false, error: "Connector not found or disabled" };
+      return { success: false, error: "Integration not found or disabled" };
     }
 
     const credentialError = connectorCredentialRequirementError(
@@ -1542,7 +1542,7 @@ export async function rotateSreConnectorCredential(
       });
     } catch (error) {
       if (error instanceof ConnectorChangedError) {
-        return { success: false, error: "Connector changed while rotating. Reload it and retry." };
+        return { success: false, error: "Integration changed while rotating. Reload it and retry." };
       }
       if (error instanceof McpEndpointMissingError) return { success: false, error: error.message };
       throw error;
@@ -1573,12 +1573,12 @@ export async function rotateSreConnectorCredential(
           project.id,
         )) ?? undefined,
       message: serverChanged
-        ? "Connector credential rotated. The server address changed, so discover and allow its tools again."
-        : "Connector credential rotated",
+        ? "Integration credential rotated. The server address changed, so discover and allow its tools again."
+        : "Integration credential rotated",
     };
   } catch (error) {
     console.error("Error rotating SRE connector credential:", error);
-    return { success: false, error: "Failed to rotate connector credential" };
+    return { success: false, error: "Failed to rotate integration credential" };
   }
 }
 
@@ -1592,7 +1592,7 @@ export async function searchSreConnectorEvidence(
     if (!parsed.success) {
       return {
         success: false,
-        error: "Invalid connector search",
+        error: "Invalid integration search",
         fieldErrors: formatValidationErrors(parsed.error),
       };
     }
@@ -1605,7 +1605,7 @@ export async function searchSreConnectorEvidence(
     );
 
     if (!canInvestigate) {
-      return await permissionDeniedResult(organizationId, "Insufficient permissions to search connector evidence");
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to search integration evidence");
     }
 
     const connector = await db.query.externalConnectors.findFirst({
@@ -1617,14 +1617,14 @@ export async function searchSreConnectorEvidence(
     });
 
     if (!connector || connector.status === "disabled") {
-      return { success: false, error: "Connector not found or disabled" };
+      return { success: false, error: "Integration not found or disabled" };
     }
 
     if (connector.type === "mcp") {
       return {
         success: false,
         error:
-          "MCP connectors are not searchable. Allowlisted tools are called by AI investigations.",
+          "MCP integrations are not searchable. Allowlisted tools are called by AI investigations.",
       };
     }
 
@@ -1635,14 +1635,14 @@ export async function searchSreConnectorEvidence(
     if (!searchSupported) {
       return {
         success: false,
-        error: `${connector.type.replace(/_/g, " ")} evidence search is not implemented yet. Choose a supported live evidence connector.`,
+        error: `${connector.type.replace(/_/g, " ")} evidence search is not implemented yet. Choose a supported live evidence integration.`,
       };
     }
 
     if (connector.type === "kubernetes" && !parsed.data.filters.namespace) {
       return {
         success: false,
-        error: "Kubernetes connector searches require an explicit namespace",
+        error: "Kubernetes integration searches require an explicit namespace",
       };
     }
     if (
@@ -1667,7 +1667,7 @@ export async function searchSreConnectorEvidence(
     if (!serviceAllowed) {
       return {
         success: false,
-        error: "Connector is not scoped to the requested service",
+        error: "Integration is not scoped to the requested service",
       };
     }
 
@@ -1680,14 +1680,14 @@ export async function searchSreConnectorEvidence(
         return {
           success: false,
           error:
-            "Connector search rate limiter is temporarily unavailable. Try again shortly.",
+            "Integration search rate limiter is temporarily unavailable. Try again shortly.",
         };
       }
 
       return {
         success: false,
         error:
-          "Connector search rate limit reached. Wait a moment and try again.",
+          "Integration search rate limit reached. Wait a moment and try again.",
       };
     }
 
@@ -1815,7 +1815,7 @@ export async function searchSreConnectorEvidence(
       if (!jobId) {
         return {
           success: false,
-          error: "Failed to queue Private Agent connector job",
+          error: "Failed to queue Private Agent integration job",
         };
       }
       if (existingJob) {
@@ -1830,7 +1830,7 @@ export async function searchSreConnectorEvidence(
         inputHash: hashConnectorPayload(route.jobSpec),
         inputSummary: redactConnectorText(summarizeJobSpec(route.jobSpec)),
         outputHash: route.jobSpecHash,
-        outputSummary: `Queued Private Agent connector job ${jobId}`,
+        outputSummary: `Queued Private Agent integration job ${jobId}`,
         status: "success",
         durationMs,
         costEstimateCents: 0,
@@ -1860,8 +1860,8 @@ export async function searchSreConnectorEvidence(
         truncated: false,
         privateAgentJobId: jobId,
         message: insertedJob
-          ? "Queued Private Agent connector search"
-          : "Private Agent connector search is already queued",
+          ? "Queued Private Agent integration search"
+          : "Private Agent integration search is already queued",
       };
     }
 
@@ -1960,13 +1960,13 @@ export async function searchSreConnectorEvidence(
 
 const POLICY_ERROR_MESSAGES: Record<string, string> = {
   time_window_exceeded:
-    "The time window is longer than this connector allows. Use a shorter window or raise the connector's default time window.",
+    "The time window is longer than this integration allows. Use a shorter window or raise the integration's default time window.",
   invalid_time_window: "The time window is invalid. Use a positive number of minutes.",
-  budget_exceeded: "The query budget is above this connector's output limits.",
-  scope_violation: "This connector is not scoped to the selected service.",
-  connector_disabled: "This connector is disabled. Enable it to search.",
-  connector_unavailable: "This connector is unavailable. Check its status and credentials.",
-  read_only_violation: "This connector is not read-only, so it cannot be searched.",
+  budget_exceeded: "The query budget is above this integration's output limits.",
+  scope_violation: "This integration is not scoped to the selected service.",
+  connector_disabled: "This integration is disabled. Enable it to search.",
+  connector_unavailable: "This integration is unavailable. Check its status and credentials.",
+  read_only_violation: "This integration is not read-only, so it cannot be searched.",
 };
 
 /** A failure while asking the connected source. `reason` is safe to show; it is null when the fault may be ours. */
@@ -1977,7 +1977,7 @@ export class ConnectorSourceError extends Error {
     const reason = sourceFailureReason(error);
     const safe = reason === null ? null : redactConnectorText(redactExactSecrets(reason, credentialSecrets));
     // The raw error can repeat the credential, and this error is logged: keep it only when there is no safe reason.
-    super(safe ?? "Connector search failed", safe === null ? { cause: error } : undefined);
+    super(safe ?? "Integration search failed", safe === null ? { cause: error } : undefined);
     this.name = "ConnectorSourceError";
     this.reason = safe;
   }
@@ -1999,7 +1999,7 @@ export function connectorSearchErrorMessage(error: unknown): string {
   }
   return error instanceof ConnectorSourceError && error.reason !== null
     ? `The query failed: ${error.reason}`
-    : "Failed to search connector evidence";
+    : "Failed to search integration evidence";
 }
 
 export async function disableSreConnector(
@@ -2008,7 +2008,7 @@ export async function disableSreConnector(
   try {
     const parsed = disableConnectorSchema.safeParse(input);
     if (!parsed.success) {
-      return { success: false, error: "Invalid connector ID" };
+      return { success: false, error: "Invalid integration ID" };
     }
 
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
@@ -2019,7 +2019,7 @@ export async function disableSreConnector(
     );
 
     if (!canConfigure) {
-      return await permissionDeniedResult(organizationId, "Insufficient permissions to disable connectors");
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to disable integrations");
     }
 
     const [connector] = await db
@@ -2035,7 +2035,7 @@ export async function disableSreConnector(
       .returning();
 
     if (!connector) {
-      return { success: false, error: "Connector not found or access denied" };
+      return { success: false, error: "Integration not found or access denied" };
     }
 
     await logAuditEvent({
@@ -2058,11 +2058,11 @@ export async function disableSreConnector(
           organizationId,
           project.id,
         )) ?? undefined,
-      message: "Connector disabled",
+      message: "Integration disabled",
     };
   } catch (error) {
     console.error("Error disabling SRE connector:", error);
-    return { success: false, error: "Failed to disable connector" };
+    return { success: false, error: "Failed to disable integration" };
   }
 }
 
@@ -2077,7 +2077,7 @@ export async function deleteSreConnector(
   try {
     const parsed = disableConnectorSchema.safeParse(input);
     if (!parsed.success) {
-      return { success: false, error: "Invalid connector ID" };
+      return { success: false, error: "Invalid integration ID" };
     }
 
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
@@ -2087,7 +2087,7 @@ export async function deleteSreConnector(
       { userId, organizationId, orgPendingDeletion, project },
     );
     if (!canDelete) {
-      return await permissionDeniedResult(organizationId, "Insufficient permissions to delete connectors");
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to delete integrations");
     }
 
     const connector = await db.transaction(async (tx) => {
@@ -2116,7 +2116,7 @@ export async function deleteSreConnector(
     });
 
     if (!connector) {
-      return { success: false, error: "Connector not found or access denied" };
+      return { success: false, error: "Integration not found or access denied" };
     }
 
     await logAuditEvent({
@@ -2131,9 +2131,9 @@ export async function deleteSreConnector(
 
     revalidatePath("/org-admin");
     revalidatePath("/org-admin/integrations");
-    return { success: true, message: "Connector deleted" };
+    return { success: true, message: "Integration deleted" };
   } catch (error) {
     console.error("Error deleting SRE connector:", error);
-    return { success: false, error: "Failed to delete connector" };
+    return { success: false, error: "Failed to delete integration" };
   }
 }

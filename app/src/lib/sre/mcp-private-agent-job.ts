@@ -73,7 +73,7 @@ export async function queueMcpPrivateAgentJob(input: {
 }) {
   const { connector } = input;
   if (!connector.privateAgentId) {
-    throw new Error("MCP connectors require a Private Agent");
+    throw new Error("MCP integrations require a Private Agent");
   }
 
   const agent = await db.query.privateAgents.findFirst({
@@ -147,7 +147,7 @@ export async function queueMcpPrivateAgentJob(input: {
         columns: { id: true },
       });
   const jobId = inserted?.id ?? existing?.id;
-  if (!jobId) throw new Error("Failed to queue Private Agent connector job");
+  if (!jobId) throw new Error("Failed to queue Private Agent integration job");
   if (!inserted) {
     await joinPrivateAgentJob({ jobId, organizationId: input.organizationId, projectId: input.projectId });
   }

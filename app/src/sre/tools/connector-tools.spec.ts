@@ -1022,7 +1022,7 @@ describe("Copilot connector service scope", () => {
     const expected = errorCode === "connector_credential_expired"
       ? "Connector credential expired — re-authenticate the connector"
       : errorCode === "connector_credential_unreadable"
-        ? "The stored connector credential cannot be read. Enter it again."
+        ? "The stored integration credential cannot be read. Enter it again."
         : "Private Agent connector search failed";
     await expect(searchIncidentLiveConnectorEvidence(scope, search)).rejects.toThrow(expected);
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ status: "error", errorMessage: expected }));

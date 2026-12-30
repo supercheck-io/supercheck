@@ -121,7 +121,7 @@ export function describeIntegrationBindingCompatibility(input: {
       bindable: false,
       integrationKey: null,
       correlationStrategy: null,
-      reason: "Notification provider type does not support SRE connector binding.",
+      reason: "This alert provider type cannot be linked to an integration.",
     };
   }
 
@@ -130,7 +130,7 @@ export function describeIntegrationBindingCompatibility(input: {
       bindable: false,
       integrationKey,
       correlationStrategy: null,
-      reason: "Connector type does not match the notification integration.",
+      reason: "Integration type does not match the alert provider.",
     };
   }
 

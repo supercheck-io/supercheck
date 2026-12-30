@@ -535,7 +535,7 @@ export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: bool
   if (finish.hasText) return null;
   if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
   if (finish.isError) return null;
-  return "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+  return "Copilot could not complete the read-only check. No failed integration result was treated as evidence.";
 }
 
 export function thinkingLabel(messages: ReadonlyArray<{ role: string; content?: unknown; parts?: unknown }>) {
@@ -784,7 +784,7 @@ function SreComposer({
                 id="copilot-live-connectors-description"
                 className="sr-only"
               >
-                Allow this chat to query configured read-only connectors.
+                Allow this chat to query configured read-only integrations.
               </span>
             </div>
           ) : null}

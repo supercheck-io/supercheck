@@ -185,27 +185,27 @@ export async function createSreDiagnosticQuery(input: z.infer<typeof createDiagn
       .limit(1);
 
     if (!connector) {
-      return { success: false, error: "Connector not found for this project" };
+      return { success: false, error: "Integration not found for this project" };
     }
 
     if (connector.status === "disabled") {
       return {
         success: false,
-        error: "Enable or replace this connector before adding a saved query",
+        error: "Enable or replace this integration before adding a saved query",
       };
     }
 
     if (!isDiagnosticQueryTypeCompatible(connector.type, parsed.data.queryType)) {
       return {
         success: false,
-        error: `${parsed.data.queryType} diagnostic queries are not supported for ${connector.type.replace(/_/g, " ")} connectors`,
+        error: `${parsed.data.queryType} diagnostic queries are not supported for ${connector.type.replace(/_/g, " ")} integrations`,
       };
     }
 
     // Parens are only safe as Azure resource-path characters; other connectors treat them as query grouping.
     const schemaEntries = Object.values((parsed.data.parameterSchema ?? {}) as Record<string, unknown>);
     if (connector.type !== "azure_monitor" && schemaEntries.some((entry) => (entry as { allowParens?: unknown } | null)?.allowParens !== undefined)) {
-      return { success: false, error: "allowParens is only supported for Azure Monitor connectors" };
+      return { success: false, error: "allowParens is only supported for Azure Monitor integrations" };
     }
 
     if (!isAzureMetricsTemplate(parsed.data.template) && schemaEntries.some((entry) => (entry as { allowParens?: unknown } | null)?.allowParens !== undefined)) {
@@ -235,7 +235,7 @@ export async function createSreDiagnosticQuery(input: z.infer<typeof createDiagn
     if (duplicate) {
       return {
         success: false,
-        error: "This connector already has a saved query with that name. Choose a different name.",
+        error: "This integration already has a saved query with that name. Choose a different name.",
         fieldErrors: { name: ["A saved query with this name already exists"] },
       };
     }

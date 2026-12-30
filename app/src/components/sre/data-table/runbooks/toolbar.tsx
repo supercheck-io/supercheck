@@ -29,7 +29,7 @@ export function RunbooksToolbar<TData>({
           <Input
             value={(table.getState().globalFilter as string) ?? ""}
             onChange={(event) => table.setGlobalFilter(event.target.value)}
-            placeholder="Search query, connector, type..."
+            placeholder="Search query, integration, type..."
             className="h-8 pl-8"
             aria-label="Search saved queries"
           />

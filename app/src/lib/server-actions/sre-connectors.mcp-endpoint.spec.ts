@@ -205,7 +205,7 @@ it("returns the specific message for a rotate endpoint with a fragment or a non-
   const rotate = (endpointUrl: string) =>
     rotateSreConnectorCredential({ id: context.connectorId, credentialType: "bearer_token", value: { token: "new" }, endpointUrl });
   expect(await rotate("https://mcp.example.com/mcp?k=1#frag")).toMatchObject({ success: false, error: "The endpoint URL must not include a fragment" });
-  expect(await rotate("ftp://mcp.example.com/mcp")).toMatchObject({ success: false, error: "Connector endpoint must use http or https" });
+  expect(await rotate("ftp://mcp.example.com/mcp")).toMatchObject({ success: false, error: "Integration endpoint must use http or https" });
 });
 
 it("rejects the rotation when the connector changed after the snapshot, before resolving the endpoint", async () => {
@@ -228,7 +228,7 @@ it("refuses a non-MCP connector endpoint with a non-http scheme or a query strin
   const prometheus = { ...base, type: "prometheus" as const, privateAgentId: undefined };
   expect(await createSreConnector({ ...prometheus, endpointUrl: "ftp://example.com" })).toMatchObject({
     success: false,
-    error: "Connector endpoint must use http or https",
+    error: "Integration endpoint must use http or https",
   });
   expect(await createSreConnector({ ...prometheus, endpointUrl: "https://user:pass@example.com/api" })).toMatchObject({
     success: false,

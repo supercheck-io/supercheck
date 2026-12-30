@@ -71,7 +71,7 @@ describe("generateEvidenceBrief", () => {
     });
 
     expect(brief.summary).toContain(
-      "Link a relevant monitor, job, run, alert, or connector evidence source.",
+      "Link a relevant monitor, job, run, alert, or integration evidence source.",
     );
     expect(brief.summary).not.toContain("mapped to a service");
   });

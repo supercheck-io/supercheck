@@ -132,11 +132,11 @@ export class ConnectorInvariantError extends Error {
 
 export function assertReadOnlyConnector(connector: Pick<ConnectorDefinition, "permissionLevel" | "sideEffectLevel">): void {
   if (connector.permissionLevel !== "read") {
-    throw new ConnectorInvariantError("SRE connectors must be read-only");
+    throw new ConnectorInvariantError("Integrations must be read-only");
   }
 
   if (connector.sideEffectLevel !== "none") {
-    throw new ConnectorInvariantError("SRE connectors must not have external side effects");
+    throw new ConnectorInvariantError("Integrations must not have external side effects");
   }
 }
 

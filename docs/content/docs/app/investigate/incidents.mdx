@@ -139,8 +139,8 @@ If an incident can't be opened, the page says whether it was not found, you lack
 
 | Control | What it does |
 |---|---|
-| **Run investigation** / **Run again** | Bounded, read-only AI pass over stored evidence and optional live connectors. One run per incident, 10 AI runs in progress per organization. Another start returns `409` |
-| **Run options** | **Include live sources** (on by default with a valid connector; needs a linked service and connector investigation permission; the run is told each connector's id, type and query language, and the service's OTel name) and **Re-run with my note** |
+| **Run investigation** / **Run again** | Bounded, read-only AI pass over stored evidence and optional live integrations. One run per incident, 10 AI runs in progress per organization. Another start returns `409` |
+| **Run options** | **Include live sources** (on by default with a valid integration; needs a linked service and integration investigation permission; the run is told each integration's id, type and query language, and the service's OTel name) and **Re-run with my note** |
 | **Right** / **Wrong** | On the investigation or one hypothesis, with an optional note (up to 500 characters). Needs incident update permission |
 | **Re-run with my note** | New investigation that also sees your note and earlier notes |
 | **Save report snapshot** | **More** menu after a run. Locks the sanitized report for audit |
@@ -161,7 +161,7 @@ Up to five **resolved incidents from the last 180 days** in the project that sha
 ![Investigation tab](/screenshots/incident-evidence-brief.webp)
 
 <Callout type="info">
-Disabling a connector stops new live searches but keeps collected evidence. Shared downloads (**Save report snapshot**, **Evidence brief**) exclude credentials and raw connector responses.
+Disabling an integration stops new live searches but keeps collected evidence. Shared downloads (**Save report snapshot**, **Evidence brief**) exclude credentials and raw integration responses.
 </Callout>
 
 ## Post-mortem
@@ -251,7 +251,7 @@ Supercheck announces an incident when it is **opened**, **assigned**, **acknowle
 | **When the opening alert reached nobody** | The check has no channels, or every delivery failed: the **Default policy** channels get the incident-opened message, then the same assignment, acknowledgement, AI finding, resolution and reopening messages |
 | **Participant email** | Assignee and commander get an email for every change by someone else: assignment, acknowledgement, resolution, reopening, recovery, automatic reopening, plus notes and severity, even if they unwatch. A reassignment also tells the previous assignee, and a new commander is told on their own. Never for your own change, and only to people who can still act. Needs email delivery |
 | **Watchers** | Email per new note and severity change (not their own), at most one per type every 5 minutes. Creator, assignee and commenters watch automatically. **Unwatch** opts out. Viewers can watch |
-| **Incidents without a monitor or job** | Hand-made and connector incidents use the **Default policy** channels. Notes and severity changes go by email only |
+| **Incidents without a monitor or job** | Hand-made and integration incidents use the **Default policy** channels. Notes and severity changes go by email only |
 | **Nobody to tell** | If a new incident is unassigned and no channel will be notified, the project's owners and admins are emailed |
 
 **Default policy**
@@ -260,7 +260,7 @@ One **Default policy** per project, edited from **Organization → Projects → 
 
 | Setting | Effect |
 |---|---|
-| **Channels** | Up to 10. For hand-made and connector incidents, and reminders for every incident. Monitors and jobs keep their own channels |
+| **Channels** | Up to 10. For hand-made and integration incidents, and reminders for every incident. Monitors and jobs keep their own channels |
 | **Email the service owners for SEV1 and SEV2** | Also emails the service owners when a SEV1 or SEV2 opens |
 | **Remind if nobody acknowledges** | First after 5 to 1,440 minutes from opening or the latest reopening; **then every** M minutes (off reminds once); **at most** K reminders (2 to 10 when repeating, default 3). To policy channels, assignee and commander. The schedule must finish within two days. Incidents over two days old get none. Off by default |
 | **Escalate if still unacknowledged** | Once, after 5 to 1,440 minutes, to one channel **or** one project member (email). Paging services can't be the target. If the target lost access, the timeline records that nobody was escalated to and the dialog says so. Other settings still save |
@@ -343,6 +343,6 @@ Over a limit returns `429` with `Retry-After`. One investigation and one triage 
 
 <Cards>
 <Card title="Copilot chat" href="/docs/app/investigate/copilot" description="Ask questions with an incident's evidence in scope" />
-<Card title="Connectors" href="/docs/app/investigate/connectors" description="Add read-only live sources" />
+<Card title="Integrations" href="/docs/app/investigate/connectors" description="Add read-only live sources" />
 <Card title="Notifications" href="/docs/app/communicate/alerts" description="Channels and delivery history" />
 </Cards>

@@ -90,13 +90,13 @@ export function PrivateAgentDetailsDialog({
                   <span className="break-words text-destructive">{agent.lastError}</span>
                 </Field>
               )}
-              <Field label="Connectors">
+              <Field label="Integrations">
                 {connectors === undefined ? (
                   <span className="text-muted-foreground">
-                    Open the Integrations tab to load connectors.
+                    Open the Integrations tab to load integrations.
                   </span>
                 ) : usedBy.length === 0 ? (
-                  <span className="text-muted-foreground">No connectors use this agent.</span>
+                  <span className="text-muted-foreground">No integrations use this agent.</span>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
                     {usedBy.map((connector) => (

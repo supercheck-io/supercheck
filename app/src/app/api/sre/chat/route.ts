@@ -274,7 +274,7 @@ export async function POST(request: NextRequest) {
   if (!isSreEnabled()) {
     return NextResponse.json(
       {
-        error: "AI SRE is disabled",
+        error: "Copilot is disabled",
         code: "feature_disabled",
         enabledBy: "SRE_ENABLED",
       },
@@ -495,7 +495,7 @@ export async function POST(request: NextRequest) {
       } else {
         chatLogger.error({ err: error }, "SRE agent error");
         assistantText =
-          "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or connector evidence and retry.";
+          "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or integration evidence and retry.";
         send("agent.fallback", {
           reason: "ai_unavailable",
         });

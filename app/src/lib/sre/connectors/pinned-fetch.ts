@@ -29,18 +29,18 @@ async function fetchPinnedEndpoint(
   const url = new URL(input);
 
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("Connector endpoints must use HTTP or HTTPS");
+    throw new Error("Integration endpoints must use HTTP or HTTPS");
   }
 
   if (url.username || url.password) {
-    throw new Error("Connector endpoints must not include URL credentials");
+    throw new Error("Integration endpoints must not include URL credentials");
   }
 
   // Self-hosted administrators may target private services and loopback, but never cloud
   // metadata or link-local addresses. Both modes resolve once and pin the connection.
   const selfHosted = allowSelfHostedPrivateNetworks && isSelfHosted();
   if (!selfHosted && url.protocol !== "https:") {
-    throw new Error("Direct cloud connectors must use HTTPS");
+    throw new Error("Direct cloud integrations must use HTTPS");
   }
 
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
@@ -48,7 +48,7 @@ async function fetchPinnedEndpoint(
     ? [{ address: hostname, family: isIP(hostname) }]
     : await lookupBounded(hostname, init.signal);
   if (addresses.length === 0) {
-    throw new Error("Connector endpoint host did not resolve to an address");
+    throw new Error("Integration endpoint host did not resolve to an address");
   }
   if (selfHosted) {
     if (addresses.some(({ address }) => isMetadataOrLinkLocalAddress(address))) {
@@ -56,7 +56,7 @@ async function fetchPinnedEndpoint(
     }
   } else if (addresses.some(({ address }) => isPrivateConnectorAddress(address))) {
     throw new Error(
-      "Direct cloud connectors cannot target private or reserved IP ranges",
+      "Direct cloud integrations cannot target private or reserved IP ranges",
     );
   }
 
@@ -84,7 +84,7 @@ async function fetchPinnedEndpoint(
         response.on("data", (chunk: Buffer) => {
           totalBytes += chunk.length;
           if (totalBytes > maxResponseBytes) {
-            request.destroy(new Error(`Connector response exceeded ${maxResponseBytes} bytes`));
+            request.destroy(new Error(`Integration response exceeded ${maxResponseBytes} bytes`));
             return;
           }
           chunks.push(chunk);
@@ -121,7 +121,7 @@ async function fetchPinnedEndpoint(
         request.destroy(
           reason instanceof Error
             ? reason
-            : new Error("Connector request aborted"),
+            : new Error("Integration request aborted"),
         );
       };
       if (init.signal.aborted) abort();
@@ -133,7 +133,7 @@ async function fetchPinnedEndpoint(
 
     if (init.body !== undefined && init.body !== null) {
       if (typeof init.body !== "string" && !Buffer.isBuffer(init.body)) {
-        request.destroy(new Error("Unsupported connector request body"));
+        request.destroy(new Error("Unsupported integration request body"));
         return;
       }
       request.end(init.body);

@@ -102,7 +102,7 @@ export function PrivateAgentFormDialog({
         <DialogHeader>
           <DialogTitle>Register Private Agent</DialogTitle>
           <DialogDescription>
-            Private Agents proxy read-only connector requests to private
+            Private Agents proxy read-only integration requests to private
             networks. The token is shown once.
           </DialogDescription>
         </DialogHeader>
@@ -160,7 +160,7 @@ export function PrivateAgentFormDialog({
               <code className="rounded-sm bg-muted/60 px-1 py-0.5 font-mono text-xs dark:bg-muted">
                 deploy/docker/docker-compose-private-agent.yml
               </code>
-              . Connector execution remains read-only and policy-gated by
+              . Integration execution remains read-only and policy-gated by
               Supercheck.
             </div>
             <DialogFooter>

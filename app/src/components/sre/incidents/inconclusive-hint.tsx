@@ -20,21 +20,21 @@ export function inconclusiveReason(
   const searchedConnectors = run.steps.some((step) => /connector/i.test(step.tool) && step.status !== "error");
   if (!searchedConnectors && !detail.incident.primaryServiceId) {
     return {
-      missing: "No service is linked, so no connector could be searched.",
+      missing: "No service is linked, so no integration could be searched.",
       fix: canUpdate ? { label: "Link a service", href: serviceMappingHref } : null,
     };
   }
   if (!searchedConnectors && !detail.capabilities.hasValidConnector) {
     return {
-      missing: "No connector is working, so only Supercheck's own checks were read.",
-      fix: canUpdate ? { label: "Add a connector", href: "/org-admin?tab=integrations" } : null,
+      missing: "No integration is working, so only Supercheck's own checks were read.",
+      fix: canUpdate ? { label: "Add an integration", href: "/org-admin?tab=integrations" } : null,
     };
   }
   const failed = run.steps.filter((step) => step.status === "error").length;
   if (failed > 0) {
     return {
       missing: `${failed} of ${run.steps.length} source ${run.steps.length === 1 ? "search" : "searches"} failed, so those sources were not checked.`,
-      fix: canUpdate ? { label: "Check connectors", href: "/org-admin?tab=integrations" } : null,
+      fix: canUpdate ? { label: "Check integrations", href: "/org-admin?tab=integrations" } : null,
     };
   }
   if (detail.evidence.length === 0) {

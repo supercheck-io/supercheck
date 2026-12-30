@@ -59,7 +59,7 @@ export function fallbackBrief(
       suspectedFailureDomain: "Insufficient incident evidence",
       summary: [
         "## Summary",
-        `${NO_EVIDENCE_HEADLINE} Generate or link monitor, job, run, or connector evidence before relying on a root-cause summary.`,
+        `${NO_EVIDENCE_HEADLINE} Generate or link monitor, job, run, or integration evidence before relying on a root-cause summary.`,
         "",
         "## Impact",
         "Unknown, because no evidence establishes an affected scope.",
@@ -68,7 +68,7 @@ export function fallbackBrief(
         "- No records are available to validate a cause or affected scope.",
         "",
         "## Next checks",
-        "- Link a relevant monitor, job, run, alert, or connector evidence source.",
+        "- Link a relevant monitor, job, run, alert, or integration evidence source.",
         "- Regenerate the brief after incident evidence is available.",
       ].join("\n"),
       // Nothing was assessed, so there is no confidence to state.
@@ -105,7 +105,7 @@ export function fallbackBrief(
         ),
       "",
       "## Evidence gaps",
-      "- Connector, topology, or change evidence may still be required to establish a cause.",
+      "- Integration, topology, or change evidence may still be required to establish a cause.",
       "",
       "## Next checks",
       "- Review the evidence and the affected service mapping.",

@@ -84,7 +84,7 @@ function parseJsonObject(value: string, label: string) {
 
 /** The first field-level message names the problem; the action's own error is only a summary. */
 const FIELD_LABELS: Record<string, string> = {
-  connectorId: "Connector",
+  connectorId: "Integration",
   name: "Title",
   queryType: "Query type",
   template: "Template",
@@ -152,7 +152,7 @@ export function DiagnosticQueriesAdminView({
   const createQuery = () => {
     // The button stays enabled so a missing field says which one; a disabled button gave no feedback at all.
     if (!selectedConnector) {
-      toast.error("Choose a connector for the query");
+      toast.error("Choose an integration for the query");
       return;
     }
     if (!form.name.trim()) {
@@ -276,8 +276,8 @@ export function DiagnosticQueriesAdminView({
       {availableConnectors.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <p>
-            Add or enable an evidence connector to create saved queries. They
-            are scoped to one connector and stay read-only.
+            Add or enable an evidence integration to create saved queries. They
+            are scoped to one integration and stay read-only.
           </p>
           <SreSetupGuideDialog status={setupStatus} />
         </div>
@@ -338,7 +338,7 @@ export function DiagnosticQueriesAdminView({
           <div className="grid gap-4 px-6 py-5">
             <div className="grid gap-4 lg:grid-cols-12">
               <div className="grid gap-2 lg:col-span-6">
-                <Label>Connector</Label>
+                <Label>Integration</Label>
                 <Select
                   value={form.connectorId}
                   onValueChange={(value) =>
@@ -346,7 +346,7 @@ export function DiagnosticQueriesAdminView({
                   }
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Choose connector" />
+                    <SelectValue placeholder="Choose integration" />
                   </SelectTrigger>
                   <SelectContent>
                     {availableConnectors.map((connector) => (
@@ -376,7 +376,7 @@ export function DiagnosticQueriesAdminView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">Query templates</p>
                   <p className="text-xs text-muted-foreground">
-                    Optional starting points for this connector.
+                    Optional starting points for this integration.
                   </p>
                 </div>
                 <div className="mt-3 grid gap-2 md:grid-cols-3">
