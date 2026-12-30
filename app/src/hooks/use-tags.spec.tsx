@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useMonitorTags, useSaveMonitorTags } from "./use-tags";
+import { useMonitorTags, useSaveMonitorTags, useTagMutations } from "./use-tags";
 
-jest.mock("./use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: "p1" } }) }));
+jest.mock("./use-project-context", () => ({ useOpenedProjectId: () => "p-opened", useProjectContext: () => ({ currentProject: { id: "p1" } }) }));
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -28,6 +28,13 @@ describe("useMonitorTags", () => {
     renderHook(() => useMonitorTags(null), { wrapper });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+});
+
+it("creates a tag in the project the form was opened in", async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ id: "t1", name: "api", color: null }) });
+  const { result } = renderHook(() => useTagMutations(), { wrapper });
+  await act(() => result.current.createTag.mutateAsync({ name: "api" }));
+  expect(fetchMock).toHaveBeenCalledWith("/api/tags", expect.objectContaining({ headers: expect.objectContaining({ "x-supercheck-project-id": "p-opened" }) }));
 });
 
 describe("useSaveMonitorTags", () => {

@@ -21,6 +21,7 @@ import {
 } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
+import { connectorRequiresEndpoint } from "@/lib/sre/connectors/connector-capabilities";
 import { describeConnectionError } from "@/lib/sre/connectors/connection-error";
 import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
 import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-label-selector";
@@ -993,6 +994,11 @@ export async function createSreConnector(
       if (!endpointUrl) {
         return { success: false, error: "MCP integrations require an endpoint URL" };
       }
+    }
+
+    if (!endpointUrl && connectorRequiresEndpoint(parsed.data.type)) {
+      const error = providerEndpointRequirementError(parsed.data.type, null) ?? "Enter the endpoint URL";
+      return { success: false, error, fieldErrors: { endpointUrl: [error] } };
     }
 
     const credentialError =

@@ -48,6 +48,7 @@ jest.mock("@/actions/sre-connectors", () => ({
 }));
 
 jest.mock("@/hooks/use-project-context", () => ({
+  useOpenedProjectId: () => "p1",
   useProjectContextSafe: () => ({
     currentProject: { id: "p1", name: "Alpha" },
     projects: [
@@ -171,7 +172,7 @@ describe("ConnectorAdminView", () => {
     expect(
       screen.getByText("Endpoint and read-only access"),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Endpoint URL *")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Endpoint URL/)).toBeInTheDocument();
     expect(screen.getByText("Service scope")).toBeInTheDocument();
     expect(
       screen.getByText(/read-only, bounded, service-scoped, redacted/i),

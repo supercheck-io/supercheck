@@ -3,10 +3,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ServiceFormDialog } from "./service-form-dialog";
 
 const mockAssignees = jest.fn();
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p-opened" }));
 jest.mock("@/hooks/use-sre", () => ({ useSreIncidentAssignees: () => mockAssignees() }));
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
-jest.mock("@/actions/sre-services", () => ({ createSreService: (input: unknown) => mockCreate(input), updateSreService: (input: unknown) => mockUpdate(input) }));
+jest.mock("@/actions/sre-services", () => ({ createSreService: (...args: unknown[]) => mockCreate(...args), updateSreService: (input: unknown) => mockUpdate(input) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 beforeAll(() => {
@@ -65,7 +66,7 @@ describe("ServiceFormDialog Advanced section", () => {
     toggle();
     expect(shown()).toBe(false);
     submit();
-    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ name: "api", environment: "staging", tags: ["a", "b"], tier: "3", status: "active" })));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ name: "api", environment: "staging", tags: ["a", "b"], tier: "3", status: "active" }), "p-opened"));
   });
 
   it("opens on an error in one of its fields and says what is wrong", async () => {

@@ -70,7 +70,7 @@ jest.mock("@/lib/sre/private-agent-job-waiter", () => ({
 }));
 
 import { PgDialect } from "drizzle-orm/pg-core";
-import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
+import { PrivateAgentRouteError, PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import {
   discoverSreMcpTools,
   getSreMcpToolState,
@@ -111,6 +111,11 @@ describe("MCP connector actions", () => {
     mockFindConnector.mockResolvedValue(connector({ type: "prometheus" }));
     expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false });
     expect(await discoverSreMcpTools({ id: "nope" })).toMatchObject({ success: false });
+  });
+
+  it("says why the Private Agent cannot list the tools", async () => {
+    mockQueue.mockRejectedValue(new PrivateAgentRouteError("Upgrade it to the latest version."));
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false, error: "Upgrade it to the latest version." });
   });
 
   it("discovers tools through a Private Agent job and stores them without allowlisting any", async () => {

@@ -7,8 +7,8 @@ export async function getPrivateAgents() {
   return service.getPrivateAgents();
 }
 
-export async function registerPrivateAgent(input: Parameters<typeof service.registerPrivateAgent>[0]) {
-  return service.registerPrivateAgent(input);
+export async function registerPrivateAgent(input: Parameters<typeof service.registerPrivateAgent>[0], expectedProjectId?: string) {
+  return service.registerPrivateAgent(input, expectedProjectId);
 }
 
 export async function rotatePrivateAgentToken(input: Parameters<typeof service.rotatePrivateAgentToken>[0]) {

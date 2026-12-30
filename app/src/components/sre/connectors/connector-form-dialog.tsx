@@ -24,7 +24,9 @@ import {
 } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import {
+  connectorRequiresEndpoint,
   isPrivateAgentConnectorType,
 } from "@/lib/sre/connectors/connector-capabilities";
 import {
@@ -90,6 +92,7 @@ export function ConnectorFormDialog({
   // No source is preselected: the endpoint and credential fields follow the type the user picks.
   const [typeChosen, setTypeChosen] = useState(false);
   const [endpointUrl, setEndpointUrl] = useState("");
+  const openedProjectId = useOpenedProjectId();
   const [riskLevel, setRiskLevel] = useState<
     "low" | "medium" | "high" | "critical"
   >("low");
@@ -221,7 +224,7 @@ export function ConnectorFormDialog({
                     },
                   }
                 : undefined,
-      }).catch(() => ({ success: false as const, error: "Could not confirm that the integration was saved. Check the list before you try again.", fieldErrors: undefined }));
+      }, openedProjectId).catch(() => ({ success: false as const, error: "Could not confirm that the integration was saved. Check the list before you try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);
@@ -456,7 +459,7 @@ export function ConnectorFormDialog({
                 <div className="grid gap-4 sm:grid-cols-2">
                   {!providerFields && (
 <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-                    <Label htmlFor="connector-endpoint">Endpoint URL *</Label>
+                    <Label htmlFor="connector-endpoint">{connectorRequiresEndpoint(type) ? "Endpoint URL *" : "Endpoint URL (optional)"}</Label>
                     <Input
                       id="connector-endpoint"
                       value={endpointUrl}

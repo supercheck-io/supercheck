@@ -20,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAllMonitors } from "@/hooks/use-all-monitors";
 import { getOpenIncidentsQueryKey } from "@/hooks/use-open-incidents";
-import { useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { useSreIncidentAssignees } from "@/hooks/use-sre";
 import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
@@ -47,6 +47,7 @@ export function DeclareIncidentDialog({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { projectId, currentProject } = useProjectContext();
+  const openedProjectId = useOpenedProjectId();
   const canPostPublicly = Boolean(currentProject?.userRole && checkRolePermissionsClient(currentProject.userRole, { status_page: ["update"] }));
 
   const [title, setTitle] = useState("");
@@ -140,7 +141,7 @@ export function DeclareIncidentDialog({
           postPublicly && statusPageId
             ? { statusPageId, componentIds, impact, message: message.trim() || undefined, notifySubscribers }
             : null,
-      }).catch((): CreateManualSreIncidentResult => ({ success: false, error: "Could not reach the server. Your draft is kept; try again." }));
+      }, openedProjectId).catch((): CreateManualSreIncidentResult => ({ success: false, error: "Could not reach the server. Your draft is kept; try again." }));
       if (!result.success) {
         toast.error(result.fieldErrors?.title?.[0] ?? result.error);
         return;

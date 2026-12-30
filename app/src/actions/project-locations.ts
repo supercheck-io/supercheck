@@ -5,6 +5,7 @@ import { db } from "@/utils/db";
 import { projectLocations, locations } from "@/db/schema/locations";
 import { projects } from "@/db/schema/organization";
 import { eq, and, inArray, asc } from "drizzle-orm";
+import { isAuthError } from "@/lib/auth-context";
 import { requireProjectContext } from "@/lib/project-context";
 import { hasPermission } from "@/lib/rbac/middleware";
 import {
@@ -85,9 +86,10 @@ export async function getProjectLocationRestrictions(
 
     return { success: true, data: getVisibleProjectRestrictions(rows) };
   } catch (error) {
+    console.error("Project location restrictions failed:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to get restrictions",
+      error: isAuthError(error) ? (error as Error).message : "Failed to get location restrictions",
     };
   }
 }
@@ -179,9 +181,10 @@ export async function setProjectLocationRestrictions(
     }
     return { success: true };
   } catch (error) {
+    console.error("Project location restrictions failed:", error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to set restrictions",
+      error: isAuthError(error) ? (error as Error).message : "Failed to save location restrictions",
     };
   }
 }

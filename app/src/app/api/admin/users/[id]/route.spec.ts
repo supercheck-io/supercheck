@@ -98,6 +98,15 @@ it("blocks deleting a user who is the only owner of an organization that has oth
   expect(db.transaction).not.toHaveBeenCalled();
 });
 
+it("rejects an impersonation with an organization id that is not one", async () => {
+  const request = new NextRequest("http://localhost/api/admin/users/target", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "impersonate", organizationId: "nope" }),
+  });
+  const response = await POST(request, { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
+  expect(response.status).toBe(400);
+  expect(db.transaction).not.toHaveBeenCalled();
+});
+
 it("refuses to impersonate from an already impersonated session", async () => {
   jest.mocked(isImpersonatedSession).mockResolvedValueOnce(true);
   const request = new NextRequest("http://localhost/api/admin/users/target", {
@@ -207,6 +216,12 @@ describe("PUT validation and audit", () => {
   it.each([{ role: "owner" }, { admin: true }, {}, { email: "nope" }])("rejects invalid update %j", async (body) => {
     expect((await put(body)).status).toBe(400);
     expect(logAdminEvent).not.toHaveBeenCalled();
+  });
+  it("says the email is taken instead of failing", async () => {
+    (db as unknown as { update: jest.Mock }).update = jest.fn(() => ({ set: () => ({ where: () => ({ returning: async () => { throw Object.assign(new Error("Failed query"), { cause: { code: "23505" } }); } }) }) }));
+    const response = await put({ email: "used@example.test" });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("Another user already has this email");
   });
   it("rejects self-demotion", async () => {
     const response = await PUT(new NextRequest("http://localhost/api/admin/users/admin", { method: "PUT", body: JSON.stringify({ role: "project_viewer" }) }), { params: Promise.resolve({ id: "admin" }) });

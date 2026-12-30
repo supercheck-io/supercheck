@@ -54,7 +54,7 @@ import {
   ALERT_CORRELATION_LIMITS,
   selectAlertCorrelationMatch,
 } from "@/lib/sre/alert-correlation";
-import { requireProjectContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isUuid } from "@/lib/uuid";
 import {
@@ -1286,9 +1286,11 @@ export async function getSreIncidentDetails(
 
 export async function createManualSreIncident(
   input: ManualIncidentInput,
+  expectedProjectId?: string,
 ): Promise<CreateManualSreIncidentResult> {
   try {
     const context = await requireProjectContext();
+    if (expectedProjectId && expectedProjectId !== context.project.id) return { success: false, error: PROJECT_MISMATCH_MESSAGE };
     const result = await createManualIncident(context, input, "ui");
     if (!result.ok) {
       if (result.code === "forbidden") {

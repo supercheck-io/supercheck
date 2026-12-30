@@ -1,7 +1,7 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 
 import { externalConnectors, privateAgentJobs, privateAgents } from "@/db/schema";
-import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
+import { PrivateAgentRouteError, PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { routeSreConnectorQuery } from "@/lib/private-agents/job-router";
 import {
   DEFAULT_CONNECTOR_OUTPUT_LIMITS,
@@ -108,7 +108,7 @@ export async function queueMcpPrivateAgentJob(input: {
     agents: [agent],
   });
   if (!route.routed) {
-    throw route.code === "private_agent_unhealthy" ? new PrivateAgentUnavailableError() : new Error(route.reason);
+    throw route.code === "private_agent_unhealthy" ? new PrivateAgentUnavailableError() : new PrivateAgentRouteError(route.reason);
   }
 
   // The job holds only the redacted address, so a connector moved by its query must not join the old server's job.

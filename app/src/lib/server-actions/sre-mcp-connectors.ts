@@ -9,7 +9,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
-import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
+import { PrivateAgentRouteError, PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { assertEndpointAllowedForExecution, ConnectorCredentialUnreadableError } from "@/lib/sre/connectors";
 import { currentMcpServer } from "@/lib/sre/connectors/mcp-endpoint-secret";
 import {
@@ -276,7 +276,7 @@ export async function discoverSreMcpTools(
     };
   } catch (error) {
     console.error("Error discovering MCP tools:", error);
-    const known = error instanceof PrivateAgentUnavailableError || error instanceof ConnectorCredentialUnreadableError;
+    const known = error instanceof PrivateAgentUnavailableError || error instanceof PrivateAgentRouteError || error instanceof ConnectorCredentialUnreadableError;
     return { success: false, error: known ? error.message : "Failed to discover MCP tools" };
   }
 }

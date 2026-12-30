@@ -23,6 +23,7 @@ jest.mock("@tanstack/react-query", () => ({
 }));
 let mockRole = "project_editor";
 jest.mock("@/hooks/use-project-context", () => ({
+  useOpenedProjectId: () => "p-opened",
   useProjectContext: () => ({ projectId: "p-1", currentProject: { userRole: mockRole } }),
 }));
 jest.mock("@/hooks/use-all-monitors", () => ({ useAllMonitors: () => ({ data: [{ id: "m-1", name: "Checkout monitor" }], isLoading: false, error: null }) }));
@@ -57,7 +58,7 @@ describe("DeclareIncidentDialog", () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/incidents/i-1"));
     expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({
       title: "Down", severity: "sev3", primaryServiceId: null, affected: { monitorIds: ["m-1"] }, commanderUserId: null, statusPage: null,
-    }));
+    }), "p-opened");
     expect(mockToast.success).toHaveBeenCalledWith("Incident #5 created");
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["dashboard", "open-incidents", "p-1"] });
   });
@@ -158,7 +159,7 @@ describe("DeclareIncidentDialog", () => {
     expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({
       summary: "Users report 500s",
       statusPage: { statusPageId: "sp-1", componentIds: ["c-1"], impact: "minor", message: "Investigating", notifySubscribers: true },
-    }));
+    }), "p-opened");
     // The dialog opens the incident, whose Properties hold the retry.
     expect(mockToast.warning).toHaveBeenCalledWith(expect.stringContaining("status page post failed"), { description: "Post it again with Post to status page on the incident, or from the status page's Status updates tab." });
   });
@@ -174,7 +175,7 @@ describe("DeclareIncidentDialog", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
     fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
     await waitFor(() => expect(createManualSreIncident).toHaveBeenCalled());
-    expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({ primaryServiceId: "svc-1", commanderUserId: "u-2" }));
+    expect(createManualSreIncident).toHaveBeenCalledWith(expect.objectContaining({ primaryServiceId: "svc-1", commanderUserId: "u-2" }), "p-opened");
     expect(jest.mocked(createManualSreIncident).mock.calls[0]![0]).not.toHaveProperty("affected.monitorIds");
   });
 

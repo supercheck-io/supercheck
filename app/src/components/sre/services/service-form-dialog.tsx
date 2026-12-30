@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/ui/user-cell";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { useSreIncidentAssignees } from "@/hooks/use-sre";
 
 type ServiceFormDialogProps = {
@@ -83,6 +84,7 @@ export function ServiceFormDialog({
   onSaved,
 }: ServiceFormDialogProps) {
   const [isPending, startTransition] = useTransition();
+  const openedProjectId = useOpenedProjectId();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>();
   const [name, setName] = useState(service?.name ?? "");
   const [description, setDescription] = useState(service?.description ?? "");
@@ -130,7 +132,7 @@ export function ServiceFormDialog({
     startTransition(async () => {
       const result = await (service
         ? updateSreService({ id: service.id, ...payload })
-        : createSreService(payload)
+        : createSreService(payload, openedProjectId)
       ).catch(() => ({ success: false as const, error: "Could not save the service. Try again.", fieldErrors: undefined }));
 
       if (!result.success) {
