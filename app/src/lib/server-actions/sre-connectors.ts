@@ -1293,6 +1293,7 @@ export async function validateSreConnector(
         status = policyError instanceof HostResolutionError ? "unreachable" : "policy_blocked";
         outputSummary = policyError instanceof Error ? policyError.message : "Endpoint is not allowed";
       } else if (isDirectValidationConnectorType(row.type)) {
+        let secrets: string[] = [];
         const validate = async () => {
           const credential = credentialRow
             ? decryptConnectorCredential(credentialRow.encryptedCredential, {
@@ -1301,6 +1302,8 @@ export async function validateSreConnector(
                 connectorId: row.id,
               })
             : null;
+          // A source or fetch itself can repeat the credential in its error.
+          secrets = connectorCredentialSecrets(credential);
           return createDirectConnector({
             ...buildConnectorDefinition(row, []),
             endpointUrl,
@@ -1312,11 +1315,13 @@ export async function validateSreConnector(
           return { status: "invalid_credentials" as const, message: error.message };
         });
         status = validation.status;
-        outputSummary =
+        outputSummary = redactExactSecrets(
           validation.message ??
-          (validation.status === "valid"
-            ? "Integration validation passed"
-            : "Integration validation failed");
+            (validation.status === "valid"
+              ? "Integration validation passed"
+              : "Integration validation failed"),
+          secrets,
+        );
       } else {
         // Only rows of a removed type can reach this; never send them anywhere.
         status = "policy_blocked";
@@ -1455,6 +1460,14 @@ export async function rotateSreConnectorCredential(
     );
     if (credentialError) {
       return { success: false, error: credentialError };
+    }
+    // Some types also work without a credential, but a rotation with none would only delete the stored one.
+    // Google Cloud's key has a field name of its own, and is checked above.
+    if (
+      connector.type !== "gcp_monitoring" &&
+      !connectorCredentialSecrets(parsed.data.value).some((secret) => secret.trim())
+    ) {
+      return { success: false, error: "Enter the new credential" };
     }
 
     // Rotation replaces the whole blob, so carry the encrypted MCP endpoint URL over (this also moves a

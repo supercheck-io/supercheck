@@ -75,14 +75,15 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   // KEY=value whose name ends in a secret word, "_" or "-" separated (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, client_secret).
   // The value may be quoted, also inside a JSON string, and a cut-off one runs to the end of the line.
+  // An auth scheme before the value ("Basic abc...") is hidden with it. Authorization is here for "=" only: the header rule has ":".
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword|authorization(?=\s*=)))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token)[ \t]+[A-Za-z0-9._~+/-]{8,}=*|[^\s,;"']+)/gi,
     '$1=[REDACTED]',
   ],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/g,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token)[ \t]+[A-Za-z0-9._~+/-]{8,}=*|[^\s,;"']+)/g,
     '$1=[REDACTED]',
   ],
   [

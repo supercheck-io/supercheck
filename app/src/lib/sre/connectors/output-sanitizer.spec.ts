@@ -557,3 +557,14 @@ it("hides YAML values that run over several lines", () => {
   for (const name of ["Cookie", "Authorization"]) expect(redactConnectorText(`headers:\n  ${name}: >-\n    sid=fake-1\n  Accept: text/html`)).toBe(`headers:\n  ${name}: [REDACTED]\n  Accept: text/html`);
   expect(redactConnectorText("description: |\n  password reset is slow\nhost: db")).toBe("description: |\n  password reset is slow\nhost: db");
 });
+
+it("hides the value after an auth scheme in name=value text", () => {
+  for (const name of ["authorization", "Proxy-Authorization", "password", "token", "clientSecret"]) {
+    for (const scheme of ["Basic", "Token", "Digest"]) {
+      const out = redactConnectorText(`GET /a ${name}=${scheme} ZmFrZTpmYWtlLTE= status=500`);
+      expect(out).toBe(`GET /a ${name}=[REDACTED] status=500`);
+    }
+  }
+  expect(redactConnectorText("secret: Token ZmFrZTpmYWtlLTE=, retry")).toBe("secret=[REDACTED], retry");
+  expect(redactConnectorText("authorization-mode=RBAC authorization failed")).toBe("authorization-mode=RBAC authorization failed");
+});
