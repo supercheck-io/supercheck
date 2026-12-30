@@ -150,6 +150,15 @@ describe("withNextPath and currentNextPath", () => {
     expect(withNextPath("/subscribe", "https://evil.example")).toBe("/subscribe");
     expect(withNextPath("/subscribe", undefined)).toBe("/subscribe");
   });
+
+  it("returns to the page when its query is not allowed", () => {
+    const id = "018f0000-0000-7000-8000-000000000001";
+    expect(withNextPath("/sign-in", `/copilot?incident=${id}`)).toBe(`/sign-in?next=${encodeURIComponent(`/copilot?incident=${id}`)}`);
+    expect(withNextPath("/sign-in", "/incidents?new=1")).toBe("/sign-in?next=%2Fincidents");
+    expect(withNextPath("/sign-in", "/services?view=map&x=https://evil.example")).toBe("/sign-in?next=%2Fservices");
+    for (const path of ["//evil.example?next=/jobs", "/evil?x=/jobs", "/mobile/authorize?code_challenge=x", "https://evil.example/jobs?x=1", "/jobs/..//evil?x"])
+      expect(withNextPath("/sign-in", path)).toBe("/sign-in");
+  });
   it("reads and sanitizes next from the current URL", () => {
     window.history.pushState({}, "", `/subscribe?next=${encodeURIComponent(monitor)}`);
     expect(currentNextPath()).toBe(monitor);

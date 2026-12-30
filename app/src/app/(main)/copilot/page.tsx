@@ -21,7 +21,7 @@ export default async function SreAiPage({
   if (!parsed.success) notFound();
   if (parsed.data) {
     // A missing or foreign incident 404s here instead of rendering an incident-scoped chat that fails on send.
-    const { organizationId, project } = await requirePageContext("/copilot");
+    const { organizationId, project } = await requirePageContext(`/copilot?incident=${parsed.data}`);
     const incident = await db.query.sreIncidents.findFirst({
       where: and(
         eq(sreIncidents.id, parsed.data),

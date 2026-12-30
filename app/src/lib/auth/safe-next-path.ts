@@ -6,7 +6,7 @@ import { attributionFromQuery, attributionQuery } from "../attribution";
  * redirect. Only the device-approval page, an invitation, the organization admin page (re-sign-in before deleting an
  * organization), organization switching, project setup, account deletion, the main pages of the app, the pages our emails and alerts link to, mobile app sign-in and the pre-filled monitor form may be resumed.
  */
-const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin(?:\?tab=[a-z-]{1,30})?|on-call|subscribe|incidents(?:\/[0-9a-fA-F-]{36}|\?tab=alerts)?|monitors|tests|jobs|runs|create|copilot|services|status-pages|notifications|variables|requirements|(?:monitors|jobs|runs|services|status-pages|on-call\/schedules)\/[0-9a-fA-F-]{36}|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?|account\/delete|(?:notification-|report\/)run\/[0-9a-fA-F-]{36}|(?:notification-|report\/)monitor\/[0-9a-fA-F-]{36}(?:\?report=[0-9a-fA-F-]{36})?|mobile\/authorize\?code_challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{16,32})$/;
+const DEVICE_PATH = /^\/(?:device(?:\?code=[A-Za-z0-9-]{1,16})?|invite\/[0-9a-fA-F-]{36}|org-admin(?:\?tab=[a-z-]{1,30})?|on-call|subscribe|incidents(?:\/[0-9a-fA-F-]{36}|\?tab=alerts)?|monitors|tests|jobs|runs|create|copilot(?:\?incident=[0-9a-fA-F-]{36})?|services|status-pages|notifications|variables|requirements|(?:monitors|jobs|runs|services|status-pages|on-call\/schedules)\/[0-9a-fA-F-]{36}|switch-organization\?org=[0-9a-fA-F-]{36}(?:&tab=members)?|setup(?:\/welcome|\?project=[0-9a-fA-F-]{36})?|account\/delete|(?:notification-|report\/)run\/[0-9a-fA-F-]{36}|(?:notification-|report\/)monitor\/[0-9a-fA-F-]{36}(?:\?report=[0-9a-fA-F-]{36})?|mobile\/authorize\?code_challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{16,32})$/;
 
 /**
  * "Monitor this" from the free tools on supercheck.io: a pre-filled monitor form. Values stay
@@ -63,7 +63,9 @@ export function currentNextPath(): string | null {
 
 /** Appends `next` to a local path when it is a valid continuation. */
 export function withNextPath(path: string, next: string | null | undefined): string {
-  const safe = sanitizeNextPath(next);
+  // A page with a query that is not allowed, such as one that opens a dialog, still returns to the page.
+  const page = next?.split("?")[0] ?? null;
+  const safe = sanitizeNextPath(next) ?? (isMemberPage(page) ? sanitizeNextPath(page) : null);
   return safe ? `${path}${path.includes("?") ? "&" : "?"}next=${encodeURIComponent(safe)}` : path;
 }
 

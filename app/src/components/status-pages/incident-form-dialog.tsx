@@ -671,7 +671,7 @@ export function IncidentFormDialog({
                       isSreLinkOpen && "rotate-180",
                     )}
                   />
-                  Link internal SRE incident
+                  Link internal incident
                   <span className="font-normal">
                     · {linkedSreIncident?.title ?? "None"}
                   </span>
@@ -691,13 +691,13 @@ export function IncidentFormDialog({
                     >
                       <SelectTrigger
                         id="public-sre-incident"
-                        aria-label="Linked SRE incident"
+                        aria-label="Linked incident"
                       >
-                        <SelectValue placeholder="No linked SRE incident" />
+                        <SelectValue placeholder="No linked incident" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">
-                          No linked SRE incident
+                          No linked incident
                         </SelectItem>
                         {sreIncidents.map((incident) => (
                           <SelectItem key={incident.id} value={incident.id}>
