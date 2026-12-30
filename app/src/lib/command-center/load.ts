@@ -28,6 +28,8 @@ import type { CommandCenter, HealthState, MonitorState, Uptime, WatchedService }
 const PART_DEADLINE_MS = 8_000;
 /** For what is read after another part. Both together stay below the browser's own limit. */
 const SECOND_DEADLINE_MS = 4_000;
+/** All reads for the incident list: later ones get what the earlier left. */
+const INCIDENTS_DEADLINE_MS = 16_000;
 const MAX_INCIDENTS = 50;
 const MAX_JOBS = 20;
 // shortcut: a project with more failed jobs than this shows this number, count them in the query when that happens.
@@ -187,6 +189,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
   const can = (resource: Parameters<typeof checkPermissionWithContext>[0], action = "view") => checkPermissionWithContext(resource, action, context);
   const scope = { organizationId: context.organizationId, projectId: context.project.id };
   const monitorsRead = part("monitors", can("monitor"), () => loadMonitors(context, now));
+  const startedAt = Date.now();
   const incidentRowsRead = part("incidents", can("sre_incident"), () => loadIncidents(context));
   const linksRead = Promise.all([incidentRowsRead, monitorsRead]).then(([found, watched]) =>
     part("incident monitors", Boolean(read(found)?.length && read(watched)), () => findOpenIncidentsByMonitor(scope, read(watched)!.rows.map((row) => row.id)), SECOND_DEADLINE_MS));
@@ -222,9 +225,9 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
           .where(and(incidentScope(context), notInArray(sreIncidents.status, ["resolved", "verifying"]), notInArray(sreIncidents.id, rows.map((row) => row.id))))
           .orderBy(sreIncidents.severity, sreIncidents.createdAt);
         await findRecovered(rest);
-        const hurting = rest.filter((row) => !recovered.has(row.id)).slice(0, MAX_INCIDENTS).map((row) => row.id);
+        const hurting = rest.filter((row) => !recovered.has(row.id)).slice(0, MAX_INCIDENTS + 1).map((row) => row.id);
         return hurting.length ? loadIncidents(context, hurting) : [];
-      }, PART_DEADLINE_MS);
+      }, Math.max(1, INCIDENTS_DEADLINE_MS - (Date.now() - startedAt)));
       if (more === "failed") return more;
       rows.push(...(read(more) ?? []));
     }

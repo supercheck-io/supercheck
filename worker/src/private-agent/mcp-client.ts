@@ -85,7 +85,7 @@ const REDACTIONS: Array<[RegExp, string]> = [
     '$1=[REDACTED]',
   ],
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:\[REDACTED\]|(?!\\{1,15}")[^\s,;"']+)/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:\[REDACTED\]|[^\s,;"']+)/gi,
     '$1=[REDACTED]',
   ],
 ];
@@ -105,7 +105,10 @@ function secretSpans(text: string, secrets: string[]) {
       const end = i + secret.length;
       if (
         alone &&
-        (/[A-Za-z0-9]/.test(text[i - 1] ?? '') ||
+        // The letter of an escaped line break is not part of a word.
+        (/(?<!\\[nrt])(?<=[A-Za-z0-9])$/.test(
+          text.slice(Math.max(0, i - 2), i),
+        ) ||
           /[A-Za-z0-9]/.test(text[end] ?? ''))
       )
         continue;
@@ -134,10 +137,7 @@ export function redactMcpText(value: string, extraSecrets: string[] = []) {
     }
     out = redacted + out.slice(cursor);
   }
-  return REDACTIONS.reduce(
-    (cur, [p, r]) => cur.replace(p, r),
-    redactSecrets(out),
-  );
+  return redactSecrets(out, REDACTIONS);
 }
 
 /** Server text must not be able to close or forge the untrusted-data fence. */

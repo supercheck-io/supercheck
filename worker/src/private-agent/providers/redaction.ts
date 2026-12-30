@@ -69,15 +69,14 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   // KEY=value whose name ends in a secret word, "_" or "-" separated (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, client_secret).
   // The value may be quoted, also inside a JSON string, and a cut-off one runs to the end of the line.
-  // A quote before the end of a JSON object or before its next field closes the string around the name: there is no value.
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword))\s*[:=]\s*(?:"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))(?:\\.|[^"\\\n])*"?|(\\{1,15})"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?!\\{1,15}")[^\s,;"']+)/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/gi,
     '$1=[REDACTED]',
   ],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))(?:\\.|[^"\\\n])*"?|(\\{1,15})"(?!\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$))[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?!\\{1,15}")[^\s,;"']+)/g,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/g,
     '$1=[REDACTED]',
   ],
   [
@@ -144,78 +143,67 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/(?:\b|(?<=\\[nrt]))hb_[0-9a-f]{32}\b/gi, '[REDACTED_KEY]'],
 ];
 
-const HEADER_TOKENS =
-  /(?<!\\)(\\*)"|(?<!\\)\\+[rn]|[\r\n]|(?:\b|(?<=\\[nrt]))(?:set-cookie|cookie|(?:proxy-)?(authorization))[ \t]*:[ \t]*(?:(?:\r?\n|(?:\\r)?\\n)[ \t]+(?=(?:Bearer|Basic|Digest|Token)[ \t]))?/gi;
-// What follows a quote that ends a JSON string.
-const AFTER_STRING = /\s*(?:[}\]][\s}\]]*)?(?:,\s*\\*["{[]|$)/y;
-const ONE_TOKEN_SCHEME =
-  /(?:Bearer|Basic)[ \t]+(?:[A-Za-z0-9._~+/-]+=*|\[REDACTED\])(?![^\s"'\\,;)}\]])/iy;
-const OTHER_SCHEME =
-  /(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token|AWS4-HMAC-SHA256)[ \t]+/iy;
-
+const SCHEME =
+  '(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token|AWS4-HMAC-SHA256)[ \\t]+';
 /**
- * Hides what cookie and authorization headers hold, to the end of the line, real or escaped, or of the JSON string they are in.
- * A quote inside the value must not end it, so the pass keeps track of the quotes that are open: at each depth of JSON
- * in JSON a quote has more backslashes. Bearer and Basic values are one word, and the rules below hide only that.
+ * Cookie and authorization headers, to the end of the line, real or escaped. Only a quote right before the header's name
+ * (curl -H "Cookie: ...") can end one sooner: any other may belong to the value.
+ * Bearer and Basic values are one word, and the rules above hide only that.
  */
-function redactHeaders(text: string): string {
-  let out = '';
-  let copied = 0;
-  let valueStart = -1;
-  let inQuotedPart = false;
-  const open: number[] = [];
-  const endValue = (end: number) => {
-    if (end > valueStart) {
-      out += `${text.slice(copied, valueStart)}[REDACTED]`;
-      copied = end;
-    }
-    valueStart = -1;
-    inQuotedPart = false;
-  };
-  for (const match of text.matchAll(HEADER_TOKENS)) {
-    const end = match.index + match[0].length;
-    if (match[1] !== undefined) {
-      const slashes = match[1].length;
-      // More backslashes than the depth are escaped ones that end the string's text.
-      const closes = (depth: number) =>
-        slashes < depth || (slashes - depth) % (2 * depth + 2) === 0;
-      if (valueStart >= 0) {
-        if (open.length === 0 || !closes(open[open.length - 1])) continue;
-        // A stray quote earlier in the line can look open: a quoted cookie value (`a="x"`) does not end the header.
-        AFTER_STRING.lastIndex = end;
-        if (
-          inQuotedPart ||
-          (text[match.index - 1] === '=' && !AFTER_STRING.test(text))
-        ) {
-          inQuotedPart = !inQuotedPart;
-          continue;
-        }
-        endValue(end - 1 - Math.min(slashes, open[open.length - 1]));
-      }
-      while (open.length > 0 && slashes < open[open.length - 1]) open.pop();
-      if (open.length > 0 && closes(open[open.length - 1])) open.pop();
-      else open.push(slashes);
-    } else if (/[\r\n]$|^\\/.test(match[0])) {
-      if (valueStart >= 0) endValue(match.index);
-      if (!match[0].startsWith('\\')) open.length = 0;
-    } else if (valueStart < 0) {
-      valueStart = end;
-      if (!match[2]) continue;
-      ONE_TOKEN_SCHEME.lastIndex = end;
-      OTHER_SCHEME.lastIndex = end;
-      const folded = /[\\\n]/.test(match[0]);
-      if (!folded && ONE_TOKEN_SCHEME.test(text)) valueStart = -1;
-      else if (OTHER_SCHEME.test(text)) valueStart = OTHER_SCHEME.lastIndex;
-    }
+const HEADER_NAME =
+  String.raw`(?:\b|(?<=\\[nrt]))((?:set-cookie|cookie|(?:proxy-)?authorization(?![ \t]*:[ \t]*(?:Bearer|Basic)[ \t]+(?:[A-Za-z0-9._~+/-]+=*|\[REDACTED\])(?![^\s"'\\,;)}\]])))[ \t]*:[ \t]*` +
+  `(?:(?:\\r?\\n|(?:\\\\r)?\\\\n)[ \\t]+(?=${SCHEME}))?(?:${SCHEME})?)`;
+const LINE_END = String.raw`(?<!\\)\\{1,15}[rn]|[\r\n]|$`;
+const HEADER = new RegExp(
+  String.raw`((?<!\\)\\{0,15}["'])${HEADER_NAME}([^\r\n]*?)(?=(?<!\\)\1|${LINE_END})` +
+    `|${HEADER_NAME}([^\\r\\n]*?)(?=${LINE_END})`,
+  'gi',
+);
+
+/** The rules that need a field's name and its value. */
+const JSON_FIELDS = SECRET_PATTERNS.filter(([pattern]) =>
+  pattern.source.startsWith('("'),
+);
+
+/** JSON is cleaned one string at a time, so a quote inside a secret is never mistaken for the end of its string. */
+function redactJson(
+  text: string,
+  extra: Array<[RegExp, string]>,
+): string | null {
+  if (!/^\s*[{[]/.test(text)) return null;
+  try {
+    JSON.parse(text);
+  } catch {
+    return null;
   }
-  if (valueStart >= 0) endValue(text.length);
-  return out + text.slice(copied);
+  const cleaned = text.replace(/"(?:\\.|[^"\\])*"/g, (literal) => {
+    const value = JSON.parse(literal) as string;
+    const out = redactSecrets(value, extra);
+    return out === value ? literal : JSON.stringify(out);
+  });
+  return JSON_FIELDS.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    cleaned,
+  );
 }
 
 /** Hides credentials that can be recognised by their form or by the name before them. */
-export function redactSecrets(text: string): string {
-  return SECRET_PATTERNS.reduce(
-    (current, [pattern, replacement]) => current.replace(pattern, replacement),
-    redactHeaders(text),
+export function redactSecrets(
+  text: string,
+  extra: Array<[RegExp, string]> = [],
+): string {
+  return (
+    redactJson(text, extra) ??
+    [...SECRET_PATTERNS, ...extra].reduce(
+      (current, [pattern, replacement]) =>
+        current.replace(pattern, replacement),
+      text.replace(
+        HEADER,
+        (all: string, quote = '', quotedName, quotedValue, name, value) =>
+          quotedValue || value
+            ? `${quote}${quotedName ?? name}[REDACTED]`
+            : all,
+      ),
+    )
   );
 }

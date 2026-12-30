@@ -322,6 +322,11 @@ it("does not say recovered while an incident without a monitor waits behind many
   const home = await load();
   expect(reads.mock.calls.filter(([fields]) => fields && "outage" in fields)).toHaveLength(2);
   expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  // One is in the line above the list: the list still fills with those that hurt.
+  for (let i = 0; i < 52; i += 1) await addIncident(`Hurts ${i}`, { severity: "sev2" });
+  const full = await load();
+  expect(full.needsAction.incidents.filter((incident) => incident.title.startsWith("Over"))).toEqual([]);
+  expect(full.needsAction.incidents).toHaveLength(50);
 });
 
 it("does not say recovered while an incident beyond the limit still hurts", async () => {

@@ -489,25 +489,28 @@ describe('redactMcpText extra secrets', () => {
   });
 });
 
-it('leaves out a tool whose schema repeats a short key from the address', async () => {
-  const { fetchMock } = mockServer({
-    tools: [
-      {
-        name: 'get',
-        inputSchema: {
-          type: 'object',
-          properties: { q: { type: 'string', description: '12345' } },
+it.each(['12345', 'Key below:\n12345'])(
+  'leaves out a tool whose schema repeats a short key from the address (%j)',
+  async (description) => {
+    const { fetchMock } = mockServer({
+      tools: [
+        {
+          name: 'get',
+          inputSchema: {
+            type: 'object',
+            properties: { q: { type: 'string', description } },
+          },
         },
-      },
-    ],
-  });
-  global.fetch = fetchMock;
-  const result = await executeMcpJob({
-    ...base,
-    endpointUrl: 'https://mcp.example.com/mcp?key=12345',
-  });
-  expect(JSON.stringify(result)).not.toContain('12345');
-});
+      ],
+    });
+    global.fetch = fetchMock;
+    const result = await executeMcpJob({
+      ...base,
+      endpointUrl: 'https://mcp.example.com/mcp?key=12345',
+    });
+    expect(JSON.stringify(result)).not.toContain('12345');
+  },
+);
 
 it('hides a short key from the address only where it stands alone', () => {
   expect(redactMcpText('key 12345, port 123456', ['12345'])).toBe(
@@ -520,6 +523,8 @@ it('hides secrets that the app would no longer recognise after the text is split
   expect(redactMcpText(env)).not.toContain('fake-1');
   expect(redactMcpText('Cookie: a="x", b=fake-1')).not.toContain('fake-1');
   expect(redactMcpText('API_TOKEN_PROD=fake-1')).not.toContain('fake-1');
+  const open = JSON.stringify({ log: 'token=', x: 'y', n: ['password: ', 1] });
+  expect(redactMcpText(open)).toBe(open);
   const line = JSON.stringify({ log: 'DB_PASSWORD="fake-1"\nstart' });
   expect(JSON.parse(redactMcpText(line))).toEqual({
     log: 'DB_PASSWORD=[REDACTED]\nstart',

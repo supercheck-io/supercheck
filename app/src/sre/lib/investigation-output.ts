@@ -102,22 +102,29 @@ export function isUnreadableReport(text: string): boolean {
   const fields = new Set(Array.from(text.matchAll(REPORT_FIELD), (match) => match[1]));
   // CI steps also have an outcome with a conclusion, so those two alone do not count.
   if (fields.size >= 2 && ["confidence", "hypotheses", "nextChecks"].some((field) => fields.has(field))) return true;
-  const field = text.search(new RegExp(REPORT_FIELD.source));
-  // After an introduction too: a report field in JSON that is cut off.
-  const start = field < 0 ? -1 : text.lastIndexOf("{", field);
-  if (start >= 0 && neverCloses(text.slice(start))) return true;
+  // After an introduction too: JSON with a report field that is cut off.
+  const cutOff = unclosedJson(text);
+  if (cutOff && new RegExp(REPORT_FIELD.source).test(cutOff)) return true;
   const answer = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trimEnd();
-  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || neverCloses(answer));
+  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || unclosedJson(answer) === answer);
 }
 
-/** Whether JSON at the start of a text is cut off: its first bracket has no end. */
-function neverCloses(text: string): boolean {
-  let depth = 0;
-  for (const [token] of text.matchAll(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|[{}[\]]/g)) {
-    if (token === "{" || token === "[") depth += 1;
-    else if ((token === "}" || token === "]") && --depth === 0) return false;
+/** The first JSON in a text that is cut off, from its opening bracket on. Complete JSON before it is skipped. */
+function unclosedJson(text: string): string | null {
+  const opening = /[{[](?=\s*(?:[{["\]}]|$))/g;
+  for (let match = opening.exec(text); match; match = opening.exec(text)) {
+    const token = /"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|[{}[\]]/g;
+    token.lastIndex = match.index;
+    let depth = 0;
+    do {
+      const next = token.exec(text);
+      if (!next) return text.slice(match.index);
+      if (next[0] === "{" || next[0] === "[") depth += 1;
+      else if (next[0] === "}" || next[0] === "]") depth -= 1;
+    } while (depth > 0);
+    opening.lastIndex = token.lastIndex;
   }
-  return true;
+  return null;
 }
 
 /**
