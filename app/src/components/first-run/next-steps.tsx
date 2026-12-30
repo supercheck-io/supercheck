@@ -4,17 +4,18 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, UserPlus } from "lucide-react";
 
 import { firstStatusPage } from "@/actions/first-status-page";
 import { publishStatusPage } from "@/actions/publish-status-page";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
+import { IconChip } from "@/components/ui/icon-chip";
 import { Progress } from "@/components/ui/progress";
 import { STATUS_PAGES_QUERY_KEY } from "@/hooks/use-status-pages";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { PROJECT_HEADER } from "@/lib/project-header";
-import { cn } from "@/lib/utils";
+import { NAV } from "@/lib/nav-areas";
 import { FIRST_STEPS_QUERY_KEY, stepProgress } from "./use-first-steps";
 
 type StepProps<K extends keyof FirstSteps> = { projectId: string; step: NonNullable<FirstSteps[K]>; refresh: () => void };
@@ -196,11 +197,12 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
   };
   const shared = { projectId, refresh };
   const rows = [
-    steps.alert && { key: "alert", title: "Send a test alert", done: steps.alert.done, body: <AlertStep {...shared} step={steps.alert} /> },
-    steps.team && { key: "team", title: "Invite your team", done: steps.team.done, body: <TeamStep {...shared} step={steps.team} /> },
-    steps.onCall && { key: "on-call", title: "Set up on-call", done: steps.onCall.done, body: <OnCallStep {...shared} step={steps.onCall} /> },
+    steps.alert && { key: "alert", ...NAV.notifications, title: "Send a test alert", done: steps.alert.done, body: <AlertStep {...shared} step={steps.alert} /> },
+    steps.team && { key: "team", icon: UserPlus, tone: "blue" as const, title: "Invite your team", done: steps.team.done, body: <TeamStep {...shared} step={steps.team} /> },
+    steps.onCall && { key: "on-call", ...NAV.onCall, title: "Set up on-call", done: steps.onCall.done, body: <OnCallStep {...shared} step={steps.onCall} /> },
     steps.statusPage && {
       key: "status-page",
+      ...NAV.statusPages,
       title: "Publish a status page",
       done: steps.statusPage.done,
       body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} />,
@@ -224,23 +226,18 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
         <Progress value={(done / total) * 100} aria-label="Next steps done" className="h-1.5 bg-muted" indicatorClassName="bg-success" />
       </div>
       <Accordion type="single" collapsible value={open} onValueChange={setOpen}>
-        {rows.map((row, index) => (
+        {rows.map((row) => (
           <AccordionItem key={row.key} value={row.key} className="border-b-0 border-t px-5">
             <AccordionTrigger className="gap-3 text-sm">
               <span className="flex items-center gap-3 text-left">
-                <span
-                  aria-hidden="true"
-                  className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border text-xs tabular-nums", row.done ? "border-success/30 bg-success/10 text-success" : "text-muted-foreground")}
-                >
-                  {row.done ? <Check className="size-3.5" /> : index + 1}
-                </span>
+                <IconChip icon={row.done ? Check : row.icon} tone={row.done ? "emerald" : row.tone} size="md" />
                 <span>
                   {row.title}
                   {row.done ? <span className="sr-only"> (done)</span> : null}
                 </span>
               </span>
             </AccordionTrigger>
-            <AccordionContent className="space-y-3 pb-5 pl-9 text-muted-foreground">{row.body}</AccordionContent>
+            <AccordionContent className="space-y-3 pb-5 pl-11 text-muted-foreground">{row.body}</AccordionContent>
           </AccordionItem>
         ))}
       </Accordion>

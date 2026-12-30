@@ -63,7 +63,7 @@ export const initials = (name: string) => {
 };
 
 /** A policy as rows: its steps, the repeat, and the admins at the end. `wait`: minutes after the row before it, null for the first. */
-export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person | null | undefined, userId: string | undefined): { title: string; detail?: string; wait: number | null; kind: "step" | "repeat" | "admins" }[] {
+export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person | null | undefined, userId: string | undefined): { title: string; detail?: string; wait: number | null; kind: Policy["steps"][number]["targetType"] | "repeat" | "admins" }[] {
   const last = policy.steps.at(-1)?.waitMinutes ?? 0;
   return [
     ...policy.steps.map((step, index) => {
@@ -73,7 +73,7 @@ export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person |
         // Undefined while the schedules load: "nobody" would be a false alarm.
         detail: onCall === undefined ? undefined : onCall ? `${onCall.id === userId ? "You are" : `${onCall.name} is`} on call now` : "Nobody on call now",
         wait: index ? policy.steps[index - 1]!.waitMinutes : null,
-        kind: "step" as const,
+        kind: step.targetType,
       };
     }),
     ...(policy.repeatCount ? [{ title: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times`, wait: last, kind: "repeat" as const }] : []),

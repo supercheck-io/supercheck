@@ -14,6 +14,7 @@ import { SeveritiesInfo, SeverityBadge, SeverityCheckboxes, severitiesText } fro
 import { RowActionsMenu } from "@/components/status-pages/row-actions-menu";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { TableBadge } from "@/components/ui/table-badge";
 import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
 
 export function PoliciesPanel({ canConfigure, header }: PanelProps) {
@@ -60,8 +61,8 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
               {list.map((policy) => (
                 <li key={policy.id} className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-medium">{policy.name}</p>
-                    <p className="truncate text-xs text-muted-foreground" title={usedForText(policy)}>{usedForText(policy) || "Not used"}</p>
+                    <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 break-words text-sm font-medium">{policy.name}</p>{!usedForText(policy) && <TableBadge tone="neutral">Not used</TableBadge>}</div>
+                    {usedForText(policy) && <p className="truncate text-xs text-muted-foreground" title={usedForText(policy)}>{usedForText(policy)}</p>}
                   </div>
                   {canConfigure && (
                     <>

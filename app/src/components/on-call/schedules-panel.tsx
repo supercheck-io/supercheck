@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
+import { CalendarClock, PhoneOff, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { personName, shiftTime, usedByText } from "@/components/on-call/format";
@@ -137,8 +137,9 @@ export function SchedulesPanel({ canConfigure, canManage, paging, header }: Pane
         )}
       </PanelState>
       {canConfigure && Boolean(schedules.data?.schedules.length) && policies.data?.policies.every((policy) => !policy.wholeProject && policy.services.length === 0) && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3">
-          <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">This project pages nobody yet. Set up an escalation policy for the project or a service, then send a test page.</p>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3">
+          <PhoneOff className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground"><span className="font-medium text-foreground">This project pages nobody yet.</span> Set up an escalation policy for the project or a service, then send a test page.</p>
           <Button asChild variant="outline" size="sm"><Link href="/on-call?tab=policies">Set up a policy</Link></Button>
         </div>
       )}

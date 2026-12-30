@@ -10,7 +10,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Plus, Bell, ChevronLeft, ChevronRight, TriangleAlert } from "lucide-react";
+import { Plus, Bell, ChevronLeft, ChevronRight, Mail, PhoneCall, Siren, TriangleAlert, type LucideIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -125,11 +126,15 @@ function RunbookLinkField({ value, onChange }: { value?: string; onChange: (valu
 
 /** One question of the form with its answer: side by side, stacked on phones. */
 function Question({
+  icon: Icon,
+  tone,
   title,
   info,
   children,
   testId,
 }: {
+  icon: LucideIcon;
+  tone: string;
   title: React.ReactNode;
   info?: React.ReactNode;
   children: React.ReactNode;
@@ -140,9 +145,10 @@ function Question({
     <section
       aria-labelledby={id}
       data-testid={testId}
-      className="grid gap-x-6 gap-y-3 border-t pt-5 sm:grid-cols-[10rem_minmax(0,1fr)]"
+      className="grid gap-x-6 gap-y-3 border-t pt-5 sm:grid-cols-[12rem_minmax(0,1fr)]"
     >
       <div className="flex items-center gap-2 self-start sm:min-h-9">
+        <Icon aria-hidden="true" className={cn("h-4 w-4 shrink-0", tone)} />
         <h2 id={id} className="text-sm font-medium">
           {title}
         </h2>
@@ -545,7 +551,7 @@ export function AlertSettings({
         </div>
 
         {config.enabled && (
-          <Question title="Who is told?">
+          <Question icon={Mail} tone="text-communicate" title="Who is told?">
             {loading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                 {/* One card per chosen channel, so little moves once they are loaded */}
@@ -802,6 +808,8 @@ export function AlertSettings({
         {incidentsShown && (
           <>
             <Question
+              icon={Siren}
+              tone="text-respond"
               testId="alert-incident-settings"
               title={
                 <Label htmlFor="incident-enabled">Open an incident?</Label>
@@ -868,7 +876,7 @@ export function AlertSettings({
                 )}
               </div>
             </Question>
-            <Question title="Who is paged?">
+            <Question icon={PhoneCall} tone="text-respond" title="Who is paged?">
               <div className="flex items-center sm:min-h-9">{pagingLine}</div>
             </Question>
           </>

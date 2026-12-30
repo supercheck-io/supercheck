@@ -1265,12 +1265,12 @@ describe("steps of a policy", () => {
     return text;
   };
   it("names each step with the wait before it, the repeats and the project admins", () => {
-    expect(steps()).toEqual(["1Primary", "after 5 min2Sam", "after 10 minRepeat once", "after 10 minProject admins"]);
-    expect(steps({ repeatCount: 0 })).toEqual(["1Primary", "after 5 min2Sam", "after 10 minProject admins"]);
-    expect(steps({ repeatCount: 3 })).toContain("after 10 minRepeat 3 times");
+    expect(steps()).toEqual(["At oncePrimary", "After 5 minSam", "After 10 minRepeat once", "After 10 minProject admins"]);
+    expect(steps({ repeatCount: 0 })).toEqual(["At oncePrimary", "After 5 minSam", "After 10 minProject admins"]);
+    expect(steps({ repeatCount: 3 })).toContain("After 10 minRepeat 3 times");
   });
   it("names the next person in turn, and someone who was removed", () => {
-    expect(steps({ steps: [policy.steps[0]!, { ...policy.steps[0]!, next: true }, { ...policy.steps[1]!, targetName: null }] })).toEqual(expect.arrayContaining(["after 5 min2Next person in Primary", "after 5 min3Someone removed"]));
+    expect(steps({ steps: [policy.steps[0]!, { ...policy.steps[0]!, next: true }, { ...policy.steps[1]!, targetName: null }] })).toEqual(expect.arrayContaining(["After 5 minNext person in Primary", "After 5 minSomeone removed"]));
   });
 });
 
