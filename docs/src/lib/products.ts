@@ -368,7 +368,7 @@ export const products: Product[] = [
         ],
         href: "/docs/app/investigate/connectors",
         linkLabel: "Integrations",
-        visual: shot("sre-add-connector-dialog", "Add connector dialog with connector type, execution mode, read-only credential and service scope"),
+        visual: shot("sre-add-connector-dialog", "Add integration dialog with integration type, execution mode, read-only credential and service scope"),
       },
     ],
     faq: [
