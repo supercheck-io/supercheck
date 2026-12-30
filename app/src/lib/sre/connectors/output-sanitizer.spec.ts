@@ -568,3 +568,13 @@ it("hides the value after an auth scheme in name=value text", () => {
   expect(redactConnectorText("secret: Token ZmFrZTpmYWtlLTE=, retry")).toBe("secret=[REDACTED], retry");
   expect(redactConnectorText("authorization-mode=RBAC authorization failed")).toBe("authorization-mode=RBAC authorization failed");
 });
+
+it.each([
+  "authorization=Basic YTpiYw==",
+  "Authorization=Splunk YTpiYw",
+  "dbPassword=basic YTpiYw==",
+  "clientSecret: bearer YTpiYw",
+])("hides a short value after its scheme: %s", (line) => {
+  expect(redactConnectorText(`${line} status=503`)).toMatch(/\[REDACTED\] status=503$/);
+  expect(redactConnectorText(line)).not.toContain("YTpiYw");
+});

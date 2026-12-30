@@ -507,6 +507,8 @@ it("tells the assignee when somebody else acknowledged", async () => {
   const [{ name }] = await mockDatabase.select({ name: schema.user.name }).from(schema.user).where(eq(schema.user.id, sam)) as [{ name: string }];
   expect(sentence(line.text, NOW.getTime())).toBe(`${name} acknowledged it. It is assigned to you.`);
   expect(line.pager?.map((person) => person.id)).toEqual([sam, me]);
+  await mockDatabase.delete(schema.member).where(eq(schema.member.userId, sam));
+  expect(JSON.stringify(await load())).not.toContain(sam);
 });
 
 it("reads the health of all services at once, worst first", async () => {

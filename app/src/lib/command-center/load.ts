@@ -1,9 +1,9 @@
 import "server-only";
 
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 
-import { maintenanceWindows, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreServices, user } from "@/db/schema";
+import { maintenanceWindows, member, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreServices, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { isCloudHosted } from "@/lib/feature-flags";
@@ -101,7 +101,8 @@ async function loadIncidents(context: AuthContext, only?: string[]) {
     })
     .from(sreIncidents)
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
-    .leftJoin(acknowledger, eq(acknowledger.id, sreIncidents.acknowledgedByUserId))
+    // As on the timeline: no name of someone outside the organization.
+    .leftJoin(acknowledger, and(eq(acknowledger.id, sreIncidents.acknowledgedByUserId), exists(db.select({ id: member.id }).from(member).where(and(eq(member.userId, acknowledger.id), eq(member.organizationId, sreIncidents.organizationId))))))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .where(and(incidentScope(context), ne(sreIncidents.status, "resolved"), only && inArray(sreIncidents.id, only)))
     // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.

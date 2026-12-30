@@ -78,12 +78,12 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // An auth scheme before the value ("Basic abc...") is hidden with it. Authorization is here for "=" only: the header rule has ":".
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword|authorization(?=\s*=)))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token)[ \t]+[A-Za-z0-9._~+/-]{8,}=*|[^\s,;"']+)/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword|authorization(?=\s*=)))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token|Splunk|GenieKey)[ \t]+[A-Za-z0-9._~+/-]+=*|[^\s,;"']+)/gi,
     '$1=[REDACTED]',
   ],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token)[ \t]+[A-Za-z0-9._~+/-]{8,}=*|[^\s,;"']+)/g,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:[Bb]earer|BEARER|[Bb]asic|BASIC|[Aa]pi[Kk]ey|[Dd]igest|[Nn]egotiate|NTLM|[Tt]oken|[Ss]plunk|[Gg]enie[Kk]ey)[ \t]+[A-Za-z0-9._~+/-]+=*|[^\s,;"']+)/g,
     '$1=[REDACTED]',
   ],
   [

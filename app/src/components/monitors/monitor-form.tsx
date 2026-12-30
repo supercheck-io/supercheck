@@ -797,7 +797,7 @@ export function MonitorForm({
       const kept = (["interval", "target"] as const).filter((field) => editMode && values[field] && values[field] === initialData?.[field] && result.errors?.[field]);
       if (kept.length) {
         const rest = Object.fromEntries(Object.entries(result.errors).filter(([field]) => !(kept as string[]).includes(field)));
-        return (Object.keys(rest).length ? { values: {}, errors: rest } : { values, errors: {} }) as typeof result;
+        return (Object.keys(rest).length ? { values: {}, errors: rest } : { values: { ...values, portConfig_port: Number(values.portConfig_port), websiteConfig_sslDaysUntilExpirationWarning: Number(values.websiteConfig_sslDaysUntilExpirationWarning) }, errors: {} }) as typeof result;
       }
       // The form has no timeout field, so a stored timeout is kept; an interval shorter than it is shown at the interval field.
       // The AI preset manages its own timeout (checked against the interval in the schema).

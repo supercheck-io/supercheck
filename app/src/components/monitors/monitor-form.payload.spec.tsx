@@ -121,3 +121,8 @@ it("saves a rename while the stored address is one today's rules refuse", async 
   const body = JSON.parse(await sent("ping_host", { name: "Old", target: "999.1.1.1" }, true));
   expect(body).toMatchObject({ name: "Renamed", target: "999.1.1.1" });
 });
+
+it("saves the port the check accepted while the stored address is one today's rules refuse", async () => {
+  const body = JSON.parse(await sent("port_check", { name: "Old", target: "999.1.1.1", portConfig_port: "1e3" as never, portConfig_protocol: "tcp" }, true));
+  expect(body.config.port).toBe(1000);
+});

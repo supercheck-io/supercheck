@@ -189,4 +189,24 @@ describe("DeclareIncidentDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(screen.getByLabelText("Title")).toHaveValue("Down");
   });
+
+  it("sends the same request id again after a lost answer, and a new one for the next incident", async () => {
+    jest.mocked(createManualSreIncident).mockRejectedValueOnce(new Error("network")).mockResolvedValue({ success: true, incident: { id: "i-1", incidentNumber: 5, title: "Down" }, message: "Incident #5 created" });
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    const declare = async (sends: number) => {
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Down" } });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Declare incident" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+      await waitFor(() => expect(createManualSreIncident).toHaveBeenCalledTimes(sends));
+    };
+    await declare(1);
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
+    await declare(2);
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+    await declare(3);
+    const [first, again, next] = jest.mocked(createManualSreIncident).mock.calls.map(([input]) => input.requestId);
+    expect(first).toEqual(expect.any(String));
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
+  });
 });

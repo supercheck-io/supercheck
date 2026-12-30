@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
   alertHistory,
+  member,
   monitorResults,
   monitors,
   runs,
@@ -155,7 +156,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
-    .leftJoin(acknowledger, eq(acknowledger.id, sreIncidents.acknowledgedByUserId))
+    // As on the timeline: no name of someone outside the organization.
+    .leftJoin(acknowledger, and(eq(acknowledger.id, sreIncidents.acknowledgedByUserId), exists(db.select({ id: member.id }).from(member).where(and(eq(member.userId, acknowledger.id), eq(member.organizationId, sreIncidents.organizationId))))))
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, scope.organizationId), eq(sreIncidents.projectId, scope.projectId)))
     .limit(1);
   if (!incident) return null;

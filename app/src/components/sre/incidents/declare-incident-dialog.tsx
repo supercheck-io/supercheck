@@ -64,6 +64,8 @@ export function DeclareIncidentDialog({
   const [message, setMessage] = useState("");
   const [notifySubscribers, setNotifySubscribers] = useState(false);
   const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
+  // The same for every send of one draft, so a lost answer never opens a second incident. A page without HTTPS has no randomUUID.
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID?.());
   const [isPending, startTransition] = useTransition();
 
   const services = useQuery({
@@ -98,6 +100,7 @@ export function DeclareIncidentDialog({
   const monitorName = (id: string) => monitorItems.find((item) => item.id === id)?.name ?? "Monitor";
 
   const reset = () => {
+    setRequestId(crypto.randomUUID?.());
     setTitle("");
     setTitleMissing(false);
     setSeverity("sev3");
@@ -131,6 +134,7 @@ export function DeclareIncidentDialog({
     }
     startTransition(async () => {
       const result = await createManualSreIncident({
+        requestId,
         title: trimmed,
         severity,
         summary: summary.trim() || null,

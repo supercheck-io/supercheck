@@ -1085,6 +1085,8 @@ describe("screens", () => {
     const shown = (await getMobileIncident(contextFor(org), incident.id))!;
     expect(shown.incident).toMatchObject({ assigneeUserId: owner, assigneeName: "Owner", acknowledgedByUserId: viewer, acknowledgedByName: "Viewer" });
     expect(shown.timeline.map((event) => event.actor)).toEqual(["Viewer", null]);
+    await mockDatabase.update(schema.sreIncidents).set({ acknowledgedByUserId: outsider }).where(eq(schema.sreIncidents.id, incident.id));
+    expect((await getMobileIncident(contextFor(org), incident.id))!.incident.acknowledgedByName).toBeNull();
   });
 
   it("adds a note once however often it is sent, and never answers for another person's, incident's or text's", async () => {
