@@ -78,6 +78,11 @@ describe("advancedSummary", () => {
     expect(summary(values)).toEqual({ text, changed: true });
   });
 
+  it("does not name a body that the method does not send", () => {
+    expect(summary({ type: "http_request", httpConfig_method: "GET", httpConfig_body: "x" })).toEqual({ text: "GET, expects any 2xx", changed: false });
+    expect(summary({ type: "http_request", httpConfig_method: "DELETE", httpConfig_body: "x" }).text).toBe("DELETE, expects any 2xx, request body");
+  });
+
   it("does not count a title that is on top", () => {
     expect(summary({ type: "ping_host", name: "DB" }, true)).toEqual({ text: "", changed: false });
   });

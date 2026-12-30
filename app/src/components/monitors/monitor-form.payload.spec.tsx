@@ -107,3 +107,11 @@ describe.each(CASES)("the saved body of a %s monitor", (_name, type, defaults, o
   it("is the same with every option set", async () => expect(await sent(type, { ...defaults, ...options }, false)).toBe(optionsBody));
   it("is the same after an edit", async () => expect(await sent(type, { ...defaults, ...options }, true)).toBe(editBody));
 });
+
+// The form keeps the typed body while the method changes, so this is the state after a switch from POST.
+it.each([["GET", false], ["HEAD", false], ["OPTIONS", false], ["DELETE", true], ["PATCH", true]])("shows and sends a body with %s: %s", async (method, sends) => {
+  const body = JSON.parse(await sent("http_request", { target: URL_TARGET, httpConfig_method: method, httpConfig_body: "x=1", httpConfig_headers: '{"X-Env":"prod"}' }, false));
+  expect(document.querySelector("textarea[name=httpConfig_headers]")).not.toBeNull();
+  expect(document.querySelector("textarea[name=httpConfig_body]") !== null).toBe(sends);
+  expect(body.config.body).toBe(sends ? "x=1" : undefined);
+});

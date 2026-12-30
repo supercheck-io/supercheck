@@ -99,7 +99,7 @@ Checks status code, response time and body content of an API or web service.
 |---|---|
 | **HTTP Method** | GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS |
 | **HTTP Headers** | Tokens, API keys, any header. A header value can be up to 8,192 characters, and all headers together up to 16,384 |
-| **HTTP Body** | JSON or form data for POST, PUT or PATCH |
+| **HTTP Body** | JSON or form data for POST, PUT, PATCH or DELETE |
 | **Authentication** | Basic Auth or Bearer Token. Pick the token or password from a project secret (recommended), or type it inline |
 | **Expected Status Codes** | Codes (`200`), ranges (`200-299`) or classes (`2xx`), comma-separated. Malformed entries are rejected on save; a stored malformed entry never matches. Redirects are followed, unless you list a redirect code and no 2xx code, such as `301,302`: then the redirect itself is checked |
 | **Keyword** and **Keyword Should Be** | Text must be present or absent in the response |
@@ -312,7 +312,7 @@ If the project has no channel yet and alerts stay on, saving adds your own email
 | **Who is told?** | The channels that get the alerts. Channels linked through the notifications API appear here too |
 | **Alert on failure** | At most 3 failure alerts per failure streak: the first when the failure threshold is reached, then reminders |
 | **Alert on recovery** | One alert per outage once the recovery threshold is reached |
-| **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
+| **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app (3 for agent tests) and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
 | **Recovery Threshold** | Consecutive healthy checks before the recovery alert (1–5 in the app; API: 1–100). 2 suits most monitors |
 | **Alert on SSL certificate expiration** | Website monitors with **SSL Check** on. Warns when a certificate is within **Alert in _N_ days** (1–365, default 30), at most once per 24 hours |
 
@@ -323,7 +323,7 @@ Incidents, in the same Alert Settings:
 | Setting | What it does | Default |
 |---------|-------------|---------|
 | **Open an incident?** | Opens an incident, or joins the open one for this monitor | On |
-| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. **Who is paged?** shows [who that is](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors |
+| **Severity** | *Auto* is SEV2 for failures and SEV3 for SSL certificate expiry, or pick a fixed level, such as SEV1 for a checkout. **Who is paged?** shows [who that is](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto, except a fixed SEV2 for monitors created through the API, CLI or config-as-code without an `alertConfig`, and for heartbeat and MCP server monitors. SEV3 for agent tests added in the app |
 | **Resolve automatically on recovery if nobody acknowledged it**, under **Advanced** | Resolves the incident when the monitor recovers, even if recovery alerts are off. With recovery alerts off, the channels that got the failure alert are told the incident resolved | On |
 
 The first check of a new monitor sets its status (down if it fails) but never alerts, even with a threshold of 1. Counting starts at that check, so the alert comes with the next failing check.

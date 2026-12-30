@@ -73,7 +73,7 @@ import { addAiEndpointIssues, AiEndpointAdvancedFields, AiEndpointFields, AI_END
 import { addMcpIssues, buildMcpConfig, McpAdvancedFields, McpServerFields, MCP_DEFAULT_TIMEOUT } from "./mcp-server-fields";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import { OptionalGroup, OptionalSection } from "./optional-section";
-import { advancedSummary, derivedTitle, isHttpsTarget, isInAdvanced } from "./monitor-advanced";
+import { advancedSummary, derivedTitle, isHttpsTarget, isInAdvanced, sendsBody } from "./monitor-advanced";
 import { HeartbeatFields } from "./heartbeat-fields";
 import { heartbeatToMinutes, type HeartbeatUnit } from "./heartbeat-format";
 import { HEARTBEAT_MAX_GRACE_MINUTES, HEARTBEAT_MAX_INTERVAL_MINUTES } from "@/lib/heartbeat/state";
@@ -596,6 +596,8 @@ interface MonitorFormProps {
   onChangeAlerts?: (data: Record<string, unknown>) => void;
   /** Wizard: the "When it fails" line, with the button that opens the alert step. */
   whenItFails?: (change: React.ReactNode, agentTest: boolean) => React.ReactNode;
+  /** Wizard: the locations as they will be saved, for the paid calls estimate. */
+  wizardLocations?: LocationConfig;
   creating?: boolean;
   createDisabled?: boolean;
   onCancel?: () => void;
@@ -641,6 +643,7 @@ export function MonitorForm({
   onCreate,
   onChangeAlerts,
   whenItFails,
+  wizardLocations,
   creating = false,
   createDisabled = false,
   onCancel,
@@ -907,13 +910,14 @@ export function MonitorForm({
   const type = form.watch("type");
   // A certificate needs an https:// target. A new website monitor shows the SSL card before the target is entered.
   const sslTargetIsHttps = isHttpsTarget(form.watch("target"));
-  const hasBody = type === "http_request" && ["POST", "PUT", "PATCH"].includes(form.watch("httpConfig_method"));
+  const hasBody = type === "http_request" && sendsBody(form.watch("httpConfig_method"));
   const authType = form.watch("httpConfig_authType");
   const expectedStatusCodes = form.watch("httpConfig_expectedStatusCodes");
   const syntheticTestId = form.watch("syntheticConfig_testId");
   const preset = form.watch("preset");
   const aiPreset = type === "http_request" && preset === "ai_endpoint";
-  const aiLocationCount = locationConfig.enabled ? Math.max(1, locationConfig.locations.length) : 1;
+  const checkedFrom = wizardLocations ?? locationConfig;
+  const aiLocationCount = checkedFrom.enabled ? Math.max(1, checkedFrom.locations.length) : 1;
 
   // Auto-adjust interval when switching to synthetic monitor
   useEffect(() => {
@@ -1117,11 +1121,13 @@ export function MonitorForm({
       }
 
       // Add body if provided
-      if (
-        sanitizedData.httpConfig_body &&
-        sanitizedData.httpConfig_body.trim()
-      ) {
-        config.body = sanitizedData.httpConfig_body;
+      if (sendsBody(sanitizedData.httpConfig_method)) {
+        if (initialConfig?.body !== undefined && sanitizedData.httpConfig_body === initialData?.httpConfig_body) {
+          // Left unchanged: a body the API stored as JSON must not become text.
+          config.body = initialConfig.body;
+        } else if (sanitizedData.httpConfig_body?.trim()) {
+          config.body = sanitizedData.httpConfig_body;
+        }
       }
 
       const auth = buildAuthConfig(sanitizedData);
