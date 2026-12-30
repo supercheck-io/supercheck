@@ -542,7 +542,7 @@ it("hides session headers listed as name and value", () => {
 
 it("hides a listed value that comes before its name", () => {
   const json = JSON.stringify([{ value: 'sid="fake-1', name: "Cookie" }, { value: "text/html", name: "Accept" }]);
-  for (const text of [json, JSON.stringify({ body: json }), `seen ${json}`]) {
+  for (const text of [json, JSON.stringify({ body: json }), JSON.stringify(json), JSON.stringify(JSON.stringify(json)), `seen ${json}`]) {
     const out = redactConnectorText(text);
     expect(out).not.toContain("fake-1");
     expect(out).toContain("text/html");
@@ -552,5 +552,8 @@ it("hides a listed value that comes before its name", () => {
 it("hides YAML values that run over several lines", () => {
   expect(redactConnectorText("- name: Cookie\n  value: >-\n    sid=fake-1\n\n    b=fake-2\n- name: Accept\n  value: text/html")).toBe("- name: Cookie\n  value: [REDACTED]\n- name: Accept\n  value: text/html");
   expect(redactConnectorText("data:\n  db_password: |\n    fake-1\n    fake-2\n  host: db")).toBe("data:\n  db_password=[REDACTED]\n  host: db");
+  expect(redactConnectorText("data:\n  password: |-\n  \n    fake-1\n  host: db")).toBe("data:\n  password=[REDACTED]\n  host: db");
+  expect(redactConnectorText("- name: Cookie\n  value: |\n \n    fake-1\n- name: Accept")).toBe("- name: Cookie\n  value: [REDACTED]\n- name: Accept");
+  for (const name of ["Cookie", "Authorization"]) expect(redactConnectorText(`headers:\n  ${name}: >-\n    sid=fake-1\n  Accept: text/html`)).toBe(`headers:\n  ${name}: [REDACTED]\n  Accept: text/html`);
   expect(redactConnectorText("description: |\n  password reset is slow\nhost: db")).toBe("description: |\n  password reset is slow\nhost: db");
 });

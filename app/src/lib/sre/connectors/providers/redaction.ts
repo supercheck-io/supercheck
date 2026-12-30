@@ -48,14 +48,9 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /("value"\s*:\s*)"(?:\\.|[^"\\])*"(?=\s*,\s*"(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)")/gi,
     '$1"[REDACTED]"',
   ],
-  // A YAML field whose value is the indented block below it.
-  [
-    /^(([ \t]*)(?:-[ \t]+)?["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?:[ \t]*)[|>][^\r\n]*(?:\r?\n(?:\2[ \t]+[^\r\n]*|(?=\r?\n)))*/gim,
-    '$1[REDACTED]',
-  ],
   // The same pair in YAML.
   [
-    /^([ \t-]*name:[ \t]*["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?[ \t]*\r?\n([ \t]*)value:[ \t]*)(?:[|>][^\r\n]*(?:\r?\n(?:\2[ \t]+[^\r\n]*|(?=\r?\n)))*|[^\s][^\r\n]*)/gim,
+    /^([ \t-]*name:[ \t]*["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?[ \t]*\r?\n([ \t]*)value:[ \t]*)(?:[|>][^\r\n]*(?:\r?\n(?:[ \t]*(?=\r?\n)|\2[ \t]+[^\r\n]*))*|[^\s][^\r\n]*)/gim,
     '$1[REDACTED]',
   ],
   // A field of a printed Python or JavaScript object.
@@ -154,6 +149,10 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/(?:\b|(?<=\\[nrt]))hb_[0-9a-f]{32}\b/gi, '[REDACTED_KEY]'],
 ];
 
+/** A YAML field whose value is the indented block below it. Before the header rule, which would hide only the block's mark. */
+const YAML_BLOCK =
+  /^(([ \t]*)(?:-[ \t]+)?["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?:[ \t]*)[|>][^\r\n]*(?:\r?\n(?:[ \t]*(?=\r?\n)|\2[ \t]+[^\r\n]*))*/gim;
+
 const SCHEME =
   '(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token|AWS4-HMAC-SHA256)[ \\t]+';
 /**
@@ -181,7 +180,7 @@ function redactJson(
   text: string,
   extra: Array<[RegExp, string]>,
 ): string | null {
-  if (!/^\s*[{[]/.test(text)) return null;
+  if (!/^\s*[{["]/.test(text)) return null;
   try {
     JSON.parse(text);
   } catch {
@@ -208,13 +207,15 @@ export function redactSecrets(
     [...SECRET_PATTERNS, ...extra].reduce(
       (current, [pattern, replacement]) =>
         current.replace(pattern, replacement),
-      text.replace(
-        HEADER,
-        (all: string, quote = '', quotedName, quotedValue, name, value) =>
-          quotedValue || value
-            ? `${quote}${quotedName ?? name}[REDACTED]`
-            : all,
-      ),
+      text
+        .replace(YAML_BLOCK, '$1[REDACTED]')
+        .replace(
+          HEADER,
+          (all: string, quote = '', quotedName, quotedValue, name, value) =>
+            quotedValue || value
+              ? `${quote}${quotedName ?? name}[REDACTED]`
+              : all,
+        ),
     )
   );
 }
