@@ -1,5 +1,18 @@
 // Shared by the app and the Private Agent worker, see provider-core.ts.
 // Rules start with (?:\b|(?<=\\[nrt])): in JSON text the letter of an escaped line break hides the word boundary.
+const anyCase = (words: string) =>
+  words.replace(
+    /[a-z]/gi,
+    (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`,
+  );
+/**
+ * An auth scheme with its value: one word, quoted, or named (Token token="..."). A word before "=" is the next field, not a value.
+ * Any case without the "i" flag, because the camelCase rule needs case.
+ */
+const AUTH_VALUE =
+  `(?:${anyCase('bearer|basic|apikey|digest|negotiate|ntlm|token|splunk|geniekey')})[ \\t]+(?:(?:${anyCase('token|key|secret|password')})=)?` +
+  String.raw`(?:"(?:\\.|[^"\\\n])*"?|\\{1,15}"[^"\n]*"?|'[^'\n]*'?|[A-Za-z0-9._~+/-]+=*(?![A-Za-z0-9._~+/=-]))`;
+
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.
   // One cut off before its "@" runs to the end of its line, real or escaped, or to a mark that says text was cut.
@@ -78,12 +91,18 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // An auth scheme before the value ("Basic abc...") is hidden with it. Authorization is here for "=" only: the header rule has ":".
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword|authorization(?=\s*=)))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:Bearer|Basic|ApiKey|Digest|Negotiate|NTLM|Token|Splunk|GenieKey)[ \t]+[A-Za-z0-9._~+/-]+=*|[^\s,;"']+)/gi,
+    new RegExp(
+      String.raw`(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword|authorization(?=\s*=)))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|${AUTH_VALUE}|[^\s,;"']+)`,
+      'gi',
+    ),
     '$1=[REDACTED]',
   ],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|(?:[Bb]earer|BEARER|[Bb]asic|BASIC|[Aa]pi[Kk]ey|[Dd]igest|[Nn]egotiate|NTLM|[Tt]oken|[Ss]plunk|[Gg]enie[Kk]ey)[ \t]+[A-Za-z0-9._~+/-]+=*|[^\s,;"']+)/g,
+    new RegExp(
+      String.raw`(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|${AUTH_VALUE}|[^\s,;"']+)`,
+      'g',
+    ),
     '$1=[REDACTED]',
   ],
   [

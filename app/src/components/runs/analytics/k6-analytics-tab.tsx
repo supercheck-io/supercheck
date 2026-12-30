@@ -69,6 +69,7 @@ import { K6Logo } from "@/components/logo/k6-logo";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ReportViewer } from "@/components/shared/report-viewer";
 import { AIK6AnalyzeButton, K6RunData } from "./ai-k6-analyze-button";
+import { latestRunsNote } from "./analytics-description";
 
 // Types
 interface K6Job {
@@ -584,6 +585,7 @@ export function K6AnalyticsTab({
         );
     }
 
+    const latestNote = latestRunsNote(data.chartData.length, data.stats.totalRuns);
     const trendLabels = labelRunTrend(data.chartData);
     const trendData: K6TrendPoint[] = data.chartData.map((point, i) => ({
         ...point,
@@ -678,7 +680,7 @@ export function K6AnalyticsTab({
             {/* Response Time Trend Chart */}
             <K6TrendCard
                 title="Response Time Trend"
-                description="P95 response time per run"
+                description={`P95 response time per run${latestNote}`}
                 emptyMessage="No response time data for the selected runs"
                 icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
                 data={trendData}
@@ -692,7 +694,7 @@ export function K6AnalyticsTab({
             {/* Request Rate Trend Chart */}
             <K6TrendCard
                 title="Request Rate Trend"
-                description="Requests per second per run"
+                description={`Requests per second per run${latestNote}`}
                 emptyMessage="No request rate data for the selected runs"
                 icon={<TrendingUp className="h-4 w-4 text-muted-foreground" />}
                 data={trendData}

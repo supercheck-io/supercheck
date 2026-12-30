@@ -31,6 +31,7 @@ import {
   incidents as statusPageIncidents,
   statusPages,
   jobs,
+  member,
   monitors,
   sreAlertEvents,
   sreIncidentAlerts,
@@ -917,7 +918,8 @@ export async function getSreIncidentDetails(
       .from(sreIncidents)
       .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
       .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
-      .leftJoin(acker, eq(acker.id, sreIncidents.acknowledgedByUserId))
+      // No name of someone who left the organization.
+      .leftJoin(acker, and(eq(acker.id, sreIncidents.acknowledgedByUserId), sql`exists (select 1 from ${member} where ${member.userId} = ${acker.id} and ${member.organizationId} = ${sreIncidents.organizationId})`))
       .leftJoin(commander, eq(commander.id, sreIncidents.commanderUserId))
       .where(
         and(

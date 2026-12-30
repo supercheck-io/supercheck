@@ -578,3 +578,18 @@ it.each([
   expect(redactConnectorText(`${line} status=503`)).toMatch(/\[REDACTED\] status=503$/);
   expect(redactConnectorText(line)).not.toContain("YTpiYw");
 });
+
+it.each([
+  'Authorization=Token token="YTpiYw"',
+  'Authorization=Basic "YTpiYw=="',
+  "Authorization=Basic 'YTpiYw=='",
+  "clientSecret=APIKEY YTpiYw",
+  "clientSecret=Token token=YTpiYw",
+])("hides a quoted, named or oddly cased value after its scheme: %s", (line) => {
+  expect(redactConnectorText(`${line} status=503`)).toMatch(/\[REDACTED\] status=503$/);
+  expect(redactConnectorText(line)).not.toContain("YTpiYw");
+});
+
+it("keeps the field after a value that is only a scheme's name", () => {
+  expect(redactConnectorText("token=basic status=503")).toBe("token=[REDACTED] status=503");
+});

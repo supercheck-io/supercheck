@@ -209,4 +209,19 @@ describe("DeclareIncidentDialog", () => {
     expect(again).toBe(first);
     expect(next).not.toBe(first);
   });
+
+  it("sends a new request id when the draft changed after a lost answer", async () => {
+    jest.mocked(createManualSreIncident).mockRejectedValueOnce(new Error("network")).mockResolvedValue({ success: true, incident: { id: "i-1", incidentNumber: 5, title: "Database down" }, message: "Incident #5 created" });
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Checkout down" } });
+    fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Database down" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Declare incident" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Declare incident" }));
+    await waitFor(() => expect(createManualSreIncident).toHaveBeenCalledTimes(2));
+    const [first, second] = jest.mocked(createManualSreIncident).mock.calls.map(([input]) => input.requestId);
+    expect(second).toEqual(expect.any(String));
+    expect(second).not.toBe(first);
+  });
 });
