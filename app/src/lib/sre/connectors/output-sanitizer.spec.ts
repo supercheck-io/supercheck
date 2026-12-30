@@ -579,17 +579,29 @@ it.each([
   expect(redactConnectorText(line)).not.toContain("YTpiYw");
 });
 
-it.each([
-  'Authorization=Token token="YTpiYw"',
-  'Authorization=Basic "YTpiYw=="',
-  "Authorization=Basic 'YTpiYw=='",
-  "clientSecret=APIKEY YTpiYw",
-  "clientSecret=Token token=YTpiYw",
-])("hides a quoted, named or oddly cased value after its scheme: %s", (line) => {
-  expect(redactConnectorText(`${line} status=503`)).toMatch(/\[REDACTED\] status=503$/);
-  expect(redactConnectorText(line)).not.toContain("YTpiYw");
+it("hides a value after its auth scheme however it is written, and keeps the field after it", () => {
+  const names = ["Authorization=", "authorization = ", "DB_TOKEN=", "db_password: ", "clientSecret=", "apiKey: "];
+  const schemes = ["Basic", "Bearer", "APIKEY", "Token", "bAsIc", "Splunk"];
+  const values = [
+    "YTpiYw", "YTpiYw==", "YWJjZA=", '"YTpiYw=="', "'YTpiYw=='", 'token="YTpiYw"', "token='YTpiYw'", "token=YTpiYw",
+    "'x\\'YTpiYw'", '"x\\"YTpiYw"', '\\"YTpiYw==\\"', '\\"x\\\\\\"YTpiYw\\"', 'token=\\"YTpiYw\\"',
+  ];
+  const wrong: string[] = [];
+  for (const name of names) for (const scheme of schemes) for (const value of values) {
+    for (const rest of [" status=503", ' status="503"', "", ". Retry failed", ", status=503"]) {
+      const out = redactConnectorText(`${name}${scheme} ${value}${rest}`);
+      if (/YTpiYw|YWJjZA/.test(out) || (/^[ ,]/.test(rest) && !out.endsWith(rest))) wrong.push(`${name}${scheme} ${value}${rest} -> ${out}`);
+    }
+  }
+  expect(wrong).toEqual([]);
 });
 
-it("keeps the field after a value that is only a scheme's name", () => {
-  expect(redactConnectorText("token=basic status=503")).toBe("token=[REDACTED] status=503");
+it.each(["token=basic status=503", 'clientSecret=bAsIc status="503"', "token=basic retries=0"])("keeps the field after a value that is only a scheme's name: %s", (line) => {
+  expect(redactConnectorText(line)).toBe(line.replace(/=(basic|bAsIc)/, "=[REDACTED]"));
+});
+
+it("stays fast on long text after a scheme", () => {
+  const start = Date.now();
+  for (const part of ["a", "=", '\\"', "\\", "' ", "token=basic "]) redactConnectorText(`Authorization=Basic ${part.repeat(50_000)}`);
+  expect(Date.now() - start).toBeLessThan(5_000);
 });

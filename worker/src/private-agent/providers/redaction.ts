@@ -5,13 +5,16 @@ const anyCase = (words: string) =>
     /[a-z]/gi,
     (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`,
   );
+/** A quoted value, also inside a JSON string (the closing quote then has as many backslashes), or cut off at the end of its line. */
+const QUOTED = String.raw`(?:"(?:\\.|[^"\\\n])*"?|(?<depth>\\{1,15})"[^\n]*?(?:(?<!\\)(?:\k<depth>\k<depth>\\\\)*\k<depth>"|(?=\n)|$)|'(?:\\.|[^'\\\n])*'?)`;
+const VALUE_NAME = `(?:${anyCase('token|key|secret|password')})=`;
 /**
- * An auth scheme with its value: one word, quoted, or named (Token token="..."). A word before "=" is the next field, not a value.
- * Any case without the "i" flag, because the camelCase rule needs case.
+ * An auth scheme with its value: one word, quoted, or named (Token token="..."). A name=value after the scheme is the
+ * next field, not its value. Any case without the "i" flag, because the camelCase rule needs case.
  */
 const AUTH_VALUE =
-  `(?:${anyCase('bearer|basic|apikey|digest|negotiate|ntlm|token|splunk|geniekey')})[ \\t]+(?:(?:${anyCase('token|key|secret|password')})=)?` +
-  String.raw`(?:"(?:\\.|[^"\\\n])*"?|\\{1,15}"[^"\n]*"?|'[^'\n]*'?|[A-Za-z0-9._~+/-]+=*(?![A-Za-z0-9._~+/=-]))`;
+  `(?:${anyCase('bearer|basic|apikey|digest|negotiate|ntlm|token|splunk|geniekey')})[ \\t]+` +
+  String.raw`(?:${VALUE_NAME}(?=\S)|(?![A-Za-z_][\w.-]*=\\*["'\w[{-]))(?:${QUOTED}|[^\s,;"'\\]+)`;
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.
@@ -80,7 +83,13 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /(?:\b|(?<=\\[nrt]))(authorization[ \t]*:[ \t]*Basic\s+)[A-Za-z0-9._~+/-]+=*/gi,
     '$1[REDACTED]',
   ],
-  [/(?:\b|(?<=\\[nrt]))(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
+  [
+    new RegExp(
+      String.raw`(?:\b|(?<=\\[nrt]))(Bearer\s+)(?:${VALUE_NAME}${QUOTED}|[A-Za-z0-9._~+/-]+=*)`,
+      'gi',
+    ),
+    '$1[REDACTED]',
+  ],
   // Elasticsearch keys are sent encoded, so the stored value may not match. A short value needs a digit, so "ApiKey authentication_error" stays readable.
   [
     /(?:\b|(?<=\\[nrt]))(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi,
