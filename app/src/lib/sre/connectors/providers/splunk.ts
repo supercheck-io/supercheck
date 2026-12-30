@@ -84,7 +84,7 @@ export function assertReadOnlySpl(query: string) {
   if (blocked) {
     const command = blocked[0].replace(/^\|\s*/, '').toLowerCase();
     throw new Error(
-      `Splunk command "${command}" is not allowed: connectors are read-only and cannot write, notify, run scripts or fan out searches`,
+      `Splunk command "${command}" is not allowed: integrations are read-only and cannot write, notify, run scripts or fan out searches`,
     );
   }
 }

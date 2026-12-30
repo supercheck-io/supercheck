@@ -33,7 +33,7 @@ export const columns: ColumnDef<SreIntegrationBindingListItem>[] = [
     id: "integrationKey",
     accessorFn: (binding) => binding.integrationKey,
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Integration" />
+      <DataTableColumnHeader column={column} title="Read-only integration" />
     ),
     cell: ({ row }) => (
       <TableBadge tone="info" compact>

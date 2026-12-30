@@ -136,7 +136,7 @@ export function assertReadOnlyKql(query: string) {
   if (!trimmed) throw new Error('KQL query is empty');
   if (/(?:^|[\n;])\s*\./.test(trimmed)) {
     throw new Error(
-      'KQL control commands (starting with ".") are not allowed: connectors are read-only',
+      'KQL control commands (starting with ".") are not allowed: integrations are read-only',
     );
   }
   const blocked = KQL_BLOCKED.exec(trimmed);
@@ -342,7 +342,7 @@ async function searchLogs(
 ): Promise<ProviderResult> {
   if (!credential.workspaceId) {
     throw new Error(
-      'invalid credentials: set a Log Analytics workspace ID on the connector to run KQL queries',
+      'invalid credentials: set a Log Analytics workspace ID on the integration to run KQL queries',
     );
   }
   const token = await accessToken(ctx, credential, LOGS_SCOPE);

@@ -165,12 +165,14 @@ describe("getQuickRepliesForAssistantText", () => {
     "Evidence search blocked.",
     "The evidence tool is unavailable.",
     "**Connector check** failed with a timeout.",
+    "The integration query failed.",
   ])("offers a retry when Copilot's own lookup failed: %s", (text) => {
     expect(getQuickRepliesForAssistantText(text).map((reply) => reply.label)).toContain("Retry read-only check");
   });
 
   it.each([
     "The health check failed at 10:02.",
+    "The Stripe integration failed during checkout.",
     "Monitor request error rate is 4%.",
     "The query returned 4 failed runs in the last 24h.",
     "The Datadog query shows an error rate of 4%.",

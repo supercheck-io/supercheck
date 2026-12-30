@@ -319,7 +319,7 @@ describe("copyConnectors", () => {
   it("fails a connector whose endpoint the create policy refuses, or whose agent is disabled", async () => {
     const priv = await seedConnector(orgA, projSrc, "Internal", { endpoint: "https://10.0.0.5" });
     const [res] = await copyConnectors(scope, [priv]);
-    expect(res).toMatchObject({ status: "failed", error: "This connector's endpoint is not allowed in the target project" });
+    expect(res).toMatchObject({ status: "failed", error: "This integration's endpoint is not allowed in the target project" });
     const agentId = uuidv7();
     await client`INSERT INTO private_agents (id, organization_id, project_id, name, status) VALUES (${agentId}, ${orgA}, NULL, 'off', 'disabled')`;
     const id = uuidv7();
