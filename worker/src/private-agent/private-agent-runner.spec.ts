@@ -1754,7 +1754,7 @@ describe('private agent connector execution', () => {
     ],
     [
       null,
-      Object.assign(new Error('ENOENT: no such file, open /var/run/token'), {
+      Object.assign(new Error('ENOENT: no such file, open /var/run/ca.crt'), {
         code: 'ENOENT',
       }),
     ],
