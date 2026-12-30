@@ -10,11 +10,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
-- **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Organization owners and admins set the default paged severities and each project can use them or choose its own. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. An escalation policy can also call people who don't answer a SEV1 or SEV2 page, and pressing 1 acknowledges it. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. On-call is available in the app, the `supercheck on-call` commands and MCP.
+- **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Each project chooses which severities page someone. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. An escalation policy can also call people who don't answer a SEV1 or SEV2 page, and pressing 1 acknowledges it. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. On-call is available in the app, the `supercheck on-call` commands and MCP.
 - **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. You can use that step in your own escalation policies too.
 - **See who will be paged.** The alert settings of a monitor or job now say who its incidents page first, or why nobody is paged. **Severity** shows which level **Auto** gives.
 - **See why nobody was paged.** When an incident pages nobody, its **Paging** card now says why, for example because its severity is not paged or no escalation policy covers it. The mobile app, `supercheck incident paging`, the API and MCP say the same.
-- **Runbook link.** Add the address of your fix-it steps to a monitor or job, under **Incidents** in its alert settings. **Open runbook** then appears in alerts, on-call pages and on the incident, on the web and on your phone.
+- **Runbook link.** Add the address of your fix-it steps to a monitor or job, under **Advanced** in its alert settings. **Open runbook** then appears in alerts, on-call pages and on the incident, on the web and on your phone.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
 - **Next steps for a new project.** The home page of a new project now shows four steps: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
 - **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.
@@ -27,7 +27,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **One name for each thing.** What the app called connectors are now **Integrations**, and the assistant is **Copilot** on every screen.
 - **New monitors tell someone from the start.** The new monitor form now has alerts switched on, for failure and recovery, to your project's channels. A **When it fails** line says who is told, which incident opens and who is paged. **Create monitor** saves from the first step, and new monitors check every 5 minutes (Playwright monitors every 30; heartbeat monitors keep their own schedule). Existing monitors stay as they are.
+- **Shorter monitor and alert forms.** A new monitor needs an address and an interval. Everything else is under **Advanced**, which says in one line what is set. Without a title, the monitor is named after the host of its address. Alert settings now ask who is told, whether to open an incident and who is paged.
 - **New monitors alert after 2 failures.** Monitors you create in the app now start with a failure threshold of 2, so a short blip does not alert or page anyone. The alert comes one check later. You can still pick 1. Heartbeat monitors still alert after the first missed ping. Existing monitors, and monitors created through the API, CLI or config-as-code, stay as they are.
 - **Command Center.** The home page now answers one question first: does something need you right now? Its top line shows the worst open incident with who was paged and who is next, and you can acknowledge it there. Below are other open problems, your services with 30-day uptime, who is on call, status page reminders and what was fixed recently. It refreshes every 30 seconds and says so when it is not live. It replaces the dashboard and its charts: job trends are on **Runs**, minutes on **Subscription**, and requirements coverage is now on **Requirements**.
 - **Your first website in one form.** After sign-up you enter a website address and an alert email, and see the first result with its response time. If the check fails, the page says what it means and what you can do. This replaces the longer project setup, its **Setup guide** and the focus question. Setup you did not finish opens the new form with your address filled in, and finished projects stay as they are.
@@ -57,6 +59,12 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
+- **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
+- **Request body.** A monitor now sends the body exactly as you typed it.
+- **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
+- **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.
+- **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
 - **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
 - **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
@@ -65,6 +73,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
 - **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
 - **Heartbeat pings.** During a short problem on our side a ping is now answered within seconds. It could wait until your job gave up.
+- **Secrets in AI answers.** More kinds of keys, tokens and private links are removed before incident data reaches the AI or is shown.
+- **AI confidence.** An investigation shows a confidence rating only when the AI gave a complete answer.
+- **Reopened incidents.** An investigation started before an incident was reopened no longer sets its cause.
 - **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
 - **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
 - **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.

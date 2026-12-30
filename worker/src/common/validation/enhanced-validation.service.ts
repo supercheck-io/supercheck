@@ -306,8 +306,8 @@ export class EnhancedValidationService {
         if (!result.valid) return result;
       }
 
-      // Validate headers (if present)
-      if (config.headers !== undefined) {
+      // Validate headers (if present; the app stores null as "none")
+      if (config.headers != null) {
         const result = this.validateHeaders(
           config.headers as Record<string, unknown>,
         );

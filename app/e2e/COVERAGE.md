@@ -46,6 +46,7 @@ For `e2e-full.yml`, `target=staging` needs `expected_build_sha` and publishes on
 | Recorder | One-time credential and revocation | Missing-extension guidance | The extension itself |
 | Billing, admin, audit | Role and settings contracts | Owner and admin pages | Polar checkout |
 | Spending caps | Admin gets 403 on every cap field | Controls disabled for admin, enabled for owner | Saving a cap |
+| On-call | Name and cover-range validation, viewer refused | Schedule create, rename, delete; cover add and remove; policy create and edit; schedule in use; viewer controls; 390 px | Incident pages, test pages and phone calls (they reach people); shift notice delivery (the policy test can queue one to the owner account); plan limits |
 | AI SRE services and topology | Project scope and lifecycle | Create, edit, archive, dependencies, map | |
 | AI SRE incidents, brief, investigation | Manual incident and stored run state | Incident, brief and run persistence | Alert promotion (it emails project admins); report feedback controls (component tests) |
 | Copilot | Auth, origin and scope validation | Prompts, history, stop, mobile, input limits | |

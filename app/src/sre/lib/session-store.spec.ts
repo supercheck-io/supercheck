@@ -150,6 +150,14 @@ describe("SRE session store", () => {
       expect.objectContaining({ id: "018f0000-0000-4000-8000-000000000006" }),
     );
     expect(tx.update).toHaveBeenCalledTimes(1);
+
+    // The conversation row is locked first, so a question sent at the same moment is seen and leaves room for its reply.
+    expect(tx.update.mock.invocationCallOrder[0]).toBeLessThan(tx.insert.mock.invocationCallOrder[0]!);
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core") as typeof import("drizzle-orm/pg-core");
+    const [row] = values.mock.calls[0] as unknown as [{ createdAt: SQL }];
+    const { sql, params } = new PgDialect().sqlToQuery(row.createdAt);
+    expect(sql).toMatch(/^greatest\(\$1::timestamptz, .*max\("sre_chat_messages"."created_at"\) \+ interval '2 milliseconds'/);
+    expect(params).toEqual([expect.stringMatching(/^\d{4}-.*Z$/), "018f0000-0000-7000-8000-000000000005", "user"]);
   });
 
   it("uses scoped select chains for conversation listing and archival", async () => {

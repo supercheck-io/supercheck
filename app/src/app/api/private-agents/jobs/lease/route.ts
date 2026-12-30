@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { hashApiKey } from "@/lib/security/api-key-hash";
 import { createLogger } from "@/lib/logger/index";
 import { decryptConnectorCredential } from "@/lib/sre/connectors";
 import { resolveMcpToolCall } from "@/lib/sre/connectors/providers/mcp";
-import { redactEndpointQuery } from "@/lib/sre/connectors/endpoint-policy";
+import { redactEndpointQuery, sameMcpServer } from "@/lib/sre/connectors/endpoint-policy";
 import { requeueInterruptedJobs } from "@/lib/sre/private-agent-job-requeue";
 import { db } from "@/utils/db";
 import { authenticatePrivateAgent, unauthorized } from "../auth";
@@ -242,12 +243,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ job: null });
     }
 
-    const { leasedJob, leaseToken } = leased;
+    const { leasedJob, leaseToken, leaseTokenHash } = leased;
     const failLeased = async (errorCode: string) => {
       await db
         .update(privateAgentJobs)
         .set({ status: "failed", completedAt: new Date(), errorCode })
-        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.privateAgentId, auth.agent.id)));
+        // Only while this lease holds: another poll may have taken the job over and finished it.
+        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.status, "leased"), eq(privateAgentJobs.leaseTokenHash, leaseTokenHash)));
       return NextResponse.json({ job: null });
     };
 
@@ -290,14 +292,32 @@ export async function POST(request: NextRequest) {
       // The stored URL is query-redacted and the key is gone: the agent could only dial a broken endpoint.
       return failLeased("mcp_endpoint_missing");
     }
-    const mcpOperation = (leasedJob.jobSpec?.filters as { mcp?: { kind?: string; tool?: string; arguments?: Record<string, unknown>; automatic?: boolean } } | undefined)?.mcp;
+    const mcpOperation = (leasedJob.jobSpec?.filters as { mcp?: { kind?: string; tool?: string; arguments?: Record<string, unknown>; inputSchema?: unknown; automatic?: boolean } } | undefined)?.mcp;
+    const connector = isMcp && leasedJob.connectorId
+      ? await db.query.externalConnectors.findFirst({
+          where: eq(externalConnectors.id, leasedJob.connectorId),
+          columns: { config: true },
+        })
+      : undefined;
+    // Moved to another server since queueing: the old address must not receive the new server's key.
+    const moved = [storedEndpoint, fullEndpoint ?? storedEndpoint].some((endpoint) => !sameMcpServer(endpoint, connector?.config?.endpointUrl));
+    // The query can pick the server and the job no longer holds it, so a changed address makes the job stale even when it changes back later.
+    const hasQuery = (endpoint: unknown) => typeof endpoint === "string" && endpoint.includes("?");
+    const queryChanged =
+      hasQuery(storedEndpoint) !== hasQuery(connector?.config?.endpointUrl) ||
+      (storedIsRedacted && !!credentialRow && credentialRow.updatedAt > leasedJob.createdAt);
+    if (isMcp && leasedJob.connectorId && (moved || queryChanged)) {
+      return failLeased("mcp_server_changed");
+    }
     if (isMcp && mcpOperation?.kind === "call_tool" && leasedJob.connectorId) {
       // Re-check against the connector as it is now: the tool may have been removed or flagged destructive since queueing.
-      const connector = await db.query.externalConnectors.findFirst({
-        where: eq(externalConnectors.id, leasedJob.connectorId),
-        columns: { config: true },
-      });
-      if (!connector || !resolveMcpToolCall(connector.config, mcpOperation.tool ?? "", mcpOperation.arguments ?? {}, { automatic: mcpOperation.automatic === true }).ok) {
+      const current = connector && resolveMcpToolCall(connector.config, mcpOperation.tool ?? "", mcpOperation.arguments ?? {}, { automatic: mcpOperation.automatic === true });
+      // An admin-fixed value or the approved schema that changed since queueing also makes the queued call stale.
+      if (
+        !current?.ok ||
+        !isDeepStrictEqual(current.arguments, mcpOperation.arguments ?? {}) ||
+        (mcpOperation.inputSchema !== undefined && !isDeepStrictEqual(current.tool.inputSchema, mcpOperation.inputSchema))
+      ) {
         return failLeased("mcp_tool_not_allowed");
       }
     }

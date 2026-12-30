@@ -108,6 +108,8 @@ export function JobStatus({ runId, initialStatus }: JobStatusProps) {
     };
 
     eventSource.onerror = (error) => {
+      // The server ends long streams; the browser is already reconnecting.
+      if (eventSource.readyState === EventSource.CONNECTING) return;
       console.error(`[JobStatus] SSE error:`, error);
       cleanupSSE();
     };

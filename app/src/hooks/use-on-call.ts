@@ -69,7 +69,6 @@ export const useSchedules = () => useOnCallQuery<{ schedules: Schedule[] }>("/ap
 export const useSchedule = (id: string) => useOnCallQuery<{ schedule: Schedule }>(`/api/on-call/schedules/${id}`);
 export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCallQuery<{ shifts: CalendarShift[] }>(`/api/on-call/schedules/${id}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
 export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallSettings>("/api/on-call/policies");
-export const useOnCallSettings = () => useOnCallQuery<OnCallSettings>("/api/on-call/settings");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{
   people: Array<Person & { inProject: boolean; emailOnly?: boolean }>;
@@ -109,11 +108,16 @@ export function useOnCallSave() {
   const { projectId } = useProjectContext();
   const openedProjectId = useOpenedProjectId();
   const [pending, setPending] = useState(false);
+  const sending = useRef<string | null>(null);
 
   async function save<T extends object>(
     method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown,
     options: { success?: string | ((result: T) => string); incidentId?: string } = {},
   ): Promise<T | null> {
+    // A double click arrives before `pending` can disable the control. Only a repeat of the last change is dropped, never a different one.
+    const change = JSON.stringify([method, path, body]);
+    if (sending.current === change) return null;
+    sending.current = change;
     setPending(true);
     try {
       const result = await request<T>(path, {
@@ -125,11 +129,16 @@ export function useOnCallSave() {
       if (success) toast.success(typeof success === "string" ? success : success(result));
       return result;
     } catch (error) {
+      // The refresh below can take longer than the person needs to try again.
+      sending.current = null;
       toast.error(error instanceof Error ? error.message : "Something went wrong. Try again.");
       return null;
     } finally {
       // Also after a failure: "already moved on" means this view is out of date. Pending until it is fresh, so the next click builds on this one.
-      void queryClient.invalidateQueries({ queryKey: ON_CALL_QUERY_KEY }).finally(() => setPending(false));
+      void queryClient.invalidateQueries({ queryKey: ON_CALL_QUERY_KEY }).finally(() => {
+        if (sending.current === change) sending.current = null;
+        setPending(false);
+      });
       if (options.incidentId) void queryClient.invalidateQueries({ queryKey: getSreIncidentTimelineQueryKey(projectId, options.incidentId) });
     }
   }

@@ -232,8 +232,10 @@ export async function listSreMessagesByIds(
 /**
  * `supersedeMessageId` flags the replaced reply in the same transaction as the new one, and cancels its waiting proposals:
  * another tab's empty regeneration may have given them back, and their cards disappear with the reply.
+ * `askedAt` is the question's `createdAt`: the reply is filed right after it, so two questions sent at once from two tabs
+ * each keep their own answer, whichever finishes first.
  */
-export async function appendSreMessage(input: AppendSreMessageInput, options: { supersedeMessageId?: string } = {}) {
+export async function appendSreMessage(input: AppendSreMessageInput, options: { supersedeMessageId?: string; askedAt?: Date } = {}) {
   const parsed = parseOrThrow(appendMessageSchema, input);
 
   return db.transaction(async (tx) => {
@@ -273,6 +275,11 @@ export async function appendSreMessage(input: AppendSreMessageInput, options: { 
           ),
         );
     }
+    // Before the insert: this locks the conversation, so the next question sees the time of one saved at the same moment.
+    await tx
+      .update(sreChatConversations)
+      .set({ updatedAt: now })
+      .where(eq(sreChatConversations.id, conversation.id));
     const [message] = await tx
       .insert(sreChatMessages)
       .values({
@@ -286,14 +293,16 @@ export async function appendSreMessage(input: AppendSreMessageInput, options: { 
         investigationRunId: parsed.investigationRunId ?? null,
         modelId: parsed.modelId ?? null,
         tokenCount: parsed.tokenCount ?? null,
-        createdAt: replaced?.createdAt ?? now,
+        createdAt:
+          replaced?.createdAt ??
+          (options.askedAt
+            ? new Date(options.askedAt.getTime() + 1)
+            : parsed.role === "user"
+              ? // Leaves 1 ms after the previous question for its reply.
+                sql`greatest(${sql.param(now, sreChatMessages.createdAt)}::timestamptz, (select max(${sreChatMessages.createdAt}) + interval '2 milliseconds' from ${sreChatMessages} where ${sreChatMessages.conversationId} = ${conversation.id} and ${sreChatMessages.role} = ${"user"}))`
+              : now),
       })
       .returning();
-
-    await tx
-      .update(sreChatConversations)
-      .set({ updatedAt: now })
-      .where(eq(sreChatConversations.id, conversation.id));
 
     return message;
   });

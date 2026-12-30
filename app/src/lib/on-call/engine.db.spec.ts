@@ -17,7 +17,7 @@ jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(..
 const mockNotify = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 
-import { onCallTick, passRun, escalateRun, stopOnCallTimer } from "./engine";
+import { onCallTick, passRun, escalateRun, startOnCallTimer, stopOnCallTimer } from "./engine";
 import { onCallIsBehind } from "./health";
 import { reportProblem } from "@/lib/sentry-lazy";
 import { renotifyUnacknowledgedIncidents } from "@/lib/sre/incident-renotify";
@@ -673,6 +673,23 @@ describe("sending", () => {
     await Promise.all([onCallTick(), onCallTick(), onCallTick()]);
     expect(mockSend).toHaveBeenCalledTimes(12);
     expect(most).toBe(5);
+  });
+
+  it("opens at most one transaction for each lane while nothing is due", async () => {
+    const real = mockDatabase.transaction.bind(mockDatabase);
+    let now = 0;
+    let most = 0;
+    const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation((async (...args: Parameters<typeof real>) => {
+      most = Math.max(most, (now += 1));
+      try { return await real(...args); } finally { now -= 1; }
+    }) as typeof real);
+    try {
+      await onCallTick();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(most).toBeLessThanOrEqual(2);
   });
 
   it("does not let many incidents in one organization hold up another", async () => {
@@ -1347,9 +1364,14 @@ describe("shift notices", () => {
 });
 
 // Last: nothing in this file runs again once the app is stopping.
-it("does not hang when the app stops while a tick is still working", async () => {
+it("takes no new page once the app is told to stop, and does not hang on a tick still working", async () => {
   await policy([user(people.you)]);
   await incident();
+  startOnCallTimer();
+  const stop = process.listeners("SIGTERM").at(-1) as () => void;
+  stop();
+  await onCallTick();
+  expect(mockSend).not.toHaveBeenCalled();
   const tick = onCallTick();
   await stopOnCallTimer();
   await tick;

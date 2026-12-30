@@ -5,7 +5,9 @@ const mockReload = jest.fn();
 const mockPush = jest.fn();
 const mockSignOut = jest.fn(async (): Promise<{ error?: { message?: string } } | undefined> => undefined);
 let mockSession: { user: { email: string } } | null = null;
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
+// One router for every render, like the real one.
+const mockRouter = { push: (path: string) => mockPush(path) };
+jest.mock("next/navigation", () => ({ useRouter: () => mockRouter }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: mockSession }) }));
 jest.mock("@/lib/auth/sign-out", () => ({ signOutAndClear: () => mockSignOut() }));
 jest.mock("next/link", () => ({
@@ -29,6 +31,7 @@ describe("invite accept page", () => {
     mockPush.mockReset();
     mockSignOut.mockClear();
     mockSession = null;
+    sessionStorage.clear();
     global.fetch = jest.fn(async (_url: string, init?: { method?: string }) => ({
       json: async () =>
         init?.method === "POST"
@@ -249,5 +252,93 @@ describe("invite accept page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Decline invitation" }));
     expect(await screen.findByText("Failed to decline invitation")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /accept invitation/i })).toBeEnabled();
+  });
+
+  describe("coming back from Google or GitHub sign-in", () => {
+    const EMAIL = "sam@harborgoods.example";
+    /** The email is in the answer only for the invited account. */
+    function mockReturn({ email, post = { status: 200, body: { success: true, data: { organizationName: "Acme", role: "project_editor", message: "" } } } }: { email?: string; post?: { status: number; body: Record<string, unknown> } }) {
+      global.fetch = jest.fn(async (_url: string, init?: { method?: string }) =>
+        init?.method === "POST"
+          ? { status: post.status, json: async () => post.body }
+          : { status: 200, json: async () => ({ success: true, data: { organizationName: "Acme", role: "project_editor", expiresAt: "2099-01-01T00:00:00Z", ...(email ? { email } : {}) } }) },
+      ) as unknown as typeof fetch;
+    }
+    const joins = () => (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method === "POST");
+    const load = () => render(<InvitePage params={Promise.resolve({ token: TOKEN })} />);
+    /** Accept while signed out, then leave for sign-in. */
+    async function acceptSignedOut() {
+      mockReturn({ post: { status: 401, body: { error: "Please sign in first to accept the invitation" } } });
+      await clickAccept();
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith(`/sign-up?invite=${TOKEN}`));
+      cleanup();
+      mockPush.mockReset();
+    }
+
+    it("joins without asking again", async () => {
+      await acceptSignedOut();
+      mockReturn({ email: EMAIL });
+      load();
+      expect(await screen.findByRole("heading", { name: "Welcome to Acme" })).toBeInTheDocument();
+      expect(joins()).toHaveLength(1);
+    });
+
+    it("never joins somebody who only opened the link", async () => {
+      mockReturn({ email: EMAIL });
+      load();
+      expect(await screen.findByRole("button", { name: /accept invitation/i })).toBeEnabled();
+      expect(joins()).toHaveLength(0);
+    });
+
+    it("asks again when signing in took longer than 15 minutes", async () => {
+      await acceptSignedOut();
+      jest.setSystemTime(Date.now() + 15 * 60_000);
+      mockReturn({ email: EMAIL });
+      load();
+      expect(await screen.findByRole("button", { name: /accept invitation/i })).toBeEnabled();
+      expect(joins()).toHaveLength(0);
+    });
+
+    it("does not carry the answer to another invitation", async () => {
+      sessionStorage.setItem("invite-accepted", `01a149f7-ce26-70e2-997b-806e9f48d9df ${Date.now()}`);
+      mockReturn({ email: EMAIL });
+      load();
+      await screen.findByRole("button", { name: /accept invitation/i });
+      expect(joins()).toHaveLength(0);
+    });
+
+    it("asks again when another account signed in, and forgets the answer", async () => {
+      await acceptSignedOut();
+      mockReturn({});
+      load();
+      await screen.findByRole("button", { name: /accept invitation/i });
+      cleanup();
+      mockReturn({ email: EMAIL });
+      load();
+      await screen.findByRole("button", { name: /accept invitation/i });
+      expect(joins()).toHaveLength(0);
+    });
+
+    it.each([
+      ["an unverified email", { status: 403, body: { error: "Verify your email", code: "EMAIL_NOT_VERIFIED" } }, `/verify-email?email=${encodeURIComponent(EMAIL)}&invite=${TOKEN}`],
+      ["a session that ended", { status: 401, body: { error: "Session changed. Please sign in again." } }, `/sign-up?invite=${TOKEN}`],
+    ])("sends %s on, once", async (_name, post, path) => {
+      await acceptSignedOut();
+      mockReturn({ email: EMAIL, post });
+      load();
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith(path));
+      expect(joins()).toHaveLength(1);
+      expect(sessionStorage.getItem("invite-accepted")).toBeNull();
+    });
+
+    it.each([
+      ["Member limit reached", { status: 402, body: { error: "The organization has reached its member limit.", code: "INVITE_MEMBER_LIMIT" } }],
+      ["Invalid invitation", { status: 400, body: { error: "Invitation has expired", code: "INVITE_UNAVAILABLE" } }],
+    ])("shows: %s", async (title, post) => {
+      await acceptSignedOut();
+      mockReturn({ email: EMAIL, post });
+      load();
+      expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    });
   });
 });

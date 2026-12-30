@@ -1754,7 +1754,7 @@ describe('private agent connector execution', () => {
     ],
     [
       null,
-      Object.assign(new Error('ENOENT: no such file, open /var/run/token'), {
+      Object.assign(new Error('ENOENT: no such file, open /var/run/ca.crt'), {
         code: 'ENOENT',
       }),
     ],
@@ -2189,5 +2189,41 @@ describe('unsupported connector types', () => {
       status: 'failed',
       errorCode: 'unsupported_connector_type',
     });
+  });
+});
+
+describe('a 200 reply from something other than the provider', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it.each([
+    'prometheus',
+    'grafana',
+    'elasticsearch',
+    'tempo',
+    'loki',
+    'kubernetes',
+    'aws_cloudwatch',
+  ] as const)('fails the %s job', async (connectorType) => {
+    global.fetch = jest.fn(
+      async () => new Response('{"error":"Access denied"}'),
+    );
+    await expect(
+      executePrivateAgentConnectorJob({
+        ...baseJob,
+        credential: {
+          credentialType: 'api_key',
+          value: { secret: 's', apiKey: 'a' },
+        },
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType,
+          endpointUrl: 'https://tool.internal',
+          query: '*',
+        },
+      }),
+    ).rejects.toThrow('Check the URL and access');
   });
 });

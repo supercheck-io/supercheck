@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, Hand, ListOrdered, Loader2, Mail, Send } from "lucide-react";
+import { CalendarClock, Check, Hand, ListOrdered, Loader2, Mail, PhoneCall, Send } from "lucide-react";
 
 import { formatDuration } from "@/components/maintenance/format";
 import { personName, shiftTime, testPageText, weekdayOptions } from "@/components/on-call/format";
 import { PeopleOrder } from "@/components/on-call/people-order";
+import { PageOrder } from "@/components/on-call/policy-steps";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { localTimeZone } from "@/components/shared/time-zone-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
+import { IconChip } from "@/components/ui/icon-chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -24,10 +26,10 @@ import { useSession } from "@/utils/auth-client";
 const ADVANCED = "/on-call?tab=schedules";
 const DAY = 86_400_000;
 const WORDS = [
-  { icon: CalendarClock, title: "You take turns", text: "For example, each person has one week. This is a schedule." },
-  { icon: ListOrdered, title: "There is always a next person", text: "If nobody answers in time, someone else is paged. This is an escalation policy." },
-  { icon: Hand, title: "One tap says “I have it”", text: "This is called acknowledging. The paging stops." },
-];
+  { icon: CalendarClock, tone: "respond", title: "You take turns", text: "For example, each person has one week. This is a schedule." },
+  { icon: ListOrdered, tone: "blue", title: "There is always a next person", text: "If nobody answers in time, someone else is paged. This is an escalation policy." },
+  { icon: Hand, tone: "teal", title: "One tap says “I have it”", text: "This is called acknowledging. The paging stops." },
+] as const;
 
 /** What on-call is, for a project that has none yet, and the short form that sets it up. */
 export function OnCallIntro({ canSetUp, paging, projectName, onSaved }: { canSetUp: boolean; paging: boolean; projectName: string; onSaved: () => void }) {
@@ -39,9 +41,9 @@ export function OnCallIntro({ canSetUp, paging, projectName, onSaved }: { canSet
         <p className="text-sm text-muted-foreground">When something important breaks, Supercheck pages the person on call. To page someone means to alert them until they answer.</p>
       </div>
       <ul className="divide-y rounded-lg border">
-        {WORDS.map(({ icon: Icon, title, text }) => (
+        {WORDS.map(({ icon, tone, title, text }) => (
           <li key={title} className="flex gap-3 p-4">
-            <Icon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            <IconChip icon={icon} tone={tone} size="md" className="mt-0.5" />
             <div className="min-w-0 text-sm"><p className="font-medium">{title}</p><p className="text-muted-foreground">{text}</p></div>
           </li>
         ))}
@@ -136,6 +138,7 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
             </div>
             {!blocker && (
               <Alert variant="info" role="status">
+                <PhoneCall className="h-4 w-4" />
                 <AlertTitle className="leading-snug">If {projectName} breaks now</AlertTitle>
                 <AlertDescription>
                   {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once. If nobody answers in {waitText}, {members[1]
@@ -188,9 +191,16 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold">Who is paged, in order</h3>
-          <ol className="divide-y rounded-lg border text-sm">
-            {[["At once", "Whoever is on call"], ...(schedule.members.length > 1 ? [[`After ${wait}`, "The next person in turn"], [`After ${wait} more`, "Every project admin"]] : [[`After ${wait}`, "Every project admin"]])].map(([when, who]) => <li key={when} className="flex flex-wrap gap-x-4 px-4 py-3"><span className="w-36 text-muted-foreground">{when}</span><span className="font-medium">{who}</span></li>)}
-          </ol>
+          <div className="rounded-lg border px-4 py-3">
+            <PageOrder
+              label="Who is paged, in order"
+              steps={[
+                { type: "schedule", when: "At once", who: "Whoever is on call" },
+                ...(schedule.members.length > 1 ? [{ type: "schedule" as const, when: `After ${wait}`, who: "The next person in turn" }] : []),
+                { type: "admins", when: schedule.members.length > 1 ? `After ${wait} more` : `After ${wait}`, who: "Every project admin" },
+              ]}
+            />
+          </div>
         </div>
         <ScheduleCalendar schedule={schedule} canCover={schedule.canCover} currentUserId={currentUserId} />
         <div className="flex flex-wrap gap-2"><Button asChild><Link href="/">Back to next steps</Link></Button><Button asChild variant="outline"><Link href={ADVANCED}>Open schedules</Link></Button></div>

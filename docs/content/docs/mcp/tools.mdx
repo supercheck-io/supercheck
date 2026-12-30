@@ -10,7 +10,7 @@ Every connection lists every tool. Read tools always work. Incident, maintenance
 |---|---|
 | `readOnlyHint: true` | All read tools |
 | `destructiveHint: true` | Every optional tool, because it changes data, mutes alerts or sends notifications. AI apps can ask you to confirm first |
-| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live connectors |
+| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live integrations |
 
 An argument a tool does not know is refused with an error that names it.
 
@@ -22,7 +22,7 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 |---|---|---|---|
 | `mcp:read` | Read (always on) | The read tools below | Viewing that resource type |
 | `mcp:incidents:write` | Manage incidents (optional) | `create_incident`, `assign_incident`, `acknowledge_incident`, `resolve_incident`, `add_incident_note`, `update_incident`, `save_incident_postmortem`, `update_incident_resources`, `escalate_incident`, `pass_incident_page`, `add_on_call_cover`, and the maintenance window tools | Creating or updating incidents; updating monitors for maintenance windows (deleting monitors for `delete_maintenance_window`) |
-| `mcp:sre` | AI SRE (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
+| `mcp:sre` | AI investigations (optional) | `triage_incident`, `investigate_incident`, `generate_incident_brief` | Investigating incidents (completed full investigations count toward the AI SRE investigation allowance) |
 
 ## Read tools
 
@@ -84,7 +84,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | `pass_incident_page` | `mcp:incidents:write` | update incidents | `id`, `userId` | Pages someone else for this incident now and starts the current wait again. Reaches a real person: only when the user asked. Take `userId` from `people` in `get_on_call` (one with `inProject: true`) |
 | `add_on_call_cover` | `mcp:incidents:write` | update incidents | `scheduleId`, `userId`, `startsAt`, `endsAt` | Puts someone on call for that time instead of the rotation; they are paged during it. Times are ISO 8601 with an offset. Take ids from `get_on_call`. Returns the updated `schedule` |
 | `triage_incident` | `mcp:sre` | investigate incidents | `incidentId` | Starts AI triage; returns `investigationRunId` |
-| `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live connectors also need connector investigate permission |
+| `investigate_incident` | `mcp:sre` | investigate incidents | `incidentId`, `useLiveConnectors`, `guidance` | Starts a full investigation. Live integrations also need integration investigate permission |
 | `generate_incident_brief` | `mcp:sre` | investigate incidents | `incidentId` | Generates an evidence brief; returns `investigationRunId`. Read the text from `get_investigation` (`briefSummary`) when the run completes |
 
 - Maintenance windows shown on a status page: `end_`, `extend_`, `cancel_` and `update_maintenance_window` are refused, and `delete_maintenance_window` is refused while the window has an open status page post. Change it in Supercheck.
@@ -165,7 +165,7 @@ Invalid arguments (an `id` that is not a UUID, a `limit` outside 1 to 50, or out
 | `503` | `rate_limiter_unavailable` or `server_unavailable`, with `Retry-After` when known |
 
 </Accordion>
-<Accordion title="AI SRE" id="ai-sre">
+<Accordion title="AI investigations" id="ai-sre">
 
 Existing results (hypotheses, confidence, recommendations) are readable with `mcp:read`. Starting AI work needs `mcp:sre` and runs asynchronously, so poll for the result. Copilot chat stays in the dashboard and the CLI (`supercheck sre ask`).
 

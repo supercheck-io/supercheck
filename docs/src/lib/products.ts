@@ -367,7 +367,7 @@ export const products: Product[] = [
           "Credentials and raw connector responses are excluded from saved reports",
         ],
         href: "/docs/app/investigate/connectors",
-        linkLabel: "Connectors",
+        linkLabel: "Integrations",
         visual: shot("sre-add-connector-dialog", "Add connector dialog with connector type, execution mode, read-only credential and service scope"),
       },
     ],

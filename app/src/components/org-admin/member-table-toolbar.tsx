@@ -160,7 +160,7 @@ export function MemberTableToolbar<TData>({
         <DataTableViewOptions table={table} />
         <Button onClick={onInviteMember} disabled={!canInviteMembers}>
           <UserPlus className="h-4 w-4 mr-2" />
-          Invite Member
+          Invite member
         </Button>
       </div>
     </div>

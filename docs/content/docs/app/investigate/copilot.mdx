@@ -23,16 +23,16 @@ Ask about monitors, tests, runs, incidents, services, errors or logs from **Resp
 
 <Cards className="grid-cols-1 sm:grid-cols-2">
 <Card icon={<MessageSquare className="text-ai" />} title="General chat">
-Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. It also reads the tests, jobs, runs, monitors, incidents, status pages and services your role can view, and links the items it names. Connector results are temporary and not added to incident evidence
+Name the service to check. Copilot finds sources in your current project and asks if the service is unclear. It also reads the tests, jobs, runs, monitors, incidents, status pages and services your role can view, and links the items it names. Integration results are temporary and not added to incident evidence
 </Card>
 <Card icon={<Siren className="text-ai" />} title="Incident chat">
-Uses the incident's saved evidence, similar past incidents and its linked service's connectors. Starts with three suggested questions. Answers cite evidence and results are saved on the incident. **New chat** keeps the incident context
+Uses the incident's saved evidence, similar past incidents and its linked service's integrations. Starts with three suggested questions. Answers cite evidence and results are saved on the incident. **New chat** keeps the incident context
 </Card>
 </Cards>
 
 ## Live sources
 
-With **Live sources** on, Copilot queries configured [connectors](/docs/app/investigate/connectors) for fresh data. Turn it off to use only the conversation and saved evidence. If live data is unavailable, check the service and connector configuration in **Services**. A failed or incomplete query is an evidence gap, not a verified result.
+With **Live sources** on, Copilot queries configured [integrations](/docs/app/investigate/connectors) for fresh data. Turn it off to use only the conversation and saved evidence. If live data is unavailable, check the service in **Services** and the integration in **Settings → Organization → Integrations**. A failed or incomplete query is an evidence gap, not a verified result.
 
 ## Changes you confirm
 
@@ -78,7 +78,7 @@ Ask one focused question, then review citations and evidence gaps before acting.
 | **Rate** | 30 messages per minute per person |
 | **Images, videos and files** | Not supported. Paste relevant text instead |
 
-Answers can include markdown tables and small bar, line or area charts (up to 4 series and 48 points) built only from evidence, tool results or your messages. A chart without numeric values shows as raw data. Keep credentials in connector settings, not in chat. For a saved report, use [Incident investigation](/docs/app/investigate/incidents).
+Answers can include markdown tables and small bar, line or area charts (up to 4 series and 48 points) built only from evidence, tool results or your messages. A chart without numeric values shows as raw data. Keep credentials in integration settings, not in chat. For a saved report, use [Incident investigation](/docs/app/investigate/incidents).
 </Accordion>
 <Accordion title="Permissions and Cloud billing" id="permissions-billing">
 | Role | Use Copilot | Changes you confirm | Live sources |
@@ -101,5 +101,5 @@ The free trial includes AI triage and investigations (see [rate limits](/docs/ap
 
 <Cards>
 <Card title="Incident investigation" href="/docs/app/investigate/incidents" description="Run a cited, read-only investigation" />
-<Card title="Connectors" href="/docs/app/investigate/connectors" description="Configure the live sources Copilot can query" />
+<Card title="Integrations" href="/docs/app/investigate/connectors" description="Configure the live sources Copilot can query" />
 </Cards>

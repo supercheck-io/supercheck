@@ -29,11 +29,13 @@ jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue("sen
 
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 
+import { saveNotificationPolicy } from "@/lib/sre/notification-policy";
+
 import { onCallTick } from "./engine";
 import { loadRotation } from "./load-rotation";
 import {
   addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
-  removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
+  removeCover, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 import { onCallAt } from "./rotation";
 import { leaveSchedules } from "./shift-changes";
@@ -318,19 +320,16 @@ describe("who may do what", () => {
 });
 
 describe("organization schedules", () => {
-  it("only lets organization owners and admins create, update and delete schedules and save default severities", async () => {
+  it("only lets organization owners and admins create, update and delete schedules", async () => {
     const { schedule } = ok(await createSchedule(actor("org_admin"), weekly));
     const { schedule: owned } = ok(await createSchedule(actor("org_owner"), { ...weekly, name: "Owned" }));
     for (const role of ["project_admin", "project_editor"]) {
       expect(await createSchedule(actor(role), { ...weekly, name: `by ${role}` })).toMatchObject({ code: "forbidden" });
       expect(await updateSchedule(actor(role), schedule.id, { name: "x" })).toMatchObject({ code: "forbidden" });
       expect(await deleteSchedule(actor(role), schedule.id)).toMatchObject({ code: "forbidden" });
-      expect(await saveDefaultSettings(actor(role), { severities: ["sev1"] })).toMatchObject({ code: "forbidden" });
     }
     expect(ok(await updateSchedule(actor("org_admin"), schedule.id, { name: "Renamed" })).schedule.name).toBe("Renamed");
     expect(ok(await updateSchedule(actor("org_owner"), owned.id, { name: "Owned renamed" })).schedule.name).toBe("Owned renamed");
-    ok(await saveDefaultSettings(actor("org_admin"), { severities: ["sev1"] }));
-    ok(await saveDefaultSettings(actor("org_owner"), { severities: ["sev2"] }));
     ok(await deleteSchedule(actor("org_admin"), schedule.id));
     ok(await deleteSchedule(actor("org_owner"), owned.id));
   });
@@ -400,9 +399,9 @@ describe("organization schedules", () => {
       .toMatchObject({ code: "invalid", error: "A schedule was not found in this organization" });
   });
 
-  it("reports and resets project paged severities against the organization default", async () => {
+  it("reports and resets project paged severities against the default", async () => {
     expect(ok(await getSettings(actor()))).toEqual({ ok: true, severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true });
-    ok(await saveDefaultSettings(actor(), { severities: ["sev3", "sev1"] }));
+    await client`UPDATE organization SET on_call_page_severities = '{sev1,sev3}'`;
     expect(ok(await getSettings(actor("project_admin")))).toEqual({ ok: true, severities: ["sev1", "sev3"], defaultSeverities: ["sev1", "sev3"], usesDefault: true });
     expect(ok(await saveSettings(actor("project_admin"), { severities: ["sev2"] })))
       .toEqual({ ok: true, severities: ["sev2"], defaultSeverities: ["sev1", "sev3"], usesDefault: false });
@@ -538,6 +537,17 @@ describe("policies", () => {
     expect(ok(await updatePolicy(actor(), policy.id, { askAgainMinutes: null })).policy.askAgainMinutes).toBeNull();
     expect(ok(await updatePolicy(actor(), policy.id, { name: "A2" })).policy.askAgainMinutes).toBeNull();
     expect(await updatePolicy(actor(), policy.id, { askAgainMinutes: 45 })).toMatchObject({ ok: false });
+  });
+
+  it("lets only one of two unused policies take the project when neither may replace the other", async () => {
+    const [a, b] = [ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)] })), ok(await createPolicy(actor(), { name: "B", steps: [toUser(people.sam)] }))];
+    const take = (id: string) => updatePolicy(actor(), id, { wholeProject: true, keepCurrent: true });
+    const results = await Promise.all([take(a.policy.id), take(b.policy.id)]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ code: "conflict" });
+    const [winner, loser] = results[0]!.ok ? [a, b] : [b, a];
+    ok(await take(winner.policy.id));
+    expect(ok(await updatePolicy(actor(), loser.policy.id, { wholeProject: true })).policy.wholeProject).toBe(true);
   });
 
   it("keeps the start moment when nothing about the link changes", async () => {
@@ -1020,4 +1030,54 @@ describe("recent pages", () => {
     expect(ok(await recentPages(actor("org_admin", project, otherOrg, stranger))).pages).toEqual([]);
     expect(await recentPages(actor("nobody"))).toMatchObject({ code: "forbidden" });
   });
+});
+
+it("never saves a policy with a channel that is being deleted at the same moment", async () => {
+  const doomed = randomUUID();
+  for (const save of [
+    () => createPolicy(actor(), { name: "Doomed", steps: [{ targetType: "channel", targetId: doomed, waitMinutes: 5 }] }).then((r) => r.ok),
+    () => saveNotificationPolicy({ organizationId: org, projectId: project, userId: people.you }, { channelIds: [doomed], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false }).then((r) => r.success),
+    () => saveNotificationPolicy({ organizationId: org, projectId: project, userId: people.you }, { channelIds: [], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, renotifyRepeatMinutes: null, renotifyMax: 3, escalateAfterMinutes: 30, escalateChannelId: doomed, escalateUserId: null, autoInvestigateOnOpen: false }).then((r) => r.success),
+  ]) {
+    await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${doomed}, ${org}, ${project}, 'doomed', 'slack', '{}'::jsonb, true)`;
+    let saving!: Promise<boolean>;
+    await client.begin(async (tx) => {
+      await tx`SELECT 1 FROM notification_providers WHERE id = ${doomed} FOR UPDATE`;
+      saving = save();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await tx`DELETE FROM notification_providers WHERE id = ${doomed}`;
+    });
+    expect(await saving).toBe(false);
+  }
+});
+
+it("stores uppercase channel UUIDs in lowercase", async () => {
+  const id = "fedcba98-7654-4321-8fed-cba987654321";
+  await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${id}, ${org}, ${project}, 'lower', 'slack', '{}'::jsonb, true)`;
+  const saved = await saveNotificationPolicy(
+    { organizationId: org, projectId: project, userId: people.you },
+    {
+      channelIds: [id.toUpperCase()],
+      emailServiceOwnersOnSev12: false,
+      renotifyUnackedMinutes: null,
+      renotifyRepeatMinutes: null,
+      renotifyMax: 3,
+      escalateAfterMinutes: 30,
+      escalateChannelId: id.toUpperCase(),
+      escalateUserId: null,
+      autoInvestigateOnOpen: false,
+    },
+  );
+  expect(saved).toEqual({ success: true });
+  const [row] = await client`SELECT channel_ids, escalate_channel_id FROM notification_policies WHERE project_id = ${project}`;
+  expect(row).toEqual({ channel_ids: [id], escalate_channel_id: id });
+});
+
+it("counts a channel as used when a policy stored its id in upper case", async () => {
+  const id = "abcdefab-cdef-4abc-8def-abcdefabcdef";
+  await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${id}, ${org}, ${project}, 'upper', 'slack', '{}'::jsonb, true)`;
+  const { loadChannelUsage } = await import("@/lib/notification-providers/channel-usage");
+  await client`INSERT INTO notification_policies (organization_id, project_id, channel_ids) VALUES (${org}, ${project}, ${JSON.stringify([id.toUpperCase()])}::text::jsonb) ON CONFLICT (project_id) DO UPDATE SET channel_ids = excluded.channel_ids`;
+  expect(await createPolicy(actor(), { name: "Upper", steps: [{ targetType: "channel", targetId: id.toUpperCase(), waitMinutes: 5 }] })).toMatchObject({ ok: true });
+  expect((await loadChannelUsage(project, [id])).get(id)).toMatchObject({ policy: true, onCall: true });
 });

@@ -51,9 +51,21 @@ beforeEach(() => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) }) as jest.Mock;
 });
 
-const renderEdit = () => render(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} />);
+const openAdvanced = () => fireEvent.click(screen.getByRole("button", { name: /^Advanced/, expanded: false }));
+const renderEdit = () => {
+  const view = render(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} />);
+  openAdvanced();
+  return view;
+};
 
 describe("monitor form tags", () => {
+  // Opening it once the tags arrive would move the page under the user, so the closed line names them.
+  it("names tags that load later on the closed section", async () => {
+    mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: true };
+    render(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Advanced/, expanded: false })).toHaveTextContent("1 tag"));
+  });
+
   it("keeps the picker disabled in edit until the monitor's tags have loaded", () => {
     renderEdit();
     expect(screen.getByRole("button", { name: /^Tags:/ })).toBeDisabled();
@@ -123,8 +135,9 @@ describe("monitor form tags", () => {
   it("passes the picked tags to the wizard with the form data", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
+    openAdvanced();
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Homepage" } });
-    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL|Website address/i), { target: { value: "https://example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Tags: none" }));
     fireEvent.click(screen.getByRole("button", { name: /next/i }));
 
@@ -142,6 +155,7 @@ describe("monitor form saves over what it loaded", () => {
   it("sends the loaded version, shows a refusal, and after a save that was not scheduled sends that save's version", async () => {
     mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: true };
     render(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} updatedAt="2026-01-01T00:00:00.000Z" />);
+    openAdvanced();
     fireEvent.click(await screen.findByRole("button", { name: "Tags: api" }));
     const save = async () => {
       const button = screen.getByRole("button", { name: /Update Monitor/ });

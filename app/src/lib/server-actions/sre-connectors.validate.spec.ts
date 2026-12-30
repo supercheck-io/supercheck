@@ -63,7 +63,7 @@ describe("validateSreConnector with a row of a removed type", () => {
     expect(mockSet).toHaveBeenCalledWith(
       expect.objectContaining({
         lastValidationStatus: "policy_blocked",
-        lastValidationError: "This connector type is not supported",
+        lastValidationError: "This integration type is not supported",
       }),
     );
   });
@@ -107,7 +107,7 @@ describe("validateSreConnector with an expired credential", () => {
     expect(mockSet).toHaveBeenCalledWith(
       expect.objectContaining({
         lastValidationStatus: "invalid_credentials",
-        lastValidationError: "Connector credential expired. Rotate it and try again.",
+        lastValidationError: "Integration credential expired. Rotate it and try again.",
       }),
     );
   });
@@ -119,7 +119,7 @@ describe("validateSreConnector with a credential that cannot be decrypted", () =
     const { ConnectorCredentialUnreadableError, decryptConnectorCredential } = jest.requireMock("@/lib/sre/connectors");
     decryptConnectorCredential.mockImplementationOnce(() => { throw new ConnectorCredentialUnreadableError(); });
     mockFindConnector.mockResolvedValue({ id: "018f0000-0000-7000-8000-000000000004", type: "sentry", status: "valid", privateAgentId: null, config: { endpointUrl: "https://sentry.io" }, outputLimits: {} });
-    const message = "The stored connector credential cannot be read. Enter it again.";
+    const message = "The stored integration credential cannot be read. Enter it again.";
     await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
     expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ status: "missing_credentials", lastValidationStatus: "invalid_credentials", lastValidationError: message }));
   });
@@ -158,7 +158,7 @@ describe("validateSreConnector while someone disables the connector", () => {
     });
     const result = await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
     mockUpdated = [{ id: "c1" }];
-    expect(result).toEqual({ success: false, error: "Disabled connectors cannot be validated" });
+    expect(result).toEqual({ success: false, error: "Disabled integrations cannot be validated" });
     const { sql, params } = new PgDialect().sqlToQuery(mockWhere.mock.calls[0]![0] as never);
     expect(sql).toContain('"status" <> ');
     expect(params).toContain("disabled");

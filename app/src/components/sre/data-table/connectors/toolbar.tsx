@@ -50,11 +50,11 @@ export function ConnectorsToolbar<TData>({
         <div className="relative w-full sm:w-[250px]">
           <Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search connectors..."
+            placeholder="Search integrations..."
             value={(table.getState().globalFilter as string) ?? ""}
             onChange={(event) => table.setGlobalFilter(event.target.value)}
             className="h-8 pl-8"
-            aria-label="Search connectors"
+            aria-label="Search integrations"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -131,7 +131,7 @@ export function ConnectorsToolbar<TData>({
         </DropdownMenu>
         <Button onClick={onAddConnector}>
           <Plus className="mr-2 h-4 w-4" />
-          Add connector
+          Add integration
         </Button>
       </div>
     </div>

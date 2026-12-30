@@ -26,12 +26,12 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { loginFormSchema, type LoginFormData } from "@/lib/validations/auth";
-import { isOAuthResumePath } from "@/lib/auth/safe-next-path";
+import { isMemberPage, isOAuthResumePath } from "@/lib/auth/safe-next-path";
 import catalog from "@/lib/billing/plan-catalog.json";
 
 /** The sign-up link keeps whichever continuation the visitor arrived with. */
 function signUpHref(nextPath: string | null, attributionPath: string | null): string {
-  if (!nextPath) return attributionPath ? `/sign-up?next=${encodeURIComponent(attributionPath)}` : "/sign-up";
+  if (!nextPath || isMemberPage(nextPath)) return attributionPath ? `/sign-up?next=${encodeURIComponent(attributionPath)}` : "/sign-up";
   // An MCP authorization request travels as its own signed query, which the sign-up page re-reads.
   if (isOAuthResumePath(nextPath)) return `/sign-up?${nextPath.slice(nextPath.indexOf("?") + 1)}`;
   return `/sign-up?next=${encodeURIComponent(nextPath)}`;
@@ -190,7 +190,7 @@ export function LoginForm({
               <>
                 <SocialAuthButtons
                   callbackUrl={inviteToken ? `/invite/${inviteToken}` : (nextPath ?? "/")}
-                  newUserCallbackUrl={attributionPath ?? (inviteToken || nextPath ? undefined : "/setup")}
+                  newUserCallbackUrl={attributionPath ?? (inviteToken || (nextPath && !isMemberPage(nextPath)) ? undefined : "/setup")}
                   disabled={isLoading}
                 />
 

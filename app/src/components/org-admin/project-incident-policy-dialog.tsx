@@ -157,7 +157,7 @@ export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, pro
             Incident notifications
           </DialogTitle>
           <DialogDescription>
-            The Default policy for <span className="font-medium">{projectName}</span>. It covers incidents created by hand or by a connector.
+            The Default policy for <span className="font-medium">{projectName}</span>. It covers incidents created by hand or by an integration.
             Monitors and jobs keep the channels chosen on them.
           </DialogDescription>
         </DialogHeader>

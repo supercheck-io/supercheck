@@ -283,7 +283,7 @@ policyCommand.command('test <policy>').description('Send a real test page to eve
 
 onCallCommand.command('severities [severities]')
   .description('Show which severities page people, or set them, for example sev1,sev2')
-  .option('--default', 'Use the organization default for this project')
+  .option('--default', 'Go back to the default severities')
   .action(async (value: string | undefined, options: { default?: boolean }) => {
     if (options.default && value !== undefined) throw new CLIError('Use --default on its own, without a severity list.', ExitCode.ConfigError)
     const path = '/api/on-call/settings'

@@ -121,7 +121,16 @@ export function sanitizeResponseHeaders(
           headers as { toJSON: () => Record<string, string | string[]> }
         ).toJSON()
       : (headers as Record<string, string | string[]>);
-  return sanitizeHeaders(plain) as Record<string, string>;
+  const sanitized = sanitizeHeaders(plain) as Record<string, string>;
+  // A login redirect carries codes and tokens in its query or fragment; the destination alone is what matters.
+  for (const name of ['location', 'refresh']) {
+    if (typeof sanitized[name] !== 'string') continue;
+    sanitized[name] = redactTargetUrl(sanitized[name]).replace(
+      /([?#]).*$/s,
+      '$1[REDACTED]',
+    );
+  }
+  return sanitized;
 }
 
 const HEADER_CUT_MARK = '... [TRUNCATED]';

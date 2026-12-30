@@ -34,6 +34,7 @@ async function createService(page: Page, name: string, environment: string): Pro
   await page.getByTestId('add-service-btn').filter({ visible: true }).click();
   const dialog = page.getByRole('dialog', { name: /add service/i });
   await dialog.getByLabel('Title *').fill(name);
+  await dialog.getByRole('button', { name: /^Advanced/ }).click();
   await dialog.getByLabel('Environment').fill(environment);
   await dialog.getByTestId('submit-service-btn').click();
   await expect(dialog).toBeHidden();

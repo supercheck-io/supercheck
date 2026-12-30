@@ -114,7 +114,7 @@ export function routeSreConnectorQuery(
     return {
       routed: false,
       code: "direct_connector",
-      reason: "Connector is configured for direct execution",
+      reason: "Integration is configured for direct execution",
     };
   }
 
@@ -122,7 +122,7 @@ export function routeSreConnectorQuery(
     return {
       routed: false,
       code: "private_agent_unsupported",
-      reason: `${request.connector.type.replace(/_/g, " ")} connector is not supported by Private Agent execution yet`,
+      reason: `${request.connector.type.replace(/_/g, " ")} integration is not supported by Private Agent execution yet`,
     };
   }
 
@@ -150,7 +150,7 @@ export function routeSreConnectorQuery(
         : "private_agent_unsupported",
       reason: supportsJob
         ? "Configured private agent is not healthy"
-        : "Configured private agent does not support SRE connectors",
+        : "Configured private agent does not support integrations",
     };
   }
 
@@ -158,7 +158,7 @@ export function routeSreConnectorQuery(
     return {
       routed: false,
       code: "private_agent_outdated",
-      reason: `Private Agent "${agent.name}" does not support ${request.connector.type.replace(/_/g, " ")} connectors. Upgrade it to the latest version.`,
+      reason: `Private Agent "${agent.name}" does not support ${request.connector.type.replace(/_/g, " ")} integrations. Upgrade it to the latest version.`,
     };
   }
 

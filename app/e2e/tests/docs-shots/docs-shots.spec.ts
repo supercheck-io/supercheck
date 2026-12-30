@@ -149,7 +149,7 @@ const SHOTS: Record<string, Shot> = {
   'sre-services-catalog': { files: ['sre-services-catalog.webp'], go: at('/services') },
   'sre-service-detail': { files: ['sre-service-detail.webp'], sre: true, go: at(id((v) => `/services/${v}`, 'service')) },
   'sre-add-service-dialog': { files: ['sre-add-service-dialog.webp'], go: then('/services', /add service/i) },
-  'sre-add-connector-dialog': { files: ['sre-add-connector-dialog.webp', 'site/sre-add-connector-dialog.webp'], go: then(`${ORG}?tab=integrations`, /add connector/i) },
+  'sre-add-connector-dialog': { files: ['sre-add-connector-dialog.webp', 'site/sre-add-connector-dialog.webp'], go: then(`${ORG}?tab=integrations`, /add integration/i) },
   'sre-integrations-saved-queries': { files: ['sre-integrations-saved-queries.webp'], go: at(`${ORG}?tab=integrations&section=saved-queries`) },
   'status-pages-list': { files: ['status-pages-list.webp'], go: at('/status-pages') },
   'status-page-create': { files: ['status-page-create.webp'], go: at('/status-pages?create=true') },

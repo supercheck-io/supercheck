@@ -925,7 +925,7 @@ describe("direct connectors", () => {
   });
 
   it("authenticates to Elasticsearch with the ApiKey scheme for an API key", async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ cluster_name: "logs", status: "green", hits: { hits: [] } }) }) as unknown as typeof fetch;
     const secret = Buffer.from("VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw").toString("base64");
     const connector = createDirectConnector({
       ...baseDefinition,
@@ -1506,5 +1506,79 @@ describe("direct connectors", () => {
       expect(await connector.search({ ...params, query })).toHaveLength(5);
       expect(connector.lastSearchTruncated).toBe(true);
     });
+  });
+});
+
+describe("a 200 reply from something other than the provider", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  const connector = (type: ConnectorDefinition["type"]) =>
+    createDirectConnector({
+      id: "c1", type, riskLevel: "low", permissionLevel: "read", sideEffectLevel: "none",
+      surfaces: [], evidenceTypes: [], requires: [], status: "valid", scopedServiceIds: ["s1"],
+      defaultTimeWindowMinutes: 60, outputLimits: { maxRows: 5, maxBytes: 10_000, maxSeconds: 5 },
+      endpointUrl: "https://source.example.com", credential: { secret: "s", apiKey: "a" },
+    });
+  const search: ConnectorSearchParams = {
+    query: "up", serviceId: "s1", filters: { namespace: "shop" },
+    timeWindow: { start: new Date("2026-06-21T10:00:00Z"), end: new Date("2026-06-21T11:00:00Z") },
+    budget: { maxRows: 5, maxBytes: 10_000, maxSeconds: 5, maxCost: 0 },
+  };
+
+  it.each(["prometheus", "grafana", "elasticsearch", "tempo", "loki", "kubernetes"] as const)(
+    "fails %s validation and search on a gateway denial", async (type) => {
+      global.fetch = jest.fn(async () => Response.json({ error: "Access denied" }));
+      await expect(connector(type).validate()).resolves.toMatchObject({
+        status: expect.not.stringMatching(/^valid$/),
+        message: expect.stringContaining("Check the URL and access"),
+      });
+      await expect(connector(type).search(search)).rejects.toThrow("Check the URL and access");
+    },
+  );
+
+  it("fails CloudWatch validation and search on a sign-in page", async () => {
+    global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));
+    await expect(connector("aws_cloudwatch").validate()).resolves.toMatchObject({
+      message: expect.stringContaining("Check the URL and access"),
+    });
+    await expect(connector("aws_cloudwatch").search({ ...search, query: "*" })).rejects.toThrow("Check the URL and access");
+  });
+
+  it.each([
+    ["prometheus", { status: "success", data: { result: null } }],
+    ["loki", { status: "success", data: { resultType: "streams", result: null } }],
+    ["kubernetes", { kind: "PodList", items: null }],
+    ["tempo", { traces: null }],
+  ] as const)("reads a null list from %s as no matches", async (type, body) => {
+    global.fetch = jest.fn(async () => Response.json(body));
+    await expect(connector(type).search(search)).resolves.toEqual([]);
+  });
+
+  it("does not take any status field as Elasticsearch health", async () => {
+    global.fetch = jest.fn(async () => Response.json({ status: "error", message: "Access denied" }));
+    await expect(connector("elasticsearch").validate()).resolves.not.toMatchObject({ status: "valid" });
+  });
+
+  it("accepts the empty answer Tempo gives when nothing matches", async () => {
+    for (const body of [{}, { metrics: { inspectedBytes: "0" } }]) {
+      global.fetch = jest.fn(async () => Response.json(body));
+      await expect(connector("tempo").validate()).resolves.toMatchObject({ status: "valid" });
+      await expect(connector("tempo").search({ ...search, query: "{}" })).resolves.toEqual([]);
+    }
+  });
+
+  it("leaves tickets created after a past window out of a Jira search", async () => {
+    jest.spyOn(Date, "now").mockReturnValue(search.timeWindow.end.getTime() + 86_400_000);
+    global.fetch = jest.fn(async () => Response.json({ issues: [] }));
+    await connector("jira").search({ ...search, query: "*" });
+    await connector("jira").search({ ...search, query: "*", timeWindow: { ...search.timeWindow, end: new Date(Date.now()) } });
+    const sent = jest.mocked(global.fetch).mock.calls.map(([url]) => new URL(String(url)).searchParams.get("jql"));
+    expect(sent).toEqual([
+      'updated >= "-1500m" AND created <= "-1440m" ORDER BY updated DESC',
+      'updated >= "-1500m" ORDER BY updated DESC',
+    ]);
+    jest.restoreAllMocks();
   });
 });

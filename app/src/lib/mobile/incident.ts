@@ -111,7 +111,7 @@ async function latestInvestigation(scope: { organizationId: string; projectId: s
   // A run whose process died would look busy for ever; the web page releases it on read too.
   await failStaleSreInvestigationRunsForIncident({ ...scope, incidentId }).catch(() => undefined);
   const [run] = await db
-    .select({ id: sreInvestigationRuns.id, status: sreInvestigationRuns.status, completedAt: sreInvestigationRuns.completedAt, state: sreInvestigationRuns.agentStateSnapshot })
+    .select({ id: sreInvestigationRuns.id, status: sreInvestigationRuns.status, createdAt: sreInvestigationRuns.createdAt, completedAt: sreInvestigationRuns.completedAt, state: sreInvestigationRuns.agentStateSnapshot })
     .from(sreInvestigationRuns)
     .where(and(
       eq(sreInvestigationRuns.incidentId, incidentId),

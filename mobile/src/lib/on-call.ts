@@ -1,6 +1,6 @@
 /** What the on-call screens say, in one place. */
 import { duration, shiftTime } from "@/lib/format";
-import type { CalendarShift, NotPaged, OnCall, OnCallSchedule, Paging, Person, Policy } from "@/lib/types";
+import type { CalendarShift, NotPaged, OnCall, OnCallSchedule, Paging, Person, Policy, ShiftView } from "@/lib/types";
 
 export type Turn = { schedule: OnCallSchedule; startsAt: string; endsAt: string | null; then: Person | null };
 
@@ -12,6 +12,15 @@ export function turns({ schedules }: OnCall, now = Date.now()): { current: Turn[
     current: all.filter((turn) => Date.parse(turn.startsAt) <= now).sort((a, b) => (end(a) === end(b) ? 0 : end(a) - end(b))),
     upcoming: all.filter((turn) => Date.parse(turn.startsAt) > now).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
   };
+}
+
+/** When someone's running shift ends, with their own shifts right after it. Null: they go on past the last one of `shifts`. */
+export function turnEnd(shift: ShiftView, shifts: ShiftView[] = []): string | null {
+  const first = shifts.findIndex((item) => item.person.id === shift.person.id && item.endsAt === shift.endsAt);
+  if (first < 0) return shift.endsAt;
+  let last = first;
+  while (shifts[last + 1]?.person.id === shift.person.id && shifts[last + 1]!.startsAt === shifts[last]!.endsAt) last += 1;
+  return last > first && last === shifts.length - 1 ? null : shifts[last]!.endsAt;
 }
 
 /** No end is in sight for someone who is alone on a schedule. */
@@ -54,7 +63,7 @@ export const initials = (name: string) => {
 };
 
 /** A policy as rows: its steps, the repeat, and the admins at the end. `wait`: minutes after the row before it, null for the first. */
-export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person | null | undefined, userId: string | undefined): { title: string; detail?: string; wait: number | null; kind: "step" | "repeat" | "admins" }[] {
+export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person | null | undefined, userId: string | undefined): { title: string; detail?: string; wait: number | null; kind: Policy["steps"][number]["targetType"] | "repeat" | "admins" }[] {
   const last = policy.steps.at(-1)?.waitMinutes ?? 0;
   return [
     ...policy.steps.map((step, index) => {
@@ -64,7 +73,7 @@ export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person |
         // Undefined while the schedules load: "nobody" would be a false alarm.
         detail: onCall === undefined ? undefined : onCall ? `${onCall.id === userId ? "You are" : `${onCall.name} is`} on call now` : "Nobody on call now",
         wait: index ? policy.steps[index - 1]!.waitMinutes : null,
-        kind: "step" as const,
+        kind: step.targetType,
       };
     }),
     ...(policy.repeatCount ? [{ title: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times`, wait: last, kind: "repeat" as const }] : []),

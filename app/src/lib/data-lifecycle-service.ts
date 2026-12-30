@@ -3401,12 +3401,13 @@ export function createDataLifecycleService(): DataLifecycleService {
   return new DataLifecycleService(strategies);
 }
 
-let dataLifecycleInstance: DataLifecycleService | null = null;
+// On globalThis: the production build gives the routes another copy of this module than the one that starts the service.
+const scope = globalThis as typeof globalThis & { __supercheckDataLifecycle?: DataLifecycleService };
 
 export function getDataLifecycleService(): DataLifecycleService | null {
-  return dataLifecycleInstance;
+  return scope.__supercheckDataLifecycle ?? null;
 }
 
 export function setDataLifecycleInstance(instance: DataLifecycleService): void {
-  dataLifecycleInstance = instance;
+  scope.__supercheckDataLifecycle = instance;
 }

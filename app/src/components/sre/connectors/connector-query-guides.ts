@@ -20,7 +20,7 @@ export type ConnectorQueryGuide = {
 };
 
 const defaultGuide: ConnectorQueryGuide = {
-  label: "Generic connector",
+  label: "Generic integration",
   queryLabel: "Query",
   queryPlaceholder: "Search for recent operational evidence",
   endpointPlaceholder: "https://api.example.com",
@@ -197,7 +197,7 @@ const guides: Record<string, ConnectorQueryGuide> = {
     endpointPlaceholder:
       "https://sentry.example.com/api/0/projects/acme/checkout",
     setupHint:
-      "Use a Sentry project API endpoint. Keep the connector scoped to the service that owns the project.",
+      "Use a Sentry project API endpoint. Keep the integration scoped to the service that owns the project.",
     credentialHint:
       "Use a read-only token that can list project issues but cannot mutate issue state.",
     examples: [

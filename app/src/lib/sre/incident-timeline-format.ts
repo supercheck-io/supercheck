@@ -82,13 +82,16 @@ export function describeResources(data: Record<string, unknown>) {
 
 type TimelineEventKind = Pick<SreIncidentTimelineItem, "eventType" | "eventData">;
 
+/** Added to an AI finding that is about the outage before the last reopen, though it finished later. */
+const BEFORE_REOPEN = " (before reopening)";
 const POSTED_NOTE_TITLE = "Note · Posted to status page";
 
 // Draft rows read "<title>: <detail>"; a known title maps back to its event so the post-mortem can reuse the Activity icons.
 const EVENT_FOR_TITLE = new Map<string, TimelineEventKind>([
   ["Note", { eventType: "comment", eventData: {} }],
   [POSTED_NOTE_TITLE, { eventType: "comment", eventData: { postedToStatusPage: true } }],
-  ...Object.entries(AI_FINDING_TITLES).map(([type, title]): [string, TimelineEventKind] => [title, { eventType: "ai_finding", eventData: { type } }]),
+  ...Object.entries(AI_FINDING_TITLES).flatMap(([type, title]): Array<[string, TimelineEventKind]> =>
+    [title, title + BEFORE_REOPEN].map((known) => [known, { eventType: "ai_finding", eventData: { type } }])),
   ...Object.entries(STATE_LABELS).map(([state, title]): [string, TimelineEventKind] => [title, { eventType: "state_change", eventData: { state } }]),
 ]);
 // Longest first, so "AI triage failed" wins over "AI triage".
@@ -183,7 +186,7 @@ export function describeTimelineEvent(
   if (event.eventType === "comment") return { title: data.postedToStatusPage === true ? POSTED_NOTE_TITLE : "Note", body: str(data.text) };
   if (event.eventType === "ai_finding") {
     return {
-      title: (typeof data.type === "string" && AI_FINDING_TITLES[data.type]) || "AI finding",
+      title: ((typeof data.type === "string" && AI_FINDING_TITLES[data.type]) || "AI finding") + (data.beforeReopen === true ? BEFORE_REOPEN : ""),
       body:
         aiFindingHeadline(data.summary) ??
         str(data.error) ??

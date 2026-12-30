@@ -213,7 +213,7 @@ export async function GET() {
           { name: "Incident-scoped Copilot", plus: true, pro: true, enterprise: true },
           { name: "Evidence graph and reports", plus: true, pro: true, enterprise: true },
           { name: "Report snapshots and feedback", plus: true, pro: true, enterprise: true },
-          { name: "Read-only evidence connectors", plus: "Included", pro: "Included", enterprise: "Custom limits" },
+          { name: "Read-only evidence integrations", plus: "Included", pro: "Included", enterprise: "Custom limits" },
           { name: "Private Agent support", plus: "Included", pro: "Included", enterprise: "Custom limits" },
         ],
       },

@@ -15,7 +15,7 @@ export const TestEmail = ({
   return (
     <BaseLayout
       preview="Your email channel works. Supercheck alerts to this address will arrive like this one."
-      title="Test email"
+      title="Test alert"
       reason="You received this because someone sent a test from a Supercheck email notification channel."
     >
       <Section style={contentSection}>

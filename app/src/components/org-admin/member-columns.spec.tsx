@@ -23,7 +23,7 @@ jest.mock("@/components/members/MemberAccessDialog", () => ({
         // The real dialog catches a failed submit and shows the error.
         onClick: () => void props.onSubmit!({ role: "project_editor", selectedProjects: [], email: "u2@x.io" }).catch(() => {}),
       },
-      props.isLoading ? "Updating..." : "Update Access",
+      props.isLoading ? "Updating..." : "Update access",
     );
   },
 }));
@@ -60,7 +60,7 @@ describe("member actions cell", () => {
     expect(screen.getByLabelText("Open actions for N-u2")).toBeTruthy();
   });
 
-  it("disables Update Access while the member update is in flight", async () => {
+  it("disables Update access while the member update is in flight", async () => {
     let resolvePut: (value: unknown) => void = () => {};
     const json = (body: unknown) => ({
       ok: true,
@@ -80,17 +80,17 @@ describe("member actions cell", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: /Edit access/ }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Update Access" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update access" }));
     expect(await screen.findByRole("button", { name: "Updating..." })).toBeDisabled();
 
     resolvePut(json({ success: true, message: "ok" }));
-    await screen.findByRole("button", { name: "Update Access" });
+    await screen.findByRole("button", { name: "Update access" });
   });
 
   it.each([
     ["success: false", () => Promise.resolve({ ok: true, headers: { get: () => "application/json" }, json: async () => ({ success: false, error: "nope" }) })],
     ["a rejected fetch", () => Promise.reject(new Error("network"))],
-  ])("re-enables Update Access after %s so the user can retry", async (_label, put) => {
+  ])("re-enables Update access after %s so the user can retry", async (_label, put) => {
     const json = (body: unknown) => ({ ok: true, headers: { get: () => "application/json" }, json: async () => body });
     const putMock = jest.fn(put);
     global.fetch = jest.fn((input: RequestInfo | URL) => {
@@ -106,8 +106,8 @@ describe("member actions cell", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: /Edit access/ }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Update Access" }));
-    const button = await screen.findByRole("button", { name: "Update Access" });
+    fireEvent.click(await screen.findByRole("button", { name: "Update access" }));
+    const button = await screen.findByRole("button", { name: "Update access" });
     expect(button).toBeEnabled();
     fireEvent.click(button);
     await waitFor(() => expect(putMock).toHaveBeenCalledTimes(2));

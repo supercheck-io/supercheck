@@ -45,10 +45,10 @@ function blockedText({ blocked }: IncidentTrigger) {
 
 const list = (severities: SreSeverity[]) => [...severities].sort().map((severity) => severity.toUpperCase()).join(" and ");
 
-function PoliciesLink({ children }: { children: ReactNode }) {
+export function PoliciesLink({ children, href = "/on-call?tab=policies" }: { children: ReactNode; href?: string }) {
   return (
     // A new tab, so unsaved settings stay.
-    <a href="/on-call?tab=policies" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
+    <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
       {children}
     </a>
   );
@@ -81,7 +81,7 @@ export function PagingLine({ incidentsOn, triggers, severity, channels, context,
     if (who.length < asked.length) return "Checking who would be paged...";
     if (who.some((answer) => !answer.paged && answer.reason === "not_in_plan")) return "Nobody will be paged. On-call is not in your plan.";
     if (who.some((answer) => !answer.paged && answer.reason === "no_policy")) {
-      return <>Nobody will be paged. No escalation policy covers this {context}.{canConfigure && <> <PoliciesLink>Set up on-call</PoliciesLink></>}</>;
+      return <>Nobody will be paged. No escalation policy covers this {context}.{canConfigure && <> <PoliciesLink href="/on-call">Set up on-call</PoliciesLink></>}</>;
     }
     const paged = who.find((answer) => answer.paged);
     const unreachable = who.find((answer) => !answer.paged && answer.reason === "nobody_reachable");

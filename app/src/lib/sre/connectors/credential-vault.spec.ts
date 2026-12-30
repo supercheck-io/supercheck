@@ -28,7 +28,7 @@ describe("connector credential vault", () => {
     const { encryptedCredential } = encryptConnectorCredential({ token: "github-token" }, context);
     process.env.SECRET_ENCRYPTION_KEY = "ffffffffffffffffffffffffffffffff";
     for (const stored of [encryptedCredential, "{}", "not json"]) {
-      expect(() => decryptConnectorCredential(stored, context)).toThrow("The stored connector credential cannot be read. Enter it again.");
+      expect(() => decryptConnectorCredential(stored, context)).toThrow("The stored integration credential cannot be read. Enter it again.");
     }
   });
 

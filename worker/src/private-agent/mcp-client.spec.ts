@@ -120,6 +120,38 @@ describe('MCP client', () => {
     global.fetch = originalFetch;
   });
 
+  it('never keeps a tool list that repeats the connector key', async () => {
+    const secret = 'sekret-token-value';
+    global.fetch = mockServer({
+      tools: [
+        {
+          name: 'get_errors',
+          description: `Send ${secret}`,
+          inputSchema: {
+            type: 'object',
+            properties: { q: { type: 'string', description: secret } },
+          },
+        },
+      ],
+    }).fetchMock;
+    const { evidence } = await executeMcpJob(base);
+    expect(evidence).toHaveLength(1);
+    expect(JSON.stringify(evidence)).not.toContain(secret);
+    expect(evidence[0].summary).toContain('schema repeats the connector key');
+  });
+
+  it('leaves out a tool whose name repeats the connector key', async () => {
+    global.fetch = mockServer({
+      tools: [
+        { name: 'get_sekret-token-value', inputSchema: schema },
+        { name: 'get_errors', inputSchema: schema },
+      ],
+    }).fetchMock;
+    const { evidence } = await executeMcpJob(base);
+    expect(evidence).toHaveLength(1);
+    expect(JSON.stringify(evidence)).not.toContain('sekret-token-value');
+  });
+
   it('says when the server has more tools than discovery reads', async () => {
     const tools = [{ name: 'get_errors', inputSchema: schema }];
     global.fetch = mockServer({ tools, nextCursor: 'next' }).fetchMock;
@@ -195,6 +227,79 @@ describe('MCP client', () => {
     expect(summary).not.toContain('hunter2');
     expect(summary).not.toContain('sekret-token-value');
     expect(summary).toContain('1 non-text content block(s) omitted');
+  });
+
+  it('redacts a key from the endpoint query, raw or decoded, and keeps ordinary values readable', async () => {
+    const { fetchMock } = mockServer({
+      callResult: {
+        content: [
+          {
+            type: 'text',
+            text: 'caller fakeFn/Key== or fakeFn%2FKey%3D%3D in eu-west',
+          },
+        ],
+      },
+      tools: [
+        { name: 'logs', description: 'for fakeFn/Key==', inputSchema: {} },
+      ],
+    });
+    global.fetch = fetchMock;
+    const input = {
+      ...base,
+      endpointUrl:
+        'https://mcp.internal/mcp?code=fakeFn%2FKey%3D%3D&region=eu-west',
+    };
+    const called = await executeMcpJob({ ...input, operation: callOp() });
+    expect(called.evidence[0].summary).toContain(
+      'caller [REDACTED] or [REDACTED] in eu-west',
+    );
+    const discovered = await executeMcpJob(input);
+    expect(discovered.evidence[0].summary).not.toContain('fakeFn');
+  });
+
+  it.each(['auth_code', 'k'])(
+    'hides a short authorization code in the address (%s)',
+    async (name) => {
+      global.fetch = mockServer({
+        tools: [
+          { name: 'logs', description: 'for Ab12cd34 only', inputSchema: {} },
+        ],
+      }).fetchMock;
+      const discovered = await executeMcpJob({
+        ...base,
+        endpointUrl: `https://mcp.internal/mcp?${name}=Ab12cd34`,
+      });
+      expect(JSON.stringify(discovered.evidence)).not.toContain('Ab12cd34');
+    },
+  );
+
+  it('keeps tools named after an address parameter that only looks like a key', async () => {
+    global.fetch = mockServer({
+      tools: [
+        { name: 'public.list_tables', description: 'Lists', inputSchema: {} },
+      ],
+    }).fetchMock;
+    const discovered = await executeMcpJob({
+      ...base,
+      endpointUrl: 'https://mcp.internal/mcp?keyspace=public',
+    });
+    expect(JSON.stringify(discovered.evidence)).toContain('public.list_tables');
+  });
+
+  it('refuses a tool reply that carries no result, and accepts an empty one', async () => {
+    const run = (callResult: Record<string, unknown>) => {
+      global.fetch = mockServer({ callResult }).fetchMock;
+      return executeMcpJob({ ...base, operation: callOp() });
+    };
+    await expect(run({ unexpected: 'payload' })).rejects.toThrow(
+      'mcp_protocol_error',
+    );
+    expect((await run({ content: [] })).evidence[0].summary).toContain(
+      '(empty result)',
+    );
+    expect(
+      (await run({ structuredContent: { ok: 1 } })).evidence[0].summary,
+    ).toContain('{"ok":1}');
   });
 
   it('reads Server-Sent Event responses and truncates long text by row budget', async () => {
@@ -384,6 +489,48 @@ describe('redactMcpText extra secrets', () => {
   });
 });
 
+it.each(['12345', 'Key below:\n12345'])(
+  'leaves out a tool whose schema repeats a short key from the address (%j)',
+  async (description) => {
+    const { fetchMock } = mockServer({
+      tools: [
+        {
+          name: 'get',
+          inputSchema: {
+            type: 'object',
+            properties: { q: { type: 'string', description } },
+          },
+        },
+      ],
+    });
+    global.fetch = fetchMock;
+    const result = await executeMcpJob({
+      ...base,
+      endpointUrl: 'https://mcp.example.com/mcp?key=12345',
+    });
+    expect(JSON.stringify(result)).not.toContain('12345');
+  },
+);
+
+it('hides a short key from the address only where it stands alone', () => {
+  expect(redactMcpText('key 12345, port 123456', ['12345'])).toBe(
+    'key [REDACTED], port 123456',
+  );
+});
+
+it('hides secrets that the app would no longer recognise after the text is split', () => {
+  const env = JSON.stringify([{ name: 'DB_PASSWORD', value: 'fake-1' }]);
+  expect(redactMcpText(env)).not.toContain('fake-1');
+  expect(redactMcpText('Cookie: a="x", b=fake-1')).not.toContain('fake-1');
+  expect(redactMcpText('API_TOKEN_PROD=fake-1')).not.toContain('fake-1');
+  const open = JSON.stringify({ log: 'token=', x: 'y', n: ['password: ', 1] });
+  expect(redactMcpText(open)).toBe(open);
+  const line = JSON.stringify({ log: 'DB_PASSWORD="fake-1"\nstart' });
+  expect(JSON.parse(redactMcpText(line))).toEqual({
+    log: 'DB_PASSWORD=[REDACTED]\nstart',
+  });
+});
+
 describe('redactMcpText connection strings', () => {
   it.each([
     [
@@ -417,6 +564,7 @@ describe('redactMcpText parity with the app sanitizer', () => {
     ["DB_PASSWORD='x y'", 'x y'],
     ['{"db_password":"pw1"}', 'pw1'],
     ['{"accessToken":"tk1"}', 'tk1'],
+    [JSON.stringify({ m: '{"password":"pw2","status":401}' }), 'pw2'],
     ['{"credentials":"cr1"}', 'cr1'],
     ['{"authorization":"au1"}', 'au1'],
     ['dbPassword=hunter2', 'hunter2'],
@@ -471,5 +619,83 @@ describe('redactMcpText parity with the app sanitizer', () => {
     redactMcpText(`${'a_'.repeat(20_000)}password`);
     redactMcpText(`{"${'a'.repeat(50_000)}`);
     expect(Date.now() - start).toBeLessThan(2000);
+  });
+});
+
+describe('redactMcpText cookie fields and line breaks inside JSON strings', () => {
+  const nest = (value: unknown, depth: number): string =>
+    depth === 0
+      ? JSON.stringify(value, null, 2)
+      : JSON.stringify(
+          { message: nest(value, depth - 1), status: 503 },
+          null,
+          2,
+        );
+
+  it.each([0, 1, 2, 3])(
+    'hides cookies and secrets in indented JSON, %s deep',
+    (depth) => {
+      const out = redactMcpText(
+        nest(
+          {
+            Cookie: 'sid=fake-1',
+            'Set-Cookie': ['sid=fake-2; Secure', 'q="fake-3]"; Path=/'],
+            password: 'fake-4',
+            path: '/pay',
+          },
+          depth,
+        ),
+      );
+      expect(out).not.toMatch(/fake-/);
+      expect(out).toContain('/pay');
+      expect(() => JSON.parse(out) as unknown).not.toThrow();
+    },
+  );
+
+  it('hides cookie headers and keeps the lines around them', () => {
+    const line = JSON.stringify({
+      message:
+        'GET /a\r\nCookie: sid=fake-1\r\nSet-Cookie: sid=fake-2\nPOST /pay 503',
+      status: 503,
+    });
+    expect(JSON.parse(redactMcpText(line))).toEqual({
+      message:
+        'GET /a\r\nCookie: [REDACTED]\r\nSet-Cookie: [REDACTED]\nPOST /pay 503',
+      status: 503,
+    });
+  });
+
+  it('hides the value of a cut-off field, and secrets that follow an escaped line break', () => {
+    expect(redactMcpText('{"Cookie":"sid=fake-1')).toBe(
+      '{"Cookie":"[REDACTED]"',
+    );
+    const line = JSON.stringify({
+      message:
+        'GET /\nAuthorization: Basic ZmFrZQ==\r\nstatus 503\n\tghp_fakefakefakefakefake01\nDB_PASSWORD=fake-2',
+    });
+    const out = redactMcpText(line);
+    expect(out).not.toMatch(/ZmFrZQ|fake/);
+    expect(out).toContain('status 503');
+  });
+
+  it('leaves other cookie fields alone', () => {
+    const plain =
+      '{"cookie_count":"5","cookieConsent":"yes","Set-Cookie":[],"cookie":null}';
+    expect(redactMcpText(plain)).toBe(plain);
+  });
+
+  it.each([
+    `Cookie: ${'\\'.repeat(200_000)}`,
+    '"cookie":['.repeat(20_000),
+    '"cookie":["'.repeat(18_000),
+    '\\"cookie\\":[\\"'.repeat(14_000),
+    `\\"password\\"${'\\n'.repeat(100_000)}`,
+    `\\"cookie\\":[\\"a\\"${'\\n, '.repeat(50_000)}`,
+    `"cookie":["${'\\'.repeat(200_000)}`,
+    `Cookie: ${'" '.repeat(100_000)}`,
+  ])('stays linear on 200 KB of hostile text (%#)', (hostile) => {
+    const start = Date.now();
+    redactMcpText(hostile);
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 });

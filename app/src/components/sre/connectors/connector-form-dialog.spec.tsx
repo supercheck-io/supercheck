@@ -22,7 +22,7 @@ describe("ConnectorFormDialog credentials", () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("Connector type"));
+    fireEvent.click(screen.getByLabelText("Integration type"));
     fireEvent.click(screen.getByRole("option", { name: "Datadog" }));
 
     expect(screen.getByLabelText("Datadog API key")).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe("ConnectorFormDialog credentials", () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("Connector type"));
+    fireEvent.click(screen.getByLabelText("Integration type"));
     fireEvent.click(screen.getByRole("option", { name: "GitHub" }));
 
     expect(screen.getByLabelText("Credential value")).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("ConnectorFormDialog credentials", () => {
         onSaved={jest.fn()}
       />,
     );
-    fireEvent.click(screen.getByLabelText("Connector type"));
+    fireEvent.click(screen.getByLabelText("Integration type"));
     fireEvent.click(screen.getByRole("option", { name: "MCP" }));
     const endpoint = screen.getByLabelText("Endpoint URL *");
 
@@ -81,7 +81,7 @@ describe("ConnectorFormDialog credentials", () => {
         onSaved={jest.fn()}
       />,
     );
-    fireEvent.click(screen.getByLabelText("Connector type"));
+    fireEvent.click(screen.getByLabelText("Integration type"));
     fireEvent.click(screen.getByRole("option", { name: "Prometheus" }));
     fireEvent.change(screen.getByLabelText("Endpoint URL *"), { target: { value: "http://prometheus.example.com" } });
     expect(screen.queryByText(/uses plain HTTP/)).not.toBeInTheDocument();

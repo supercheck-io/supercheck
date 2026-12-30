@@ -7,7 +7,7 @@ import {
   encryptConnectorCredential,
   type ConnectorCredentialValue,
 } from "./credential-vault";
-import { redactEndpointQuery } from "./endpoint-policy";
+import { mcpServerIdentity, redactEndpointQuery } from "./endpoint-policy";
 
 type ConnectorRow = typeof externalConnectors.$inferSelect;
 
@@ -37,6 +37,34 @@ export function withMcpEndpoint(value: ConnectorCredentialValue | undefined, end
   return { ...(value ?? {}), [MCP_ENDPOINT_FIELD]: endpointUrl };
 }
 
+/** The connector's stored credential, read through the caller's transaction. */
+export async function readStoredCredential(tx: Pick<typeof db, "select">, row: ConnectorRow) {
+  const [credentialRow] = await tx
+    .select()
+    .from(externalConnectorCredentials)
+    .where(eq(externalConnectorCredentials.connectorId, row.id))
+    .orderBy(desc(externalConnectorCredentials.updatedAt))
+    .limit(1);
+  return credentialRow
+    ? decryptConnectorCredential(credentialRow.encryptedCredential, {
+        organizationId: row.organizationId,
+        projectId: row.projectId,
+        connectorId: row.id,
+      })
+    : undefined;
+}
+
+/** The server the connector reaches now, or null when its full address cannot be read. */
+export async function currentMcpServer(tx: Pick<typeof db, "select">, row: ConnectorRow) {
+  const stored = row.config?.endpointUrl;
+  if (typeof stored !== "string") return null;
+  try {
+    return mcpServerIdentity(urlHasQuery(stored) ? await readCarriedMcpEndpoint(tx, row) : stored);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The full endpoint URL a rotation must carry over, read through the caller's transaction (which already
  * holds the connector row lock) so it cannot deadlock with the lazy migration in resolveMcpEndpointUrl.
@@ -46,19 +74,7 @@ export async function readCarriedMcpEndpoint(
   row: ConnectorRow,
 ): Promise<string> {
   const stored = row.config?.endpointUrl as string;
-  const [credentialRow] = await tx
-    .select()
-    .from(externalConnectorCredentials)
-    .where(eq(externalConnectorCredentials.connectorId, row.id))
-    .orderBy(desc(externalConnectorCredentials.updatedAt))
-    .limit(1);
-  const blob = credentialRow
-    ? decryptConnectorCredential(credentialRow.encryptedCredential, {
-        organizationId: row.organizationId,
-        projectId: row.projectId,
-        connectorId: row.id,
-      })
-    : undefined;
+  const blob = await readStoredCredential(tx, row);
   const secret = blob?.[MCP_ENDPOINT_FIELD];
   if (typeof secret === "string") return secret;
   if (stored === redactEndpointQuery(stored)) throw new McpEndpointMissingError();

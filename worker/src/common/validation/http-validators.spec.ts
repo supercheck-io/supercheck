@@ -1,6 +1,7 @@
 import {
   getStatusCategory,
   isClientErrorStatus,
+  expectsRedirect,
   isExpectedStatus,
   isRedirectStatus,
   isServerErrorStatus,
@@ -200,5 +201,21 @@ describe('isExpectedStatus strict grammar', () => {
   it('ignores a malformed entry but still honours valid siblings', () => {
     expect(isExpectedStatus(200, '200-,200')).toBe(true);
     expect(isExpectedStatus(404, '200-,200')).toBe(false);
+  });
+});
+
+describe('expectsRedirect', () => {
+  it.each([
+    ['301', true],
+    ['3xx,404', true],
+    ['250x,302', true],
+    ['300-499', true],
+    ['200-399', false],
+    ['2xx,301', false],
+    ['404', false],
+    ['', false],
+    [undefined, false],
+  ])('%s -> %s', (codes, expected) => {
+    expect(expectsRedirect(codes)).toBe(expected);
   });
 });

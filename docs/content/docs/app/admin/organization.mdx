@@ -15,6 +15,7 @@ Use **Organization** in the sidebar to manage projects, members, CLI tokens, AI 
 | **Projects** | [Create projects](#projects) and set incident notifications |
 | **Members** | [Invite teammates](#members) and assign roles |
 | **CLI Tokens** | [Create tokens](#cli-tokens) for automation |
+| **On-call** | Set the default [severities that page people](/docs/app/investigate/on-call#advanced-settings) |
 | **Integrations**, **Private Agents** | [Set up AI SRE](#ai-sre-setup) |
 | **Audit** | [Review who did what](#audit-log) |
 | **Subscription** | [Plan, usage and spending](/docs/app/admin/subscription) |
@@ -47,7 +48,7 @@ Open **Organization → Projects**, select **Create Project**, fill in both fiel
 
 <Accordions>
 <Accordion title="Incident notifications" id="project-incident-notifications">
-Project menu → **Incident notifications** sets where hand-made and connector incidents are announced. See [Incident notifications](/docs/app/investigate/incidents#notifications).
+Project menu → **Incident notifications** sets where hand-made and integration incidents are announced. See [Incident notifications](/docs/app/investigate/incidents#notifications).
 </Accordion>
 </Accordions>
 
@@ -58,7 +59,7 @@ Invite teammates and assign [roles](/docs/app/admin/roles-and-permissions).
 <Steps>
 <Step>
 ### Invite
-Open **Organization → Members**, select **Invite Member**, enter one or more email addresses, choose a role and send. Paste several addresses with commas, spaces or new lines. They all get the same role and projects, so send people who need another role separately.
+Open **Organization → Members**, select **Invite member**, enter one or more email addresses, choose a role and send. Paste several addresses with commas, spaces or new lines. They all get the same role and projects, so send people who need another role separately.
 
 On Supercheck Cloud the form shows how many member seats are used. Viewers and pending invitations use a seat. After sending, you see the result for each address, and the ones that failed stay in the box for you to fix.
 
@@ -171,5 +172,5 @@ The **Action** filter lists what your log recorded, such as member joined, proje
 
 <Cards>
 <Card title="Roles and permissions" href="/docs/app/admin/roles-and-permissions" description="Exact permissions for each role" />
-<Card title="AI SRE setup" href="/docs/app/admin/ai-sre-setup" description="Services, connectors and Private Agents" />
+<Card title="AI SRE setup" href="/docs/app/admin/ai-sre-setup" description="Services, integrations and Private Agents" />
 </Cards>

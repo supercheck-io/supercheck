@@ -138,7 +138,7 @@ describe("routeSreConnectorQuery", () => {
     expect(decision).toEqual({
       routed: false,
       code: "direct_connector",
-      reason: "Connector is configured for direct execution",
+      reason: "Integration is configured for direct execution",
     });
   });
 

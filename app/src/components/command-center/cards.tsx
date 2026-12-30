@@ -143,9 +143,14 @@ const GOOD_DAY = 99;
 const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
 
 function UptimeBars() {
-  const { data, isError, isLoading } = useProjectUptime(true);
+  const { data, isError, isLoading, refetch } = useProjectUptime(true);
   if (isLoading) return <Skeleton className="h-8 w-full" />;
-  if (isError) return <p className="text-sm text-muted-foreground">The uptime of the last 30 days could not be loaded.</p>;
+  if (isError) return (
+    <div className="flex items-center gap-3">
+      <p className="min-w-0 flex-1 text-sm text-muted-foreground">The uptime of the last 30 days could not be loaded.</p>
+      <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+    </div>
+  );
   if (!data || data.percent === null) return null;
   const worst = data.days.filter((day) => day.percent !== null).sort((a, b) => a.percent! - b.percent!)[0]!;
   return (
@@ -195,7 +200,7 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
   if (onCall.kind === "off") {
     return (
       <Card id="on-call" title="Alerts go to">
-        {onCall.channels.length ? <List>{onCall.channels.map((channel) => <Row key={channel} icon={Megaphone} title={channel} />)}</List> : <p className="text-sm text-muted-foreground">No channel is set up, so nobody hears of an alert.</p>}
+        {onCall.channels.length ? <List>{onCall.channels.map((channel) => <Row key={channel} icon={Megaphone} iconClass="text-communicate" title={channel} />)}</List> : <p className="text-sm text-muted-foreground">No channel is set up, so nobody hears of an alert.</p>}
       </Card>
     );
   }
@@ -203,20 +208,20 @@ export function OnCallCard({ onCall, userId, now }: { onCall: OnCallNow; userId:
     <Card id="on-call" title="On call now">
       <List>
         {onCall.kind === "none" && (
-          <Row icon={PhoneOff} title="Nobody is on call" note="Incidents send alerts, but wake nobody.">
+          <Row icon={PhoneOff} iconClass="text-warning" title="This project pages nobody yet" note="Incidents send alerts, but wake nobody.">
             {onCall.canSetUp && <Button size="sm" variant="outline" asChild><Link href="/on-call">Set up on-call</Link></Button>}
           </Row>
         )}
-        {onCall.kind === "direct" && !onCall.names.length && <Row icon={PhoneOff} title="No person is paged" note="The escalation policy only sends to channels." />}
+        {onCall.kind === "direct" && !onCall.names.length && <Row icon={PhoneOff} iconClass="text-warning" title="No person is paged" note="The escalation policy only sends to channels." />}
         {onCall.kind === "turns" && onCall.turns.map((turn) => {
           const then = turn.next ? `, then ${name(turn.next) === "You" ? "you" : turn.next.name}` : "";
           return (
-            <Row key={turn.scheduleId} icon={turn.now ? PhoneCall : PhoneOff} iconClass={turn.now ? undefined : "text-warning"} href={`/on-call/schedules/${turn.scheduleId}`}
+            <Row key={turn.scheduleId} icon={turn.now ? PhoneCall : PhoneOff} iconClass={turn.now ? "text-respond" : "text-warning"} href={`/on-call/schedules/${turn.scheduleId}`}
               title={turn.now ? name(turn.now) : "Nobody"}
               note={`${onCall.turns.length > 1 ? `${turn.schedule}. ` : ""}${turn.until ? `Until ${clock(turn.until, now)}${then}` : turn.now ? "No other turn is planned" : "No turn is planned"}`} />
           );
         })}
-        {(onCall.kind === "direct" ? onCall.names : onCall.kind === "turns" ? onCall.direct : []).map((person) => <Row key={person} icon={PhoneCall} title={person} note="Paged without a schedule" />)}
+        {(onCall.kind === "direct" ? onCall.names : onCall.kind === "turns" ? onCall.direct : []).map((person) => <Row key={person} icon={PhoneCall} iconClass="text-respond" title={person} note="Paged without a schedule" />)}
       </List>
     </Card>
   );

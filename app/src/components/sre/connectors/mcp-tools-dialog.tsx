@@ -129,7 +129,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
         }
         tools.push({ name, fixedArguments });
       }
-      const result = await saveSreMcpToolAllowlist({ id: connector.id, tools }).catch(() => ({ success: false as const, error: "Could not save the tools. Try again." }));
+      const result = await saveSreMcpToolAllowlist({ id: connector.id, discoveredAt: state?.discoveredAt ?? null, tools }).catch(() => ({ success: false as const, error: "Could not save the tools. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;

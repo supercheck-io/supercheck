@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 
-import { ArrowRight, Mail, MessageSquare, PhoneCall, Repeat, ShieldCheck, Smartphone } from "@/components/icons";
+import { ArrowRight, CalendarClock, Mail, MessageSquare, PhoneCall, Repeat, ShieldCheck, Smartphone, UserRound } from "@/components/icons";
 import { Badge, List, Row, Txt, type Icon } from "@/components/ui";
 import { clock, duration, moment, shiftDay, shiftRange, timeLeft } from "@/lib/format";
 import { initials, nameOf, stepRows } from "@/lib/on-call";
@@ -100,6 +100,15 @@ export function RecentPages({ pages, userId, toneOf, onOpen }: { pages: RecentPa
   );
 }
 
+/** The icon and colour of each kind of step, as on the web (app/src/components/on-call/policy-steps.tsx). */
+const KIND: Record<ReturnType<typeof stepRows>[number]["kind"], [Icon, ColorName]> = {
+  schedule: [CalendarClock, "respond"],
+  user: [UserRound, "blue"],
+  channel: [MessageSquare, "communicate"],
+  repeat: [Repeat, "typeSlate"],
+  admins: [ShieldCheck, "blue"],
+};
+
 /** The steps of a policy in order: who, and how long after the step before it. */
 export function PolicySteps({ policy, nowOn, userId }: { policy: Policy; /** Who is on call on a schedule. */ nowOn: (scheduleId: string) => Person | null | undefined; userId: string | undefined }) {
   const colors = useColors();
@@ -107,15 +116,15 @@ export function PolicySteps({ policy, nowOn, userId }: { policy: Policy; /** Who
     <List>
       {stepRows(policy, nowOn, userId).map(({ title, detail, wait, kind }, index) => {
         const when = wait === null ? "At once" : `${duration(wait * 60_000)} later`;
-        const KindIcon = kind === "repeat" ? Repeat : kind === "admins" ? ShieldCheck : null;
+        const [KindIcon, tone] = KIND[kind];
         return (
           <Row
             key={index}
             first={index === 0}
             title={title}
             detail={detail}
-            label={[KindIcon ? "" : `Step ${index + 1}`, title, detail, when].filter(Boolean).join(", ")}
-            left={<View style={[styles.circle, { borderColor: colors.border, backgroundColor: colors.muted }]}>{KindIcon ? <KindIcon size={15} color={colors.mutedText} /> : <Txt kind="badge" maxFontSizeMultiplier={1.1}>{index + 1}</Txt>}</View>}
+            label={[index < policy.steps.length ? `Step ${index + 1}` : "", title, detail, when].filter(Boolean).join(", ")}
+            left={<View style={[styles.circle, { borderColor: colors.border, backgroundColor: colors.muted }]}><KindIcon size={15} color={colors[tone]} /></View>}
             badge={<Txt kind="small" color="mutedText">{when}</Txt>}
           />
         );

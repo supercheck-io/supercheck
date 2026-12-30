@@ -3,7 +3,7 @@
 import React, { useState, useCallback } from "react";
 import { CreateCard } from "./create-card";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Video, Chrome } from "lucide-react";
+import { Video, Chrome } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,38 +13,59 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { monitorTypes } from "@/components/monitors/data";
-import { types } from "@/components/tests/data";
-import { K6Logo } from "@/components/logo/k6-logo";
-import { PlaywrightLogo } from "@/components/logo/playwright-logo";
-import { AREA_TEXT, NAV } from "@/lib/nav-areas";
-import { ADMIN_TYPES, VARIABLE_TYPES, typeText } from "@/lib/type-tones";
-import { notificationProviders } from "@/components/alerts/data";
+import { CAPABILITY_FLAG, CREATE_GROUPS, createActionsFor, type CreateGroupId } from "@/lib/create-actions";
+import type { ShellCapabilities } from "@/lib/create-capabilities";
 
-type ScriptType =
-  | "browser"
-  | "api"
-  | "custom"
-  | "database"
-  | "agent"
-  | "performance"
-  | "record";
+export type QuickCreateCapabilities = ShellCapabilities;
 
-export type QuickCreateCapabilities = {
-  canDeclareIncidents: boolean;
-  canScheduleMaintenance: boolean;
-  canCreateProjects: boolean;
-  canInviteMembers: boolean;
-  canCreateCliTokens: boolean;
-  canInvestigateSre: boolean;
-  canCreateSreServices: boolean;
-  canConfigureSreConnectors: boolean;
-  canCreateTests: boolean;
-  canCreateJobs: boolean;
-  canCreateMonitors: boolean;
-  canCreateStatusPages: boolean;
-  canCreateVariables: boolean;
-  canCreateNotifications: boolean;
+const GROUP_HELP: Record<CreateGroupId, string> = {
+  monitors: "Check that a site or service is up",
+  tests: "Write a script and run it",
+  jobs: "Run tests on a schedule",
+  respond: "Declare what no alert caught, or plan ahead",
+  statusPages: "Show people how your service is doing",
+  notifications: "Choose where alerts go",
+  setup: "Services, variables and connections",
+  admin: "Projects, members and CLI access",
+};
+
+/** One line per card, by action id. */
+const DESCRIPTIONS: Record<string, string> = {
+  "monitor-website": "Monitor website health",
+  "monitor-http_request": "Check HTTP endpoints",
+  "monitor-ping_host": "Ping a host",
+  "monitor-port_check": "Check a network port",
+  "monitor-heartbeat": "Alert when a job stops pinging",
+  "monitor-synthetic_test": "Run scheduled flows",
+  "monitor-mcp_server": "Check an MCP server",
+  "monitor-ai_endpoint": "Check an AI chat API",
+  "test-browser": "Automate browser flows",
+  "test-api": "Validate API behavior",
+  "test-database": "Check database queries",
+  "test-custom": "Script a custom check",
+  "test-agent": "Test your AI agent",
+  "test-performance": "Run performance tests",
+  "job-playwright": "Schedule browser suites",
+  "job-k6": "Schedule load checks",
+  "respond-incident": "Open an incident by hand",
+  "respond-maintenance": "Mute alerts for planned work",
+  "respond-on-call": "Choose who is on call, and when",
+  "status-page": "Publish service health",
+  "notification-email": "Send alert emails",
+  "notification-slack": "Post alerts to Slack",
+  "notification-webhook": "Call an HTTP endpoint",
+  "notification-telegram": "Send Telegram alerts",
+  "notification-discord": "Post alerts to Discord",
+  "notification-teams": "Post alerts to Teams",
+  "sre-service": "Add a part of your product",
+  "variable-variable": "Store plain config",
+  "variable-secret": "Store encrypted values",
+  "variable-file": "Upload project files",
+  "sre-integration": "Connect GitHub, Grafana and more",
+  "sre-private-agent": "Register private access",
+  "admin-project": "Manage workspaces",
+  "admin-member": "Invite users",
+  "admin-cli-token": "Create CLI access",
 };
 
 // Extension URLs
@@ -78,37 +99,6 @@ export function CreatePageContent({
 }) {
   const router = useRouter();
   const [showUnsupportedDialog, setShowUnsupportedDialog] = useState(false);
-  const cardGridClass =
-    "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3";
-
-  const testTypes = [
-    ...types.map((type) => ({
-      icon: <type.icon size={20} className={type.color} />,
-      title: type.label,
-      description:
-        type.value === "browser"
-          ? "Automate browser flows"
-          : type.value === "api"
-            ? "Validate API behavior"
-            : type.value === "database"
-              ? "Check database queries"
-              : type.value === "custom"
-                ? "Script a custom check"
-                : type.value === "agent"
-                  ? "Test your AI agent"
-                  : "Run performance tests",
-      path: `/playground?scriptType=${type.value}`,
-      scriptType: type.value as ScriptType,
-    })),
-    {
-      icon: <Video size={20} className="text-automate" />,
-      title: "Record",
-      description: "Capture a browser flow",
-      path: "", // Handled by custom onClick
-      scriptType: "record" as ScriptType,
-    },
-  ];
-
   const handleRecordClick = useCallback(() => {
     const browser = detectBrowser();
 
@@ -121,263 +111,48 @@ export function CreatePageContent({
     window.open(url, "_blank");
   }, []);
 
-  const jobTypes = [
-    {
-      icon: <PlaywrightLogo width={20} height={20} />,
-      title: "Playwright Job",
-      description: "Schedule browser suites",
-      onClick: () => router.push("/jobs/create/playwright"),
-    },
-    {
-      icon: <K6Logo width={20} height={20} />,
-      title: "k6 Performance Job",
-      description: "Schedule load checks",
-      onClick: () => router.push("/jobs/create/k6"),
-    },
-  ];
-
-  const variableTypes = (["variable", "secret", "file"] as const).map((key) => {
-    const { icon: Icon, label } = VARIABLE_TYPES[key];
-    return {
-      icon: <Icon size={20} className={typeText("variable", key)} />,
-      title: label,
-      description: {
-        variable: "Store plain config",
-        secret: "Store encrypted values",
-        file: "Upload project files",
-      }[key],
-      onClick: () =>
-        router.push(
-          key === "variable"
-            ? "/variables?create=true"
-            : `/variables?create=true&type=${key}`,
-        ),
-    };
-  });
-
-  const statusPageTypes = [
-    {
-      icon: (
-        <NAV.statusPages.icon
-          size={20}
-          className={AREA_TEXT[NAV.statusPages.tone]}
-        />
-      ),
-      title: "Status Page",
-      description: "Publish service health",
-      onClick: () => router.push("/status-pages?create=true"),
-    },
-  ];
-
-  const notificationDescriptions: Record<string, string> = {
-    email: "Send alert emails",
-    slack: "Post alerts to Slack",
-    webhook: "Call an HTTP endpoint",
-    telegram: "Send Telegram alerts",
-    discord: "Post alerts to Discord",
-    teams: "Post alerts to Teams",
-  };
-
-  const notificationTypes = notificationProviders.map((provider) => {
-    const IconComponent = provider.icon;
-    return {
-      icon: <IconComponent size={20} className={provider.color} />,
-      title: provider.label,
-      description: notificationDescriptions[provider.type] ?? "Send alerts",
-      onClick: () =>
-        router.push(`/notifications?create=true&type=${provider.type}`),
-    };
-  });
-  const respondTypes = [
-    capabilities.canDeclareIncidents
-      ? {
-          icon: (
-            <NAV.incidents.icon
-              size={20}
-              className={AREA_TEXT[NAV.incidents.tone]}
-            />
-          ),
-          title: "Declare incident",
-          description: "Open an incident by hand",
-          onClick: () => router.push("/incidents?new=1"),
-        }
-      : null,
-    capabilities.canScheduleMaintenance
-      ? {
-          icon: (
-            <CalendarClock size={20} className={AREA_TEXT[NAV.monitors.tone]} />
-          ),
-          title: "Schedule maintenance",
-          description: "Mute alerts for planned work",
-          onClick: () => router.push("/monitors?tab=maintenance&new=1"),
-        }
-      : null,
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
-
-  const investigationTypes = capabilities.canInvestigateSre
-    ? [
-        {
-          icon: (
-            <NAV.copilot.icon
-              size={20}
-              className={AREA_TEXT[NAV.copilot.tone]}
-            />
-          ),
-          title: "Copilot",
-          description: "Start read-only triage",
-          onClick: () => router.push("/copilot"),
-        },
-        {
-          icon: (
-            <NAV.incidents.icon
-              size={20}
-              className={AREA_TEXT[NAV.incidents.tone]}
-            />
-          ),
-          title: "Incidents",
-          description: "Review response queue",
-          onClick: () => router.push("/incidents"),
-        },
-      ]
-    : [];
-  const sreSetupTypes = [
-    capabilities.canCreateSreServices
-      ? {
-          icon: (
-            <NAV.services.icon
-              size={20}
-              className={AREA_TEXT[NAV.services.tone]}
-            />
-          ),
-          title: "Service",
-          description: "Define service topology",
-          onClick: () => router.push("/services?create=true"),
-        }
-      : null,
-    capabilities.canConfigureSreConnectors
-      ? {
-          icon: (
-            <NAV.integrations.icon
-              size={20}
-              className={AREA_TEXT[NAV.integrations.tone]}
-            />
-          ),
-          title: "Integration",
-          description: "Connect evidence sources",
-          onClick: () => router.push("/org-admin?tab=integrations"),
-        }
-      : null,
-    capabilities.canConfigureSreConnectors
-      ? {
-          icon: (
-            <NAV.privateAgents.icon
-              size={20}
-              className={AREA_TEXT[NAV.privateAgents.tone]}
-            />
-          ),
-          title: "Private Agent",
-          description: "Register private access",
-          onClick: () => router.push("/org-admin?tab=private-agents"),
-        }
-      : null,
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
-  const adminSetupTypes = [
-    capabilities.canCreateProjects
-      ? {
-          icon: (
-            <ADMIN_TYPES.project.icon
-              size={20}
-              className={typeText("admin", "project")}
-            />
-          ),
-          title: "Project",
-          description: "Manage workspaces",
-          onClick: () => router.push("/org-admin?tab=projects"),
-        }
-      : null,
-    capabilities.canInviteMembers
-      ? {
-          icon: (
-            <ADMIN_TYPES.member.icon
-              size={20}
-              className={typeText("admin", "member")}
-            />
-          ),
-          title: "Member",
-          description: "Invite users",
-          onClick: () => router.push("/org-admin?tab=members"),
-        }
-      : null,
-    capabilities.canCreateCliTokens
-      ? {
-          icon: (
-            <ADMIN_TYPES.cliToken.icon
-              size={20}
-              className={typeText("admin", "cliToken")}
-            />
-          ),
-          title: "CLI Token",
-          description: "Create CLI access",
-          onClick: () => router.push("/org-admin?tab=cli-tokens"),
-        }
-      : null,
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const sections = CREATE_GROUPS.map((group) => ({
+    ...group,
+    actions: createActionsFor(group.id).filter((action) => !action.gate || capabilities[CAPABILITY_FLAG[action.gate]]),
+  })).filter((section) => section.actions.length > 0);
 
   return (
     <div className="mx-auto mt-3 p-4">
-      {Object.values(capabilities).every((allowed) => !allowed) && (
+      <h1 className="sr-only">Create</h1>
+      {sections.length === 0 && (
         <p className="text-muted-foreground text-sm">
           You have view access in this project, so there is nothing to create here. Ask a project admin for editor access.
         </p>
       )}
-      {respondTypes.length > 0 && (
-        <>
+      {sections.map(({ id, heading, actions }) => (
+        <section key={id} className="mb-6 last:mb-2">
           <div className="mb-3 pl-1">
-            <h2 className="text-md font-semibold">Respond to an incident</h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              Declare an incident for a problem no alert caught
-            </p>
+            <h2 className="text-md font-semibold">{heading}</h2>
+            <p className="text-muted-foreground mt-0.5 text-sm">{GROUP_HELP[id]}</p>
           </div>
-          <div className={`${cardGridClass} mb-6`}>
-            {respondTypes.map((respondType) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            {actions.map(({ id: actionId, title, url, icon: Icon, text }) => (
               <CreateCard
-                key={respondType.title}
-                icon={respondType.icon}
-                title={respondType.title}
-                description={respondType.description}
-                onClick={respondType.onClick}
+                key={actionId}
+                icon={<Icon className={`size-5 ${text}`} />}
+                // Under "Create test" the word "Test" on every card says nothing.
+                title={id === "tests" ? title.replace(/ Test$/, "") : title}
+                description={DESCRIPTIONS[actionId]}
+                onClick={() => router.push(url)}
               />
             ))}
-          </div>
-        </>
-      )}
-      {capabilities.canCreateTests && (
-        <>
-          <div className="mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create New Test</h2>
-            <p className="text-muted-foreground text-sm mt-0.5">
-              Select the type of test you want to create
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {testTypes.map((testType) => (
+            {id === "tests" && (
               <CreateCard
-                key={testType.scriptType || testType.title}
-                icon={testType.icon}
-                title={testType.title}
-                description={testType.description}
-                onClick={() =>
-                  testType.title === "Record"
-                    ? handleRecordClick()
-                    : router.push(testType.path)
-                }
-                className={testType.title === "Record" ? "border-dashed" : ""}
+                icon={<Video size={20} className="text-automate" />}
+                title="Record"
+                description="Capture a browser flow"
+                onClick={handleRecordClick}
+                className="border-dashed"
               />
-            ))}
+            )}
           </div>
-        </>
-      )}
+        </section>
+      ))}
 
       {/* Unsupported Browser Dialog */}
       <Dialog
@@ -434,213 +209,6 @@ export function CreatePageContent({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {capabilities.canCreateJobs && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create New Job</h2>
-            <p className="text-muted-foreground text-sm mt-0.5">
-              Configure a new automated or manual job
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {jobTypes.map((jobType) => (
-              <CreateCard
-                key={jobType.title}
-                icon={jobType.icon}
-                title={jobType.title}
-                description={jobType.description}
-                onClick={jobType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {investigationTypes.length > 0 && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Investigate with AI SRE</h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              Open read-only triage, evidence graph, and investigation tools
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {investigationTypes.map((investigationType) => (
-              <CreateCard
-                key={investigationType.title}
-                icon={investigationType.icon}
-                title={investigationType.title}
-                description={investigationType.description}
-                onClick={investigationType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {sreSetupTypes.length > 0 && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Configure AI SRE</h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              Add services, read-only connectors, recipes, and Private Agents
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {sreSetupTypes.map((setupType) => (
-              <CreateCard
-                key={setupType.title}
-                icon={setupType.icon}
-                title={setupType.title}
-                description={setupType.description}
-                onClick={setupType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {adminSetupTypes.length > 0 && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Admin Setup</h2>
-            <p className="text-muted-foreground mt-0.5 text-sm">
-              Manage project, member, and CLI access
-            </p>
-          </div>
-
-          <div className={`${cardGridClass} mb-2`}>
-            {adminSetupTypes.map((setupType) => (
-              <CreateCard
-                key={setupType.title}
-                icon={setupType.icon}
-                title={setupType.title}
-                description={setupType.description}
-                onClick={setupType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {capabilities.canCreateMonitors && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create New Monitor</h2>
-            <p className="text-muted-foreground text-sm mt-0.5">
-              Select the type of uptime monitor you want to create
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {monitorTypes.map((monitorType) => {
-              const IconComponent = monitorType.icon;
-              return (
-                <CreateCard
-                  key={monitorType.value}
-                  icon={
-                    <IconComponent size={20} className={monitorType.color} />
-                  }
-                  title={monitorType.label}
-                  description={
-                    monitorType.value === "http_request"
-                      ? "Check HTTP endpoints"
-                      : monitorType.value === "website"
-                        ? "Monitor website health"
-                        : monitorType.value === "ping_host"
-                          ? "Ping a host"
-                          : monitorType.value === "port_check"
-                            ? "Check a network port"
-                            : monitorType.value === "mcp_server"
-                              ? "Check an MCP server"
-                              : monitorType.value === "heartbeat"
-                                ? "Alert when a job stops pinging"
-                                : "Run scheduled flows"
-                  }
-                  onClick={() =>
-                    router.push(`/monitors/create?type=${monitorType.value}`)
-                  }
-                />
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {capabilities.canCreateStatusPages && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create Status Page</h2>
-            <p className="text-muted-foreground text-sm mt-0.5">
-              Create and manage public status pages for your services
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {statusPageTypes.map((statusPageType) => (
-              <CreateCard
-                key={statusPageType.title}
-                icon={statusPageType.icon}
-                title={statusPageType.title}
-                description={statusPageType.description}
-                onClick={statusPageType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {capabilities.canCreateVariables && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">Create Variable</h2>
-            <p className="text-muted-foreground text-sm mt-0.5">
-              Create a variable, secret, or file for your project
-            </p>
-          </div>
-
-          <div className={cardGridClass}>
-            {variableTypes.map((variableType) => (
-              <CreateCard
-                key={variableType.title}
-                icon={variableType.icon}
-                title={variableType.title}
-                description={variableType.description}
-                onClick={variableType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {capabilities.canCreateNotifications && (
-        <>
-          <div className="mt-6 mb-3 pl-1">
-            <h2 className="text-md font-semibold">
-              Create Notification Provider
-            </h2>
-            <p className="text-muted-foreground text-sm mt-0.5">
-              Configure alert notifications and view delivery history
-            </p>
-          </div>
-
-          <div className={`${cardGridClass} mb-2`}>
-            {notificationTypes.map((notificationType) => (
-              <CreateCard
-                key={notificationType.title}
-                icon={notificationType.icon}
-                title={notificationType.title}
-                description={notificationType.description}
-                onClick={notificationType.onClick}
-              />
-            ))}
-          </div>
-        </>
-      )}
     </div>
   );
 }

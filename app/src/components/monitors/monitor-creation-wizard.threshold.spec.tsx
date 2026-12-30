@@ -3,13 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { MonitorCreationWizard } from "./monitor-creation-wizard";
 
-type Alerts = { failureThreshold: number; incidentSeverity?: string };
+type Alerts = { failureThreshold: number; incidentSeverity?: string; alertOnRecovery?: boolean };
 let mockType = "website";
+let mockAgentTest = false;
 let alerts: { value: Alerts; onChange: (value: Alerts) => void };
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }), useOpenedProjectId: () => "p1" }));
 jest.mock("./monitor-form", () => ({
   MonitorForm: ({ onSave, monitorType, aiEndpoint, initialData }: { onSave: (data: unknown) => void; monitorType: string; aiEndpoint: boolean; initialData?: { type: string } }) => (
-    <button type="button" data-initial={initialData?.type ?? ""} onClick={() => onSave({ formData: { type: monitorType, ...(aiEndpoint && { preset: "ai_endpoint" }) }, apiData: {} })}>next</button>
+    <button type="button" data-initial={initialData?.type ?? ""} onClick={() => onSave({ formData: { type: monitorType, agentTest: mockAgentTest, ...(aiEndpoint && { preset: "ai_endpoint" }) }, apiData: {} })}>next</button>
   ),
 }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
@@ -47,6 +48,39 @@ it.each(["ai_endpoint", "mcp_server"])("keeps the 1 failure someone picked for a
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   fireEvent.click(await screen.findByText("next"));
   expect(alerts.value.failureThreshold).toBe(1);
+});
+
+describe("changing from a browser test to an agent test after an alert edit", () => {
+  beforeEach(() => { mockType = "synthetic_test"; mockAgentTest = false; });
+  afterEach(() => { mockAgentTest = false; });
+
+  it.each<[string, Partial<Alerts>, unknown[]]>([
+    ["neither was changed", { alertOnRecovery: false }, [3, "sev3"]],
+    ["only the threshold was changed", { failureThreshold: 4 }, [4, "sev3"]],
+    ["only the severity was changed", { incidentSeverity: "sev1" }, [3, "sev1"]],
+  ])("uses the agent defaults for what was left alone: %s", async (_name, edit, expected) => {
+    render(<MonitorCreationWizard />);
+    fireEvent.click(await screen.findByText("next"));
+    React.act(() => alerts.onChange({ ...alerts.value, ...edit }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    mockAgentTest = true;
+    fireEvent.click(await screen.findByText("next"));
+    expect([alerts.value.failureThreshold, alerts.value.incidentSeverity]).toEqual(expected);
+    expect(alerts.value.alertOnRecovery).toBe(edit.alertOnRecovery ?? true);
+  });
+
+  it("keeps a chosen Auto severity for an agent test, also after a reload", async () => {
+    mockAgentTest = true;
+    const view = render(<MonitorCreationWizard />);
+    fireEvent.click(await screen.findByText("next"));
+    React.act(() => alerts.onChange({ ...alerts.value, incidentSeverity: undefined }));
+    expect(alerts.value.incidentSeverity).toBeUndefined();
+    await waitFor(() => expect(sessionStorage.getItem("monitor-draft-alert:p1:synthetic_test")).not.toBeNull());
+    view.unmount();
+    render(<MonitorCreationWizard />);
+    fireEvent.click(await screen.findByText("next"));
+    expect([alerts.value.failureThreshold, alerts.value.incidentSeverity]).toEqual([3, undefined]);
+  });
 });
 
 describe("switching the type in the open wizard", () => {

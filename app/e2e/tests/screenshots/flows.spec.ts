@@ -42,7 +42,6 @@ test('create HTTP monitor', async ({ page }, testInfo) => {
   await open(page, '/monitors/create');
   await frame('choose-type');
   await open(page, '/monitors/create?type=http_request');
-  await page.getByLabel(/^Title/).first().fill('Checkout API');
   await page.getByLabel(/^(URL|Target)/).first().fill('https://shop.example.com/api/health');
   await frame('filled');
 });
@@ -74,7 +73,7 @@ test('invite member', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invite-member');
   await open(page, '/org-admin?tab=members');
   await frame('members');
-  await page.getByRole('button', { name: 'Invite Member' }).first().click();
+  await page.getByRole('button', { name: 'Invite member' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByLabel(/email/i).first().fill('teammate@example.com');
   await frame('dialog');
@@ -122,9 +121,8 @@ test('monitor check results filters', async ({ page }, testInfo) => {
 test('invalid monitor URL', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-monitor-url');
   await open(page, '/monitors/create?type=http_request');
-  await page.getByLabel(/^Title/).first().fill('Checkout API');
   await page.getByLabel(/^(URL|Target)/).first().fill('not-a-url');
-  await page.getByRole('button', { name: /^Next:/ }).click();
+  await page.getByRole('button', { name: 'Create monitor' }).click();
   await expect(page.getByText(/Target must be a valid http/)).toBeVisible();
   await frame('error');
 });
@@ -207,9 +205,9 @@ for (const connector of ['GitHub', 'Kubernetes', 'Prometheus', 'Grafana', 'Datad
   test(`connector ${connector}`, async ({ page }, testInfo) => {
     const frame = frames(page, testInfo, `connector-${connector.toLowerCase()}`);
     await open(page, '/org-admin?tab=integrations');
-    await page.getByRole('button', { name: 'Add connector', exact: true }).first().click();
-    const dialog = page.getByRole('dialog', { name: 'Add connector' });
-    await dialog.getByLabel('Connector type').click();
+    await page.getByRole('button', { name: 'Add integration', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add integration' });
+    await dialog.getByLabel('Integration type').click();
     if (connector === 'GitHub') await frame('catalog');
     await page.getByRole('option', { name: connector, exact: true }).click();
     await frame('form');

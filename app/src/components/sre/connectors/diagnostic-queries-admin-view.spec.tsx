@@ -245,7 +245,7 @@ describe("DiagnosticQueriesAdminView", () => {
       />,
     );
 
-    expect(screen.getByText(/Add or enable an evidence connector/)).toBeInTheDocument();
+    expect(screen.getByText(/Add or enable an evidence integration/)).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Add query" }),
     ).not.toBeInTheDocument();

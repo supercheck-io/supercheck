@@ -137,23 +137,6 @@ export function AiEndpointFields({ form, projectId, locationCount }: AiEndpointF
         </div>
         <FormField
           control={form.control}
-          name="aiConfig_keyHeader"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Key header</FormLabel>
-              <FormControl>
-                <Input placeholder="Authorization" disabled={noKey} data-testid="ai-key-header" {...field} value={field.value ?? ""} />
-              </FormControl>
-              <p className="text-xs text-muted-foreground">Authorization sends a Bearer key; any other header name sends the raw key.</p>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <FormField
-          control={form.control}
           name="aiConfig_model"
           render={({ field }) => (
             <FormItem>
@@ -165,21 +148,21 @@ export function AiEndpointFields({ form, projectId, locationCount }: AiEndpointF
             </FormItem>
           )}
         />
-        <FormField
-          control={form.control}
-          name="aiConfig_expectText"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Reply must contain</FormLabel>
-              <FormControl>
-                <Input placeholder="Optional, not case sensitive" data-testid="ai-expect-text" {...field} value={field.value ?? ""} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
       </div>
 
+      <p className="text-sm text-muted-foreground" data-testid="ai-monthly-calls">
+        Each check is one paid call on your key: about {calls.toLocaleString("en-US")} calls a month.
+      </p>
+    </div>
+  );
+}
+
+/** What the AI Endpoint Monitor adds to the form's Advanced section. */
+export function AiEndpointAdvancedFields({ form }: Pick<AiEndpointFieldsProps, "form">) {
+  const noKey = form.watch("aiConfig_noKey") === true;
+
+  return (
+    <>
       <FormField
         control={form.control}
         name="aiConfig_prompt"
@@ -266,9 +249,35 @@ export function AiEndpointFields({ form, projectId, locationCount }: AiEndpointF
         />
       </div>
 
-      <p className="text-sm text-muted-foreground" data-testid="ai-monthly-calls">
-        Each check is one paid call on your key: about {calls.toLocaleString("en-US")} calls a month.
-      </p>
-    </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <FormField
+          control={form.control}
+          name="aiConfig_expectText"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Reply must contain</FormLabel>
+              <FormControl>
+                <Input placeholder="Optional, not case sensitive" data-testid="ai-expect-text" {...field} value={field.value ?? ""} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="aiConfig_keyHeader"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Key header</FormLabel>
+              <FormControl>
+                <Input placeholder="Authorization" disabled={noKey} data-testid="ai-key-header" {...field} value={field.value ?? ""} />
+              </FormControl>
+              <p className="text-xs text-muted-foreground">Authorization sends a Bearer key; any other header name sends the raw key.</p>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
+    </>
   );
 }

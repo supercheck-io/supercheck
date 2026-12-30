@@ -18,7 +18,6 @@ jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { info: jest.
 jest.unstable_mockModule('../../utils/spinner.js', () => ({ withSpinner: async (_t: string, fn: () => Promise<unknown>) => fn() }))
 jest.unstable_mockModule('../../utils/prompt.js', () => ({ confirmPrompt: mockConfirm }))
 
-const { ApiRequestError } = await import('../../utils/errors.js')
 const { onCallCommand, parseStep } = await import('../on-call.js')
 const { incidentCommand } = await import('../incidents.js')
 
@@ -180,18 +179,12 @@ describe('on-call CLI', () => {
     expect(mockPut).not.toHaveBeenCalled()
   })
 
-  it('resets the project to the organization default', async () => {
+  it('resets the project to the default', async () => {
     const inherited = { ...settings, severities: settings.defaultSeverities, usesDefault: true }
     mockPut.mockResolvedValueOnce({ data: inherited })
     await run('severities', '--default')
     expect(mockPut).toHaveBeenCalledWith('/api/on-call/settings', { severities: null })
     expect(mockOutputDetail).toHaveBeenCalledWith(inherited)
-  })
-
-  it('surfaces permission refusals when setting the organization default', async () => {
-    mockPut.mockRejectedValueOnce(new ApiRequestError('Only organization owners and admins can change the default severities', 403))
-    expect(mockOutputDetail).not.toHaveBeenCalled()
-    expect(mockSuccess).not.toHaveBeenCalled()
   })
 
   it.each([

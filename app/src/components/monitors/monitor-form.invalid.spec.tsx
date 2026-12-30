@@ -27,6 +27,7 @@ describe("monitor form invalid submit", () => {
   // The selected test has no FormMessage, so without the toast the button would look dead.
   it("toasts the first schema error for a field with no inline message", async () => {
     render(<MonitorForm hideAlerts monitorType="synthetic_test" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Advanced/ }));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Bot check" } });
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 
@@ -42,7 +43,7 @@ describe("monitor form invalid submit", () => {
     render(<MonitorForm hideAlerts monitorType="http_request" />);
     fireEvent.click(screen.getByRole("button", { name: /Next/ }));
 
-    expect(await screen.findByText(/Name is required/)).toBeInTheDocument();
+    expect(await screen.findByText(/Target is required/)).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -76,6 +77,16 @@ describe("form rules match the server", () => {
     expect(errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: '{"X-A":"1"}' })).not.toContain("httpConfig_headers");
   });
 
+  it.each(["http_request", "website"])("shows an error for malformed status codes on %s instead of saving other ones", (type) => {
+    const codes = (httpConfig_expectedStatusCodes: string) => errorPaths({ type, target: "https://a.example", httpConfig_expectedStatusCodes });
+    for (const bad of ["abc", "20x", "299-200", "200,", " "]) expect(codes(bad)).toContain("httpConfig_expectedStatusCodes");
+    for (const good of ["200", "200-299, 404", "2xx,4XX"]) expect(codes(good)).not.toContain("httpConfig_expectedStatusCodes");
+  });
+
+  it("ignores a status code left behind on a type that does not use it", () => {
+    expect(errorPaths({ type: "ping_host", httpConfig_expectedStatusCodes: "abc" })).not.toContain("httpConfig_expectedStatusCodes");
+  });
+
   it("applies the server's header rules: size limits and control characters", () => {
     const headers = (value: object) => errorPaths({ type: "http_request", target: "https://a.example", httpConfig_headers: JSON.stringify(value) });
     expect(headers({ "X-A": "x".repeat(8193) })).toContain("httpConfig_headers");
@@ -87,6 +98,14 @@ describe("form rules match the server", () => {
   it.each(["2001:db8::1", "::1", "fe80::1"])("accepts the IPv6 target %s for ping and port checks", (target) => {
     expect(errorPaths({ target })).not.toContain("target");
     expect(errorPaths({ type: "port_check", target, portConfig_port: 80, portConfig_protocol: "tcp" })).not.toContain("target");
+  });
+
+  it("accepts a full host name that ends in a dot, as the server does", () => {
+    for (const type of ["ping_host", "port_check"]) {
+      const r = formSchema.safeParse({ ...base, type, target: "example.com.", ...(type === "port_check" && { portConfig_port: 443, portConfig_protocol: "tcp" }) });
+      expect(r.error?.issues.filter((i) => i.path[0] === "target") ?? []).toEqual([]);
+    }
+    expect(formSchema.safeParse({ ...base, type: "ping_host", target: "example.com.." }).success).toBe(false);
   });
 
   it.each(["2001:db8::zz", "1:2:3", "[::1]"])("still rejects the invalid target %s", (target) => {

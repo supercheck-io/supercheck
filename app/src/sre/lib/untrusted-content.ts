@@ -1,3 +1,5 @@
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
+
 /**
  * Appended to every SRE agent system prompt. Tool results, connector output, log lines,
  * alert text, and incident notes can contain attacker-controlled text.
@@ -8,11 +10,11 @@ export const SRE_UNTRUSTED_CONTENT_RULE =
 /**
  * Wraps user- or history-derived text in a labelled fence so the model can tell it
  * from instructions. Flattens whitespace and strips anything that could close the
- * fence or open a new tag.
+ * fence or open a new tag. Secrets are removed first, so clipping cannot cut one out of its pattern.
  */
 export function fenceUntrustedBlock(tag: string, lines: string[], maxLineLength = 400): string {
   const safe = lines.map((line) =>
-    String(line ?? "")
+    redactConnectorText(String(line ?? ""))
       .replace(/[<>]/g, " ")
       .replace(/\s+/g, " ")
       .trim()

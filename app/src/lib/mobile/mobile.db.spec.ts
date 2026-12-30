@@ -942,6 +942,29 @@ describe("screens", () => {
     expect(await shown()).toBe(second);
   });
 
+  it("does not show an investigation that started before the incident reopened", async () => {
+    const reopenedAt = new Date("2026-12-30T12:00:00Z");
+    const incident = await addIncident({ createdAt: new Date("2026-12-30T10:00:00Z"), reopenedAt });
+    const addInvestigation = (createdAt: Date, completedAt: Date) =>
+      mockDatabase
+        .insert(schema.sreInvestigationRuns)
+        .values({
+          organizationId: org.id,
+          projectId: org.projectId,
+          incidentId: incident.id,
+          agentType: "investigation",
+          status: "completed",
+          modelId: "test-model",
+          createdAt,
+          completedAt,
+        })
+        .returning();
+    await addInvestigation(new Date(reopenedAt.getTime() - 60_000), new Date(reopenedAt.getTime() - 30_000));
+    expect((await getMobileIncident(contextFor(org), incident.id))?.investigation).toBeNull();
+    const [after] = await addInvestigation(new Date(reopenedAt.getTime() + 60_000), new Date(reopenedAt.getTime() + 90_000));
+    expect((await getMobileIncident(contextFor(org), incident.id))?.investigation?.id).toBe(after.id);
+  });
+
   it("shows the AI's cause without its Markdown marks", async () => {
     const incident = await addIncident();
     await client`UPDATE sre_incidents SET root_cause_summary = ${"**Likely cause:** the `checkout-api` deploy"} WHERE id = ${incident.id}`;

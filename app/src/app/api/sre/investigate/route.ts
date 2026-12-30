@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
 
   const canInvestigateConnectors = checkPermissionWithContext("sre_connector", "investigate", permissionContext);
   if (parsed.data.useLiveConnectors && !canInvestigateConnectors) {
-    return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to use live connectors in an investigation");
+    return await permissionDeniedResponse(context.organizationId, "Insufficient permissions to use live integrations in an investigation");
   }
 
   const rateLimit = await checkSreInvestigationRateLimit(

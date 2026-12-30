@@ -63,10 +63,11 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
     await page.getByLabel("Title").fill(name);
     await page.getByLabel("Expect a ping every", { exact: true }).fill("1");
     await page.getByLabel("Grace period", { exact: true }).fill("10");
-    await page.getByRole("button", { name: "Next: Alert Settings" }).click();
+    await page.getByRole("button", { name: "Change what happens when it fails" }).click();
 
     // Alert step: thresholds are hidden; the Warnings group shows while alerts are on, as they start.
     await expect(page.getByLabel("Enable Alerts")).toBeChecked();
+    await page.getByTestId("alert-advanced-toggle").click();
     await expect(page.getByText("Failure Threshold")).toHaveCount(0);
     await expect(byTestId(page, "alert-warnings-group")).toContainText(
       "Warnings notify your channels. They never open an incident.",
@@ -76,7 +77,7 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
     const createResponse = page.waitForResponse(
       (response) => response.url().endsWith("/api/monitors") && response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Create Monitor" }).click();
+    await page.getByRole("button", { name: "Create monitor" }).click();
     const created = await createResponse;
     expect(created.status(), await created.text()).toBe(201);
     const body = (await created.json()) as { id: string; heartbeat?: { pingUrl?: string } };

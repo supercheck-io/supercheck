@@ -13,8 +13,8 @@ beforeEach(() => { mockSearchLoading = false; });
 
 function openDialog() {
   render(<TestSelector onTestsSelected={jest.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Select Tests" }));
-  return screen.getByRole("dialog", { name: "Select Tests" });
+  fireEvent.click(screen.getByRole("button", { name: "Select tests" }));
+  return screen.getByRole("dialog", { name: "Select tests" });
 }
 
 it("names the search field and the page buttons", () => {
@@ -60,15 +60,15 @@ it("adds the tests ticked in every search, not only in the last one", () => {
   const onTestsSelected = jest.fn();
   try {
     render(<TestSelector onTestsSelected={onTestsSelected} />);
-    fireEvent.click(screen.getByRole("button", { name: "Select Tests" }));
-    const dialog = screen.getByRole("dialog", { name: "Select Tests" });
+    fireEvent.click(screen.getByRole("button", { name: "Select tests" }));
+    const dialog = screen.getByRole("dialog", { name: "Select tests" });
     for (const name of ["Checkout 7", "Checkout 3"]) {
       fireEvent.change(within(dialog).getByRole("textbox", { name: "Search tests" }), { target: { value: name } });
       act(() => { jest.advanceTimersByTime(300); });
       fireEvent.click(within(dialog).getByText(name));
     }
     expect(dialog).toHaveTextContent("2 tests selected");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add Selected Tests" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add selected tests" }));
     expect(onTestsSelected.mock.calls[0][0].map((test: { id: string }) => test.id)).toEqual(["test-7", "test-3"]);
   } finally {
     jest.useRealTimers();

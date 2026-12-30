@@ -29,7 +29,7 @@ Open **Jobs** and select **Create job**, or use **Create → Job → Playwright 
 <Step>
 ### Name it
 
-Enter a **Title** (up to 255 characters, unique in the project ignoring case and surrounding spaces) and a **Description** (up to 2000 characters). The dashboard form requires the description; the API and CLI do not. Creating or renaming a job to a title another job uses is refused; a job that already shares a name with another can still be saved.
+Enter a **Title** (up to 255 characters, unique in the project ignoring case and surrounding spaces) and an optional **Description** (up to 2000 characters). Creating or renaming a job to a title another job uses is refused; a job that already shares a name with another can still be saved.
 </Step>
 </Steps>
 
@@ -64,20 +64,20 @@ Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule emp
 
 | Setting | Description |
 |---------|-------------|
+| **Who is told?** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook channels |
 | **Job failures** | Notify when any test in the job fails, or when a scheduled or queued run cannot start (not when the plan's allowance is used up) |
 | **Job success completion** | Notify when all tests pass (optional) |
 | **Job timeouts** | Notify if the job exceeds its maximum execution time |
-| **Notification Channels** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook |
 
-Thresholds count consecutive runs; failed and errored runs both count as failures. A different outcome breaks the consecutive sequence.
+Alert types and thresholds are under **Advanced**. Thresholds count consecutive runs; failed and errored runs both count as failures. A different outcome breaks the consecutive sequence.
 
-**Incidents**, in the same Alert Settings. These settings appear when a failure or timeout alert is on.
+Incidents, in the same Alert Settings. These settings appear when a failure or timeout alert is on.
 
 | Setting | What it does | Default |
 |---------|-------------|---------|
-| **Open an incident when this alerts** | Opens an incident, or joins the open one for this job. Shown when a failure or timeout alert is on. While this is on, you can leave the channel list empty. | On |
-| **Severity** | *Auto* is SEV2 for failures and SEV1 for timeouts (SEV2 while **Job timeouts** is off), or pick a fixed level. The line below it says [who is paged](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto |
-| **Resolve automatically on recovery if nobody acknowledged it** | Resolves the incident when the job recovers, even if recovery alerts are off | On |
+| **Open an incident?** | Opens an incident, or joins the open one for this job. Shown when a failure or timeout alert is on. While this is on, you can leave the channel list empty. | On |
+| **Severity** | *Auto* is SEV2 for failures and SEV1 for timeouts (SEV2 while **Job timeouts** is off), or pick a fixed level. **Who is paged?** shows [who that is](/docs/app/investigate/on-call#see-who-will-be-paged) | Auto |
+| **Resolve automatically on recovery if nobody acknowledged it**, under **Advanced** | Resolves the incident when the job recovers, even if recovery alerts are off | On |
 
 See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
 
@@ -116,7 +116,7 @@ A plain HTTP trigger starts the job without waiting. A trigger key acts as its c
 <Step>
 ### Open the CI/CD settings
 
-Open the job, select **Edit**, then **Next: Alert Settings**, then **Next: CI/CD Settings**.
+Open the job, select **Edit**, then **Next: alert settings**, then **Next: CI/CD settings**.
 </Step>
 <Step>
 ### Create a key

@@ -59,8 +59,8 @@ async function saveEditedJob(initial: Omit<typeof job, "description"> & { descri
   fireEvent.change(await screen.findByPlaceholderText("Enter job name"), {
     target: { value: "Nightly updated" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD settings" }));
 
   const save = await screen.findByRole("button", { name: "Update Job" });
   await waitFor(() => expect(save).toBeEnabled());
@@ -147,8 +147,8 @@ describe("EditJob with unsaved changes", () => {
   it("does not ask after only an API key change, which is already saved", async () => {
     render(<><a href="/elsewhere">Elsewhere</a><EditJob jobId="j1" initialJobData={job} /></>);
     await screen.findByPlaceholderText("Enter job name");
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Update Job" })).toBeEnabled());
     fireEvent.click(screen.getByText("Elsewhere"));
@@ -161,8 +161,8 @@ describe("EditJob with unsaved changes", () => {
     expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stay on page" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
-    await screen.findByRole("button", { name: "Next: CI/CD Settings" });
+    fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
+    await screen.findByRole("button", { name: "Next: CI/CD settings" });
     fireEvent.click(screen.getByText("Elsewhere"));
     fireEvent.click(await screen.findByRole("button", { name: "Leave page" }));
     expect(mockRouter.push).toHaveBeenCalledWith("/elsewhere");

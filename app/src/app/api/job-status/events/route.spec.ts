@@ -43,7 +43,8 @@ const runRow = (overrides: Record<string, unknown>) => ({
 /** Opens the stream for project-1 of org-1; `send` pushes one queue event into it, `next` reads one frame from it. */
 async function openStream() {
   mockRequireAuthContext.mockResolvedValue({ organizationId: "org-1", project: { id: "project-1" } });
-  const hub = { ready: jest.fn().mockResolvedValue(undefined), subscribe: jest.fn().mockReturnValue(jest.fn()) };
+  const unsubscribe = jest.fn();
+  const hub = { ready: jest.fn().mockResolvedValue(undefined), subscribe: jest.fn().mockReturnValue(unsubscribe) };
   mockGetQueueEventHub.mockReturnValue(hub);
   const abort = new AbortController();
   const response = await GET(new Request("http://localhost/api/job-status/events", { signal: abort.signal }));
@@ -55,6 +56,7 @@ async function openStream() {
     send: (event: Record<string, unknown>) =>
       hub.subscribe.mock.calls[0][0]({ category: "job", queue: "q", event: "completed", status: "passed", queueJobId: "run-1", ...event }),
     next: async () => JSON.parse((await next()).replace(/^data: /, "")),
+    unsubscribe,
     close: () => abort.abort(),
   };
 }
@@ -96,6 +98,20 @@ describe("job-status events: hasJobId", () => {
     expect(payload).not.toHaveProperty("failedReason");
     expect(payload).not.toHaveProperty("returnValue");
   });
+});
+
+it("ends after 15 minutes, so a removed member's access is checked again", async () => {
+  jest.useFakeTimers();
+  try {
+    const stream = await openStream();
+    jest.advanceTimersByTime(15 * 60 * 1000 - 1);
+    expect(stream.unsubscribe).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(stream.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 describe("job-status events: runs of other customers", () => {

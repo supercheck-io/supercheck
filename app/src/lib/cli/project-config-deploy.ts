@@ -265,7 +265,7 @@ function analyzeBinding(
     errors.push({
       path: `${path}.externalConnector`,
       message:
-        "Redacted snapshot connector objects cannot be deployed. Use externalConnectorId.",
+        "Redacted snapshot integration objects cannot be deployed. Use externalConnectorId.",
     });
   }
 

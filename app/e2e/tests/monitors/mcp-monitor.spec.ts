@@ -15,17 +15,17 @@ test.describe('MCP monitor @monitors', { annotation: { type: ENV_GATED, descript
   test.skip(!stubHost, SKIP_REASON);
 
   async function fillAndSave(page: Page, opts: { name: string; url: string; secretKey: string }) {
-    await page.getByRole('textbox', { name: 'Title' }).fill(opts.name);
     await page.getByRole('textbox', { name: 'Server URL' }).fill(opts.url);
     await page.getByTestId('mcp-auth-type').click();
     await page.getByRole('option', { name: 'Bearer token' }).click();
     await page.getByTestId('mcp-secret').click();
     await page.getByRole('option', { name: opts.secretKey }).click();
+    await page.getByTestId('monitor-advanced-toggle').click();
+    await page.getByRole('textbox', { name: 'Title' }).fill(opts.name);
     await page.getByTestId('mcp-required-tools-input').fill('echo');
     await page.getByTestId('mcp-required-tools-input').press('Enter');
     await expect(page.getByTestId('mcp-required-tools')).toContainText('echo');
-    await page.locator('form button[type="submit"]').click();
-    // The create wizard continues to the alert settings step before saving.
+    await page.getByRole('button', { name: 'Change what happens when it fails' }).click();
     await expect(page).toHaveURL(/wizardStep=alerts/);
     // Alerts start on; off here, so the test adds no channel and sends nothing.
     await page.getByLabel('Enable Alerts').click();

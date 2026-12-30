@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import { MonitorCreationWizard } from "./monitor-creation-wizard";
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));
-const mockParams = new URLSearchParams("type=http_request");
+let mockParams = new URLSearchParams("type=http_request");
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useSearchParams: () => mockParams,
@@ -54,4 +54,16 @@ it("hydrates without a mismatch when the browser has a saved draft and saved loc
   expect(container.textContent).toContain("Next: Location Settings");
   act(() => root?.unmount());
   container.remove();
+});
+
+it.each([
+  ["a heartbeat, which has no location", "heartbeat", ["eu", "us"]],
+  ["a server with one location", "http_request", ["eu"]],
+])("ends at Create monitor for %s", async (_name, type, codes) => {
+  mockParams = new URLSearchParams({ type });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["locations", "available", "current"], { locations: codes.map((code) => ({ code })), hasRestrictions: false });
+  render(ui(client));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create monitor" })).toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: /^Next:/ })).toBeNull();
 });

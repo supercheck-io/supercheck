@@ -396,24 +396,31 @@ const sending = { mail: 0, phone: 0 };
 /** Organizations this app sent for, the latest last. */
 const servedBy: Record<Lane, string[]> = { mail: [], phone: [] };
 
-/** Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. Phones have their own senders: a mail server that hangs must not keep one from ringing. */
+/**
+ * Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. Phones have their own senders: a mail server that hangs must not keep one from ringing.
+ * It starts with one sender, and each one that finds a message starts the next: a tick with nothing due must not open a database connection for all of them.
+ */
 async function sendDue(lane: Lane, guarded: (work: () => Promise<unknown>) => Promise<unknown>) {
   const senders: Promise<void>[] = [];
-  while (!stopping && sending[lane] < SENDERS[lane]) {
+  const start = () => {
+    if (stopping || sending[lane] >= SENDERS[lane]) return;
     sending[lane] += 1;
     senders.push((async () => {
       try {
         for (let work: (() => Promise<unknown>) | undefined; !stopping; ) {
           await guarded(async () => { work = undefined; work = await nextWork(lane); });
           if (!work) return;
-          await work();
+          start();
+          await guarded(work);
         }
       } finally {
         sending[lane] -= 1;
       }
     })());
-  }
-  await Promise.all(senders);
+  };
+  start();
+  // Grows while it is read: a sender adds the next one before it ends.
+  for (const sender of senders) await sender;
 }
 
 async function runHeld(runId: string): Promise<boolean> {
@@ -659,6 +666,8 @@ export function startOnCallTimer() {
     unfinished.add(done);
   }, TICK_MS);
   timer.unref?.();
+  // At once: the shared shutdown first waits for other work, and pages taken meanwhile could be cut off and sent twice.
+  process.once("SIGTERM", () => void stopOnCallTimer());
 }
 
 export async function stopOnCallTimer() {

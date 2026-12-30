@@ -87,7 +87,7 @@ export function parseGcpCredential(
     stringOf(parsed.project_id, 100);
   if (!projectId || !PROJECT_ID_PATTERN.test(projectId)) {
     throw new Error(
-      'invalid credentials: set a valid Google Cloud project ID on the connector',
+      'invalid credentials: set a valid Google Cloud project ID on the integration',
     );
   }
   return {

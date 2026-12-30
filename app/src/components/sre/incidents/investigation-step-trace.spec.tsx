@@ -39,7 +39,7 @@ describe("inconclusiveReason", () => {
 
   it("names the gap and the fix from stored data only", () => {
     expect(reason({ incident: { primaryServiceId: null } })).toEqual({ missing: expect.stringMatching(/No service is linked/), fix: { label: "Link a service", href: "/map" } });
-    expect(reason({ capabilities: { hasValidConnector: false } })?.fix?.label).toBe("Add a connector");
+    expect(reason({ capabilities: { hasValidConnector: false } })?.fix?.label).toBe("Add an integration");
     expect(
       reason({ latestInvestigation: { status: "failed", structured: null, steps: [{ status: "error" }, { status: "ok" }] } })?.missing,
     ).toBe("1 of 2 source searches failed, so those sources were not checked.");

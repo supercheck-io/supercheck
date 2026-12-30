@@ -33,7 +33,7 @@ Select **Test connection**, then save.
 </Step>
 <Step>
 ### Attach it
-Select the channel in a monitor's or job's **Alert Settings**. Saving replaces the linked channels with your selection.
+Select the channel under **Who is told?** in a monitor's or job's **Alert Settings**. Saving replaces the linked channels with your selection.
 </Step>
 </Steps>
 
@@ -85,7 +85,7 @@ Notifications hide credentials in a monitor's target URL. The user name, passwor
 
 ## Webhooks and paging services [#webhook-presets]
 
-Presets fill the method, headers and JSON body for common incident tools and ask only for their own credential. Everything stays editable under **Advanced**. These credentials are separate from [investigation connectors](/docs/app/investigate/connectors).
+Presets fill the method, headers and JSON body for common incident tools and ask only for their own credential. Everything stays editable under **Advanced**. These credentials are separate from [investigation integrations](/docs/app/investigate/connectors).
 
 | Preset | Use case | Credential | Setup docs |
 |---|---|---|---|
@@ -255,11 +255,11 @@ Only `CRITICAL` opens and `RECOVERY` resolves an incident. `{{victorOpsMessageTy
 
 ## Runbook link [#runbook-link]
 
-Under **Incidents** in a monitor's or job's alert settings, **Runbook link** takes the `https://` address of your fix-it steps. It can be up to 500 characters, without a username or password. **Open runbook** then appears in failure, warning and SSL expiry alerts on every channel, in on-call pages and incident emails, and on the incident in the app and on your phone. An incident that covers several checks shows each check's link with its name. Anyone who receives the alert sees the address. A custom webhook body or a paging service preset includes it only if the body uses `{{runbookUrl}}`.
+Under **Advanced** in a monitor's or job's alert settings, **Runbook link** takes the `https://` address of your fix-it steps. It can be up to 500 characters, without a username or password. **Open runbook** then appears in failure, warning and SSL expiry alerts on every channel, in on-call pages and incident emails, and on the incident in the app and on your phone. An incident that covers several checks shows each check's link with its name. Anyone who receives the alert sees the address. A custom webhook body or a paging service preset includes it only if the body uses `{{runbookUrl}}`.
 
 ## Alert types
 
-Each failure alert also opens an incident unless you turn that off in the check's **Incidents** settings. The line under **Severity** there says who the incident pages first, or why nobody is paged. See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
+Each failure alert also opens an incident unless you turn off **Open an incident?** in the check's alert settings. **Who is paged?** there says who the incident pages first, or why nobody is paged. See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-become-incidents).
 
 <Tabs items={['Monitors', 'Jobs']}>
 <Tab value="Monitors">
@@ -289,13 +289,13 @@ A down MCP monitor, including a rejected login, is a normal **Failure** and open
 
 ### Thresholds
 
-**Failure Threshold** is the consecutive failures before the first failure alert. **Recovery Threshold** is the consecutive healthy checks before the recovery alert. Both accept 1–5 in the app and 1–100 in the API. A recovery alert is sent only when the outage reached the Failure Threshold, including when failure alerts are off; an outage that stayed below it gets none.
+Both are under **Advanced** in the alert settings. **Failure Threshold** is the consecutive failures before the first failure alert. **Recovery Threshold** is the consecutive healthy checks before the recovery alert. They accept 1–5 in the app and 1–100 in the API. A recovery alert is sent only when the outage reached the Failure Threshold, including when failure alerts are off; an outage that stayed below it gets none.
 
 A new monitor starts at different thresholds, depending on where you create it:
 
 | Created in | Failure Threshold |
 |---|---|
-| The app | 2, so a short blip does not alert. The alert comes one check later than with 1 |
+| The app | 2 (3 for agent tests), so a short blip does not alert. The alert comes one check later than with 1 |
 | The API, CLI or config-as-code | 1, or 2 for MCP server monitors |
 | Anywhere, as a heartbeat monitor | Always 1: one missed ping is one failure |
 
@@ -487,6 +487,7 @@ Each row also keeps metadata for AI SRE correlation (provider, dedup key, event 
 
 <Cards>
 <Card title="Incident investigation" href="/docs/app/investigate/incidents" description="Investigate and resolve the incident an alert opens" />
+<Card title="On-call" href="/docs/app/investigate/on-call" description="Schedules and escalation policies that page the person on call" />
 <Card title="Status pages" href="/docs/app/communicate/status-pages" description="Tell your users about outages" />
 <Card title="Monitors" href="/docs/app/monitor" description="Create the checks that send alerts" />
 </Cards>

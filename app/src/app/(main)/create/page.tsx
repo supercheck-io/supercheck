@@ -4,7 +4,7 @@ import {
   type QuickCreateCapabilities,
 } from "@/components/create/create-page-content";
 import { Card, CardContent } from "@/components/ui/card";
-import { requireProjectContext } from "@/lib/project-context";
+import { requirePageContext } from "@/lib/require-page-context";
 import { shellCapabilities } from "@/lib/create-capabilities";
 
 export default async function CreatePage() {
@@ -12,7 +12,7 @@ export default async function CreatePage() {
     { label: "Home", href: "/" },
     { label: "Create", isCurrentPage: true },
   ];
-  const context = await requireProjectContext();
+  const context = await requirePageContext("/create");
   const capabilities: QuickCreateCapabilities = shellCapabilities(context);
 
   return (

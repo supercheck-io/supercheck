@@ -1,10 +1,11 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { findSimilarIncidents } from "@/lib/sre/similar-incidents";
 
-/** Past incident text is untrusted: flatten it so it cannot read as structure or tags. */
-export const clean = (value: string | null) => value?.replace(/[<>]/g, " ").replace(/\s+/g, " ").trim() ?? null;
+/** Past incident text is untrusted: remove secrets and flatten it so it cannot read as structure or tags. */
+export const clean = (value: string | null) => value && redactConnectorText(value).replace(/[<>]/g, " ").replace(/\s+/g, " ").trim();
 
 export type SreSimilarIncidentToolScope = {
   organizationId: string;

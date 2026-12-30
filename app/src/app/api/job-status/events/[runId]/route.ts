@@ -11,6 +11,8 @@ import { authErrorStatus, isAuthError, requireAuthContext } from "@/lib/auth-con
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 
 const encoder = new TextEncoder();
+// Access is checked when a stream opens, so one is never kept longer than this. The browser reconnects by itself.
+const MAX_STREAM_LIFETIME_MS = 15 * 60 * 1000;
 
 const serialize = (payload: Record<string, unknown>) =>
   `data: ${JSON.stringify(payload)}\n\n`;
@@ -136,6 +138,7 @@ export async function GET(request: Request) {
       let isClosed = false;
 
       let keepAlive: ReturnType<typeof setInterval> | undefined;
+      let lifetime: ReturnType<typeof setTimeout> | undefined;
       let unsubscribe = () => {};
       let cleaned = false;
       const cleanup = () => {
@@ -144,6 +147,7 @@ export async function GET(request: Request) {
         request.signal.removeEventListener("abort", cleanup);
         isClosed = true;
         clearInterval(keepAlive);
+        clearTimeout(lifetime);
         unsubscribe();
         try {
           controller.close();
@@ -192,6 +196,7 @@ export async function GET(request: Request) {
       };
 
       if (isClosed) return;
+      lifetime = setTimeout(cleanup, MAX_STREAM_LIFETIME_MS);
       unsubscribe = hub.subscribe(sendPayload);
 
       safeEnqueue(encoder.encode(": connected\n\n"));
@@ -216,8 +221,6 @@ export async function GET(request: Request) {
       keepAlive = setInterval(() => {
         safeEnqueue(encoder.encode(": ping\n\n"));
       }, 30000);
-
-
     },
     cancel() {
       cancelled = true;

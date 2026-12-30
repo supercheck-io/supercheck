@@ -1,9 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { BellOff, Mail, PhoneCall, Siren, type LucideIcon } from "lucide-react";
+import { BellOff, Mail, PhoneCall, PhoneOff, Siren } from "lucide-react";
 
-import { incidentTriggers } from "@/components/alerts/paging-line";
+import { incidentTriggers, PoliciesLink } from "@/components/alerts/paging-line";
+import { IconFact } from "@/components/shared/icon-fact";
 import type { AlertConfig } from "@/db/schema";
 import { useWhoIsPaged } from "@/hooks/use-on-call";
 import { incidentsEnabled } from "@/lib/incident-settings";
@@ -12,25 +13,13 @@ import { cn } from "@/lib/utils";
 
 export type AlertChannel = { id: string; name?: string; isEnabled?: boolean; configUnavailable?: boolean };
 
-function Part({ icon: Icon, tone, label, children }: { icon: LucideIcon; tone: string; label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <Icon aria-hidden="true" className={cn("h-4 w-4 shrink-0", tone)} />
-      <div className="min-w-0">
-        <dt className="text-xs text-muted-foreground">{label}</dt>
-        <dd className="text-sm [overflow-wrap:anywhere]">{children}</dd>
-      </div>
-    </div>
-  );
-}
-
 /** Two names, then a number: the line stays one line. */
 function names(all: string[]) {
   return all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ");
 }
 
 /** What a failure of this monitor does with the settings as they are: who is told, the incident, and who is paged. */
-export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, sourceId, action }: {
+export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, canConfigureOnCall = false, sourceId, action }: {
   config: Partial<AlertConfig>;
   /** All channels of the project. */
   channels: AlertChannel[];
@@ -38,6 +27,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
   /** The address that becomes the first channel when the monitor is saved. */
   newEmail?: string;
   mayNotAddChannel?: boolean;
+  canConfigureOnCall?: boolean;
   sourceId?: string;
   action?: ReactNode;
 }) {
@@ -72,6 +62,8 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
         ? who.person ? `${who.person} (${who.target})` : who.target
         : who.reason === "nobody_reachable" ? "Nobody can be reached, so only project admins" : who.reason === "severity_not_paged" ? `Nobody for ${severity?.toUpperCase()}` : "Nobody: no escalation policy";
 
+  const fix = !canConfigureOnCall || !who || who.paged || paged.isError ? null : { no_policy: "Set up on-call", severity_not_paged: "Change severities", nobody_reachable: "Edit the policy", not_in_plan: null }[who.reason];
+
   return (
     <section
       aria-label="When it fails"
@@ -81,15 +73,15 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
       <p className="text-sm font-semibold">When it fails</p>
       <dl className="flex min-w-0 flex-1 flex-col gap-3 sm:min-h-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7">
         {silent ? (
-          <Part icon={BellOff} tone="text-warning" label="Nobody is told">{alerting ? "No working channel, and no incident opens" : "Failure alerts are off for this monitor"}</Part>
+          <IconFact icon={BellOff} tone="text-warning" label="Nobody is told">{alerting ? "No working channel, and no incident opens" : "Failure alerts are off for this monitor"}</IconFact>
         ) : (
           <>
-            <Part icon={told.length || !known ? Mail : BellOff} tone={told.length || !known ? "text-communicate" : "text-warning"} label="Tells">
+            <IconFact icon={told.length || !known ? Mail : BellOff} tone={told.length || !known ? "text-communicate" : "text-warning"} label="Tells">
               {!known ? (state === "loading" ? "Checking..." : "Could not load your channels. Reload the page to try again") : told.length ? names(told) : noAlerts}
-            </Part>
-            {(known || loading) && <Part icon={Siren} tone="text-respond" label="Opens">{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</Part>}
+            </IconFact>
+            {(known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens">{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
             {(severity || loading) && !(who && !who.paged && who.reason === "not_in_plan") && (
-              <Part icon={PhoneCall} tone="text-respond" label="Pages">{loading ? "Checking..." : pages}</Part>
+              <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : <>{pages}{fix && <>. <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></>}</>}</IconFact>
             )}
           </>
         )}

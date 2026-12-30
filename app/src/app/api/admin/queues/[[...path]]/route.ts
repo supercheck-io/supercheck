@@ -7,6 +7,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import ejs from "ejs";
 
+import { hideCustomerData } from "@/lib/bull-board/hide-credentials";
 import { NextBullBoardAdapter } from "@/lib/bull-board/next-adapter";
 import {
   getBullBoardState,
@@ -436,7 +437,8 @@ const handleApiRoute = async (
         const status = result?.status ?? 200;
         const responseBody = result?.body;
 
-        if (responseBody === undefined || responseBody === null) {
+        // The board sends an empty object with a 204, which must have no body.
+        if (responseBody === undefined || responseBody === null || status === 204) {
           return new NextResponse(null, { status });
         }
 
@@ -458,7 +460,7 @@ const handleApiRoute = async (
           });
         }
 
-        return NextResponse.json(responseBody, { status });
+        return NextResponse.json(hideCustomerData(responseBody), { status });
       } catch (error) {
         console.error("[Bull-Board] API route error:", error);
         const handled = state.errorHandler(

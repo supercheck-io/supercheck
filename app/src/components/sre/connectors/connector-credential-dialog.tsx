@@ -144,6 +144,8 @@ export function ConnectorCredentialDialog({
               }
             : {
                 secret: trimmedCredential,
+                // Bearer means the standard Authorization header: do not keep an earlier custom one.
+                ...(connector.type === "mcp" && credentialType === "bearer_token" ? { headerName: "" } : {}),
                 ...(isAtlassian && atlassianEmail.trim()
                   ? { email: atlassianEmail.trim() }
                   : {}),
@@ -177,7 +179,7 @@ export function ConnectorCredentialDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100svh-1rem)] w-[calc(100vw-1rem)] max-w-2xl gap-3 overflow-y-auto p-5 sm:w-full">
         <DialogHeader>
-          <DialogTitle>Rotate connector credential</DialogTitle>
+          <DialogTitle>Rotate integration credential</DialogTitle>
           <DialogDescription>
             Replace the encrypted credential for {connector.name}. The new
             secret is never returned after saving.
@@ -345,7 +347,7 @@ export function ConnectorCredentialDialog({
           )}
 
           <div className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
-            Rotation resets validation status. Validate the connector after
+            Rotation resets validation status. Validate the integration after
             saving to confirm reachability.
           </div>
 

@@ -24,10 +24,12 @@ import { useKeptItem } from "@/lib/open-item";
 import { acknowledgedText, RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 
 type Open = "more" | "note" | "assign" | "resolve" | "post" | null;
 
 export default function IncidentScreen() {
+  useNow();
   const { id } = useLocalSearchParams<{ id: string }>();
   useKeptItem("incident", id);
   const colors = useColors();
@@ -149,7 +151,7 @@ export default function IncidentScreen() {
       {data && sheet === "assign" ? <AssignSheet data={data} userId={me.data?.user.id} onClose={() => setSheet(null)} /> : null}
       {data && sheet === "resolve" ? <ResolveSheet data={data} down={down} onClose={() => setSheet(null)} /> : null}
       {page && incident && sheet === "post" ? (
-        <PostStatusSheet page={page} updateOf={linked ? { id: linked.id, name: incident.title, status: linked.status } : null} incident={incident} onClose={() => setSheet(null)} />
+        <PostStatusSheet query={query} page={page} updateOf={linked ? { id: linked.id, name: incident.title, status: linked.status } : null} incident={incident} onClose={() => setSheet(null)} />
       ) : null}
     </Screen>
   );

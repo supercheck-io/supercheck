@@ -32,7 +32,7 @@ import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { WhenItFails } from "@/components/alerts/when-it-fails";
 import { emailChannel } from "@/components/first-run/first-monitor";
 import { useNotificationProviders } from "@/hooks/use-alerts";
-import { canCreateNotifications } from "@/lib/rbac/client-permissions";
+import { canConfigureOnCall, canCreateNotifications } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useSession } from "@/utils/auth-client";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -43,6 +43,12 @@ import { useSaveMonitorTags } from "@/hooks/use-tags";
 import { track } from "@/lib/analytics/track";
 
 type WizardStep = "monitor" | "location" | "alerts";
+
+/** Without a threshold or severity, that one was not changed and follows the defaults; a null severity is a chosen "Auto". */
+type AlertEdit = Omit<AlertConfig, "failureThreshold" | "incidentSeverity"> & {
+  failureThreshold?: number;
+  incidentSeverity?: AlertConfig["incidentSeverity"] | null;
+};
 
 // Drafts are per project, so a draft from another project never seeds this one.
 const storageKeys = (projectId: string | undefined) => ({
@@ -152,12 +158,12 @@ function MonitorCreationWizardContent() {
     return DEFAULT_LOCATION_CONFIG;
   }, [STORAGE_KEYS]);
 
-  const getInitialAlertEdit = useCallback((): AlertConfig | null => {
+  const getInitialAlertEdit = useCallback((): AlertEdit | null => {
     if (typeof window !== "undefined") {
       const saved = sessionStorage.getItem(alertDraftKey);
       if (saved) {
         try {
-          const { edited, ...draft } = JSON.parse(saved) as AlertConfig & { edited?: boolean };
+          const { edited, ...draft } = JSON.parse(saved) as AlertEdit & { edited?: boolean };
           return edited || !OLD_DEFAULTS.includes(saved) ? draft : null;
         } catch {
           // Start from the defaults
@@ -185,7 +191,7 @@ function MonitorCreationWizardContent() {
     getInitialLocationConfig
   );
   // Null until someone changes the alert step: until then the defaults follow the channels of the project.
-  const [alertEdit, setAlertEdit] = useState<AlertConfig | null>(getInitialAlertEdit);
+  const [alertEdit, setAlertEdit] = useState<AlertEdit | null>(getInitialAlertEdit);
   const { providers, isLoading: channelsLoading, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
   const { currentProject } = useProjectContext();
   const mayAddChannel = canCreateNotifications(normalizeRole(currentProject?.userRole));
@@ -196,22 +202,32 @@ function MonitorCreationWizardContent() {
   /** Off for an http:// target, although the switch may still be on. */
   const sslChecked = (form: FormValues | undefined, payload: Record<string, unknown> | undefined) =>
     form?.type === "website" && Boolean(form.websiteConfig_enableSslCheck) && (payload?.config as { enableSslCheck?: boolean } | undefined)?.enableSslCheck !== false;
-  const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined): AlertConfig => ({
-    ...(alertEdit ?? {
+  /** The form adds this to its values: an agent test replies slowly and unevenly, so its defaults are milder. */
+  const onAgentTest = (form: FormValues | undefined) => Boolean((form as { agentTest?: boolean } | undefined)?.agentTest);
+  const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined, agentTest = onAgentTest(form)): AlertConfig => {
+    const defaults: AlertConfig = {
       enabled: true,
       notificationProviders: providers.filter((channel) => channel.isEnabled && !(channel as { configUnavailable?: boolean }).configUnavailable).slice(0, maxMonitorNotificationChannels).map(({ id }) => id),
       alertOnFailure: true,
       alertOnRecovery: true,
       alertOnSslExpiration: false,
-      failureThreshold: newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
+      failureThreshold: agentTest ? 3 : newMonitorFailureThreshold(isHeartbeat ? "heartbeat" : ""),
       recoveryThreshold: 1,
+      ...(agentTest && { incidentSeverity: "sev3" as const }),
       // Left out for the other types: switching their alerts off then also stops the incident.
       ...((isHeartbeat || isMcp) && { incidentEnabled: true, incidentSeverity: "sev2" as const }),
       ...(isHeartbeat && { autoResolveIncident: true, warnings: { heartbeat_late: false } }),
-    }),
-    // Follows the SSL check that is saved, also when the alert step was never opened.
-    ...(form?.type === "website" && { alertOnSslExpiration: sslChecked(form, payload) }),
-  });
+    };
+    return {
+      ...(alertEdit ? {
+        ...alertEdit,
+        failureThreshold: alertEdit.failureThreshold ?? defaults.failureThreshold,
+        incidentSeverity: alertEdit.incidentSeverity === undefined ? defaults.incidentSeverity : alertEdit.incidentSeverity ?? undefined,
+      } : defaults),
+      // Follows the SSL check that is saved, also when the alert step was never opened.
+      ...(form?.type === "website" && { alertOnSslExpiration: sslChecked(form, payload) }),
+    };
+  };
   const alertConfig = alertConfigFor(monitorData, apiData);
   // The first channel of the project is made when the monitor is saved, and only when the form names it.
   const newEmail = channelsState === "ready" && !providers.length && mayAddChannel && alertConfig.enabled && alertConfig.alertOnFailure ? myEmail : undefined;
@@ -561,18 +577,20 @@ function MonitorCreationWizardContent() {
           onSave={handleMonitorNext}
           onCreate={handleCreateNow}
           onChangeAlerts={handleChangeAlerts}
+          wizardLocations={locationsToSave()}
           creating={isCreating}
           createDisabled={channelsUnknown || (locationsLoading && !isHeartbeat)}
-          whenItFails={(change) => (
-            <WhenItFails config={alertConfig} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} action={change} />
+          whenItFails={(change, agentTest) => (
+            <WhenItFails config={alertConfigFor(monitorData, apiData, agentTest)} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} canConfigureOnCall={canConfigureOnCall(normalizeRole(currentProject?.userRole))} action={change} />
           )}
           onCancel={handleCancel}
           hideAlerts={true}
-          nextStepLabel={hasMultipleLocations && !isHeartbeat ? "Next: Location Settings" : "Next: Alert Settings"}
+          // "When it fails" already leads to the alerts, so without a location step this is the only step.
+          nextStepLabel={(locationsLoading || hasMultipleLocations) && !isHeartbeat ? "Next: Location Settings" : null}
           monitorType={type as MonitorType}
           aiEndpoint={isAiEndpoint}
           title={typeTitle}
-          description="Configure a new uptime monitor"
+          description={type === "website" ? "Check a page and get told when it is down" : "Get told when it fails"}
           // Pass monitorData to preserve state when navigating back
           initialData={monitorData}
         />
@@ -644,11 +662,11 @@ function MonitorCreationWizardContent() {
                 alertOnFailure: config.alertOnFailure,
                 alertOnRecovery: config.alertOnRecovery || false,
                 alertOnSslExpiration: config.alertOnSslExpiration || false,
-                failureThreshold: config.failureThreshold,
+                failureThreshold: config.failureThreshold === alertConfig.failureThreshold ? alertEdit?.failureThreshold : config.failureThreshold,
                 recoveryThreshold: config.recoveryThreshold,
                 customMessage: config.customMessage,
               incidentEnabled: config.incidentEnabled,
-              incidentSeverity: config.incidentSeverity,
+              incidentSeverity: config.incidentSeverity === alertConfig.incidentSeverity ? alertEdit?.incidentSeverity : config.incidentSeverity ?? null,
               autoResolveIncident: config.autoResolveIncident,
               runbookUrl: config.runbookUrl,
               warnings: config.warnings,
@@ -658,6 +676,7 @@ function MonitorCreationWizardContent() {
             onChannelAdded={refreshChannels}
             monitorType={monitorData?.type || type}
             aiEndpoint={(monitorData as { preset?: string } | undefined)?.preset === "ai_endpoint"}
+            agentTest={onAgentTest(monitorData)}
             sslCheckEnabled={sslChecked(monitorData, apiData)}
           />
           )}
@@ -674,7 +693,7 @@ function MonitorCreationWizardContent() {
               ) : (
                 <SaveIcon className="mr-2 h-4 w-4" />
               )}
-              {isCreating ? (type === "mcp_server" ? "Saving..." : "Creating...") : type === "mcp_server" ? "Save and test" : "Create Monitor"}
+              {isCreating ? (type === "mcp_server" ? "Saving..." : "Creating...") : type === "mcp_server" ? "Save and test" : "Create monitor"}
             </Button>
           </div>
         </CardContent>

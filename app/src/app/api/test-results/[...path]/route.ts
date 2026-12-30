@@ -10,6 +10,7 @@ import { and, eq, desc, or, sql } from "drizzle-orm";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { fetchFromS3 } from "@/lib/s3-proxy";
 import { guardReportDocument } from "@/lib/report-document-guard";
+import { isUuid } from "@/lib/uuid";
 import { notFound } from "next/navigation";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
@@ -218,7 +219,8 @@ export async function GET(request: Request) {
         .where(
           and(
             or(
-              eq(runs.id, entityId),
+              // The id of an extended execution is not a UUID, which Postgres refuses in this column.
+              isUuid(entityId) ? eq(runs.id, entityId) : undefined,
               sql`${runs.metadata}->>'testId' = ${entityId}`
             ),
             liveRunOfLiveJob(runs.jobId)

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const SEVERITIES: SreSeverity[] = ["sev1", "sev2", "sev3", "sev4"];
 
 /** A severity in its colour, as on an incident. */
-export const SeverityBadge = ({ severity, className }: { severity: string; className?: string }) => <TableBadge tone={SEVERITY_TONES[severity as SreSeverity]} compact className={cn("px-1.5", className)}>{severity.toUpperCase()}</TableBadge>;
+const SeverityBadge = ({ severity, className }: { severity: string; className?: string }) => <TableBadge tone={SEVERITY_TONES[severity as SreSeverity]} compact className={cn("px-1.5", className)}>{severity.toUpperCase()}</TableBadge>;
 
 export function SeverityCheckboxes({ value, disabled, onChange }: { value: string[]; disabled: boolean; onChange: (severities: string[]) => void }) {
   return (
@@ -34,9 +34,6 @@ export function SeverityCheckboxes({ value, disabled, onChange }: { value: strin
   );
 }
 
-export const severitiesText = (severities: string[]) => severities.map((severity) => severity.toUpperCase()).join(", ");
-
-/** The same help beside the organization default and a project's own choice. */
 export function SeveritiesInfo() {
   return (
     <InfoPopover
@@ -44,7 +41,7 @@ export function SeveritiesInfo() {
       title="Paged severities"
       bullets={[
         "Only incidents with a selected severity page someone.",
-        "Organization owners and admins set the default. A project can choose its own.",
+        "They apply to every escalation policy of this project.",
         "An incident raised to a selected severity pages someone too.",
         "When you add a severity, open incidents of that severity from the last 2 days that nobody acknowledged are paged too.",
       ]}

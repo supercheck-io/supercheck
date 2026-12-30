@@ -15,6 +15,7 @@ import {
   timeSeriesResult,
   toIso,
   PROVIDER_MAX_RESPONSE_BYTES,
+  UNEXPECTED_ANSWER,
   bearerHeaders,
   type ProviderContext,
   type ProviderRecord,
@@ -24,6 +25,8 @@ import {
 
 const PROVIDER = 'Splunk';
 const MAX_TIME_BUCKETS = 1000;
+// Every export line holds at least one of these.
+const EXPORT_KEYS = ['result', 'preview', 'messages', 'lastrow', 'offset'];
 
 // Commands that write, notify, run code or reach outside the search index.
 const BLOCKED_COMMANDS = [
@@ -81,7 +84,7 @@ export function assertReadOnlySpl(query: string) {
   if (blocked) {
     const command = blocked[0].replace(/^\|\s*/, '').toLowerCase();
     throw new Error(
-      `Splunk command "${command}" is not allowed: connectors are read-only and cannot write, notify, run scripts or fan out searches`,
+      `Splunk command "${command}" is not allowed: integrations are read-only and cannot write, notify, run scripts or fan out searches`,
     );
   }
 }
@@ -185,15 +188,22 @@ export async function searchSplunk(
   const lines = response.text.split('\n');
   // A body cut at the byte budget ends mid-line; never parse the partial tail.
   if (response.truncated) lines.pop();
+  let readable = 0;
+  let skipped = 0;
   for (const line of lines) {
     if (!line.trim()) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
     } catch {
+      skipped += 1;
       continue;
     }
-    if (!isRecord(parsed)) continue;
+    if (!isRecord(parsed) || !EXPORT_KEYS.some((key) => key in parsed)) {
+      skipped += 1;
+      continue;
+    }
+    readable += 1;
     if (Array.isArray(parsed.messages)) {
       const fatal = asArray(parsed.messages).find(
         (message) =>
@@ -210,6 +220,8 @@ export async function searchSplunk(
       rows.push(parsed.result);
     }
   }
+  if (skipped && !readable) throw new Error(UNEXPECTED_ANSWER);
+  const partial = skipped > 0 || response.truncated;
 
   const endpoint = requireEndpoint(ctx, PROVIDER);
   const sourceUri = `${endpoint}/services/search/jobs/export?search=${encodeURIComponent(search.slice(0, 200))}`;
@@ -236,7 +248,7 @@ export async function searchSplunk(
     });
     return {
       records: series.records,
-      truncated: series.truncated || rows.length > limit || response.truncated,
+      truncated: series.truncated || rows.length > limit || partial,
     };
   }
   const shown = timechart ? logRowLimit(params) : limit;
@@ -270,7 +282,7 @@ export async function searchSplunk(
   });
   return {
     records,
-    truncated: rows.length > records.length || response.truncated,
+    truncated: rows.length > records.length || partial,
   };
 }
 

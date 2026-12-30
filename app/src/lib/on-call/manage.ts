@@ -1,5 +1,5 @@
 /** Schedules, cover, escalation policies and the page log. Shared by the pages, the API and MCP: each call checks permission and scope itself.
- * Schedules and the default severities belong to the organization; policies, their severities and the page log to a project. */
+ * Schedules belong to the organization; policies, their severities and the page log to a project. */
 import { and, asc, count, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -101,13 +101,13 @@ const policyFields = {
   serviceIds: z.array(uuid).max(500).refine(unique, "List each service once"),
 };
 export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), askAgainMinutes: policyFields.askAgainMinutes.default(60), callUnanswered: policyFields.callUnanswered.default(false), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
-export const policyUpdateSchema = z.strictObject(policyFields).partial();
+/** `keepCurrent`: with `wholeProject`, refuse instead of replacing another policy that already covers the project. */
+export const policyUpdateSchema = z.strictObject({ ...policyFields, keepCurrent: z.boolean() }).partial();
 /** The short form: one schedule, and a policy that uses it for the whole project. */
 export const setUpInputSchema = z.strictObject({ ...scheduleFields, waitMinutes }).omit({ name: true });
 const severities = z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once");
-/** Null goes back to the organization's default. */
+/** Null goes back to the default. */
 export const settingsSchema = z.strictObject({ severities: severities.nullable() });
-export const defaultSettingsSchema = z.strictObject({ severities });
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = Pick<typeof db, "select">;
@@ -146,13 +146,13 @@ export type PolicyView = {
   services: Array<{ id: string; name: string }>;
 };
 
-/** Schedules and the default severities reach every project, so only owners and admins change them. */
+/** Schedules reach every project, so only owners and admins change them. */
 export const canManageSchedules = (actor: OnCallActor) => checkPermissionWithContext("sre_incident", "configure", actor) && checkPermissionWithContext("organization", "update", actor);
 
 /** Reads need `view`; cover and moving a page on need `update`; policies and settings need `configure`. `organization`: owners and admins only. */
 async function gate(actor: OnCallActor, action: "view" | "update" | "configure", options: { paid?: boolean; organization?: boolean } = {}): Promise<Failure | null> {
   if (!checkPermissionWithContext("sre_incident", action, actor)) return fail("forbidden", "Insufficient permissions for on-call");
-  if (options.organization && !canManageSchedules(actor)) return fail("forbidden", "Only organization owners and admins can change on-call schedules and the default severities");
+  if (options.organization && !canManageSchedules(actor)) return fail("forbidden", "Only organization owners and admins can change on-call schedules");
   if (action === "view") return null;
   if (options.paid !== false) {
     const lapsed = await lapsedWriteBlock(actor.organizationId);
@@ -486,7 +486,7 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   }));
 }
 
-/** `severities` page people in this project: its own, or the organization's `defaultSeverities` while `usesDefault`. */
+/** `severities` page people in this project: its own, or `defaultSeverities` while `usesDefault`. */
 export type OnCallSettings = { severities: string[]; defaultSeverities: string[]; usesDefault: boolean };
 
 async function readSettings(actor: OnCallActor): Promise<OnCallSettings> {
@@ -529,6 +529,8 @@ async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], k
   const unknown = await unknownPerson(actor, actor.project.id, of("user"), tx);
   if (unknown) return unknown;
   const channelIds = of("channel");
+  // Held until the policy is saved, so a channel deleted meanwhile cannot end up in a step.
+  if (channelIds.length) await tx.select({ id: notificationProviders.id }).from(notificationProviders).where(inArray(notificationProviders.id, channelIds)).for("share");
   const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds, tx);
   if (channels.length !== channelIds.length) return fail("invalid", "A notification channel was not found in this project, or is switched off");
   if (channels.some((c) => isPagingWebhook(c.type, decryptNotificationProviderConfig(c.config, c.projectId ?? undefined) as Record<string, unknown>))) {
@@ -638,12 +640,16 @@ export async function updatePolicy(actor: OnCallActor, id: string, input: unknow
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "configure");
   if (refused) return refused;
-  const { wholeProject, serviceIds, ...fields } = parsed.data;
+  const { wholeProject, serviceIds, keepCurrent, ...fields } = parsed.data;
   return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
     const row = await db.transaction(async (tx) => {
       await lockOnCall(tx, actor);
       const [before] = await tx.select().from(escalationPolicies).where(scopedPolicy(actor, id)).for("update");
       if (!before) throw new Refused(fail("not_found", "Escalation policy not found"));
+      if (wholeProject && keepCurrent) {
+        const [current] = await tx.select({ id: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id));
+        if (current?.id && current.id !== id) throw new Refused(fail("conflict", "Another escalation policy already covers this project. Edit this policy to replace it."));
+      }
       if (fields.steps) orRefuse(await stepsError(actor, tx, fields.steps, before.steps));
       const [updated] = await tx.update(escalationPolicies).set({ ...fields, updatedAt: new Date() }).where(eq(escalationPolicies.id, id)).returning();
       if (fields.steps) await checkSchedules(tx, fields.steps);
@@ -664,7 +670,7 @@ export async function deletePolicy(actor: OnCallActor, id: string): Promise<OnCa
   return { ok: true };
 }
 
-/** Which severities page in this project, whichever policy an incident uses. Null: the organization's default. */
+/** Which severities page in this project, whichever policy an incident uses. Null: the default. */
 export async function saveSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<OnCallSettings>> {
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -672,19 +678,7 @@ export async function saveSettings(actor: OnCallActor, input: unknown): Promise<
   if (refused) return refused;
   const pageSeverities = parsed.data.severities && [...parsed.data.severities].sort();
   await db.insert(notificationPolicies).values({ ...scopeOf(actor), pageSeverities }).onConflictDoUpdate({ target: notificationPolicies.projectId, set: { pageSeverities } });
-  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities ?? "organization default" });
-  return { ok: true, ...(await readSettings(actor)) };
-}
-
-/** Which severities page in every project that has not chosen its own. */
-export async function saveDefaultSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<OnCallSettings>> {
-  const parsed = defaultSettingsSchema.safeParse(input);
-  if (!parsed.success) return invalid(parsed.error);
-  const refused = await gate(actor, "configure", { organization: true });
-  if (refused) return refused;
-  const onCallPageSeverities = [...parsed.data.severities].sort();
-  await db.update(organization).set({ onCallPageSeverities }).where(eq(organization.id, actor.organizationId));
-  await audit(actor, "on_call_default_settings_updated", "organization", actor.organizationId, { severities: onCallPageSeverities });
+  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities ?? "default" });
   return { ok: true, ...(await readSettings(actor)) };
 }
 

@@ -5,6 +5,7 @@ import {
   buildOAuthResumePath,
   isOAuthResumePath,
   sanitizeNextPath,
+  signUpNextPath,
   sanitizeChallengeNext,
 } from "./safe-next-path";
 
@@ -25,6 +26,7 @@ describe("sanitizeNextPath", () => {
     ["/setup?utm_source=x&next=https://evil.example&evil=1", "/setup?utm_source=x"],
     ["/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/setup?project=01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c"],
     [encodeURIComponent("/device?code=BCDF-GHJK"), "/device?code=BCDF-GHJK"],
+    ...["/incidents", "/incidents?tab=alerts", "/incidents/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/on-call", "/jobs", "/monitors/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c", "/org-admin?tab=subscription", "/subscribe"].map((path) => [path, path]),
   ])("accepts %s", (input, expected) => {
     expect(sanitizeNextPath(input)).toBe(expected);
   });
@@ -42,6 +44,10 @@ describe("sanitizeNextPath", () => {
     "/device?code=%0d%0aSet-Cookie:x",
     "/dashboard",
     "/devices",
+    "/incidents/../admin",
+    "/incidents?tab=alerts&next=https://evil.example",
+    "/on-call/x",
+    "/org-admin?tab=//evil.example",
     "/notification-run/../admin",
     "/report/run/../admin",
     "/notification-run/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c?next=https://evil.example",
@@ -144,6 +150,15 @@ describe("withNextPath and currentNextPath", () => {
     expect(withNextPath("/subscribe", "https://evil.example")).toBe("/subscribe");
     expect(withNextPath("/subscribe", undefined)).toBe("/subscribe");
   });
+
+  it("returns to the page when its query is not allowed", () => {
+    const id = "018f0000-0000-7000-8000-000000000001";
+    expect(withNextPath("/sign-in", `/copilot?incident=${id}`)).toBe(`/sign-in?next=${encodeURIComponent(`/copilot?incident=${id}`)}`);
+    expect(withNextPath("/sign-in", "/incidents?new=1")).toBe("/sign-in?next=%2Fincidents");
+    expect(withNextPath("/sign-in", "/services?view=map&x=https://evil.example")).toBe("/sign-in?next=%2Fservices");
+    for (const path of ["//evil.example?next=/jobs", "/evil?x=/jobs", "/mobile/authorize?code_challenge=x", "https://evil.example/jobs?x=1", "/jobs/..//evil?x"])
+      expect(withNextPath("/sign-in", path)).toBe("/sign-in");
+  });
   it("reads and sanitizes next from the current URL", () => {
     window.history.pushState({}, "", `/subscribe?next=${encodeURIComponent(monitor)}`);
     expect(currentNextPath()).toBe(monitor);
@@ -229,5 +244,26 @@ describe("sanitizeChallengeNext", () => {
     expect(sanitizeChallengeNext(`/api/auth/oauth2/authorize?${"x".repeat(5000)}`)).toBeNull();
     expect(sanitizeChallengeNext("/api/auth/oauth2/authorize?a=1\nb")).toBeNull();
     expect(sanitizeChallengeNext(null)).toBeNull();
+  });
+});
+
+describe("signUpNextPath", () => {
+  it.each([
+    "/monitors", "/tests", "/runs", "/create", "/copilot", "/services", "/status-pages", "/notifications", "/variables", "/requirements",
+    ...["jobs", "runs", "services", "status-pages", "on-call/schedules"].map((page) => `/${page}/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c`),
+  ])("returns to %s after a session ended, but not after a sign-up", (path) => {
+    expect(sanitizeNextPath(path)).toBe(path);
+    expect(signUpNextPath(path)).toBeNull();
+    for (const bad of [`${path}//evil.example`, `${path}?next=x`, `${path}@evil.example`, `/${path}`]) expect(sanitizeNextPath(bad)).toBeNull();
+  });
+
+  it("continues anywhere but a page of an existing workspace", () => {
+    expect(signUpNextPath("/device?code=AB")).toBe("/device?code=AB");
+    expect(signUpNextPath("/monitors/create?type=website")).toBe("/monitors/create?type=website");
+    expect(signUpNextPath("/incidents")).toBeNull();
+    for (const page of ["/switch-organization?org=", "/notification-run/", "/report/run/", "/notification-monitor/", "/report/monitor/"]) {
+      expect(signUpNextPath(`${page}01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c`)).toBeNull();
+    }
+    expect(signUpNextPath("/monitors/01a1cc16-a6e5-7685-aaf1-5a7a3f714c3c")).toBeNull();
   });
 });

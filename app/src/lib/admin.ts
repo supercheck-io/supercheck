@@ -268,7 +268,7 @@ export async function getAllUsers(limit = 50, offset = 0) {
     const membershipData = userMembershipMap.get(u.id);
     return {
       ...u,
-      role: membershipData?.highestRole ?? u.role ?? "project_viewer",
+      role: u.role === "super_admin" ? u.role : membershipData?.highestRole ?? u.role ?? "project_viewer",
       organizations: membershipData?.organizations ?? [],
     };
   });

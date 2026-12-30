@@ -39,6 +39,7 @@ export default function SettingsScreen() {
   const device = me.data?.device;
   const onCall = useOnCall().data;
   const shift = onCall ? turns(onCall).current[0] : undefined;
+  const openPage = (url: string) => WebBrowser.openBrowserAsync(url).catch(() => toast.warn("Could not open the page."));
   const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
 
   const test = useMutation({
@@ -136,6 +137,11 @@ export default function SettingsScreen() {
             <Row title="Sign out" detail="This phone stops getting alerts" left={<LogOut size={20} color={colors.text} />} right={null} onPress={() => setSheet("sign-out")} />
             <Row title="Delete account" danger left={<UserX size={20} color={colors.failureText} />} right={null} onPress={() => setSheet("delete")} />
           </List>
+          <Heading>About</Heading>
+          <List>
+            <Row first title="Privacy policy" onPress={() => void openPage("https://supercheck.io/privacy")} />
+            <Row title="Terms of service" onPress={() => void openPage("https://supercheck.io/terms")} />
+          </List>
           {Application.nativeApplicationVersion ? <Txt kind="small" color="mutedText" style={{ marginTop: 18, textAlign: "center" }}>{`Version ${Application.nativeApplicationVersion}`}</Txt> : null}
         </>
       ) : null}
@@ -158,7 +164,7 @@ export default function SettingsScreen() {
             onPress={() => {
               setSheet(null);
               // Reads the account again afterwards: a deleted one signs this phone out.
-              void WebBrowser.openBrowserAsync(`${SERVER_URL}/account/delete`).then(() => me.refetch());
+              void openPage(`${SERVER_URL}/account/delete`).then(() => me.refetch());
             }}
           />
           <Button label="Keep my account" onPress={() => setSheet(null)} />

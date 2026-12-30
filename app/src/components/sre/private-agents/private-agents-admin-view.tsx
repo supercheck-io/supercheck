@@ -163,7 +163,7 @@ export function PrivateAgentsAdminView({
         <DashboardEmptyState
           className="min-h-[420px]"
           title="No private agents registered"
-          description="Register a Private Agent to run connectors inside your private network without exposing it."
+          description="Register a Private Agent to run integrations inside your private network without exposing it."
           icon={<RadioTower className="h-10 w-10" />}
           action={
             <Button onClick={() => setIsRegisterOpen(true)}>
@@ -252,8 +252,8 @@ export function PrivateAgentsAdminView({
           <AlertDialogHeader>
             <AlertDialogTitle>Disable Private Agent?</AlertDialogTitle>
             <AlertDialogDescription>
-              {disablingAgent?.name} will stop receiving connector jobs. Active
-              credentials are revoked, connectors bound to this agent will fail
+              {disablingAgent?.name} will stop receiving integration jobs. Active
+              credentials are revoked, integrations bound to this agent will fail
               until reassigned, and audit history is preserved.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -282,7 +282,7 @@ export function PrivateAgentsAdminView({
             <AlertDialogTitle>Delete Private Agent?</AlertDialogTitle>
             <AlertDialogDescription>
               {deletingAgent?.name} and its credentials and job history are
-              removed for good. Connectors that use this agent must be deleted
+              removed for good. Integrations that use this agent must be deleted
               first.
             </AlertDialogDescription>
           </AlertDialogHeader>

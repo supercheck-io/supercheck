@@ -6,6 +6,7 @@ import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 
 import { getSreServices } from "@/actions/sre-services";
 import { nextPersonText, testPageText } from "@/components/on-call/format";
+import { TARGET_LOOK } from "@/components/on-call/policy-steps";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -23,8 +24,13 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { personName } from "@/components/on-call/format";
 import { isPagingWebhook } from "@/lib/sre/paging-webhook";
+import { cn } from "@/lib/utils";
 
 const MAX_STEPS = 5;
+function TargetIcon({ type }: { type: Policy["steps"][number]["targetType"] }) {
+  const { icon: Icon, tone } = TARGET_LOOK[type];
+  return <Icon aria-hidden className={cn("size-4", tone)} />;
+}
 /** `target` is "type:id"; "next:id" pages the next person in turn of that schedule. */
 type StepRow = { key: number; target: string; wait: string };
 const targetValue = (step: Policy["steps"][number]) => `${step.next ? "next" : step.targetType}:${step.targetId}`;
@@ -61,11 +67,11 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   // The wait shown on each row that stays is kept: the step before takes over the wait of the removed one.
   const remove = (index: number) => setSteps((list) => list.map((step, i) => (i === index - 1 ? { ...step, wait: list[index]!.wait } : step)).filter((_, i) => i !== index));
 
-  const groups = [
+  const groups = ([
     { type: "schedule", label: "Schedules", items: schedules.data?.schedules ?? [] },
     { type: "user", label: "People", items: (people.data?.people ?? []).filter((person) => person.inProject) },
     { type: "channel", label: "Channels", items: (channels.providers ?? []).filter((channel) => channel.isEnabled !== false && !isPagingWebhook(channel.type, { ...channel.config })) },
-  ].map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
+  ] as const).map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
   const nextItems = (schedules.data?.schedules ?? []).map((schedule) => ({ value: `next:${schedule.id}`, name: nextLabel(schedule.name) }));
   /** Next in turn means something only once the same schedule was paged. */
   const pagedBefore = (index: number, target: string) => steps.slice(0, index).some((step) => step.target === target.replace("next:", "schedule:"));
@@ -107,7 +113,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     const before: Record<string, unknown> = policy ? JSON.parse(initial) : {};
     const edits = Object.fromEntries(Object.entries(values).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
     if (policy && !changed) return onClose();
-    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", edits, { success: policy ? "Policy saved" : "Policy created. Send a test page from its menu." })) onClose();
+    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", edits, { success: policy ? "Policy saved" : "Policy created. Send a test page to check it." })) onClose();
   };
   const test = () => save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy!.id}/test`, undefined, { success: testPageText });
 
@@ -157,13 +163,13 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                         {nextItems.some((item) => item.value === step.target || pagedBefore(index, item.value)) && (
                           <SelectGroup>
                             <SelectLabel>Next in turn</SelectLabel>
-                            {nextItems.filter((item) => item.value === step.target || pagedBefore(index, item.value)).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                            {nextItems.filter((item) => item.value === step.target || pagedBefore(index, item.value)).map((item) => <SelectItem key={item.value} value={item.value}><TargetIcon type="schedule" />{item.name}</SelectItem>)}
                           </SelectGroup>
                         )}
                         {groups.map((group) => (
                           <SelectGroup key={group.type}>
                             <SelectLabel>{group.label}</SelectLabel>
-                            {group.items.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                            {group.items.map((item) => <SelectItem key={item.value} value={item.value}><TargetIcon type={group.type} />{item.name}</SelectItem>)}
                           </SelectGroup>
                         ))}
                       </SelectContent>

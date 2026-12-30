@@ -230,6 +230,29 @@ describe("SRE chat API", () => {
     expect(prompt).not.toContain("junk");
   });
 
+  it("hides a secret in the question from the model, and stores the question as typed", async () => {
+    const message = "Investigate Authorization: Bearer fake-one";
+    await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message }) })));
+    const { prompt } = mockRunSreAgent.mock.calls[0][0];
+    expect(prompt).toContain("Investigate Authorization: Bearer [REDACTED]");
+    expect(prompt).not.toContain("fake-one");
+    expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user", content: message }));
+  });
+
+  it("removes secrets from attachments before cutting them", async () => {
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message: "Why does this fail?",
+        attachments: [{ type: "text", title: "log", content: `{"password":"fake-one"} postgres://app:fake-two@db.example.com/app` }],
+      }),
+    }));
+    await responseText(response);
+    const { prompt } = mockRunSreAgent.mock.calls[0][0];
+    expect(prompt).toContain("db.example.com");
+    expect(prompt).not.toMatch(/fake-(one|two)/);
+  });
+
   it("accepts the longest question, history and attachments within the prompt budget", async () => {
     const conversationId = "018f0000-0000-7000-8000-000000000004";
     mockGetSreConversation.mockResolvedValue({ id: conversationId, incidentId: null, status: "active" });
@@ -482,6 +505,13 @@ describe("SRE chat API", () => {
     expect(mockAppendSreMessage).toHaveBeenCalledWith(expect.objectContaining({ role: "user" }));
   });
 
+  it("saves the reply next to its own question", async () => {
+    const createdAt = new Date("2026-10-01T10:00:00Z");
+    mockAppendSreMessage.mockReset().mockResolvedValueOnce({ id: "u", role: "user", createdAt }).mockResolvedValueOnce({ id: "a", role: "assistant" });
+    await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message: "check" }) })));
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant" }), { askedAt: createdAt });
+  });
+
   it("still stores the fallback reply when the agent fails without a stop", async () => {
     mockRunSreAgent.mockRejectedValueOnce(new Error("provider down"));
     const text = await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", {
@@ -578,6 +608,30 @@ describe("SRE chat API", () => {
     expect(text).not.toContain("rawContentExcerpt");
     expect(text).not.toContain("citationQuery");
   });
+  it("redacts credentials in a tool-result summary but keeps ordinary text", async () => {
+    const summary =
+      'Request failed\nCookie: session=fake-1\nPOST https://discord.com/api/webhooks/1/fake-2\n{"password":"fake-3"}\nretry later';
+    mockRunSreAgent.mockImplementationOnce(async (input: { onStepFinish?: (event: unknown) => Promise<void> | void }) => {
+      await input.onStepFinish?.({
+        modelId: "test-model",
+        stepIndex: 1,
+        event: { toolResults: [{ toolCallId: "tool-call-1", output: { message: summary } }] },
+      });
+      return { text: "Read-only guidance", modelId: "test-model", finishReason: "stop" };
+    });
+    const text = await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: "check" }),
+    })));
+    const line = text.split("\n").find((entry) => entry.startsWith("data: ") && entry.includes('"summary"'));
+    expect(line).toBeDefined();
+    const message = JSON.parse(line!.slice("data: ".length)).event.toolResults[0].summary.message;
+    expect(message).toBe('Request failed Cookie: [REDACTED] POST [REDACTED_WEBHOOK_URL] {"password":"[REDACTED]"} retry later');
+    expect(text).not.toContain("fake-1");
+    expect(text).not.toContain("fake-2");
+    expect(text).not.toContain("fake-3");
+  });
+
   it("honors the deployment-wide SRE disable control before AI work", async () => {
     const previous = process.env.SRE_ENABLED;
     process.env.SRE_ENABLED = "false";

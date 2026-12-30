@@ -67,7 +67,7 @@ export function SreSetupGuideDialog({
       <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl max-h-[calc(100svh-2rem)] gap-0 overflow-y-auto p-0">
         <DialogHeader className="border-b px-6 py-5">
           <div className="flex flex-wrap items-center gap-2">
-            <DialogTitle>AI SRE setup</DialogTitle>
+            <DialogTitle>Copilot setup</DialogTitle>
             <TableBadge
               tone={completedSteps === requiredSteps ? "success" : "info"}
             >
@@ -75,7 +75,7 @@ export function SreSetupGuideDialog({
             </TableBadge>
           </div>
           <DialogDescription>
-            Add a service and connector for live evidence, then open an incident
+            Add a service and integration for live evidence, then open an incident
             and choose Investigate. Saved queries are optional.
           </DialogDescription>
         </DialogHeader>

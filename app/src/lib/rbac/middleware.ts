@@ -1092,7 +1092,6 @@ export function withRateLimit(
         clientRequests.resetTime = now + windowMs;
       } else if (clientRequests.count >= maxRequests) {
         await logAuditEvent({
-          userId: "anonymous",
           action: options.auditAction || "rate_limit_exceeded",
           resource: "api",
           metadata: {
@@ -1105,7 +1104,7 @@ export function withRateLimit(
 
         return NextResponse.json(
           { error: "Too many requests" },
-          { status: 429 }
+          { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil((clientRequests.resetTime - Date.now()) / 1000))) } }
         );
       } else {
         clientRequests.count++;

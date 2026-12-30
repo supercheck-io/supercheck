@@ -40,6 +40,7 @@ const props = { hideAlerts: false, monitorType: "synthetic_test" as const };
 async function openAlertsOnCreate() {
   render(<MonitorForm {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "pick test" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Advanced/ }));
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Bot check" } });
   fireEvent.click(screen.getByRole("button", { name: /Create|Next/ }));
   await screen.findByTestId("alert-settings");

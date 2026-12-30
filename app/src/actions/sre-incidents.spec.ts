@@ -129,6 +129,28 @@ describe("getSreIncidentDetails investigation summary", () => {
     expect(result.success && result.detail.aiSkippedReason).toBe(expected);
   });
 
+  it.each([true, false])("says whether the latest investigation hit its step limit (%s)", async (stepLimitReached) => {
+    (db.select as jest.Mock)
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([{ id: "run-1", status: "completed", agentStateSnapshot: { summary: "s", stepLimitReached } }]))
+      .mockReturnValue(selectRows([]));
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
+    expect(result.success && result.detail.latestInvestigation?.partial).toBe(stepLimitReached);
+  });
+
+  it("does not show a run from the previous outage as current when it finished after the reopen", async () => {
+    const run = { status: "completed", createdAt: new Date("2026-10-01T10:00:00Z"), completedAt: new Date("2026-10-01T10:00:30Z"), agentStateSnapshot: { summary: "Old cause" } };
+    (db.select as jest.Mock)
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001", reopenedAt: new Date("2026-10-01T10:00:20Z") }]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([run]))
+      .mockReturnValue(selectRows([]));
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
+    expect(result.success && result.detail).toMatchObject({ triageSummary: "Old cause", triageBeforeReopen: true });
+  });
+
   it("hides secrets in evidence that was saved before redaction knew them", async () => {
     const applied = JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-saved" }] });
     (db.select as jest.Mock)

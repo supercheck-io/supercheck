@@ -23,7 +23,7 @@ describe("trial copy", () => {
   it("lists the same limits in the highlights", () => {
     const text = trialHighlights().join(" | ");
     const v = trialValues();
-    for (const needle of [v.maxMonitors, v.maxStatusPages, v.playwrightMinutes, v.k6VuMinutes, v.sreInvestigations, v.triageRuns, v.aiCredits]) {
+    for (const needle of [v.maxMonitors, v.maxStatusPages, v.playwrightMinutes, v.k6VuMinutes, v.sreInvestigations, v.triageRuns, v.aiCredits, v.maxOnCallSchedules, v.maxEscalationPolicies]) {
       expect(text).toContain(needle.toLocaleString("en-US"));
     }
   });

@@ -1,4 +1,4 @@
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, eq, isNull, max, sql } from "drizzle-orm";
 
 import {
   sreEvidenceItems,
@@ -17,6 +17,7 @@ import {
   confidenceNotificationDetail,
   findingEmailDetail,
   formatInvestigationMarkdown,
+  isUnreadableReport,
   parseInvestigationOutput,
   toStoredHypotheses,
 } from "@/sre/lib/investigation-output";
@@ -40,6 +41,7 @@ import {
   SreInvestigationBillingError,
 } from "@/lib/sre/investigation-billing";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
+import { runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { normalizeFeedbackNote } from "@/lib/sre/feedback-note";
@@ -126,6 +128,8 @@ export { isActiveIncidentRunConflict };
 export async function startSreIncidentInvestigation(
   input: RunSreIncidentInvestigationInput,
 ): Promise<StartSreIncidentInvestigationResult> {
+  // Taken before the incident is read, so a reopen while this starts leaves the run on the old outage.
+  const requestedAt = new Date();
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -199,7 +203,7 @@ export async function startSreIncidentInvestigation(
         },
         createdByUserId: input.userId,
         startedAt: new Date(),
-        createdAt: new Date(),
+        createdAt: runStart(incident, requestedAt),
       }));
   } catch (error) {
     if (error instanceof SreInvestigationBillingError) {
@@ -427,8 +431,8 @@ export async function executeSreIncidentInvestigation(
     const parsed = parseInvestigationOutput(result.text, new Set(evidenceRows.map((row) => row.id)));
     // Schema failure degrades to the plain report: no hypotheses, no confidence.
     const structured = parsed.ok ? parsed.output : null;
-    // A JSON answer that failed validation is not a report: the run fails, so it is not billed and can be retried.
-    if (!structured && /^\s*(```(?:json)?\s*)?\{/.test(result.text)) throw new UnreadableInvestigationError(result.usage);
+    // JSON that failed validation, also after an introduction, is not a report: the run fails, so it is not billed and can be retried.
+    if (!structured && isUnreadableReport(result.text)) throw new UnreadableInvestigationError(result.usage);
     // A capped run answered from partial evidence: say so, and never let it set the incident's cause or confidence.
     const partial = result.stepLimitReached === true;
     const partialPrefix = partial ? "Partial: step limit reached. " : "";
@@ -438,7 +442,7 @@ export async function executeSreIncidentInvestigation(
     const headline = (structured?.conclusion ? partialPrefix + structured.conclusion : reportText).slice(0, 2000);
     const confidence = structured && !partial ? structured.confidence.toFixed(4) : null;
 
-    await db.transaction(async (tx) => {
+    const current = await db.transaction(async (tx) => {
       const completed = await tx
         .update(sreInvestigationRuns)
         .set({
@@ -480,11 +484,12 @@ export async function executeSreIncidentInvestigation(
         .returning({ id: sreInvestigationRuns.id });
       if (completed.length === 0) throw new Error("Investigation reservation is no longer active");
 
-      await tx
+      // Matches nothing when the incident was reopened since this run started: the result is about the closed outage.
+      const [published] = await tx
         .update(sreIncidents)
         .set({
-          // A partial run never replaces the last full conclusion.
-          ...(partial ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
+          // Neither a partial run nor plain prose (which can be a refusal) replaces the last full conclusion.
+          ...(partial || !structured ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
           updatedAt: new Date(),
         })
         .where(
@@ -492,8 +497,10 @@ export async function executeSreIncidentInvestigation(
             eq(sreIncidents.id, incident.id),
             eq(sreIncidents.organizationId, input.organizationId),
             eq(sreIncidents.projectId, input.projectId),
+            incident.reopenedAt ? eq(sreIncidents.reopenedAt, incident.reopenedAt) : isNull(sreIncidents.reopenedAt),
           ),
-        );
+        )
+        .returning({ id: sreIncidents.id });
 
       await tx.insert(sreIncidentTimelineEvents).values({
         incidentId: incident.id,
@@ -505,16 +512,18 @@ export async function executeSreIncidentInvestigation(
           modelId: result.modelId,
           finishReason: result.finishReason,
           liveConnectorsEnabled,
-          outcome: partial ? null : structured?.outcome ?? null,
+          outcome: partial || !published ? null : structured?.outcome ?? null,
           partial,
+          ...(published ? {} : { beforeReopen: true }),
         },
         actorType: "agent",
         agentRunId: investigationRunId,
         createdAt: new Date(),
       });
+      return Boolean(published);
     });
 
-    void notifyIncidentEvent({
+    if (current) void notifyIncidentEvent({
       organizationId: input.organizationId,
       projectId: input.projectId,
       incidentId: incident.id,

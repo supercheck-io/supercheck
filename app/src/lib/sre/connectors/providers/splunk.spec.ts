@@ -189,3 +189,28 @@ describe("splunk timechart", () => {
     expect(result.records[0].title).toBe("Splunk result: peak=900");
   });
 });
+
+describe("unreadable Splunk export lines", () => {
+  const run = (text: string) =>
+    searchSplunk(
+      makeContext(mockHttp([{ text }]).http, { secret: "t" }, "https://splunk.example.com:8089"),
+      params("index=main"),
+    );
+  const row = JSON.stringify({ preview: false, result: { _raw: "service ok" } });
+
+  it("marks the result partial when a line between two results is broken", async () => {
+    const result = await run([row, '{"result":', row].join("\n"));
+    expect([result.records.length, result.truncated]).toEqual([2, true]);
+  });
+
+  it.each(["<html>\n<body>Sign in</body>\n</html>", '{"error":"Access denied"}'])(
+    "fails when no line is an export line: %s",
+    async (text) => {
+      await expect(run(text)).rejects.toThrow("Check the URL and access");
+    },
+  );
+
+  it("keeps an export without matches complete", async () => {
+    await expect(run('{"preview":false,"lastrow":true}\n')).resolves.toEqual({ records: [], truncated: false });
+  });
+});

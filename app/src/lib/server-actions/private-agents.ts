@@ -450,8 +450,8 @@ export async function deletePrivateAgent(input: z.infer<typeof privateAgentIdSch
     if (result.kind === "in_use") {
       // Counted org-wide, so some may be in projects the caller is not looking at.
       const error = result.connectorCount === 1
-        ? "1 connector in this organization uses this Private Agent. Delete it first."
-        : `${result.connectorCount} connectors in this organization use this Private Agent. Delete them first.`;
+        ? "1 integration in this organization uses this Private Agent. Delete it first."
+        : `${result.connectorCount} integrations in this organization use this Private Agent. Delete them first.`;
       return { success: false, error };
     }
 

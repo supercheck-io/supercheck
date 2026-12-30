@@ -58,7 +58,7 @@ export async function getSreOnboardingStatus(
     if (!canViewServices || !canViewConnectors) {
       return {
         success: false,
-        error: "Insufficient permissions to view AI SRE setup",
+        error: "Insufficient permissions to view Copilot setup",
         status: null,
       };
     }
@@ -133,7 +133,7 @@ export async function getSreOnboardingStatus(
     logger.error({ error }, "Error fetching AI SRE setup status");
     return {
       success: false,
-      error: "Failed to fetch AI SRE setup status",
+      error: "Failed to fetch Copilot setup status",
       status: null,
     };
   }

@@ -251,7 +251,7 @@ export function ConnectorFormDialog({
     <FormSheet open={open} onOpenChange={onOpenChange}>
       <FormSheetContent size="lg">
         <FormSheetHeader>
-          <FormSheetTitle>Add connector</FormSheetTitle>
+          <FormSheetTitle>Add integration</FormSheetTitle>
           <FormSheetDescription>
             Connect a read-only evidence source. Credentials stay encrypted and
             are never included in AI prompts or responses.
@@ -279,7 +279,7 @@ export function ConnectorFormDialog({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label htmlFor="connector-type">Connector type</Label>
+                    <Label htmlFor="connector-type">Integration type</Label>
                     <Select
                       value={typeChosen ? type : ""}
                       onValueChange={(value) => {
@@ -338,7 +338,7 @@ export function ConnectorFormDialog({
                       id="connector-name"
                       value={name}
                       onChange={(event) => setName(event.target.value)}
-                      placeholder={`Production ${typeChosen ? (selectedTypeOption?.label ?? "connector") : "connector"}`}
+                      placeholder={`Production ${typeChosen ? (selectedTypeOption?.label ?? "integration") : "integration"}`}
                       aria-invalid={Boolean(firstError(fieldErrors, "name"))}
                     />
                     <p className="text-xs text-muted-foreground">
@@ -408,7 +408,7 @@ export function ConnectorFormDialog({
                         ? "MCP servers in your network are reached only through a Private Agent."
                         : supportsPrivateAgent
                         ? "Direct for public APIs, Private Agent for internal services."
-                        : `${selectedTypeOption?.label ?? "This connector"} currently supports direct execution only.`}
+                        : `${selectedTypeOption?.label ?? "This integration"} currently supports direct execution only.`}
                     </p>
                   </div>
 
@@ -705,7 +705,7 @@ export function ConnectorFormDialog({
                 {setupOptions.services.length === 0 ? (
                   <div className="rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground">
                     No active services are available. Add a service before
-                    applying connector scope.
+                    applying integration scope.
                   </div>
                 ) : (
                   <div className="grid gap-1 rounded-md border bg-muted/10 p-2 sm:grid-cols-2">
@@ -717,7 +717,7 @@ export function ConnectorFormDialog({
                         <Checkbox
                           checked={selectedServiceIds.includes(service.id)}
                           onCheckedChange={() => toggleService(service.id)}
-                          aria-label={`Scope connector to ${service.name}`}
+                          aria-label={`Scope integration to ${service.name}`}
                         />
                         <span className="flex min-w-0 flex-col gap-0.5 text-sm">
                           <span className="truncate font-medium">
@@ -737,7 +737,7 @@ export function ConnectorFormDialog({
               </>
               ) : (
                 <p className="border-t pt-6 text-sm text-muted-foreground">
-                  Choose a connector type to see its endpoint and credential fields.
+                  Choose an integration type to see its endpoint and credential fields.
                 </p>
               )}
             </div>
@@ -761,7 +761,7 @@ export function ConnectorFormDialog({
               </Button>
               <Button type="submit" disabled={isPending || !typeChosen}>
                 {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Add connector
+                Add integration
               </Button>
             </div>
           </FormSheetFooter>

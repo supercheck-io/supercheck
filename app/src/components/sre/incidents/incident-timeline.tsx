@@ -83,6 +83,8 @@ function notifyNote(posts: Array<{ deliverNotifications: boolean }>) {
   return "subscribers are emailed where the post has notifications on";
 }
 
+const NOTE_MAX_LENGTH = 2000;
+
 export function IncidentTimeline({
   incidentId,
   canUpdate,
@@ -111,7 +113,7 @@ export function IncidentTimeline({
   const events = query.data?.success ? query.data.events : [];
   const refs = query.data?.success ? query.data.refs : undefined;
 
-  // Only fills the box: the person edits it and presses Add note.
+  // Only fills the box, below a note already in it: the person edits it and presses Add note.
   const draft = async () => {
     if (drafting || pending) return;
     setDrafting(true);
@@ -120,7 +122,12 @@ export function IncidentTimeline({
       toast.error(result?.error ?? "Failed to draft an update");
       return;
     }
-    setText(result.text);
+    const next = text.trim() ? `${text}\n\n${result.text}` : result.text;
+    if (next.length > NOTE_MAX_LENGTH && text.trim()) {
+      toast.error("The draft does not fit under your note. Add the note first, then draft again.");
+      return;
+    }
+    setText(next);
   };
 
   const post = async () => {
@@ -169,7 +176,7 @@ export function IncidentTimeline({
               id={id}
               value={text}
               onChange={(event) => setText(event.target.value)}
-              maxLength={2000}
+              maxLength={NOTE_MAX_LENGTH}
               rows={1}
               disabled={pending || drafting}
               placeholder="Add a note for your team..."

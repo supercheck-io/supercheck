@@ -40,7 +40,7 @@ export async function generateSreEvidenceBrief(input: {
       return { success: false, error: "Invalid incident ID" };
     }
 
-    if (!isSreEnabled()) return { success: false, error: "AI SRE is disabled" };
+    if (!isSreEnabled()) return { success: false, error: "Copilot is disabled" };
 
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
     const canInvestigate = checkPermissionWithContext(

@@ -33,6 +33,7 @@ import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evide
 import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const chatRequestSchema = z.object({
   conversationId: z.string().guid().optional().nullable(),
@@ -153,7 +154,7 @@ function safeSummaryText(value: unknown, fallback: string, maxLength = 140) {
     return fallback;
   }
 
-  const redacted = value
+  const redacted = redactConnectorText(value)
     .replace(
       /([?&](?:token|api[_-]?key|access[_-]?token|secret|password)=)[^&#\s]+/gi,
       "$1[REDACTED]",
@@ -273,7 +274,7 @@ export async function POST(request: NextRequest) {
   if (!isSreEnabled()) {
     return NextResponse.json(
       {
-        error: "AI SRE is disabled",
+        error: "Copilot is disabled",
         code: "feature_disabled",
         enabledBy: "SRE_ENABLED",
       },
@@ -439,7 +440,8 @@ export async function POST(request: NextRequest) {
         abortSignal: signal,
         system: buildSreTriageSystemPrompt(),
         prompt: buildChatPrompt({
-          message: parsed.data.message,
+          // As typed for the person and in storage; only the model's copy is redacted.
+          message: redactConnectorText(parsed.data.message),
           incidentId: conversation.incidentId,
           projectName: context.project.name,
           liveConnectorToolsEnabled,
@@ -493,22 +495,25 @@ export async function POST(request: NextRequest) {
       } else {
         chatLogger.error({ err: error }, "SRE agent error");
         assistantText =
-          "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or connector evidence and retry.";
+          "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or integration evidence and retry.";
         send("agent.fallback", {
           reason: "ai_unavailable",
         });
       }
     }
 
-    const assistantMessage = await appendSreMessage({
-      organizationId: context.organizationId,
-      projectId: context.project.id,
-      userId: context.userId,
-      conversationId: conversation.id,
-      role: "assistant",
-      content: assistantText,
-      modelId,
-    });
+    const assistantMessage = await appendSreMessage(
+      {
+        organizationId: context.organizationId,
+        projectId: context.project.id,
+        userId: context.userId,
+        conversationId: conversation.id,
+        role: "assistant",
+        content: assistantText,
+        modelId,
+      },
+      ...(userMessage.createdAt ? [{ askedAt: userMessage.createdAt }] : []),
+    );
 
     send("message", {
       id: assistantMessage.id,

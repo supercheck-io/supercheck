@@ -265,7 +265,11 @@ it("keeps what is watched when only the uptime fails", async () => {
   jest.useFakeTimers();
   await show();
   await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
-  expect(card("what-we-watch")).toHaveTextContent("The uptime of the last 30 days could not be loaded.Website");
+  expect(card("what-we-watch")).toHaveTextContent("The uptime of the last 30 days could not be loaded.Try againWebsite");
+  const calls = fetchMock.mock.calls.length;
+  fireEvent.click(within(card("what-we-watch")!).getByRole("button", { name: "Try again" }));
+  await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
 });
 
 it("leaves out every part this person may not see", async () => {
@@ -371,7 +375,7 @@ describe("on call", () => {
     ["nobody, until the next turn", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: ago(-30), next: { id: "sam", name: "Sam Ortiz" } }], direct: [] } }, "Nobody[Uu]ntil .*, then Sam Ortiz"],
     ["several schedules by name", { data: { kind: "turns", turns: ["Primary", "Backup"].map((schedule) => ({ scheduleId: schedule, schedule, now: { id: "sam", name: "Sam Ortiz" }, until: ago(-30), next: { id: "me", name: "Me" } })), direct: [] } }, "Sam OrtizPrimary. Until .*, then youSam OrtizBackup. Until"],
     ["an empty schedule and a person without one", { data: { kind: "turns", turns: [{ scheduleId: "s1", schedule: "Primary", now: null, until: null, next: null }], direct: ["Sam Ortiz"] } }, "NobodyNo turn is plannedSam OrtizPaged without a schedule"],
-    ["nothing set up", { data: { kind: "none", canSetUp: true } }, "Nobody is on callIncidents send alerts, but wake nobody.Set up on-call"],
+    ["nothing set up", { data: { kind: "none", canSetUp: true } }, "^On call nowThis project pages nobody yetIncidents send alerts, but wake nobody.Set up on-call"],
     ["people without a schedule", { data: { kind: "direct", names: ["Sam Ortiz"] } }, "Sam OrtizPaged without a schedule"],
     ["channels only", { data: { kind: "direct", names: [] } }, "No person is paged"],
     ["on-call off", { data: { kind: "off", channels: ["Email address", "Slack channel"] } }, "Alerts go toEmail addressSlack channel"],

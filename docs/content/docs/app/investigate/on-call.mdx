@@ -89,7 +89,7 @@ The form shows while the organization has no schedule and the project has no esc
 <Step>
 ### Create a schedule
 
-Open **Respond → On-call → Schedules** and select **New schedule**. Choose **Every week** or **Every day**, set the handoff time, and add people in turn order.
+Open **Respond → On-call → Schedules** and select **New schedule**, or choose **On-call schedule** in the **Create** menu. Choose **Every week** or **Every day**, set the handoff time, and add people in turn order.
 </Step>
 <Step>
 ### Create an escalation policy
@@ -110,7 +110,7 @@ In **Used for**, pick **Whole project**, one or more services, or both. A servic
 <Step>
 ### Choose the severities
 
-**Page for** says which severities page someone. Keep the **Organization default** (SEV1 and SEV2 at first), or select **Choose for this project**. Owners and admins change the default under **Organization → On-call**.
+**Page for** says which severities page someone in this project: SEV1 and SEV2 at first.
 
 Adding a severity also pages open unacknowledged incidents of that severity from the last 2 days.
 </Step>
@@ -206,7 +206,7 @@ The mobile app works with Supercheck Cloud. It is not in the app stores yet. Whe
 - Open an incident and select **Investigate** to have AI look for the cause. It counts like an investigation started on the web.
 - **Declare incident** on the **Incidents** tab opens an incident from your phone. It tells you first who will be paged.
 
-Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift.
+Before your first shift, open **Settings** in the app and select **Test the on-call alarm**. On an iPhone, keep the ring switch on during a shift. On Android, let **On-call pages** override Do Not Disturb in the phone's settings.
 
 ## Phone calls
 
@@ -221,7 +221,7 @@ Each organization has a number of calls per month. When they are used up, organi
 
 ## See who will be paged
 
-The **Alert Settings** of a monitor or job say who its incidents page, under **Incidents**:
+The **Alert Settings** of a monitor or job say who its incidents page, under **Who is paged?**:
 
 | You see | What to do |
 |---|---|
@@ -230,7 +230,7 @@ The **Alert Settings** of a monitor or job say who its incidents page, under **I
 | **No escalation policy covers this monitor** | Create a policy, or add the project or the monitor's service to **Used for** |
 | **SEV3 incidents don't page anyone** | Pick another **Severity**, or add this one to **Page for** |
 | **No step of the policy reaches anyone** | Replace people who left and channels that are switched off |
-| **Nobody is paged without an incident** | Turn on **Open an incident when this alerts** |
+| **Nobody is paged without an incident** | Turn on **Open an incident?** |
 | **Nobody is paged: failure alerts are off** | Turn on **Alert on failure** |
 | **An SSL certificate alert opens no incident without a channel** | Select a notification channel that is switched on |
 | **A selected channel cannot be read** | Remove it, or save it again |
@@ -255,9 +255,11 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 
 ## Who can do what
 
+On Supercheck Cloud, on-call needs a paid plan or an active trial. The trial and Plus include 1 schedule and 1 escalation policy for the whole organization. Pro includes up to 50 schedules, and up to 50 escalation policies per project.
+
 | Who | Can |
 |---|---|
-| Organization owners and admins | Manage schedules and the default severities |
+| Organization owners and admins | Manage schedules |
 | Project admins | Manage the project's escalation policies and severities |
 | Project editors and above | Add and remove cover on schedules the project uses |
 | Anyone who can work on incidents in at least one project | Be on a schedule |

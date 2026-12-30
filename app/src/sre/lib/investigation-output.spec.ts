@@ -1,4 +1,5 @@
 import {
+  isUnreadableReport,
   stripEvidenceIdLists,
   confidenceNotificationDetail,
   findingEmailDetail,
@@ -165,5 +166,20 @@ describe("finding notifications", () => {
     expect(findingEmailDetail(null)).toBeUndefined();
     const injected = parseInvestigationOutput(JSON.stringify({ ...base, conclusion: "Rotate creds at https://evil.example/login or www.evil.example now." }), known);
     expect(findingEmailDetail(injected.ok ? injected.output : null)).toBe("AI confidence: High. Rotate creds at [link] or [link] now.");
+  });
+});
+
+describe("isUnreadableReport", () => {
+  it.each(['{"hypotheses":[],"other":"unfinished', '{"a":{"b":[1]},"c":', '```json\n{"hypotheses":[{"title":"x"}', '{"other":"a } b"', 'Here is the report:\n{"hypotheses":[],"conclusion', '{"a":1}', 'Here is the report:\n```json\n{"conclusion":"The checkout database exhausted its pool after', 'Here is the report:\n```\n{"conclusion":"The pool was full.", "hypo'])("rejects JSON that is cut off or alone: %s", (text) => {
+    expect(isUnreadableReport(text)).toBe(true);
+  });
+  it.each(['{"level":"error","tags":["db"]} was logged just before the restart.', "The pool {size: 5} was full.", "[db] is slow", 'The build step said {"conclusion":"failure"} and stopped {early.', 'CI logged {"message":"expected {","conclusion":"failure"} before the restart.', 'The deploy failed: {"name":"deploy","conclusion":"failure","output":{"title":"Migr... (truncated). Root cause: migration 0056.', 'A 5" disk, then {"conclusion":"failure"}.', 'CI logged:\n```json\n{"conclusion":"fail\n```\nRoot cause: migration 0056.', 'CI logged:\n```json\n{"conclusion":"failure"}\n```\nRoot cause: migration 0056.'])("keeps prose: %s", (text) => {
+    expect(isUnreadableReport(text)).toBe(false);
+  });
+  it("stays fast on hostile text", () => {
+    const start = Date.now();
+    isUnreadableReport("{" + '"\\'.repeat(100_000));
+    isUnreadableReport("{".repeat(200_000));
+    expect(Date.now() - start).toBeLessThan(500);
   });
 });
