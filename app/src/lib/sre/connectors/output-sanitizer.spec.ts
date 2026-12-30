@@ -525,6 +525,8 @@ it("hides a password that is cut off before the end of the text", () => {
     expect(out).toContain("dial postgres://app:[REDACTED]");
     expect(out).toMatch(/failed$|TRUNCATED\]$|500$/);
   }
+  expect(redactConnectorText("dial postgres://app:fake,1\nretry failed")).toBe("dial postgres://app:[REDACTED]\nretry failed");
+  expect(redactConnectorText("dial postgres://app:fake-1\\nECONNREFUSED\\nretry failed")).toBe("dial postgres://app:[REDACTED]\\nECONNREFUSED\\nretry failed");
   for (const text of ["dial http://db:5432\nretry failed", "dial http://db:5432.\nretry failed", "dial http://db:5432:\nretry failed", "dial http://db:5432... retry", "dial http://db:5432\\nretry failed", "dial http://db:5432 [TRUNCATED]"]) expect(redactConnectorText(text)).toBe(text);
 });
 
@@ -536,4 +538,19 @@ it("hides session headers listed as name and value", () => {
     expect(out).not.toMatch(/fake-1|ZmFrZS0x/);
     expect(out).toContain("text/html");
   }
+});
+
+it("hides a listed value that comes before its name", () => {
+  const json = JSON.stringify([{ value: 'sid="fake-1', name: "Cookie" }, { value: "text/html", name: "Accept" }]);
+  for (const text of [json, JSON.stringify({ body: json }), `seen ${json}`]) {
+    const out = redactConnectorText(text);
+    expect(out).not.toContain("fake-1");
+    expect(out).toContain("text/html");
+  }
+});
+
+it("hides YAML values that run over several lines", () => {
+  expect(redactConnectorText("- name: Cookie\n  value: >-\n    sid=fake-1\n\n    b=fake-2\n- name: Accept\n  value: text/html")).toBe("- name: Cookie\n  value: [REDACTED]\n- name: Accept\n  value: text/html");
+  expect(redactConnectorText("data:\n  db_password: |\n    fake-1\n    fake-2\n  host: db")).toBe("data:\n  db_password=[REDACTED]\n  host: db");
+  expect(redactConnectorText("description: |\n  password reset is slow\nhost: db")).toBe("description: |\n  password reset is slow\nhost: db");
 });

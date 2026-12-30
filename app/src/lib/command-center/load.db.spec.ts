@@ -354,6 +354,22 @@ it("lists every incident that still hurts when only some of those read first do"
   expect(reads).toBe(2);
 });
 
+it("puts the most severe incident first when both were beyond the limit", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 52; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  const minor = await addIncident("Cart is slow", { severity: "sev3" });
+  await affects(minor, await addMonitor("Cart", { status: "down" }));
+  await addIncident("Refunds look wrong", { severity: "sev2", createdAt: ago(5) });
+  await addIncident("Payments look wrong", { severity: "sev2", createdAt: ago(30) });
+  const home = await load();
+  expect(home.line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
+  expect(home.alsoOpen.incidents.slice(0, 2).map((incident) => incident.title)).toEqual(["Refunds look wrong", "Cart is slow"]);
+});
+
 it("does not say recovered while an incident beyond the limit still hurts", async () => {
   const fine = await addMonitor("Checkout API");
   for (let i = 0; i < 53; i += 1) {

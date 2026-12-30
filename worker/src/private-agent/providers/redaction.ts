@@ -5,7 +5,7 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // One cut off before its "@" runs to the end of its line, real or escaped, or to a mark that says text was cut.
   // scheme://user:password@host keeps scheme, user and host; must run before the email pattern, which needs a dotted host.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|\\{1,15}[nrt]|[.:;…]+(?:\s|$)|$))(?:[^\s]{1,500}(@)|[^\s"')}\]>,]{1,500}(?:(?=[\r\n]|\\{1,15}[rn]|[ \t]*\[TRUNCATED\]|$)|(?<=\.{3}|…)))/gi,
+    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|\\{1,15}[nrt]|[.:;…]+(?:\s|$)|$))(?:[^\s]{1,500}(@)|[^\s"')}\]>]{1,500}?(?:(?=[\r\n]|\\{1,15}[rn]|[ \t]*\[TRUNCATED\]|$)|(?<=\.{3}|…)))/gi,
     '$1[REDACTED]$2',
   ],
   // scheme://<token>@host: the whole user part is a credential (ghp_, glpat-, sk-, xox*, or a long opaque string).
@@ -43,9 +43,19 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /((?<!\\)(\\{1,15})"(?:name|key)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)\2"(?:\s|\\{1,15}[nrt])*,(?:\s|\\{1,15}[nrt])*\2"value\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
     '$1[REDACTED]$2"',
   ],
+  // The same pair with its value first.
+  [
+    /("value"\s*:\s*)"(?:\\.|[^"\\])*"(?=\s*,\s*"(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)")/gi,
+    '$1"[REDACTED]"',
+  ],
+  // A YAML field whose value is the indented block below it.
+  [
+    /^(([ \t]*)(?:-[ \t]+)?["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?:[ \t]*)[|>][^\r\n]*(?:\r?\n(?:\2[ \t]+[^\r\n]*|(?=\r?\n)))*/gim,
+    '$1[REDACTED]',
+  ],
   // The same pair in YAML.
   [
-    /^([ \t-]*name:[ \t]*["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?[ \t]*\r?\n[ \t]*value:[ \t]*)[^\s][^\r\n]*/gim,
+    /^([ \t-]*name:[ \t]*["']?[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?|cookie|authorization)["']?[ \t]*\r?\n([ \t]*)value:[ \t]*)(?:[|>][^\r\n]*(?:\r?\n(?:\2[ \t]+[^\r\n]*|(?=\r?\n)))*|[^\s][^\r\n]*)/gim,
     '$1[REDACTED]',
   ],
   // A field of a printed Python or JavaScript object.

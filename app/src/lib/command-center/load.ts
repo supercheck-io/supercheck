@@ -233,7 +233,9 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       rows.push(...(read(more) ?? []));
     }
     if (recovered.size) {
-      rows.sort((a, b) => Number(a.status === "verifying" || recovered.has(a.id)) - Number(b.status === "verifying" || recovered.has(b.id)));
+      // Those that still hurt came from several reads: most severe first again, then oldest.
+      const over = (row: (typeof rows)[number]) => row.status === "verifying" || recovered.has(row.id);
+      rows.sort((a, b) => Number(over(a)) - Number(over(b)) || (over(a) ? 0 : a.severity.localeCompare(b.severity) || a.createdAt.getTime() - b.createdAt.getTime()));
     }
     // Several and all only watched: one that is down again comes first.
     if (rows.length > 1 && (rows[0]!.status === "verifying" || recovered.has(rows[0]!.id))) {
