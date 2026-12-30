@@ -22,6 +22,16 @@ it.each([
   expect(fetchPublicEndpoint.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
 });
 
+it("accepts only a Discord webhook endpoint path, without fetching a bad one", async () => {
+  for (const path of ["/api/webhooks/123", "/not-a-webhook"]) {
+    const rejected = await testDiscordConnection({ discordWebhookUrl: `https://discord.com${path}` } as never);
+    expect(rejected.status).toBe(400);
+  }
+  expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+  expect((await testDiscordConnection({ discordWebhookUrl: "https://discord.com/api/webhooks/1/abc" } as never)).status).toBe(200);
+  expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
+});
+
 it("sends the Telegram test to the chat ID without surrounding spaces, as alerts do", async () => {
   await testTelegramConnection({ botToken: "123456:ABC-def", chatId: " -100123 " } as never);
   expect(JSON.parse(fetchPublicEndpoint.mock.calls[0][1].body).chat_id).toBe("-100123");

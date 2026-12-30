@@ -608,6 +608,30 @@ describe("SRE chat API", () => {
     expect(text).not.toContain("rawContentExcerpt");
     expect(text).not.toContain("citationQuery");
   });
+  it("redacts credentials in a tool-result summary but keeps ordinary text", async () => {
+    const summary =
+      'Request failed\nCookie: session=fake-1\nPOST https://discord.com/api/webhooks/1/fake-2\n{"password":"fake-3"}\nretry later';
+    mockRunSreAgent.mockImplementationOnce(async (input: { onStepFinish?: (event: unknown) => Promise<void> | void }) => {
+      await input.onStepFinish?.({
+        modelId: "test-model",
+        stepIndex: 1,
+        event: { toolResults: [{ toolCallId: "tool-call-1", output: { message: summary } }] },
+      });
+      return { text: "Read-only guidance", modelId: "test-model", finishReason: "stop" };
+    });
+    const text = await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: "check" }),
+    })));
+    const line = text.split("\n").find((entry) => entry.startsWith("data: ") && entry.includes('"summary"'));
+    expect(line).toBeDefined();
+    const message = JSON.parse(line!.slice("data: ".length)).event.toolResults[0].summary.message;
+    expect(message).toBe('Request failed Cookie: [REDACTED] POST [REDACTED_WEBHOOK_URL] {"password":"[REDACTED]"} retry later');
+    expect(text).not.toContain("fake-1");
+    expect(text).not.toContain("fake-2");
+    expect(text).not.toContain("fake-3");
+  });
+
   it("honors the deployment-wide SRE disable control before AI work", async () => {
     const previous = process.env.SRE_ENABLED;
     process.env.SRE_ENABLED = "false";
