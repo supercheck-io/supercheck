@@ -4,10 +4,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MonitorCreationWizard } from "./monitor-creation-wizard";
 
 const mockTestType = "agent";
+let mockType = "synthetic_test";
+let mockLocations = [{ code: "eu" }];
 
 jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
 jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
-jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
+jest.mock("./secret-picker", () => ({ SecretPicker: () => null }));
+jest.mock("./location-config-section", () => ({
+  LocationConfigSection: ({ onChange }: { onChange: (config: object) => void }) => (
+    <button type="button" onClick={() => onChange({ enabled: true, locations: ["eu", "us", "asia"], threshold: 50, strategy: "majority" })}>use three</button>
+  ),
+}));
 jest.mock("@/components/shared/test-selector", () => ({
   __esModule: true,
   default: ({ onTestsSelected }: { onTestsSelected: (t: unknown[]) => void }) => (
@@ -18,14 +25,14 @@ jest.mock("@/components/shared/test-selector", () => ({
 }));
 jest.mock("next/navigation", () => {
   const router = { push: (...args: unknown[]) => mockPush(...args), replace: jest.fn() };
-  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(`type=synthetic_test`) };
+  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(`type=${mockType}`) };
 });
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: (severity: unknown) => { mockAsked(severity); return {}; } }));
 jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [mockProvider], isLoading:false, invalidate: jest.fn() }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_editor" } }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxMonitorNotificationChannels: 5, maxJobNotificationChannels: 5 }) }));
-jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: [{code:"eu"}], isLoading: false }) }));
+jest.mock("@/hooks/use-locations", () => ({ useAvailableLocations: () => ({ locations: mockLocations, isLoading: false }) }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({data:null}) }));
 jest.mock("@/components/alerts/notification-provider-form", () => ({ NotificationProviderForm: () => null }));
 jest.mock("@/lib/rbac/client-permissions", () => ({ ...jest.requireActual("@/lib/rbac/client-permissions"), canCreateNotifications: () => false }));
@@ -56,4 +63,18 @@ it("saves the selected agent test with its documented failure threshold and seve
   const result = normalizeMonitorAlertConfig(body.alertConfig, null, body.type);
   if (!result.ok) throw new Error(result.error);
   expect([result.value.failureThreshold, result.value.incidentSeverity ?? alertSeverity("monitor_failure")]).toEqual([3,"sev3"]);
+});
+
+it("counts the chosen locations in the paid calls estimate after going back", async () => {
+  mockType = "ai_endpoint";
+  mockLocations = [{ code: "eu" }, { code: "us" }, { code: "asia" }];
+  render(<MonitorCreationWizard />);
+  const calls = async () => Number((await screen.findByTestId("ai-monthly-calls")).textContent!.match(/about ([\d,]+) calls/)![1].replaceAll(",", ""));
+  const one = await calls();
+  fireEvent.change(document.querySelector("input[name=aiConfig_model]")!, { target: { value: "gpt-4o-mini" } });
+  fireEvent.click(document.querySelector("[name=aiConfig_noKey], [role=checkbox], [role=switch]")!);
+  fireEvent.click(screen.getByRole("button", { name: /Next: Location/ }));
+  fireEvent.click(await screen.findByText("use three"));
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await calls()).toBe(one * 3);
 });

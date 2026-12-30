@@ -31,6 +31,9 @@ export function derivedTitle(type: FormValues["type"], target: string | undefine
   return synthetic || clean === raw ? clean : "";
 }
 
+/** The only methods whose check sends a body, as in the worker: for the others the body is neither shown nor saved. */
+export const sendsBody = (method: string | undefined) => ["POST", "PUT", "PATCH", "DELETE"].includes(method ?? "");
+
 /** Parsed like the form's URL validation, so what validates as https shows the SSL section. */
 export function isHttpsTarget(target: unknown): boolean {
   try {
@@ -70,7 +73,7 @@ export function advancedSummary(values: FormValues, titleOnTop: boolean): { text
     const ssl = Boolean(values.websiteConfig_enableSslCheck) && isHttpsTarget(values.target);
     if (values.type === "website") always(`SSL check ${ssl ? "on" : "off"}`, ssl);
     when(isSet(values.httpConfig_headers), "own headers");
-    when(values.type === "http_request" && isSet(values.httpConfig_body), "request body");
+    when(values.type === "http_request" && sendsBody(method) && isSet(values.httpConfig_body), "request body");
     when(values.httpConfig_authType === "basic", "basic auth");
     when(values.httpConfig_authType === "bearer", "bearer token");
     when(isSet(values.httpConfig_keywordInBody), "content check");

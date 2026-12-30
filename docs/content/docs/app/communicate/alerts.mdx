@@ -295,7 +295,7 @@ A new monitor starts at different thresholds, depending on where you create it:
 
 | Created in | Failure Threshold |
 |---|---|
-| The app | 2, so a short blip does not alert. The alert comes one check later than with 1 |
+| The app | 2 (3 for agent tests), so a short blip does not alert. The alert comes one check later than with 1 |
 | The API, CLI or config-as-code | 1, or 2 for MCP server monitors |
 | Anywhere, as a heartbeat monitor | Always 1: one missed ping is one failure |
 

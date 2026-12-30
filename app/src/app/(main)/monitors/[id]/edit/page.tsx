@@ -221,14 +221,14 @@ export default function EditMonitorPage({
     // HTTP-specific fields
     httpConfig_method:
       formType === "http_request"
-        ? (monitor.config?.method as
+        ? (String(monitor.config?.method || "GET").toUpperCase() as // the API also stores lower case
           | "GET"
           | "POST"
           | "PUT"
           | "DELETE"
           | "PATCH"
           | "HEAD"
-          | "OPTIONS") || "GET"
+          | "OPTIONS")
         : "GET",
     httpConfig_expectedStatusCodes:
       formType === "http_request" || formType === "website"
