@@ -489,6 +489,23 @@ describe('redactMcpText extra secrets', () => {
   });
 });
 
+it('hides a short key from the address only where it stands alone', () => {
+  expect(redactMcpText('key 12345, port 123456', ['12345'])).toBe(
+    'key [REDACTED], port 123456',
+  );
+});
+
+it('hides secrets that the app would no longer recognise after the text is split', () => {
+  const env = JSON.stringify([{ name: 'DB_PASSWORD', value: 'fake-1' }]);
+  expect(redactMcpText(env)).not.toContain('fake-1');
+  expect(redactMcpText('Cookie: a="x", b=fake-1')).not.toContain('fake-1');
+  expect(redactMcpText('API_TOKEN_PROD=fake-1')).not.toContain('fake-1');
+  const line = JSON.stringify({ log: 'DB_PASSWORD="fake-1"\nstart' });
+  expect(JSON.parse(redactMcpText(line))).toEqual({
+    log: 'DB_PASSWORD=[REDACTED]\nstart',
+  });
+});
+
 describe('redactMcpText connection strings', () => {
   it.each([
     [

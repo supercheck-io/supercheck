@@ -453,3 +453,49 @@ describe("cookie fields and line breaks inside JSON strings", () => {
     expect(Date.now() - start).toBeLessThan(1000);
   });
 });
+
+describe("secrets in headers and quoted values", () => {
+  it.each([
+    'Cookie: a="x", b=fake-1',
+    'cookie: prefs={"theme":"dark","n":1}; sid=fake-1',
+    JSON.stringify({ m: 'GET /\nCookie: a="x", b=fake-1', status: 503 }),
+    JSON.stringify({ m: 'Cookie: prefs={"theme":"dark","n":1}; sid=fake-1', status: 503 }),
+    JSON.stringify({ m: JSON.stringify({ h: 'Cookie: a="x", b=fake-1' }), status: 503 }),
+    "Authorization: Token fake-1",
+    'Authorization: Token token="x", nonce="fake-1"',
+    "Authorization: fake-1",
+    "Proxy-Authorization: Digest username=fake-1",
+    JSON.stringify({ m: "Authorization: Token fake-1", status: 503 }),
+    JSON.stringify({ log: 'DB_PASSWORD="fake-1"\nstart', status: 503 }),
+    JSON.stringify({ log: '\npassword: "my fake-1"', status: 503 }),
+    'DB_PASSWORD="fake-1',
+    "dbPassword='fake-1",
+    `DB_PASSWORD="${"x".repeat(600)}fake-1"`,
+    '{"AWS_SECRET_ACCESS_KEY":"fake-1","SecretAccessKey":"fake-1","private_key":"fake-1"}',
+    '{"headers":{"Authorization":["Basic fake-1"],"X-Api-Key":["fake-1"]}}',
+    "env:\n  - name: DB_PASSWORD\n    value: fake-1\n  - name: LOG",
+    "{'password': 'fake-1'}",
+    "PGPASSWORD=fake-1 psql",
+    JSON.stringify({ a: JSON.stringify({ b: JSON.stringify([{ name: "DB_PASSWORD", value: 'fake-1 "x" fake-1' }]) }), status: 503 }),
+  ])("hides %s", (text) => {
+    const out = redactConnectorText(text);
+    expect(out).not.toContain("fake-1");
+    expect(redactConnectorText(out)).toBe(out);
+    if (text.includes('"status":503')) expect(JSON.parse(out)).toMatchObject({ status: 503 });
+  });
+
+  it("keeps what is around them", () => {
+    expect(redactConnectorText('curl -H "Cookie: a=fake-1" https://x.example/pay')).toBe('curl -H "Cookie: [REDACTED]" https://x.example/pay');
+    expect(redactConnectorText("Authorization: Bearer fake-1 status 503")).toBe("Authorization: Bearer [REDACTED] status 503");
+    for (const text of ['{"m":"token=","x":"y"}', '{"primary_key":"id","issueKey":"PAY-1"}', "- name: LOG_LEVEL\n  value: debug"]) expect(redactConnectorText(text)).toBe(text);
+  });
+
+  it.each([
+    "Cookie: ".repeat(8_000), "Authorization: ".repeat(4_000), 'token="'.repeat(9_000), 'token=\\"'.repeat(7_000), '\\'.repeat(60_000) + '"', "'password':'".repeat(5_000), "- name: a_token\n".repeat(4_000),
+    `\\"name\\":\\"token\\",\\"value\\":\\"${"\\".repeat(65_000)}!`,
+  ])("stays fast on hostile text (%#)", (text) => {
+    const start = Date.now();
+    redactConnectorText(text);
+    expect(Date.now() - start).toBeLessThan(300);
+  });
+});

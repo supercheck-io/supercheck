@@ -939,8 +939,10 @@ function incidentAlertStates(executor: Executor, ...incidentIds: string[]) {
       recoverable: sql<boolean>`${recoverableTrigger()}`,
       counts: sql<boolean>`coalesce(${sourceStillCounts()}, false)`,
       autoResolve: sql<string | null>`coalesce(${monitors.alertConfig}, ${jobs.alertConfig})->>'autoResolveIncident'`,
+      recoveredNow: sql<boolean>`coalesce(${sreAlertEvents.status} = 'resolved' and ${recoveryInCurrentOpenPeriod(sql`${sreAlertEvents.resolvedAt}`)}, false)`,
     })
     .from(sreIncidentAlerts)
+    .innerJoin(sreIncidents, eq(sreIncidents.id, sreIncidentAlerts.incidentId))
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
     .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
@@ -974,13 +976,14 @@ export async function resolvesWithItsMonitors(incidentId: string): Promise<boole
 
 /**
  * Those of these incidents that a monitor alert opened and whose alerts are all from monitors and have recovered.
- * An alert that only joined an incident a person declared says nothing about what that person saw.
+ * An alert that only joined an incident a person declared says nothing about what that person saw, and neither does
+ * a recovery from before a person opened or reopened it.
  */
 export async function recoveredByMonitors(incidentIds: string[]): Promise<string[]> {
   const alerts = await incidentAlertStates(db, ...incidentIds);
   return incidentIds.filter((id) => {
     const own = alerts.filter((alert) => alert.incidentId === id);
-    return own.some((alert) => alert.role === "trigger") && own.every((alert) => alert.sourceType === "monitor" && alert.status === "resolved");
+    return own.some((alert) => alert.role === "trigger") && own.some((alert) => alert.recoveredNow) && own.every((alert) => alert.sourceType === "monitor" && alert.status === "resolved");
   });
 }
 

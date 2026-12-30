@@ -283,6 +283,19 @@ it("does not call an incident recovered that a person declared, or whose monitor
   expect(await says()).not.toContain("up again");
 });
 
+it("does not call an incident recovered that a person reopened after its monitor recovered, or whose job alert is part of it", async () => {
+  const monitor = await addMonitor("Checkout API");
+  const incident = await addIncident("Checkout is failing", { acknowledgedAt: ago(1), createdAt: ago(60), reopenedAt: ago(5), alertCount: 0 });
+  await affects(incident, monitor);
+  const alert = await addAlert({ sourceId: monitor, status: "resolved", resolvedAt: ago(20) }, incident);
+  const says = async () => sentence((await load()).line.text, NOW.getTime());
+  expect(await says()).not.toContain("up again");
+  await mockDatabase.update(schema.sreAlertEvents).set({ resolvedAt: ago(2) }).where(eq(schema.sreAlertEvents.id, alert));
+  expect(await says()).toContain("up again");
+  await addAlert({ sourceType: "job", sourceId: randomUUID(), status: "resolved" }, incident, "related");
+  expect(await says()).not.toContain("up again");
+});
+
 it("shows an incident that still hurts before a more severe one that has recovered", async () => {
   const fine = await addMonitor("Checkout API");
   const broken = await addMonitor("Cart", { status: "down" });
@@ -295,6 +308,17 @@ it("shows an incident that still hurts before a more severe one that has recover
   const home = await load();
   expect(home.line).toMatchObject({ kind: "incident", title: ["Cart is failing"] });
   expect(home.alsoOpen.incidents.map((incident) => incident.id)).toEqual([over]);
+});
+
+it("does not say recovered while an incident without a monitor waits behind a full list of recovered ones", async () => {
+  const fine = await addMonitor("Checkout API");
+  for (let i = 0; i < 52; i += 1) {
+    const over = await addIncident(`Over ${i}`, { severity: "sev1", acknowledgedAt: ago(1) });
+    await affects(over, fine);
+    await addAlert({ sourceId: fine, status: "resolved", dedupKey: `over-${i}` }, over);
+  }
+  await addIncident("Payments look wrong", { severity: "sev2" });
+  expect((await load()).line).toMatchObject({ kind: "incident", title: ["Payments look wrong"] });
 });
 
 it("does not say recovered while an incident beyond the limit still hurts", async () => {

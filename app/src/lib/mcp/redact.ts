@@ -28,7 +28,7 @@ export function safeText(value: string | null | undefined, max = MAX_FIELD_CHARS
  * and the result parses unless it is cut at `max`.
  */
 // The connector sanitizer's field rule ("clientSecret", "db_password"), applied to keys since values are redacted one by one.
-const SECRET_KEY = /(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)$/i;
+const SECRET_KEY = /(?:token|(?:api|access|private|secret|signing|encryption|master|account|license)[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)$/i;
 
 export function safeJson(value: unknown, max = MAX_FIELD_CHARS): string {
   const redact = (node: unknown): unknown =>

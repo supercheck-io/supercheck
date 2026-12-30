@@ -103,7 +103,17 @@ export function isUnreadableReport(text: string): boolean {
   // CI steps also have an outcome with a conclusion, so those two alone do not count.
   if (fields.size >= 2 && ["confidence", "hypotheses", "nextChecks"].some((field) => fields.has(field))) return true;
   const answer = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trimEnd();
-  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || !/[}\]]/.test(answer));
+  return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || neverCloses(answer));
+}
+
+/** Whether JSON at the start of a text is cut off: its first bracket has no end. */
+function neverCloses(text: string): boolean {
+  let depth = 0;
+  for (const [token] of text.matchAll(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|[{}[\]]/g)) {
+    if (token === "{" || token === "[") depth += 1;
+    else if ((token === "}" || token === "]") && --depth === 0) return false;
+  }
+  return true;
 }
 
 /**

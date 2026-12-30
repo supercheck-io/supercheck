@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 
 import { maintenanceWindows, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreServices, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
@@ -86,8 +86,8 @@ const isUp = ({ staleIds }: Monitors, row: Monitors["rows"][number]) => row.stat
 
 const incidentScope = (context: AuthContext) => and(eq(sreIncidents.projectId, context.project.id), eq(sreIncidents.organizationId, context.organizationId));
 
-/** `only`: these, also when there are more open incidents than are shown. */
-async function loadIncidents(context: AuthContext, only?: string[]) {
+/** `only`: these, also when there are more open incidents than are shown. `skip`: those that come after these. */
+async function loadIncidents(context: AuthContext, { only, skip }: { only?: string[]; skip?: string[] } = {}) {
   return db
     .select({
       id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
@@ -98,7 +98,7 @@ async function loadIncidents(context: AuthContext, only?: string[]) {
     .from(sreIncidents)
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
-    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved"), only && inArray(sreIncidents.id, only)))
+    .where(and(incidentScope(context), ne(sreIncidents.status, "resolved"), only && inArray(sreIncidents.id, only), skip && notInArray(sreIncidents.id, skip)))
     // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.
     .orderBy(sql`${sreIncidents.status} = 'verifying'`, sreIncidents.severity, sreIncidents.createdAt)
     .limit(MAX_INCIDENTS + 2);
@@ -198,20 +198,34 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       const [links, watched] = await Promise.all([linksRead, monitorsRead]);
       const loaded = new Set(rows.map((row) => row.id));
       const cut = read(watched)?.rows.flatMap((row) => (row.state === "down" ? read(links)?.get(row.id)?.map((incident) => incident.id).filter((id) => !loaded.has(id)) ?? [] : [])) ?? [];
-      const more = await part("incidents that were cut off", cut.length > 0, () => loadIncidents(context, cut), SECOND_DEADLINE_MS);
+      const more = await part("incidents that were cut off", cut.length > 0, () => loadIncidents(context, { only: cut }), SECOND_DEADLINE_MS);
       // Without them the rest could say "Recovered" while a monitor is down.
       if (more === "failed") return more;
       rows.push(...(read(more) ?? []));
     }
     // Somebody has it: only its own alerts can say that the problem is over, not monitors that are merely up.
-    const held = rows.filter((row) => row.acknowledgedAt && row.status !== "verifying").map((row) => row.id);
-    const recovered = new Set(read(await part("recovery", held.length > 0, () => recoveredByMonitors(held), SECOND_DEADLINE_MS)));
-    if (recovered.size) {
+    const recovered = new Set<string>();
+    const findRecovered = async (some: typeof rows) => {
+      const held = some.filter((row) => row.acknowledgedAt && row.status !== "verifying").map((row) => row.id);
+      const ids = read(await part("recovery", held.length > 0, () => recoveredByMonitors(held), SECOND_DEADLINE_MS));
+      if (!ids?.length) return;
       const [links, watched] = await Promise.all([linksRead, monitorsRead]);
-      for (const id of recovered) {
+      for (const id of ids) {
         const mine = read(watched)?.rows.filter((row) => read(links)?.get(row.id)?.some((incident) => incident.id === id)) ?? [];
-        if (!mine.length || !mine.every((row) => isUp(read(watched)!, row))) recovered.delete(id);
+        if (mine.length && mine.every((row) => isUp(read(watched)!, row))) recovered.add(id);
       }
+    };
+    await findRecovered(rows);
+    // All that were read have recovered: one that still hurts may come after them.
+    let last = found.data.slice(0, MAX_INCIDENTS + 2);
+    while (last.length > MAX_INCIDENTS && last.at(-1)!.status !== "verifying" && rows.every((row) => row.status === "verifying" || recovered.has(row.id))) {
+      const more = await part("incidents after those that recovered", true, () => loadIncidents(context, { skip: rows.map((row) => row.id) }), SECOND_DEADLINE_MS);
+      if (more === "failed") return more;
+      last = read(more) ?? [];
+      rows.push(...last);
+      await findRecovered(last);
+    }
+    if (recovered.size) {
       rows.sort((a, b) => Number(a.status === "verifying" || recovered.has(a.id)) - Number(b.status === "verifying" || recovered.has(b.id)));
     }
     // Several and all only watched: one that is down again comes first.

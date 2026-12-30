@@ -258,3 +258,11 @@ describe("PUT validation and audit", () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 });
+it("does not end an impersonation here, only the route made for it does", async () => {
+  const response = await POST(new NextRequest("http://localhost/api/admin/users/target", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "stop-impersonation" }),
+  }), { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
+  expect(response.status).toBe(400);
+  expect(db.transaction).not.toHaveBeenCalled();
+  expect(db.update).not.toHaveBeenCalled();
+});

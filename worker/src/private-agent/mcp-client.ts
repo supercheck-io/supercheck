@@ -7,6 +7,7 @@ import {
   type McpRequest,
 } from '../common/mcp/mcp-http-client';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
+import { redactSecrets } from './providers/redaction';
 
 export { McpError };
 
@@ -76,92 +77,16 @@ export type McpJobInput = {
   maxSeconds: number;
 };
 
-// Rules start with (?:\b|(?<=\\[nrt])): in JSON text the letter of an escaped line break hides the word boundary.
+// Beyond the shared rules: names that go on after the secret word (API_TOKEN_PROD=...).
 const REDACTIONS: Array<[RegExp, string]> = [
-  // scheme://user:password@host keeps scheme, user and host.
-  [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@[]{0,200}:)(?!\d{1,5}(?:[/?#,\s]|$))[^\s]{1,500}(@)/gi,
-    '$1[REDACTED]$2',
-  ],
-  // scheme://<token>@host: the whole user part is a credential.
-  [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,30}:\/\/)(?:(?:(?:ghp|gho|ghu|ghs|ghr)_|glpat-|sk-|xox[a-z]-)[A-Za-z0-9_-]+|[A-Za-z0-9_-]{21,200})(@)/gi,
-    '$1[REDACTED]$2',
-  ],
-  [
-    /("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi,
-    '$1"[REDACTED]"',
-  ],
-  // The same field inside a quoted JSON string, at any depth, with line breaks between fields escaped too; a cut-off value runs to the end of the line.
-  [
-    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization|cookie)\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*\2")[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)/gi,
-    '$1[REDACTED]$2"',
-  ],
-  // Lists of cookies, as header dumps write them, also inside a quoted JSON string or cut off at the end.
-  [
-    /("[A-Za-z0-9_-]{0,40}cookie"\s*:\s*)\[\s*(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)[\s,]*)+\]?/gi,
-    '$1["[REDACTED]"]',
-  ],
-  [
-    /((?<!\\)(\\{1,15})"[A-Za-z0-9_-]{0,40}cookie\2"(?:\s|\\{1,15}[nrt])*:(?:\s|\\{1,15}[nrt])*)\[(?:\s|\\{1,15}[nrt])*(?:\2"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)(?:[\s,]|\\{1,15}[nrt])*)+\]?/gi,
-    '$1[$2"[REDACTED]$2"]',
-  ],
-  // Cookie headers, to the end of the line, real or escaped, or of the JSON string that holds it.
-  [
-    /(?:\b|(?<=\\[nrt]))(set-cookie|cookie)\s*:\s*[^\r\n]+?(?=\\{0,15}"(?:\s|\\{1,15}[nrt])*[,}\]]|\\{1,15}[rn]|[\r\n]|$)/gi,
-    '$1: [REDACTED]',
-  ],
-  // Credential-bearing query parameters.
-  [
-    /([?&](?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|x-amz-(?:signature|credential|security-token)|signature|sig)=)[^&#\s]+/gi,
-    '$1[REDACTED]',
-  ],
-  [/(?:\b|(?<=\\[nrt]))(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
-  // Elasticsearch keys are sent encoded, so the stored value may not match. A short value needs a digit, so "ApiKey authentication_error" stays readable.
-  [
-    /(?:\b|(?<=\\[nrt]))(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi,
-    '$1[REDACTED]',
-  ],
-  // Quoted values may contain spaces: password: "abc def", DB_PASSWORD='x y'.
+  // Quoted values may contain spaces: password_prod: "abc def".
   [
     /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')/gi,
     '$1=[REDACTED]',
   ],
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*[^\s,;"']+/gi,
+    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:\[REDACTED\]|[^\s,;"']+)/gi,
     '$1=[REDACTED]',
-  ],
-  // camelCase names (dbPassword=..., githubToken=...); case-sensitive on purpose.
-  [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*[^\s,;"']+/g,
-    '$1=[REDACTED]',
-  ],
-  [
-    /(?:\b|(?<=\\[nrt]))(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b/g,
-    '[REDACTED_GITHUB_TOKEN]',
-  ],
-  [/(?:\b|(?<=\\[nrt]))AKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_ACCESS_KEY]'],
-  [/(?:\b|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED_API_KEY]'],
-  [
-    /(?:\b|(?<=\\[nrt]))(?:github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|sntrys_[A-Za-z0-9_=+/-]{20,}|[rs]k_live_[A-Za-z0-9]{16,})/g,
-    '[REDACTED_API_KEY]',
-  ],
-  [
-    /(?:\b|(?<=\\[nrt]))(Authorization:\s*Basic\s+)[A-Za-z0-9+/]+=*/gi,
-    '$1[REDACTED]',
-  ],
-  [
-    /(?:\b|(?<=\\[nrt]))https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/gi,
-    '[REDACTED_SLACK_WEBHOOK]',
-  ],
-  [
-    /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])/g,
-    '[REDACTED_JWT]',
-  ],
-  [/(?:\b|(?<=\\[nrt]))sk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_API_KEY]'],
-  [
-    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-    '[REDACTED_PRIVATE_KEY]',
   ],
 ];
 
@@ -171,13 +96,22 @@ export function redactMcpText(value: string, extraSecrets: string[] = []) {
   // secret that overlaps or prefixes another can't leave part of it behind.
   const spans: Array<[number, number]> = [];
   for (const secret of extraSecrets) {
-    if (secret.length < 6) continue;
+    if (secret.length < 4) continue;
+    // A short one can be part of an ordinary word or number.
+    const alone = secret.length < 6;
     for (
       let i = out.indexOf(secret);
       i !== -1;
       i = out.indexOf(secret, i + 1)
     ) {
-      spans.push([i, i + secret.length]);
+      const end = i + secret.length;
+      if (
+        alone &&
+        (/[A-Za-z0-9]/.test(out[i - 1] ?? '') ||
+          /[A-Za-z0-9]/.test(out[end] ?? ''))
+      )
+        continue;
+      spans.push([i, end]);
     }
   }
   if (spans.length > 0) {
@@ -194,7 +128,10 @@ export function redactMcpText(value: string, extraSecrets: string[] = []) {
     }
     out = redacted + out.slice(cursor);
   }
-  return REDACTIONS.reduce((cur, [p, r]) => cur.replace(p, r), out);
+  return REDACTIONS.reduce(
+    (cur, [p, r]) => cur.replace(p, r),
+    redactSecrets(out),
+  );
 }
 
 /** Server text must not be able to close or forge the untrusted-data fence. */
@@ -495,8 +432,12 @@ function endpointSecrets(endpoint: string): string[] {
 
 /** Everything secret the agent sends to the server, which the server could send back. */
 function connectionSecrets(input: McpJobInput, endpoint: string) {
+  const secret =
+    typeof input.credential?.secret === 'string' ? input.credential.secret : '';
   return [
-    typeof input.credential?.secret === 'string' ? input.credential.secret : '',
+    secret,
+    // It is sent without the blanks around it.
+    secret.trim(),
     ...endpointSecrets(endpoint),
   ].filter(Boolean);
 }

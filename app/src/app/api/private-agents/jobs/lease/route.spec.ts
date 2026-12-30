@@ -324,8 +324,11 @@ describe("Private Agent job lease route MCP endpoint", () => {
     const missing = await leaseMcp({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp?…" }, null);
     expect(missing.body).toEqual({ job: null });
     expect(missing.set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorCode: "mcp_endpoint_missing" }));
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp" } });
     const plain = await leaseMcp({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp" }, null);
-    expect(plain.body.job.jobSpec.endpointUrl).toBe("https://mcp.example/mcp");    // A job queued before redaction still holds its full URL and must keep leasing.
+    expect(plain.body.job.jobSpec.endpointUrl).toBe("https://mcp.example/mcp");
+    mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: "https://mcp.example/mcp?…" } });
+    // A job queued before redaction still holds its full URL and must keep leasing.
     const legacy = await leaseMcp({ connectorType: "mcp", endpointUrl: "https://mcp.example/mcp?key=SECRET" }, null);
     expect(legacy.body.job.jobSpec.endpointUrl).toBe("https://mcp.example/mcp?key=SECRET");
   });
@@ -333,6 +336,7 @@ describe("Private Agent job lease route MCP endpoint", () => {
   it.each([
     ["the connector moved to another server after queueing", "https://mcp.example/mcp", { token: "new" }, "https://other.example/mcp"],
     ["the credential holds another address", "https://mcp.example/mcp", { token: "t", endpointUrl: "https://hidden.example/mcp" }, "https://mcp.example/mcp"],
+    ["the address got a query after queueing", "https://mcp.example/mcp", { endpointUrl: "https://mcp.example/mcp?server=B" }, "https://mcp.example/mcp?…"],
     ["the job was queued for another address than the credential holds", "https://old.example/mcp?…", { token: "t", endpointUrl: "https://mcp.example/mcp?key=k" }, "https://mcp.example/mcp?…"],
   ])("never sends a key to the wrong server when %s", async (_, queued, credential, saved) => {
     mockDb.query.externalConnectors.findFirst.mockResolvedValue({ config: { endpointUrl: saved } });

@@ -508,8 +508,9 @@ export async function completeSreEvidenceBrief(
       const stale = locked?.reopenedAt?.getTime() !== collection.incident.reopenedAt?.getTime();
 
       // The incident keeps a one-paragraph headline (the full brief and its score stay on the run). Only an
-      // investigation rates the incident, and a brief never replaces a completed investigation's result. One started before
-      // the incident was reopened does not count: it is about the closed outage.
+      // investigation rates the incident, and a brief never replaces the conclusion of one. A run without a score published
+      // none (plain text, or its step limit was reached). One started before the incident was reopened does not count: it
+      // is about the closed outage.
       if (!stale) await tx
         .update(sreIncidents)
         .set({
@@ -522,7 +523,7 @@ export async function completeSreEvidenceBrief(
             eq(sreIncidents.id, input.incidentId),
             eq(sreIncidents.organizationId, input.organizationId),
             eq(sreIncidents.projectId, input.projectId),
-            sql`not exists (select 1 from ${sreInvestigationRuns} where ${sreInvestigationRuns.organizationId} = ${input.organizationId} and ${sreInvestigationRuns.projectId} = ${input.projectId} and ${sreInvestigationRuns.incidentId} = ${input.incidentId} and ${sreInvestigationRuns.agentType} = 'investigation' and ${sreInvestigationRuns.status} = 'completed' and (${sreIncidents.reopenedAt} is null or ${sreInvestigationRuns.createdAt} >= ${sreIncidents.reopenedAt}))`,
+            sql`not exists (select 1 from ${sreInvestigationRuns} where ${sreInvestigationRuns.organizationId} = ${input.organizationId} and ${sreInvestigationRuns.projectId} = ${input.projectId} and ${sreInvestigationRuns.incidentId} = ${input.incidentId} and ${sreInvestigationRuns.agentType} = 'investigation' and ${sreInvestigationRuns.status} = 'completed' and ${sreInvestigationRuns.confidenceScore} is not null and (${sreIncidents.reopenedAt} is null or ${sreInvestigationRuns.createdAt} >= ${sreIncidents.reopenedAt}))`,
           ),
         );
 

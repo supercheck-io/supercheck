@@ -243,12 +243,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ job: null });
     }
 
-    const { leasedJob, leaseToken } = leased;
+    const { leasedJob, leaseToken, leaseTokenHash } = leased;
     const failLeased = async (errorCode: string) => {
       await db
         .update(privateAgentJobs)
         .set({ status: "failed", completedAt: new Date(), errorCode })
-        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.privateAgentId, auth.agent.id)));
+        // Only while this lease holds: another poll may have taken the job over and finished it.
+        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.status, "leased"), eq(privateAgentJobs.leaseTokenHash, leaseTokenHash)));
       return NextResponse.json({ job: null });
     };
 
@@ -301,7 +302,10 @@ export async function POST(request: NextRequest) {
     // Moved to another server since queueing: the old address must not receive the new server's key.
     const moved = [storedEndpoint, fullEndpoint ?? storedEndpoint].some((endpoint) => !sameMcpServer(endpoint, connector?.config?.endpointUrl));
     // The query can pick the server and the job no longer holds it, so a changed address makes the job stale even when it changes back later.
-    const queryChanged = storedIsRedacted && !!credentialRow && credentialRow.updatedAt > leasedJob.createdAt;
+    const hasQuery = (endpoint: unknown) => typeof endpoint === "string" && endpoint.includes("?");
+    const queryChanged =
+      hasQuery(storedEndpoint) !== hasQuery(connector?.config?.endpointUrl) ||
+      (storedIsRedacted && !!credentialRow && credentialRow.updatedAt > leasedJob.createdAt);
     if (isMcp && leasedJob.connectorId && (moved || queryChanged)) {
       return failLeased("mcp_server_changed");
     }
