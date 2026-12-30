@@ -35,7 +35,7 @@ import { onCallTick } from "./engine";
 import { loadRotation } from "./load-rotation";
 import {
   addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
-  removeCover, saveDefaultSettings, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
+  removeCover, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 import { onCallAt } from "./rotation";
 import { leaveSchedules } from "./shift-changes";
@@ -320,19 +320,16 @@ describe("who may do what", () => {
 });
 
 describe("organization schedules", () => {
-  it("only lets organization owners and admins create, update and delete schedules and save default severities", async () => {
+  it("only lets organization owners and admins create, update and delete schedules", async () => {
     const { schedule } = ok(await createSchedule(actor("org_admin"), weekly));
     const { schedule: owned } = ok(await createSchedule(actor("org_owner"), { ...weekly, name: "Owned" }));
     for (const role of ["project_admin", "project_editor"]) {
       expect(await createSchedule(actor(role), { ...weekly, name: `by ${role}` })).toMatchObject({ code: "forbidden" });
       expect(await updateSchedule(actor(role), schedule.id, { name: "x" })).toMatchObject({ code: "forbidden" });
       expect(await deleteSchedule(actor(role), schedule.id)).toMatchObject({ code: "forbidden" });
-      expect(await saveDefaultSettings(actor(role), { severities: ["sev1"] })).toMatchObject({ code: "forbidden" });
     }
     expect(ok(await updateSchedule(actor("org_admin"), schedule.id, { name: "Renamed" })).schedule.name).toBe("Renamed");
     expect(ok(await updateSchedule(actor("org_owner"), owned.id, { name: "Owned renamed" })).schedule.name).toBe("Owned renamed");
-    ok(await saveDefaultSettings(actor("org_admin"), { severities: ["sev1"] }));
-    ok(await saveDefaultSettings(actor("org_owner"), { severities: ["sev2"] }));
     ok(await deleteSchedule(actor("org_admin"), schedule.id));
     ok(await deleteSchedule(actor("org_owner"), owned.id));
   });
@@ -402,9 +399,9 @@ describe("organization schedules", () => {
       .toMatchObject({ code: "invalid", error: "A schedule was not found in this organization" });
   });
 
-  it("reports and resets project paged severities against the organization default", async () => {
+  it("reports and resets project paged severities against the default", async () => {
     expect(ok(await getSettings(actor()))).toEqual({ ok: true, severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true });
-    ok(await saveDefaultSettings(actor(), { severities: ["sev3", "sev1"] }));
+    await client`UPDATE organization SET on_call_page_severities = '{sev1,sev3}'`;
     expect(ok(await getSettings(actor("project_admin")))).toEqual({ ok: true, severities: ["sev1", "sev3"], defaultSeverities: ["sev1", "sev3"], usesDefault: true });
     expect(ok(await saveSettings(actor("project_admin"), { severities: ["sev2"] })))
       .toEqual({ ok: true, severities: ["sev2"], defaultSeverities: ["sev1", "sev3"], usesDefault: false });

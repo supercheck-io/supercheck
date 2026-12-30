@@ -751,7 +751,7 @@ See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation
 | `on-call policy update <policy>` | Change a policy; only the flags you pass change | `--name`, `--step` (replaces all steps), `--repeat <0-5>`, `--ask-again <off\|30\|60\|120\|240>`, `--project`/`--no-project`, `--service <name or UUID>` (replaces services), `--no-services` |
 | `on-call policy delete <policy>` | Delete an escalation policy; pages already in progress finish | `--force` |
 | `on-call policy test <policy>` | Send a test page to everyone the policy would page right now | None |
-| `on-call severities [sev1,sev2]` | Show which severities page people and whether the project uses the organization default, or set them | `--default` (back to the organization default) |
+| `on-call severities [sev1,sev2]` | Show which severities page people and whether the project uses the default, or set them | `--default` (back to the default) |
 
 `<schedule>` takes a name or UUID in the organization; `<policy>` takes a name or UUID in the project; `--person` takes a person from `on-call people`. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `next:<schedule>:<wait>` (the next person in turn, after a step for the same schedule), `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. `--repeat` is how many more times all steps run before project admins are emailed. `--ask-again` is how many minutes after an acknowledge that person is asked if they are still on it. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one. With no list it shows the effective severities; with a list it sets the project's own.
 

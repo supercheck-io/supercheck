@@ -6,7 +6,6 @@ import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
 import { dayPart, inMinutes, logTime, shiftRange, shiftStart, timeLeft } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
-import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { OnCallTabs } from "./on-call-tabs";
 import { methodText, PageLogPanel, PageStatus } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
@@ -585,26 +584,28 @@ describe("paged severities", () => {
   });
 });
 
-describe("severities of the organization", () => {
-  it("a project follows the default until it chooses its own, and can go back", async () => {
-    replies["/api/on-call/policies"] = { policies: [policy], severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true };
-    const { unmount } = show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
-    expect(await screen.findByRole("radio", { name: "Organization default: SEV1, SEV2" })).toBeChecked();
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: "Choose for this project" }));
-    await waitFor(() => expect(sent("PUT")).toEqual([{ url: "/api/on-call/settings", body: { severities: ["sev1", "sev2"] } }]));
-    unmount();
-    replies["/api/on-call/policies"] = { policies: [policy], severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
+describe("use for this project", () => {
+  const unused: Policy = { ...policy, wholeProject: false };
+  const listed = (policies: Policy[]) => { replies["/api/on-call/policies"] = { policies, severities: ["sev1", "sev2"], defaultSeverities: ["sev1", "sev2"], usesDefault: true }; };
+
+  it("covers the project with an unused policy in one click, and sends nothing else", async () => {
+    listed([unused]);
     show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
-    fireEvent.click(await screen.findByRole("radio", { name: /Organization default/ }));
-    await waitFor(() => expect(sent("PUT")[1]).toEqual({ url: "/api/on-call/settings", body: { severities: null } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use Production for this project" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ url: "/api/on-call/policies/pol-1", body: { wholeProject: true } }]));
   });
 
-  it("an owner sets the default on the organization page", async () => {
-    replies["/api/on-call/settings"] = { severities: ["sev1"], defaultSeverities: ["sev1", "sev2"], usesDefault: false };
-    show(<OnCallTab />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "SEV3" }));
-    await waitFor(() => expect(sent("PUT")).toEqual([{ url: "/api/on-call/settings/default", body: { severities: ["sev1", "sev2", "sev3"] } }]));
+  it("is not offered while another policy pages for the project, or to someone who may only read", async () => {
+    listed([unused, { ...policy, id: "pol-2", name: "Current" }]);
+    const { unmount } = show(<PoliciesPanel canConfigure canManage={false} header={() => null} />);
+    expect(await screen.findByText("Not used")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /for this project/ })).toBeNull();
+    unmount();
+    listed([unused]);
+    show(<PoliciesPanel canConfigure={false} canManage={false} header={() => null} />);
+    expect(await screen.findByText("Not used")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /for this project/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "SEV2" })).toBeDisabled();
   });
 });
 

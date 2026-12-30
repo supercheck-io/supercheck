@@ -13306,7 +13306,7 @@ paths:
       operationId: updateOnCallSettings
       summary: Choose which severities page people
       description: Sets which incident severities page people for the whole project,
-        or `null` to use the organization's default. At least one severity is
+        or `null` to use the default (SEV1 and SEV2). At least one severity is
         required and each may appear once. This also applies to unacknowledged
         incidents of an added severity opened in the last 2 days. Needs
         permission to configure incidents.
@@ -13334,7 +13334,7 @@ paths:
                       - sev2
                       - sev3
                       - sev4
-                  description: Null uses the organization's default severities.
+                  description: Null uses the default severities.
               required:
                 - severities
       responses:
@@ -13403,9 +13403,8 @@ paths:
       operationId: getOnCallSettings
       summary: Show which severities page people
       description: "Which incident severities page people in the active project: the
-        project's own or the organization's default, the organization's default
-        severities, and whether the project uses the default. Needs permission
-        to view incidents."
+        project's own or the default, the default severities, and whether the
+        project uses the default. Needs permission to view incidents."
       tags:
         - AI SRE
       responses:
@@ -13447,110 +13446,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-  /api/on-call/settings/default:
-    put:
-      operationId: updateOnCallDefaultSettings
-      summary: Choose which severities page people by default
-      description: Sets which incident severities page people in every project that
-        does not choose its own. At least one severity is required and each may
-        appear once. This also applies to unacknowledged incidents of an added
-        severity opened in the last 2 days. Needs an organization owner or admin
-        signed in to the browser; CLI tokens are refused.
-      tags:
-        - AI SRE
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                severities:
-                  type: array
-                  minItems: 1
-                  maxItems: 4
-                  uniqueItems: true
-                  items:
-                    type: string
-                    enum:
-                      - sev1
-                      - sev2
-                      - sev3
-                      - sev4
-              required:
-                - severities
-      responses:
-        "200":
-          description: Saved default severities
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  severities:
-                    type: array
-                    items:
-                      type: string
-                      enum:
-                        - sev1
-                        - sev2
-                        - sev3
-                        - sev4
-                  defaultSeverities:
-                    type: array
-                    items:
-                      type: string
-                      enum:
-                        - sev1
-                        - sev2
-                        - sev3
-                        - sev4
-                  usesDefault:
-                    type: boolean
-                required:
-                  - success
-                  - severities
-                  - defaultSeverities
-                  - usesDefault
-        "400":
-          description: Invalid body or field value
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "402":
-          description: 'Needs an active subscription or trial (Supercheck Cloud only).
-            Body: `{ error, code: "subscription_required" }`.'
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  error:
-                    type: string
-                  code:
-                    type: string
-                    enum:
-                      - subscription_required
-                required:
-                  - error
-                  - code
-        "403":
-          description: Not an organization owner or admin, or insufficient permissions
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "429":
-          description: Too many on-call changes. Retry after the Retry-After delay.
   /api/on-call/policies:
     get:
       operationId: listEscalationPolicies
       summary: List escalation policies
       description: Escalation policies of the active project with their steps, which
         services they are used for, whether one is used for the whole project,
-        the project's paged severities, the organization's default severities
-        and whether the project uses the default. Needs permission to view
-        incidents.
+        the project's paged severities, the default severities and whether the
+        project uses the default. Needs permission to view incidents.
       tags:
         - AI SRE
       responses:

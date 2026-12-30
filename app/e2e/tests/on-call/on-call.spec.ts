@@ -251,7 +251,7 @@ test.describe('On-call @on-call', () => {
 
     await open(page, '/on-call?tab=policies');
     await expect(page.getByRole('list', { name: `Steps of ${name}` })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Choose for this project' })).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: 'SEV1' })).toBeDisabled();
     await absent('New policy', `Actions for ${name}`, `Send test page for ${name}`);
 
     const steps = [{ targetType: 'user', targetId: owner.id, waitMinutes: 5 }];

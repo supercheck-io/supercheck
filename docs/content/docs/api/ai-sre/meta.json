@@ -41,7 +41,6 @@
     "saveSreIncidentPostmortem",
     "updateIncidentPolicy",
     "updateOnCallSettings",
-    "updateOnCallDefaultSettings",
     "updateSreIncident",
     "updateSreIncidentResources",
     "updateEscalationPolicy",

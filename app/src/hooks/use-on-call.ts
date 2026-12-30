@@ -69,7 +69,6 @@ export const useSchedules = () => useOnCallQuery<{ schedules: Schedule[] }>("/ap
 export const useSchedule = (id: string) => useOnCallQuery<{ schedule: Schedule }>(`/api/on-call/schedules/${id}`);
 export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCallQuery<{ shifts: CalendarShift[] }>(`/api/on-call/schedules/${id}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
 export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallSettings>("/api/on-call/policies");
-export const useOnCallSettings = () => useOnCallQuery<OnCallSettings>("/api/on-call/settings");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{
   people: Array<Person & { inProject: boolean; emailOnly?: boolean }>;

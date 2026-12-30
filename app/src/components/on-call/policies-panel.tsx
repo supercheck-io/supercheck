@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ListOrdered, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { Check, ListOrdered, Pencil, Plus, Send, Trash2 } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
@@ -10,10 +10,9 @@ import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { PolicyForm } from "@/components/on-call/policy-form";
 import { PolicySteps } from "@/components/on-call/policy-steps";
-import { SeveritiesInfo, SeverityBadge, SeverityCheckboxes, severitiesText } from "@/components/on-call/severity-checkboxes";
+import { SeveritiesInfo, SeverityCheckboxes } from "@/components/on-call/severity-checkboxes";
 import { RowActionsMenu } from "@/components/status-pages/row-actions-menu";
 import { Button } from "@/components/ui/button";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { TableBadge } from "@/components/ui/table-badge";
 import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
 
@@ -22,14 +21,14 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
   const { save, pending } = useOnCallSave();
   const [editing, setEditing] = useState<Policy | "new" | null>(null);
   const [deleting, setDeleting] = useState<Policy | null>(null);
-  const saveSeverities = (severities: string[] | null) => void save("PUT", "/api/on-call/settings", { severities }, { success: "Saved" });
+  const saveSeverities = (severities: string[]) => void save("PUT", "/api/on-call/settings", { severities }, { success: "Saved" });
   const create = canConfigure ? <Button type="button" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />New policy</Button> : undefined;
 
   return (
     <div className="space-y-4">
       {header(policies.data?.policies.length ? create : undefined)}
       <PanelState query={policies} what="Escalation policies">
-        {({ policies: list, severities, defaultSeverities, usesDefault }) => list.length === 0 ? (
+        {({ policies: list, severities }) => list.length === 0 ? (
           <DashboardEmptyState
             className="min-h-[420px]"
             title="No escalation policy yet"
@@ -44,17 +43,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
             <span className="flex items-center gap-1.5 text-sm font-medium max-sm:w-full"><span aria-hidden>Page for</span><SeveritiesInfo /></span>
             <fieldset className="contents" disabled={!canConfigure || pending}>
               <legend className="sr-only">Which severities page someone</legend>
-              <RadioGroup
-                className="flex flex-wrap items-center gap-x-5 gap-y-2 max-sm:w-full max-sm:flex-col max-sm:items-start"
-                aria-label="Which severities page someone"
-                value={usesDefault ? "default" : "own"}
-                disabled={!canConfigure || pending}
-                onValueChange={(value) => saveSeverities(value === "default" ? null : severities)}
-              >
-                <label className="flex flex-wrap items-center gap-2 text-sm"><RadioGroupItem value="default" aria-label={`Organization default: ${severitiesText(defaultSeverities)}`} />Organization default{defaultSeverities.map((severity) => <SeverityBadge key={severity} severity={severity} />)}</label>
-                <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="own" />Choose for this project</label>
-              </RadioGroup>
-              {!usesDefault && <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />}
+              <SeverityCheckboxes value={severities} disabled={!canConfigure || pending} onChange={saveSeverities} />
             </fieldset>
             </div>
             <ul className="divide-y rounded-lg border">
@@ -66,6 +55,8 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                   </div>
                   {canConfigure && (
                     <>
+                      {/* Only while the project has none: replacing the policy that pages people now is a choice for Edit, which names it. */}
+                      {!usedForText(policy) && !list.some((other) => other.wholeProject) && <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" aria-label={`Use ${policy.name} for this project`} disabled={pending} onClick={() => void save("PATCH", `/api/on-call/policies/${policy.id}`, { wholeProject: true }, { success: "New incidents in this project now use this policy" })}><Check className="h-4 w-4" />Use for this project</Button>}
                       <Button type="button" variant="outline" size="sm" className="max-sm:order-last max-sm:w-full" aria-label={`Send test page for ${policy.name}`} disabled={pending} onClick={() => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText })}><Send className="h-4 w-4" />Send test page</Button>
                       <RowActionsMenu
                         label={`Actions for ${policy.name}`}

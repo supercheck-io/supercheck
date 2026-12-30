@@ -69,7 +69,7 @@ export const organization = pgTable("organization", {
   usagePeriodStart: timestamp("usage_period_start", { withTimezone: true }),
   usagePeriodEnd: timestamp("usage_period_end", { withTimezone: true }),
 
-  /** Severities that page people on call, for every project that has not chosen its own. */
+  /** Severities that page people on call in a project that has not chosen its own. No screen changes it. */
   onCallPageSeverities: text("on_call_page_severities").array().$type<Array<"sev1" | "sev2" | "sev3" | "sev4">>().notNull().default(sql`'{sev1,sev2}'`),
   /** The plan end date the owners were last warned about: on-call stops with the plan. */
   onCallEndingNotifiedFor: timestamp("on_call_ending_notified_for", { withTimezone: true }),

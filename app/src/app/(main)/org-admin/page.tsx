@@ -53,7 +53,6 @@ import { toast } from "sonner";
 import { AuditLogsTable } from "@/components/admin/audit-logs-table";
 import { CliTokensTable } from "@/components/admin/cli-tokens-table";
 import { MembersTable } from "@/components/org-admin/members-table";
-import { OnCallTab } from "@/components/org-admin/on-call-tab";
 import { ProjectsTable } from "@/components/org-admin/projects-table";
 import type { Project } from "@/components/org-admin/project-columns";
 import { ProjectLocationsDialog } from "@/components/org-admin/project-locations-dialog";
@@ -278,7 +277,6 @@ function OrgAdminDashboardContent() {
             "projects",
             "members",
             "cli-tokens",
-            "on-call",
             "audit",
             "integrations",
             "private-agents",
@@ -288,7 +286,6 @@ function OrgAdminDashboardContent() {
             "projects",
             "members",
             "cli-tokens",
-            "on-call",
             "audit",
             "integrations",
             "private-agents",
@@ -302,7 +299,6 @@ function OrgAdminDashboardContent() {
         { value: "projects", label: "Projects", icon: FolderOpen },
         { value: "members", label: "Members", icon: Users },
         { value: "cli-tokens", label: "CLI Tokens", icon: Terminal },
-        { value: "on-call", label: NAV.onCall.title, icon: NAV.onCall.icon },
         { value: "audit", label: "Audit", icon: UserSearch },
         { value: "integrations", label: "Integrations", icon: Cable },
         { value: "private-agents", label: "Private Agents", icon: RadioTower },
@@ -1397,7 +1393,6 @@ function OrgAdminDashboardContent() {
           )}
         </TabsContent>
 
-        <TabsContent value="on-call" className="mt-0"><OnCallTab /></TabsContent>
 
         <TabsContent value="audit" className="mt-0 space-y-4">
           <AuditLogsTable />
