@@ -465,6 +465,8 @@ describe("secrets in headers and quoted values", () => {
     'disk 5" full, Cookie: a="x", b=fake-1',
     JSON.stringify({ m: 'disk 5" full, Cookie: a="x", b=fake-1', status: 503 }),
     'DB_PASSWORD=",{fake-1}"',
+    "dial postgres://app:fake-1",
+    '{"m":"dial postgres://app:fake-1',
     JSON.stringify({ m: 'DB_PASSWORD=",{fake-1}"', status: 503 }),
     'disk 5" full, Cookie: prefs={"lang":"en"}; sid=fake-1',
     JSON.stringify({ m: 'disk 5" full, Cookie: prefs={"lang":"en"}; sid=fake-1', status: 503 }),
@@ -503,7 +505,7 @@ describe("secrets in headers and quoted values", () => {
     expect(redactConnectorText("Authorization: Bearer fake-1 status 503")).toBe("Authorization: Bearer [REDACTED] status 503");
     expect(redactConnectorText('{"m":"Cookie: a=","status":503}')).toBe('{"m":"Cookie: [REDACTED]","status":503}');
     expect(redactConnectorText('["Cookie: a=",false, 1.0, 12345678901234567890]')).toBe('["Cookie: [REDACTED]",false, 1.0, 12345678901234567890]');
-    for (const text of ['["token=",123]', '{"m":"Enter password:","status":500}', "authorization:\n  type: oauth\n  retries: 3", '{"m":"token=","x":"y"}', '[{"m":"token="}, {"x":1}]', JSON.stringify({ a: '{"m":"token=","x":"y"}' }), '{"primary_key":"id","issueKey":"PAY-1"}', "- name: LOG_LEVEL\n  value: debug"]) expect(redactConnectorText(text)).toBe(text);
+    for (const text of ["dial http://db.example:5432", '["token=",123]', '{"m":"Enter password:","status":500}', "authorization:\n  type: oauth\n  retries: 3", '{"m":"token=","x":"y"}', '[{"m":"token="}, {"x":1}]', JSON.stringify({ a: '{"m":"token=","x":"y"}' }), '{"primary_key":"id","issueKey":"PAY-1"}', "- name: LOG_LEVEL\n  value: debug"]) expect(redactConnectorText(text)).toBe(text);
   });
 
   it.each([

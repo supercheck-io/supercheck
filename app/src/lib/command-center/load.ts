@@ -29,7 +29,7 @@ const PART_DEADLINE_MS = 8_000;
 /** For what is read after another part. Both together stay below the browser's own limit. */
 const SECOND_DEADLINE_MS = 4_000;
 /** All reads for the incident list: later ones get what the earlier left. */
-const INCIDENTS_DEADLINE_MS = 16_000;
+const INCIDENTS_DEADLINE_MS = 15_000;
 const MAX_INCIDENTS = 50;
 const MAX_JOBS = 20;
 // shortcut: a project with more failed jobs than this shows this number, count them in the query when that happens.

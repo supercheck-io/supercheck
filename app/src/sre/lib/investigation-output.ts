@@ -102,9 +102,9 @@ export function isUnreadableReport(text: string): boolean {
   const fields = new Set(Array.from(text.matchAll(REPORT_FIELD), (match) => match[1]));
   // CI steps also have an outcome with a conclusion, so those two alone do not count.
   if (fields.size >= 2 && ["confidence", "hypotheses", "nextChecks"].some((field) => fields.has(field))) return true;
-  // After an introduction too: JSON with a report field that is cut off.
+  // After an introduction too: cut-off JSON with a field only the report has (a quoted CI log also has a conclusion).
   const cutOff = unclosedJson(text);
-  if (cutOff && new RegExp(REPORT_FIELD.source).test(cutOff)) return true;
+  if (cutOff && /"(?:confidence|hypotheses|nextChecks)"\s*:/.test(cutOff)) return true;
   const answer = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trimEnd();
   return /^(?:\{|\[\s*[\]{"])/.test(answer) && (/[}\]]$/.test(answer) || unclosedJson(answer) === answer);
 }
