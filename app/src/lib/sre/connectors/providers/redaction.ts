@@ -8,13 +8,15 @@ const anyCase = (words: string) =>
 /** A quoted value, also inside a JSON string (the closing quote then has as many backslashes), or cut off at the end of its line. */
 const QUOTED = String.raw`(?:"(?:\\.|[^"\\\n])*"?|(?<depth>\\{1,15})"[^\n]*?(?:(?<!\\)(?:\k<depth>\k<depth>\\\\)*\k<depth>"|(?=\n)|$)|'(?:\\.|[^'\\\n])*'?)`;
 const VALUE_NAME = `(?:${anyCase('token|key|secret|password')})=`;
+/** The start of a name=value field. A value that ends in "=" before a closing quote is not one. */
+const FIELD = String.raw`[A-Za-z_][\w.-]*=(?:\\*["'](?=[^\s"'\\,;)}\]])|[\w[{-])`;
 /**
- * An auth scheme with its value: one word, quoted, or named (Token token="..."). A name=value after the scheme is the
- * next field, not its value. Any case without the "i" flag, because the camelCase rule needs case.
+ * An auth scheme with its value: one word, quoted, or named (Token token="..."). A field after the scheme is the next
+ * one, not its value. Any case without the "i" flag, because the camelCase rule needs case.
  */
 const AUTH_VALUE =
-  `(?:${anyCase('bearer|basic|apikey|digest|negotiate|ntlm|token|splunk|geniekey')})[ \\t]+` +
-  String.raw`(?:${VALUE_NAME}(?=\S)|(?![A-Za-z_][\w.-]*=\\*["'\w[{-]))(?:${QUOTED}|[^\s,;"'\\]+)`;
+  `(?:(?:${anyCase('bearer|basic|apikey|digest|negotiate|ntlm|token|splunk|geniekey')})[ \\t]+` +
+  String.raw`(?:${VALUE_NAME}(?=\S)|(?!${FIELD}))|${VALUE_NAME}(?=\\*["']))(?:${QUOTED}|[^\s,;"'\\]+)`;
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.

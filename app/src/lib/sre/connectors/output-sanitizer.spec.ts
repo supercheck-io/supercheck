@@ -583,12 +583,12 @@ it("hides a value after its auth scheme however it is written, and keeps the fie
   const names = ["Authorization=", "authorization = ", "DB_TOKEN=", "db_password: ", "clientSecret=", "apiKey: "];
   const schemes = ["Basic", "Bearer", "APIKEY", "Token", "bAsIc", "Splunk"];
   const values = [
-    "YTpiYw", "YTpiYw==", "YWJjZA=", '"YTpiYw=="', "'YTpiYw=='", 'token="YTpiYw"', "token='YTpiYw'", "token=YTpiYw",
+    "YTpiYw", "YTpiYw==", "YWJjZA=", "YTpiYw/x+YTpiYw=", '"YTpiYw=="', "'YTpiYw=='", 'token="YTpiYw"', "token='YTpiYw'", "token=YTpiYw",
     "'x\\'YTpiYw'", '"x\\"YTpiYw"', '\\"YTpiYw==\\"', '\\"x\\\\\\"YTpiYw\\"', 'token=\\"YTpiYw\\"',
   ];
   const wrong: string[] = [];
   for (const name of names) for (const scheme of schemes) for (const value of values) {
-    for (const rest of [" status=503", ' status="503"', "", ". Retry failed", ", status=503"]) {
+    for (const rest of [" status=503", ' status="503"', "", ". Retry failed", ", status=503", '"', "'", '\\"', "\\nHost: x", ")"]) {
       const out = redactConnectorText(`${name}${scheme} ${value}${rest}`);
       if (/YTpiYw|YWJjZA/.test(out) || (/^[ ,]/.test(rest) && !out.endsWith(rest))) wrong.push(`${name}${scheme} ${value}${rest} -> ${out}`);
     }

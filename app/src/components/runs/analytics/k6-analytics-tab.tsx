@@ -116,6 +116,8 @@ function formatRunDuration(ms: number): string {
 
 interface K6Stats {
     totalRuns: number;
+    /** A run that failed before k6 started has none. */
+    runsWithResults: number;
     passedRuns: number;
     notPassedRuns: number;
     inFlightRuns: number;
@@ -585,7 +587,7 @@ export function K6AnalyticsTab({
         );
     }
 
-    const latestNote = latestRunsNote(data.chartData.length, data.stats.totalRuns);
+    const latestNote = latestRunsNote(data.chartData.length, data.stats.runsWithResults);
     const trendLabels = labelRunTrend(data.chartData);
     const trendData: K6TrendPoint[] = data.chartData.map((point, i) => ({
         ...point,
