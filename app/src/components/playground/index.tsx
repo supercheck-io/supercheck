@@ -237,14 +237,15 @@ const Playground: React.FC<PlaygroundProps> = ({
   const [initialEditorContent, setInitialEditorContent] = useState(
     initialTestData?.script || ""
   );
-  // Warn before leaving the page with unsaved editor changes
-  const hasUnsavedChanges = editorContent !== initialEditorContent;
+  // Warn before leaving the page with unsaved editor changes, or unsaved details of a saved test
+  const [detailsChanged, setDetailsChanged] = useState(false);
+  const hasUnsavedChanges = editorContent !== initialEditorContent || (!!testId && detailsChanged);
   const editorStateRef = useRef({ current: editorContent, initial: initialEditorContent });
   useEffect(() => {
     editorStateRef.current = { current: editorContent, initial: initialEditorContent };
   }, [editorContent, initialEditorContent]);
   const [pendingRecordedCode, setPendingRecordedCode] = useState<string | null>(null);
-  const leavePageDialog = useLeavePageDialog(hasUnsavedChanges, "Your editor");
+  const leavePageDialog = useLeavePageDialog(hasUnsavedChanges, testId ? "This test" : "Your editor");
   const [initialFormValues, setInitialFormValues] = useState<
     Partial<TestCaseFormData>
   >(
@@ -1875,6 +1876,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                       editorContent={editorContent}
                       isRunning={isRunning}
                       setInitialEditorContent={setInitialEditorContent}
+                      onDetailsChanged={setDetailsChanged}
                       initialFormValues={initialFormValues}
                       initialEditorContent={initialEditorContent}
                       testId={testId}

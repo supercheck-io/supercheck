@@ -2,6 +2,8 @@ import { SUPPORTED_LANGUAGES } from "./status-page-translations";
 import {
   formatSystemMessage,
   getSystemMessages,
+  postCreatedBodies,
+  postCreatedBody,
 } from "./status-page-system-messages";
 
 describe("status page system messages", () => {
@@ -48,5 +50,14 @@ describe("status page system messages", () => {
     expect(new Set(all.map((m) => m.maintenanceReminderBody)).size).toBe(languages.length);
     expect(new Set(all.map((m) => m.maintenanceCancelledBody)).size).toBe(languages.length);
     for (const m of all) expect(m.maintenanceReminderBody).toContain("{time}");
+  });
+
+  it("never calls planned maintenance an incident, and still recognises posts written before", () => {
+    expect(postCreatedBody("en", "DB upgrade", true)).toBe("Scheduled Maintenance: DB upgrade");
+    expect(postCreatedBody("de", "DB", true)).toBe("Geplante Wartung: DB");
+    expect(postCreatedBody("en", "DB", false)).toBe("Incident created: DB");
+    const known = postCreatedBodies("DB");
+    expect(known.get("Incident created: DB")).toBe("en");
+    expect(known.get("Geplante Wartung: DB")).toBe("de");
   });
 });

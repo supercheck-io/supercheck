@@ -139,6 +139,8 @@ interface TestFormProps {
   editorContent: string;
   isRunning: boolean;
   setInitialEditorContent: (content: string) => void;
+  /** Told when title, description, priority, type or tags differ from the saved test. */
+  onDetailsChanged?: (changed: boolean) => void;
   initialFormValues: Partial<{
     title: string;
     description: string | null;
@@ -170,6 +172,7 @@ export function TestForm({
   editorContent,
   isRunning,
   setInitialEditorContent,
+  onDetailsChanged,
   initialFormValues,
   initialEditorContent: initialEditorContentProp,
   testId,
@@ -188,7 +191,6 @@ export function TestForm({
   const openedProjectId = useOpenedProjectId();
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [formChanged, setFormChanged] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const performanceMode = isPerformanceMode || testCase.type === "performance";
 
@@ -380,77 +382,23 @@ export function TestForm({
     [queryClient]
   );
 
-  // Track if form has changes compared to initial values
-  const hasChangesLocal = useCallback(() => {
-    // Check if any form field has changed
-    const initialLocation = initialFormValues.location ?? null;
-    const currentLocation = testCase.location ?? null;
-    const locationChanged =
-      (performanceMode || initialFormValues.type === "performance") &&
-      currentLocation !== initialLocation;
+  // Saved with the test. The k6 location is not, so it enables Update but never counts as unsaved.
+  const detailsChanged =
+    testCase.title !== (initialFormValues.title || "") ||
+    (testCase.description ?? "") !== (initialFormValues.description || "") ||
+    testCase.priority !== (initialFormValues.priority || "medium") ||
+    testCase.type !== (initialFormValues.type || "browser") ||
+    tagsChanged;
+  const locationChanged =
+    (performanceMode || initialFormValues.type === "performance") &&
+    (testCase.location ?? null) !== (initialFormValues.location ?? null);
+  const scriptChanged = editorContent !== initialEditorContentProp;
+  const formChanged = detailsChanged || locationChanged || scriptChanged;
+  const onlyFormFieldsChanged = formChanged && !scriptChanged;
 
-    const formFieldsChanged =
-      testCase.title !== (initialFormValues.title || "") ||
-      testCase.description !== (initialFormValues.description || "") ||
-      testCase.priority !== (initialFormValues.priority || "medium") ||
-      testCase.type !== (initialFormValues.type || "browser") ||
-      locationChanged;
-
-    // Check if editor content has changed
-    const editorChanged = editorContent !== initialEditorContentProp;
-
-    // Check if tags have changed
-    return formFieldsChanged || editorChanged || tagsChanged;
-  }, [
-    testCase,
-    editorContent,
-    initialFormValues,
-    initialEditorContentProp,
-    tagsChanged,
-    performanceMode,
-  ]);
-
-  // Check if ONLY form fields changed (not the script)
-  const onlyFormFieldsChanged = useMemo(() => {
-    const initialLocation = initialFormValues.location ?? null;
-    const currentLocation = testCase.location ?? null;
-    const locationChanged =
-      (performanceMode || initialFormValues.type === "performance") &&
-      currentLocation !== initialLocation;
-
-    const formFieldsChanged =
-      testCase.title !== (initialFormValues.title || "") ||
-      testCase.description !== (initialFormValues.description || "") ||
-      testCase.priority !== (initialFormValues.priority || "medium") ||
-      testCase.type !== (initialFormValues.type || "browser") ||
-      locationChanged;
-
-    // Check if tags have changed
-    // Script has NOT changed
-    const scriptUnchanged = editorContent === initialEditorContentProp;
-
-    // Only form fields changed if: (form or tags changed) AND script is unchanged
-    return (formFieldsChanged || tagsChanged) && scriptUnchanged;
-  }, [
-    testCase,
-    editorContent,
-    initialFormValues,
-    initialEditorContentProp,
-    tagsChanged,
-    performanceMode,
-  ]);
-
-  // Update formChanged state whenever form values change
   useEffect(() => {
-    const hasChanges = hasChangesLocal();
-    setFormChanged(hasChanges);
-  }, [
-    testCase,
-    editorContent,
-    initialFormValues,
-    initialEditorContentProp,
-    hasChangesLocal,
-  ]);
+    onDetailsChanged?.(detailsChanged);
+  }, [detailsChanged, onDetailsChanged]);
 
   // STRICT SAVE CONTROLS: Determine if save/update should be disabled
   const isSaveDisabled = useMemo(() => {

@@ -19,7 +19,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
-import { formatSystemMessage, getSystemMessages, incidentCreatedBodies } from "@/lib/status-page-system-messages";
+import { getSystemMessages, postCreatedBodies, postCreatedBody } from "@/lib/status-page-system-messages";
 import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/status-page-incident-update";
 import { lockStatusPageComponents, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
 import { db } from "@/utils/db";
@@ -699,7 +699,7 @@ export async function updateMaintenanceWindow(
       // The public page renders the first update's body, not the post's, so rewrite that too.
       const title = (data.title ?? row.title).slice(0, 255);
       const description = data.description !== undefined ? data.description : row.description;
-      const oldSystemBodies = incidentCreatedBodies(row.title.slice(0, 255));
+      const oldSystemBodies = postCreatedBodies(row.title.slice(0, 255));
       const posts = await tx.select({ id: statusPageIncidents.id, language: statusPages.language }).from(statusPageIncidents)
         .innerJoin(statusPages, eq(statusPages.id, statusPageIncidents.statusPageId))
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
@@ -712,7 +712,7 @@ export async function updateMaintenanceWindow(
         const language = oldSystemBodies.get(first.body);
         if (!wroteBody && !language) continue;
         await tx.update(incidentUpdates).set({
-          body: description || formatSystemMessage(getSystemMessages(language ?? post.language).incidentCreatedBody, { name: title }),
+          body: description || postCreatedBody(language ?? post.language, title, true),
           updatedAt: now,
         }).where(eq(incidentUpdates.id, first.id));
       }
