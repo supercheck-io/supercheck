@@ -793,11 +793,11 @@ export function MonitorForm({
               opts,
             );
       }
-      // A stored interval below the synthetic floor stays valid while it is left unchanged
-      if (editMode && values.interval === initialData?.interval && result.errors?.interval) {
-        const { interval: _ignored, ...rest } = result.errors;
-        void _ignored;
-        return Object.keys(rest).length ? { values: {}, errors: rest } : { values, errors: {} };
+      // A stored interval below the synthetic floor, or a stored target today's rules refuse, stays valid while it is left unchanged (the API keeps both)
+      const kept = (["interval", "target"] as const).filter((field) => editMode && values[field] && values[field] === initialData?.[field] && result.errors?.[field]);
+      if (kept.length) {
+        const rest = Object.fromEntries(Object.entries(result.errors).filter(([field]) => !(kept as string[]).includes(field)));
+        return (Object.keys(rest).length ? { values: {}, errors: rest } : { values, errors: {} }) as typeof result;
       }
       // The form has no timeout field, so a stored timeout is kept; an interval shorter than it is shown at the interval field.
       // The AI preset manages its own timeout (checked against the interval in the schema).

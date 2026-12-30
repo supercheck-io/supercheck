@@ -74,8 +74,16 @@ describe("POST /api/sre/incidents/[id]/notes", () => {
     mockAddUpdate.mockResolvedValue({ ok: true, incident: { id: incidentId, incidentNumber: 7, title: "T" } });
     const res = await call({ text: "  Rolled back  " });
     expect(res.status).toBe(200);
-    expect(mockAddUpdate).toHaveBeenCalledWith({ organizationId: "org-1", projectId: "project-1", userId: "user-1" }, incidentId, "Rolled back");
+    expect(mockAddUpdate).toHaveBeenCalledWith({ organizationId: "org-1", projectId: "project-1", userId: "user-1" }, incidentId, "Rolled back", undefined);
     expect(await res.json()).toMatchObject({ success: true, message: "Note added to incident #7" });
+  });
+
+  it("passes the note's own id on, and refuses one that is no id", async () => {
+    mockAddUpdate.mockResolvedValue({ ok: true, incident: { id: incidentId, incidentNumber: 7, title: "T" } });
+    expect((await call({ text: "Rolled back", requestId: incidentId.toUpperCase() })).status).toBe(200);
+    expect(mockAddUpdate).toHaveBeenCalledWith(expect.anything(), incidentId, "Rolled back", incidentId);
+    expect((await call({ text: "Rolled back", requestId: "nope" })).status).toBe(400);
+    expect(mockAddUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("answers 404 for an incident outside the project", async () => {

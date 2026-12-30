@@ -697,10 +697,12 @@ export async function resolveIncident(
   return { ok: true, incident: result.incident, changed: result.changed };
 }
 
+/** `requestId` becomes the note's id, so sending the same note again changes nothing. */
 export async function addIncidentUpdate(
   actor: IncidentActor,
   incidentId: string,
   rawText: string,
+  requestId?: string,
 ): Promise<LifecycleResult<{ incident: IncidentRef; eventId: string }>> {
   const text = rawText.trim();
   if (!text || text.length > MAX_INCIDENT_UPDATE_LENGTH) {
@@ -725,17 +727,31 @@ export async function addIncidentUpdate(
   const now = new Date();
   const eventId = await db.transaction(async (tx) => {
     const [event] = await tx.insert(sreIncidentTimelineEvents).values({
+      id: requestId,
       incidentId,
       eventType: "comment",
       eventData: { text },
       actorType: "user",
       actorUserId: actor.userId,
       createdAt: now,
-    }).returning({ id: sreIncidentTimelineEvents.id });
+    }).onConflictDoNothing({ target: sreIncidentTimelineEvents.id }).returning({ id: sreIncidentTimelineEvents.id });
+    if (!event) return null;
     // Anyone who comments follows the incident until they unwatch.
     await watchIncident(tx, incidentId, actor.userId);
-    return event!.id;
+    return event.id;
   });
+  if (!eventId) {
+    const [repeated] = await db.select({ id: sreIncidentTimelineEvents.id }).from(sreIncidentTimelineEvents)
+      .where(and(
+        eq(sreIncidentTimelineEvents.id, requestId!),
+        eq(sreIncidentTimelineEvents.incidentId, incidentId),
+        eq(sreIncidentTimelineEvents.eventType, "comment"),
+        eq(sreIncidentTimelineEvents.actorUserId, actor.userId),
+        sql`${sreIncidentTimelineEvents.eventData}->>'text' = ${text}`,
+      ));
+    if (repeated) return { ok: true, incident, eventId: repeated.id };
+    return { ok: false, code: "invalid", error: "This note was already sent with other text. Check the timeline before you add it again." };
+  }
   await audit(actor, "sre_incident_update_added", incident, {});
   notify(actor, incidentId, "commented", { detail: text });
   return { ok: true, incident, eventId };

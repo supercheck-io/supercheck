@@ -130,6 +130,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
   // Before the incident: a run that ends in between then still looks busy, never finished without its findings.
   const investigation = checkPermissionWithContext("sre_investigation", "view", context) ? await latestInvestigation(scope, incidentId) : undefined;
   const assignee = alias(user, "assignee");
+  const acknowledger = alias(user, "acknowledger");
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -141,6 +142,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       assigneeUserId: sreIncidents.assigneeUserId,
       assigneeName: assignee.name,
       acknowledgedAt: sreIncidents.acknowledgedAt,
+      acknowledgedByUserId: sreIncidents.acknowledgedByUserId,
+      acknowledgedByName: acknowledger.name,
       resolvedAt: sreIncidents.resolvedAt,
       resolutionSummary: sreIncidents.resolutionSummary,
       rootCause: sreIncidents.rootCauseSummary,
@@ -152,6 +155,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
+    .leftJoin(acknowledger, eq(acknowledger.id, sreIncidents.acknowledgedByUserId))
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, scope.organizationId), eq(sreIncidents.projectId, scope.projectId)))
     .limit(1);
   if (!incident) return null;

@@ -298,7 +298,7 @@ it("says who acknowledged, and calls nobody the holder before that", async () =>
   await show();
   const rows = within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent);
   expect(rows[0]).toContain("Assigned to Sam Ortiz, open for");
-  expect(rows[1]).toContain("Priya has it, open for");
+  expect(rows[1]).toContain("Priya acknowledged it, assigned to Sam Ortiz, open for");
 });
 
 it("puts a long list of open problems in pages, worst first", async () => {

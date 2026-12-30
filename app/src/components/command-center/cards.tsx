@@ -76,9 +76,10 @@ export function AlsoOpenCard({ alsoOpen, fixed, userId, now }: { alsoOpen: Comma
   const rows = [
     ...alsoOpen.incidents.map((incident) => {
       const status = INCIDENT_DISPLAY_STATUSES.find((entry) => entry.value === incident.displayStatus);
-      const holder = splitHolders(incident) ?? incident.assignee;
+      const by = splitHolders(incident);
+      const holder = by ?? incident.assignee;
       const mine = holder?.id === userId;
-      const who = !holder ? "Nobody has it" : incident.acknowledgedAt ? (mine ? "You have it" : `${holder.name} has it`) : `Assigned to ${mine ? "you" : holder.name}`;
+      const who = by && incident.assignee ? `${mine ? "You" : by.name} acknowledged it, assigned to ${incident.assignee.id === userId ? "you" : incident.assignee.name}` : !holder ? "Nobody has it" : incident.acknowledgedAt ? (mine ? "You have it" : `${holder.name} has it`) : `Assigned to ${mine ? "you" : holder.name}`;
       return (
         <Row key={incident.id} icon={Siren} iconClass="text-failure" href={`/incidents/${incident.id}`} title={incident.title}
           note={`${incident.severity.toUpperCase()}. ${who}, open for ${moment({ at: incident.openedAt, as: "for" }, now)}`}>
