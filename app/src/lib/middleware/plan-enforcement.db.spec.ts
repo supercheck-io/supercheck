@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -185,6 +185,24 @@ describe("withResumeWithinPlan", () => {
     });
     await resume;
     expect((await mockDatabase.select({ status: schema.monitors.status }).from(schema.monitors).where(eq(schema.monitors.id, row.id)))[0].status).toBe("pending");
+  });
+
+  it("does not deadlock with a pause that already holds the monitor's status lock", async () => {
+    const { organization, project } = await seedOrg();
+    const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "up")).returning();
+    const statusLock = sql`select pg_advisory_xact_lock(hashtext(${`monitor-status:${row.id}`}))`;
+    let resume: Promise<unknown> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.execute(statusLock);
+      resume = withResumeWithinPlan(organization.id, "monitor", row.id, async (inner) => {
+        await inner.execute(statusLock);
+        return inner.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id)).returning();
+      });
+      resume.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await tx.update(schema.monitors).set({ status: "paused" }).where(eq(schema.monitors.id, row.id));
+    });
+    await expect(resume).resolves.toMatchObject({ ok: true });
   });
 
   it("lets only one of several simultaneous publishes take the last status page slot", async () => {

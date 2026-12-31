@@ -9,7 +9,7 @@ import { getExecutionPolicy } from "@/lib/execution/execution-policy";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { db } from "@/utils/db";
-import { monitors, organization, statusPages } from "@/db/schema";
+import { monitors, organization, statusPages, projects } from "@/db/schema";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { EXTRA_MEMBER_PRICE_CENTS, MAX_MEMBER_SEATS, effectiveMemberLimit } from "@/lib/billing/member-seats";
 import { notInDeletedProject, withPlanLimitLock, PlanLimitBusyError, type PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
@@ -211,6 +211,12 @@ export async function withResumeWithinPlan<T>(
   const plan = isPolarEnabled() ? await subscriptionService.getOrganizationPlan(organizationId) : undefined;
   try {
     return await withPlanLimitLock(organizationId, resource === "monitor" ? "monitors" : "status_pages", async (tx) => {
+      if (resource === "monitor") {
+        // The order of every status write (project, monitor-status, monitor row): another order can deadlock with a pause.
+        await tx.select({ id: projects.id }).from(projects)
+          .where(eq(projects.id, sql`(select ${monitors.projectId} from ${monitors} where ${monitors.id} = ${targetId})`)).for("share");
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`monitor-status:${targetId}`}))`);
+      }
       const [current] = resource === "monitor"
         // Locked: a pause that lands between this read and the write must count as paused.
         ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId)).for("update")

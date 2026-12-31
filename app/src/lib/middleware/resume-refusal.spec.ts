@@ -10,12 +10,12 @@ jest.mock("@/lib/middleware/plan-limit-lock", () => {
   return {
     PlanLimitBusyError,
     notInDeletedProject: () => undefined,
-    // The first select in the lock reads the target's status, the next ones count.
+    // In the lock, one select holds the project, one reads the target's status, the others count.
     withPlanLimitLock: async (_o: string, _r: string, fn: (tx: unknown) => Promise<unknown>) => {
       if (lockBusy) throw new PlanLimitBusyError();
-      let first = true;
       const tx = {
-        select: () => ({ from: () => ({ where: () => { const rows = first ? mockStatus() : mockCount(); first = false; return Object.assign(rows, { for: () => rows }); } }) }),
+        execute: async () => [],
+        select: (fields: object) => ({ from: () => ({ where: () => { const rows = "status" in fields ? mockStatus() : "count" in fields ? mockCount() : []; return Object.assign(rows, { for: () => rows }); } }) }),
         update: () => ({ set: (values: unknown) => ({ where: () => ({ returning: async () => { mockAnchor(values); return mockReturning; } }) }) }),
       };
       return fn(tx);

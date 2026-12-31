@@ -322,7 +322,8 @@ export function topLine(input: TopLineInput): TopLine {
     const { total, passed } = jobsOnly.data;
     const all = passed === total;
     return {
-      key: "clear:jobs", kind: "clear", tone: all ? "success" : "neutral", state: [all ? "All clear" : "No problem found so far"],
+      // Phones hide a green line while a page waits, unless its key says that the page is in another project.
+      key: elsewhere ? "clear:elsewhere" : "clear:jobs", kind: "clear", tone: all ? "success" : "neutral", state: [all ? "All clear" : "No problem found so far"],
       title: [!passed ? "No job has a recent result" : !all ? `${passed} of ${total} jobs passed their last run` : total === 1 ? "Your job passed its last run" : `All ${total} jobs passed their last run`],
       text: [`${passed && !all ? "The others have no recent result. " : ""}This project has no monitors.${elsewhere ? " The incident above is in another project." : ""}`], actions: [],
     };

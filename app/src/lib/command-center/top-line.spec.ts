@@ -256,3 +256,9 @@ it("keeps its key while only the time passes, and changes it when somebody ackno
   const again = (failing: string[]) => topLine({ ...base, incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 0, total: 2, down: failing, closesItself: true } }) }).key;
   expect(new Set([key({}), again([]), again(["API"])]).size).toBe(3);
 });
+
+it("keeps the key phones know when a page waits in another project, also with only jobs here", () => {
+  const jobs = { monitors: noMonitors, jobResults: { data: { total: 2, passed: 2 } } };
+  expect(topLine({ ...base, ...jobs, waiting: { data: { here: [], elsewhere: true } } })).toMatchObject({ key: "clear:elsewhere", tone: "success" });
+  expect(topLine({ ...base, ...jobs })).toMatchObject({ key: "clear:jobs" });
+});
