@@ -254,7 +254,7 @@ describe('scrubSecretsFromReportDir', () => {
 
   it.each([
     ['index.html', 101], // a k6 dashboard: no Playwright marker
-    ['report.html', 21],
+    ['report.html', 101], // the same dashboard, under the name the app opens
     ['big.txt', 21],
     ['summary.json', 21],
   ])('stores a note in place of a %s of %i MB', async (name, size) => {
@@ -267,6 +267,52 @@ describe('scrubSecretsFromReportDir', () => {
     expect(name.endsWith('.json') ? JSON.parse(stored) : stored).toEqual(
       name.endsWith('.json') ? { error: note } : note,
     );
+  });
+
+  it('scrubs a text attachment whatever its extension, and leaves a binary one alone', async () => {
+    // Playwright: text/csv gives .csv, application/problem+json gives .dat.
+    const text = `é,${secrets.TOKEN}`;
+    // The sample ends in the middle of the last character.
+    const long = 'a'.repeat(8191) + text;
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 13]),
+      Buffer.from(secrets.TOKEN),
+    ]);
+    const pdf = Buffer.concat([
+      Buffer.from('%PDF-1.7\n%'),
+      Buffer.from([0xe2, 0xe3, 0xcf, 0xd3]),
+      Buffer.from(secrets.TOKEN),
+    ]);
+    const put = (name: string, data: string | Buffer) =>
+      fsp.writeFile(path.join(dir, name), data);
+    await put('a.csv', text);
+    await put('b.dat', long);
+    await put('c.png', png);
+    await put('d.pdf', pdf);
+    await put('empty.log', '');
+    await fsp.mkdir(path.join(dir, 'data'));
+    await put('data/e.js', text);
+    await scrubSecretsFromReportDir(dir, secrets);
+    const read = (name: string) => fsp.readFile(path.join(dir, name));
+    expect((await read('a.csv')).toString()).toBe('é,[SECRET]');
+    expect((await read('data/e.js')).toString()).toBe('é,[SECRET]');
+    expect((await read('b.dat')).toString()).toBe(
+      `${'a'.repeat(8191)}é,[SECRET]`,
+    );
+    expect(await read('c.png')).toEqual(png);
+    expect(await read('d.pdf')).toEqual(pdf);
+    expect(await read('empty.log')).toHaveLength(0);
+  });
+
+  it('stores a note in place of a large text attachment, not of a large video', async () => {
+    const size = 21 * 1024 * 1024;
+    await fsp.writeFile(path.join(dir, 'a.dat'), Buffer.alloc(size, 'a'));
+    await fsp.writeFile(path.join(dir, 'b.webm'), Buffer.alloc(size));
+    await scrubSecretsFromReportDir(dir, secrets);
+    expect(await fsp.readFile(path.join(dir, 'a.dat'), 'utf8')).toContain(
+      'was not stored',
+    );
+    expect((await fsp.stat(path.join(dir, 'b.webm'))).size).toBe(size);
   });
 
   it('keeps a large file when the project has no secrets', async () => {

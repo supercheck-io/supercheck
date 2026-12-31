@@ -586,8 +586,32 @@ export function scrubReportHtml(html: string, variants: string[]): string {
   );
 }
 
+/** Playwright names an attachment after its content type (.csv, .yaml, .dat), so a name does not tell whether it is text. */
+async function looksLikeText(file: string): Promise<boolean> {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(
+      Buffer.alloc(8192),
+      0,
+      8192,
+      0,
+    );
+    const start = buffer.subarray(0, bytesRead);
+    if (start.includes(0)) return false;
+    try {
+      // `stream`: a character cut off at the end of the sample is not an error.
+      new TextDecoder('utf-8', { fatal: true }).decode(start, { stream: true });
+      return true;
+    } catch {
+      return false;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
- * Rewrites text-like report files in place with secret values replaced. One that is too large to check is replaced by a note.
+ * Rewrites text report files in place with secret values replaced. One that is too large to check is replaced by a note.
  * Binary artifacts (trace.zip, screenshots, videos) are not scrubbed.
  */
 export async function scrubSecretsFromReportDir(
@@ -602,10 +626,15 @@ export async function scrubSecretsFromReportDir(
       if (entry.isDirectory()) await walk(full);
       else if (
         entry.isFile() &&
-        TEXT_REPORT_EXT.has(path.extname(entry.name).toLowerCase())
+        (TEXT_REPORT_EXT.has(path.extname(entry.name).toLowerCase()) ||
+          // The report's own scripts and styles stay as they are; attachments are all in `data`.
+          ((path.basename(current) === 'data' ||
+            !['.js', '.css'].includes(path.extname(entry.name))) &&
+            (await looksLikeText(full))))
       ) {
         const limit =
-          entry.name === 'index.html'
+          // report.html is the name under which the app opens a k6 dashboard; index.html is its copy.
+          entry.name === 'index.html' || entry.name === 'report.html'
             ? MAX_SCRUB_REPORT_HTML_BYTES
             : MAX_SCRUB_FILE_BYTES;
         if ((await fs.stat(full)).size > limit) {
