@@ -145,7 +145,7 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
   const files = discoverFiles(cwd, patterns)
   for (const [type, pattern] of Object.entries(patterns)) {
     if (hasUnsupportedGlob(pattern) && !files.some((file) => file.type === type)) {
-      throw new CLIError(`tests.${type}.testMatch "${pattern}" matches no files. Use a path relative to the project with only *, **, ? and {a,b}.`, ExitCode.ConfigError)
+      logger.warn(`tests.${type}.testMatch "${pattern}" matches no files. It must be a path relative to the project, and only *, **, ? and {a,b} are special.`)
     }
   }
   for (const file of files) {

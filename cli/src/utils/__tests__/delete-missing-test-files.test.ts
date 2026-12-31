@@ -10,6 +10,7 @@ const FILE = `home.${ID}.pw.ts`
 const SCRIPT = "import { test } from '@playwright/test'\n"
 const remove = jest.fn<(path: string) => Promise<void>>(async () => undefined)
 const warn = jest.fn()
+const confirm = jest.fn<() => Promise<void>>(async () => undefined)
 const context = { organization: { id: 'o' }, project: { id: 'p' } }
 const remote = [{ id: ID, type: 'test', name: 'home', raw: { title: 'home', script: SCRIPT, testType: 'browser' } }] as RemoteResource[]
 let config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'o', project: 'p' } })
@@ -18,6 +19,7 @@ let folder: string
 
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ delete: remove, get: async () => ({ data: [] }), getBaseUrl: () => 'https://app.example.com' }) }))
 jest.unstable_mockModule('../../config/loader.js', () => ({ loadConfig: async () => ({ config, configPath: join(cwd, 'supercheck.config.ts') }) }))
+jest.unstable_mockModule('../prompt.js', () => ({ confirmPrompt: confirm }))
 jest.unstable_mockModule('../spinner.js', () => ({ withSpinner: async (_text: string, fn: () => Promise<unknown>) => fn() }))
 jest.unstable_mockModule('../logger.js', () => ({ logger: { info: jest.fn(), warn, error: jest.fn(), success: jest.fn(), debug: jest.fn(), newline: jest.fn(), header: jest.fn(), output: jest.fn() } }))
 const resources = await import('../resources.js')
@@ -44,7 +46,7 @@ beforeEach(() => {
   jest.spyOn(process, 'cwd').mockReturnValue(cwd)
   remove.mockClear(); warn.mockClear()
   config = { ...config, tests: undefined }
-  for (const command of [deployCommand, diffCommand]) command.setOptionValue('delete', false)
+  for (const command of [deployCommand, diffCommand]) for (const option of ['delete', 'force']) command.setOptionValue(option, false)
 })
 afterEach(() => {
   jest.restoreAllMocks()
@@ -97,15 +99,39 @@ describe('deploy --delete and a test whose file is still there', () => {
     expect(await refusal()).toContain(`e2e/${FILE}`)
   })
 
-  it('ignores copies in node_modules and hidden folders, and unrelated folders that cannot be read', async () => {
+  it('ignores copies in node_modules and in hidden folders of the project', async () => {
     put(`node_modules/x/${FILE}`)
     put(`.worktrees/other/_supercheck_/playwright/${FILE}`)
-    put('data/x', '')
+    await deployCommand.parseAsync(['node', 'deploy', '--delete', '--force'])
+    expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([undefined, 'e2e/**/*.pw.ts'])('refuses when the file is in a hidden folder of a test folder (testMatch %s)', async (testMatch) => {
+    put(`_supercheck_/playwright/.archive/${FILE}`, '')
+    if (testMatch) match(testMatch)
+    expect(await refusal()).toContain(`.archive/${FILE}`)
+  })
+
+  it('refuses to delete while a folder cannot be read, and still deploys without --delete', async () => {
+    put(`data/${FILE}`)
     chmodSync(join(cwd, 'data'), 0o000)
     try {
-      await deployCommand.parseAsync(['node', 'deploy', '--delete', '--force'])
+      expect(await refusal()).toContain('the folder data cannot be read')
+      deployCommand.setOptionValue('delete', false)
+      expect(await refusal(() => deployCommand.parseAsync(['node', 'deploy', '--force']))).toBe('')
     } finally { chmodSync(join(cwd, 'data'), 0o755) }
-    expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses for a test that a deploy created again under a new ID', async () => {
+    const old = '019a0000-0000-7000-8000-0000000000aa'
+    put(`_supercheck_/playwright/home.${old}.pw.ts`, '')
+    writeFileSync(join(cwd, 'supercheck.state.json'), JSON.stringify({ version: 1, targets: { 'https://app.example.com|o|p': { [`replacement:test:${old}`]: ID } } }))
+    expect(await refusal()).toContain(`home.${old}.pw.ts is still there`)
+  })
+
+  it('checks again after the confirmation', async () => {
+    confirm.mockImplementationOnce(async () => { put(`_supercheck_/playwright/${FILE}`) })
+    expect(await refusal(() => deployCommand.parseAsync(['node', 'deploy', '--delete']))).toContain('0 succeeded, 1 failed')
   })
 
   it('refuses for a file known only from the state file', async () => {
@@ -136,14 +162,28 @@ describe('testMatch', () => {
     expect(['a/x.pw.ts', 'b/x.pw.ts', 'c/x.pw.ts', '{a,b}/x.pw.ts'].map((path) => matchGlob(path, '{a,b}/*.pw.ts'))).toEqual([true, true, false, false])
   })
 
-  it.each(['_supercheck_/playwright/*.[pt]w.ts', '_supercheck_/playwright/*.@(pw|spec).ts', '_supercheck_/{a,{b,c}}/*.pw.ts', '!_supercheck_/*.pw.ts', '_supercheck_\\playwright\\*.pw.ts'])('refuses %s, which matches nothing', async (testMatch) => {
+  it('lists a file once when the test folders overlap', () => {
+    put(`_supercheck_/playwright/${FILE}`)
+    match('_supercheck_/{playwright,web}/*.pw.ts', '_supercheck_/playwright/*.k6.ts')
+    expect(discoverFiles(cwd, testPatterns(config))).toHaveLength(1)
+  })
+
+  it.each(['_supercheck_/playwright/*.[pt]w.ts', '_supercheck_/playwright/*.@(pw|spec).ts', '_supercheck_/{a,{b,c}}/*.pw.ts', '!_supercheck_/*.pw.ts', '_supercheck_\\playwright\\*.pw.ts'])('warns about %s, which matches nothing, and deletes no test', async (testMatch) => {
+    put(`_supercheck_/playwright/${FILE}`)
     match(testMatch)
-    expect(await refusal()).toContain(`tests.playwright.testMatch "${testMatch}" matches no files`)
+    expect(await refusal()).toContain(`${FILE} is still there`)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tests.playwright.testMatch "${testMatch}" matches no files`))
   })
 
   it('accepts brackets that are part of a folder name, and patterns without files yet', async () => {
     put(`app/[slug]/${FILE}`)
     match('app/[slug]/*.pw.ts', 'load/{a,b}/*.k6.ts')
     expect(await refusal()).toBe('')
+  })
+
+  it('deletes the last test of a folder with brackets in its name', async () => {
+    match('app/[slug]/*.pw.ts')
+    await deployCommand.parseAsync(['node', 'deploy', '--delete', '--force'])
+    expect(remove).toHaveBeenCalledTimes(1)
   })
 })

@@ -228,6 +228,21 @@ export async function preflightDeploy(
   if (tagged.some((c) => c.type === 'monitor') && remoteMonitorIds[0]) await probe(`/api/monitors/${encodeURIComponent(remoteMonitorIds[0])}/tags`, UPGRADE_MONITOR_TAGS)
 }
 
+/** Why tests must not be deleted: a test is deleted only when its file is gone, and a file that was not used is not gone. */
+function keptTestProblems(changes: ResourceChange[], state: Pick<ReturnType<typeof managedState>, 'resolve' | 'testFile'>, config: SupercheckConfig, cwd: string): string[] {
+  const deleted = changes.filter((change) => change.action === 'delete' && change.type === 'test')
+  if (deleted.length === 0) return []
+  const { files, unreadable } = testFilesById(cwd, testPatterns(config))
+  // A file can still have the ID of a test that a deploy created again.
+  const fileOf = new Map([...files].map(([id, file]) => [state.resolve('test', id).toLowerCase(), file]))
+  const problems = deleted.flatMap(({ id, name }) => {
+    const file = fileOf.get(id!.toLowerCase()) ?? state.testFile(id!, cwd)
+    return file ? [`test/${name}: would be deleted, but its file ${file} is still there. The file is empty, unreadable, in a folder that is not searched (such as build or vendor), or not matched by tests.*.testMatch. Fix that to keep the test, or delete the file to delete the test.`] : []
+  })
+  if (problems.length < deleted.length) problems.push(...unreadable.map((folder) => `${deleted.length - problems.length} test(s) would be deleted, but the folder ${folder} cannot be read, so their files may still be there. Fix its permissions and try again.`))
+  return problems
+}
+
 /**
  * Everything about a deploy that can be checked before its first write, so a mistake in the config never leaves it half
  * applied. `diff` and `deploy --dry-run` (`preview`) run it too; only a real deploy needs every secret value to be set.
@@ -243,13 +258,7 @@ export async function checkPlan(
   if (actionable.length === 0) return
   const picksLocations = actionable.some((change) => change.type === 'monitor' && change.local && selectedLocations(change.local.definition))
   const problems = changeProblems(changes, remote, picksLocations ? await fetchLocationCodes(client, '/api/locations/available') : undefined)
-  // A test is deleted only when its file is gone. A file that was not used does not mean that.
-  const deletedTests = actionable.filter((change) => change.action === 'delete' && change.type === 'test')
-  const testFiles = deletedTests.length > 0 ? testFilesById(cwd, testPatterns(config)) : undefined
-  for (const { id, name } of deletedTests) {
-    const file = testFiles?.get(id!.toLowerCase()) ?? state.testFile(id!, cwd)
-    if (file) problems.push(`test/${name}: would be deleted, but its file ${file} is still there. The file is empty, unreadable, in a folder that is not searched (such as build or vendor), or not matched by tests.*.testMatch. Fix that to keep the test, or delete the file to delete the test.`)
-  }
+  problems.push(...keptTestProblems(actionable, state, config, cwd))
   for (const change of actionable) {
     const missing = change.action !== 'delete' && change.local ? missingValue(change.local, change.action === 'update') : null
     if (missing && preview) change.notes = [...(change.notes ?? []), missing]
@@ -654,6 +663,7 @@ export const deployCommand = new Command('deploy')
         }
         return rank.indexOf(a.type) - rank.indexOf(b.type)
       })
+      const firstDelete = ordered.find((change) => change.action === 'delete')
       const results: Record<string, unknown>[] = []
       for (const change of ordered) {
         const actionLabel = change.action === 'create' ? '+' : change.action === 'update' ? '~' : '-'
@@ -661,7 +671,11 @@ export const deployCommand = new Command('deploy')
 
         // Up to its result line: a stopped deploy that lost an ID or a one-time ping URL could not be repeated.
         const stop = await finishWrite(async () => {
-          const { schedulePermissionDenied, ...result } = await applyChange(client, change, { state, deleteMissing: options.delete === true })
+          // Checked again before anything is deleted: files can come back while the prompt waits or the other changes are applied.
+          const kept = change === firstDelete ? keptTestProblems(ordered, state, config, cwd) : []
+          const { schedulePermissionDenied, ...result }: Awaited<ReturnType<typeof applyChange>> = kept.length > 0
+            ? { success: false, error: `Nothing was deleted. ${kept.join(' ')}` }
+            : await applyChange(client, change, { state, deleteMissing: options.delete === true })
           // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
           const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }
           delete recorded.pingUrl

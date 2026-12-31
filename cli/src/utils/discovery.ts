@@ -48,10 +48,9 @@ const SKIP_DIRS = new Set([
 
 /**
  * Recursively walk a directory, returning all files. A missing directory has none; one that cannot be read is an error,
- * because its tests would look removed. `everything` also lists the skipped folders, except packages and hidden ones (such
- * as a second checkout), and passes over what it cannot read, since it covers the whole project.
+ * because its tests would look removed. With `unreadable`, it is added there instead, and links are listed too.
  */
-function walkDir(dir: string, everything = false): string[] {
+function walkDir(dir: string, skip = (name: string) => SKIP_DIRS.has(name), unreadable?: Set<string>): string[] {
   const results: string[] = []
 
   try {
@@ -59,16 +58,18 @@ function walkDir(dir: string, everything = false): string[] {
     for (const entry of entries) {
       const fullPath = resolve(dir, entry.name)
       if (entry.isDirectory()) {
-        if (everything ? entry.name === 'node_modules' || entry.name.startsWith('.') : SKIP_DIRS.has(entry.name)) continue
-        results.push(...walkDir(fullPath, everything))
-      } else if (everything || entry.isFile()) {
+        if (skip(entry.name)) continue
+        results.push(...walkDir(fullPath, skip, unreadable))
+      } else if (unreadable || entry.isFile()) {
         results.push(fullPath)
       }
     }
   } catch (error) {
     if (error instanceof CLIError) throw error
     const { code } = error as NodeJS.ErrnoException
-    if (code !== 'ENOENT' && !everything) throw new CLIError(`Cannot read folder ${dir} (${code}). Fix its permissions and try again.`, ExitCode.ConfigError)
+    if (code === 'ENOENT') return results
+    if (!unreadable) throw new CLIError(`Cannot read folder ${dir} (${code}). Fix its permissions and try again.`, ExitCode.ConfigError)
+    unreadable.add(dir)
   }
 
   return results
@@ -104,28 +105,24 @@ function walkRootsOf(cwd: string, patterns: { playwright?: string; k6?: string }
       walkRoots.add(cwd)
     }
   }
-
-  // Deduplicate: if cwd is in the set, it subsumes everything else
-  if (walkRoots.has(cwd) && walkRoots.size > 1) {
-    walkRoots.clear()
-    walkRoots.add(cwd)
-  }
   return walkRoots
 }
 
 /**
- * Every file in the project and the test folders that has a test's UUID in its name, by that UUID in lower case. Unlike `discoverFiles` this
- * includes files that are empty, in a skipped folder or not matched by a pattern.
+ * Every file in the project and the test folders that has a test's UUID in its name, by that UUID, and the folders that could
+ * not be read. Unlike `discoverFiles` this includes files that are empty, in a skipped folder or not matched by a pattern.
  */
-export function testFilesById(cwd: string, patterns: { playwright?: string; k6?: string }): Map<string, string> {
+export function testFilesById(cwd: string, patterns: { playwright?: string; k6?: string }): { files: Map<string, string>; unreadable: string[] } {
   const files = new Map<string, string>()
-  for (const root of walkRootsOf(cwd, patterns).add(cwd)) {
-    for (const file of walkDir(root, true)) {
-      const id = extractUuidFromFilename(basename(file))
-      if (id) files.set(id.toLowerCase(), testFilePath(cwd, file))
-    }
+  const unreadable = new Set<string>()
+  const found = [...walkRootsOf(cwd, patterns).add(resolve(cwd, '_supercheck_'))].flatMap((root) => walkDir(root, (name) => name === 'node_modules' || name === '.git', unreadable))
+  // Outside the test folders a hidden folder can hold a second checkout, whose files say nothing about this one.
+  found.push(...walkDir(cwd, (name) => name === 'node_modules' || name.startsWith('.'), unreadable))
+  for (const file of found) {
+    const id = extractUuidFromFilename(basename(file))
+    if (id) files.set(id, testFilePath(cwd, file))
   }
-  return files
+  return { files, unreadable: [...unreadable].map((folder) => testFilePath(cwd, folder) || '.') }
 }
 
 /**
@@ -135,10 +132,8 @@ export function discoverFiles(
   cwd: string,
   patterns: { playwright?: string; k6?: string },
 ): DiscoveredFile[] {
-  const allFiles: string[] = []
-  for (const root of walkRootsOf(cwd, patterns)) {
-    allFiles.push(...walkDir(root))
-  }
+  // A set, because one test folder can be inside another.
+  const allFiles = new Set([...walkRootsOf(cwd, patterns)].flatMap((root) => walkDir(root)))
 
   const discovered: DiscoveredFile[] = []
 
