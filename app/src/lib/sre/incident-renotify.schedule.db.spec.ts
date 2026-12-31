@@ -599,6 +599,43 @@ it("switching escalation on does not send the incidents that were already overdu
   expect(sent()).toEqual([recent, waiting]);
 });
 
+describe("two saves of the policy at once", () => {
+  const member = randomUUID();
+  const settings = { channelIds: [], emailServiceOwnersOnSev12: false, autoInvestigateOnOpen: false, renotifyUnackedMinutes: null, renotifyRepeatMinutes: null, renotifyMax: 3 };
+  /** Saves `input` while another save, which does `first`, holds the policy. */
+  async function saveDuring(first: (tx: postgres.TransactionSql) => Promise<unknown>, input: object) {
+    let saving: ReturnType<typeof saveNotificationPolicy>;
+    await client.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${`notification-policy:${project}`}))`;
+      await first(tx);
+      saving = saveNotificationPolicy({ organizationId: org, projectId: project }, input);
+      for (let tries = 0; tries < 100; tries += 1) {
+        const [{ waiting }] = await client`SELECT count(*)::int AS waiting FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = ${databaseName})` as unknown as [{ waiting: number }];
+        if (waiting) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error("The second save did not wait for the first");
+    });
+    expect(await saving!).toEqual({ success: true });
+  }
+  const overdue = () => incident({ openedAt: new Date(Date.now() - 20 * 60_000) });
+
+  it("sends an incident that is only overdue by the second one's shorter time, on a project without a policy too", async () => {
+    await client`DELETE FROM notification_policies`;
+    const id = await overdue();
+    await saveDuring((tx) => tx`INSERT INTO notification_policies (organization_id, project_id, escalate_after_minutes, escalate_user_id) VALUES (${org}, ${project}, 30, ${member})`,
+      { ...settings, escalateAfterMinutes: 15, escalateChannelId: null, escalateUserId: member });
+    expect((await row(id)).escalated_at).toBeNull();
+  });
+
+  it("marks nothing as escalated when an older app saves without the escalation just as it is switched off", async () => {
+    await policy({ escalate: 15, user: member });
+    const id = await overdue();
+    await saveDuring((tx) => tx`UPDATE notification_policies SET escalate_after_minutes = NULL, escalate_user_id = NULL WHERE project_id = ${project}`, settings);
+    expect((await row(id)).escalated_at).toBeNull();
+  });
+});
+
 it("an escalation that becomes due during a long tick goes out before the remaining reminders", async () => {
   await policy({ first: 15 });
   await policy({ escalate: 30, user: randomUUID() }, otherProject, otherOrg);

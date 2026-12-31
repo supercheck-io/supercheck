@@ -22,6 +22,7 @@ jest.mock("@/lib/security/same-origin", () => ({ ...jest.requireActual("@/lib/se
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }) }));
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { DELETE as leaveProject, PUT as setProjectRole } from "@/app/api/projects/[id]/members/route";
+import { onCallTick } from "@/lib/on-call/engine";
 import { GET as preview } from "./on-call/route";
 import { DELETE, PUT } from "./route";
 
@@ -284,10 +285,15 @@ describe("a member on call", () => {
     ["a role for every project", "role=org_admin", () => save("org_admin")],
   ])("stays on call without a word with %s", async (_name, query, act) => {
     const id = await schedule("Primary", [memberId], [first]);
+    await mockDatabase.update(schema.onCallSchedules).set({ nextCheckAt: new Date() });
+    await onCallTick();
+    const told = await notices();
+    expect(told).toEqual([expect.objectContaining({ kind: "shift", userId: memberId, scheduleId: id })]);
     expect((await ask(query.replace("FIRST", first))).offCall).toEqual([]);
     expect(await act()).toEqual([]);
-    expect(await notices()).toEqual([]);
-    expect(await dueNow(id)).toBe(false);
+    // The timer looks again, and has nothing new to say.
+    await onCallTick();
+    expect(await notices()).toEqual(told);
   });
 
   it("says nothing about a person on no schedule, or on one that pages nobody", async () => {

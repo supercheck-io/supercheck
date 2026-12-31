@@ -233,7 +233,7 @@ type OverlapCandidate = {
   /** The stored schedule, so a duplicate series is told apart from one that only shares its next occurrence. */
   schedule: WindowSchedule;
   occurrence: Occurrence;
-  /** Status pages a new window will post to; an edited window keeps the pages it is posted on. */
+  /** Status pages a new window will post to; an edited window keeps its pages. */
   statusPageIds?: string[];
 };
 
@@ -301,8 +301,8 @@ async function findOverlaps(
     ));
   // The pages of a series count without an open post too: between occurrences, or when its first post never happened.
   const seriesPages = await executor.select({ windowId: maintenanceWindowStatusPages.windowId, pageId: maintenanceWindowStatusPages.statusPageId })
-    .from(maintenanceWindowStatusPages).where(inArray(maintenanceWindowStatusPages.windowId, rows.map((row) => row.id)));
-  const candidatePages = candidate.statusPageIds ?? posts.filter((post) => post.windowId === excludeId).map((post) => post.pageId);
+    .from(maintenanceWindowStatusPages).where(inArray(maintenanceWindowStatusPages.windowId, [...rows.map((row) => row.id), ...(excludeId ? [excludeId] : [])]));
+  const candidatePages = candidate.statusPageIds ?? [...posts, ...seriesPages].filter((post) => post.windowId === excludeId).map((post) => post.pageId);
   const candidateTargets = new Set(candidate.targets.map(targetKey));
   const overlaps: WindowOverlap[] = [];
   let identical = false;

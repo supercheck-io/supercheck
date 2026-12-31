@@ -206,12 +206,12 @@ export async function saveNotificationPolicy(
         .for("share");
       if (owned.length !== held.length) return false;
     }
-    // Read under its lock: of two saves at once, the second must see that the first already switched escalation on.
+    // One save at a time, also for the first one, which has no row to lock: the second must see that the first already switched escalation on.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`notification-policy:${projectId}`}))`);
     const [before] = await tx
       .select({ escalateAfterMinutes: notificationPolicies.escalateAfterMinutes })
       .from(notificationPolicies)
-      .where(eq(notificationPolicies.projectId, projectId))
-      .for("update");
+      .where(eq(notificationPolicies.projectId, projectId));
     await tx
       .insert(notificationPolicies)
       .values({ organizationId, projectId, ...values, autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? new Date() : null })
@@ -222,7 +222,7 @@ export async function saveNotificationPolicy(
           autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? sql`coalesce(${notificationPolicies.autoInvestigateEnabledAt}, now())` : null,
         },
       });
-    if ((before?.escalateAfterMinutes ?? null) === null && data.escalateAfterMinutes !== null) {
+    if ((before?.escalateAfterMinutes ?? null) === null && data.escalateAfterMinutes !== null && !omitted.includes("escalateAfterMinutes")) {
       // Switched on: incidents already past the limit count as escalated, or every old one would be sent at once.
       await tx
         .update(sreIncidents)

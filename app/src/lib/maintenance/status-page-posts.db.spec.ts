@@ -21,7 +21,7 @@ jest.mock("@/lib/status-page-incident-core", () => {
   return { ...actual, insertStatusPageIncident: jest.fn(actual.insertStatusPageIncident) };
 });
 
-import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "./status-page-posts";
+import { publishMaintenanceOccurrences, publishSeries, sendMaintenanceReminders } from "./status-page-posts";
 import { createStatusPageIncident, insertStatusPageIncident } from "@/lib/status-page-incident-core";
 import { reconcileStatusPages } from "@/lib/status-page-reconciliation";
 import { advanceMaintenanceWindows, cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow } from "./windows";
@@ -106,6 +106,45 @@ describe("publishing a recurring window to a status page", () => {
     expect(new Date(post!.scheduled_for).getTime()).toBe(window.occurrenceStartsAt!.getTime());
     const [config] = await client`SELECT status_page_id, component_ids, notify_subscribers FROM maintenance_window_status_pages WHERE window_id = ${window.id}`;
     expect(config).toMatchObject({ status_page_id: pageId, component_ids: [componentId], notify_subscribers: true });
+  });
+
+  it("follows a notify change made while the pages of a new series are being posted", async () => {
+    const [{ id: secondPage }] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S4', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id` as unknown as [{ id: string }];
+    try {
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${secondPage}, 'C') RETURNING id`;
+      const { insertStatusPageIncident: insert } = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
+      jest.mocked(insertStatusPageIncident).mockImplementationOnce(async (...args) => {
+        const [, , , input] = args;
+        await client`UPDATE maintenance_window_status_pages SET notify_subscribers = false WHERE status_page_id <> ${input.statusPageId}`;
+        return insert(...args);
+      });
+      const window = await seriesOn(180, { notifySubscribers: true, statusPages: [...pages(), { statusPageId: secondPage, componentIds: [component!.id] }] });
+      expect((await posts(window.id)).map((post) => post.deliver_notifications).sort()).toEqual([false, true]);
+    } finally {
+      await client`DELETE FROM status_pages WHERE id = ${secondPage}`;
+    }
+  });
+
+  it("posts nothing for an occurrence that ended before it could be posted", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    await client`DELETE FROM incidents`;
+    await client`UPDATE maintenance_window_status_pages SET posted_occurrence_starts_at = NULL WHERE window_id = ${window.id}`;
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = date_trunc('second', now()) - interval '61 minutes', occurrence_ends_at = date_trunc('second', now()) - interval '1 minute' WHERE id = ${window.id}`;
+    expect(await publishSeries(window.id)).toBe(false);
+    expect(await posts(window.id)).toHaveLength(0);
+  });
+
+  it("lets a series move to the time of another one that lacks one of its pages, also when no post is open there", async () => {
+    const [second] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S5', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    try {
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${second!.id}, 'C') RETURNING id`;
+      const first = await seriesOn(180);
+      const wider = await seriesOn(600, { statusPages: [...pages(), { statusPageId: second!.id, componentIds: [component!.id] }] });
+      await client`UPDATE incidents SET status = 'resolved' WHERE maintenance_window_id = ${first.id} OR status_page_id = ${second!.id}`;
+      expect(await updateMaintenanceWindow(admin, wider.id, { startsOn: ymd(first.occurrenceStartsAt!), localStartTime: hm(first.occurrenceStartsAt!) })).toMatchObject({ ok: true });
+    } finally {
+      await client`DELETE FROM status_pages WHERE id = ${second!.id}`;
+    }
   });
 
   it("rejects the same status page listed twice instead of failing after the window is created", async () => {

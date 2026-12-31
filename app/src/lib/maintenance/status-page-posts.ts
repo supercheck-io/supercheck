@@ -89,14 +89,16 @@ async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<
       isNull(maintenanceWindows.completedAt),
       eq(maintenanceWindows.occurrenceStartsAt, startsAt),
       eq(maintenanceWindows.occurrenceEndsAt, endsAt),
+      // Over by now: nothing to announce.
+      gt(maintenanceWindows.occurrenceEndsAt, sql`now()`),
       // Unchanged since the read: an edit (title, notify choice) in between bumps the version.
       sql`date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) = ${window.updatedAt.toISOString()}::timestamptz`,
     )).for("update");
     if (!live) return false;
-    // Read again under the window lock: another replica may have posted it since the list above.
-    const [page] = await tx.select({ postedAt: maintenanceWindowStatusPages.postedOccurrenceStartsAt }).from(maintenanceWindowStatusPages)
+    // Read again under the window lock: another replica may have posted it, or someone changed whether to notify, since the list above.
+    const [page] = await tx.select().from(maintenanceWindowStatusPages)
       .where(eq(maintenanceWindowStatusPages.id, config.id));
-    if (!page || page.postedAt?.getTime() === startsAt.getTime()) return false;
+    if (!page || page.postedOccurrenceStartsAt?.getTime() === startsAt.getTime()) return false;
     const markPosted = () => tx.update(maintenanceWindowStatusPages).set({ postedOccurrenceStartsAt: startsAt }).where(eq(maintenanceWindowStatusPages.id, config.id));
     // A post made by an app version that does not record it yet: record it now instead of posting again.
     const [posted] = await tx.select({ id: incidents.id }).from(incidents).where(and(
@@ -111,7 +113,7 @@ async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<
     // Components deleted since the window was saved are dropped; with none left there is nothing to post.
     const components = await tx.select({ id: statusPageComponents.id }).from(statusPageComponents).where(and(
       eq(statusPageComponents.statusPageId, config.statusPageId),
-      inArray(statusPageComponents.id, config.componentIds),
+      inArray(statusPageComponents.id, page.componentIds),
     ));
     if (components.length === 0) return false;
     const [statusPage] = await tx.select({ language: statusPages.language }).from(statusPages).where(and(
@@ -134,9 +136,9 @@ async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<
         body: window.description || undefined,
         affectedComponentIds: components.map((component) => component.id),
         componentStatus: "under_maintenance",
-        deliverNotifications: config.notifySubscribers,
+        deliverNotifications: page.notifySubscribers,
       }),
-      { maintenanceWindowId: window.id, autoTransitionDeliverNotificationsAtStart: config.notifySubscribers, autoTransitionDeliverNotificationsAtEnd: config.notifySubscribers, ...maintenanceReminderFields },
+      { maintenanceWindowId: window.id, autoTransitionDeliverNotificationsAtStart: page.notifySubscribers, autoTransitionDeliverNotificationsAtEnd: page.notifySubscribers, ...maintenanceReminderFields },
     );
     await markPosted();
     // Posting is a change to the window, so a write that read it earlier fails its version guard.

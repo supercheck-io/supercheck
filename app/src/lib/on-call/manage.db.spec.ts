@@ -919,6 +919,26 @@ describe("shift change notices", () => {
 });
 
 describe("access that is given back", () => {
+  it("tells the only person on the schedule that they are on call again", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Only one", memberIds: [people.you] }));
+    ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
+    const role = (value: string) => mockDatabase.transaction(async (tx) => {
+      const tell = await watchAccess(tx as unknown as Parameters<typeof watchAccess>[0], { organizationId: org, userId: people.you }, people.sam);
+      await tx.execute(sql`UPDATE project_members SET role = ${value} WHERE user_id = ${people.you} AND project_id = ${project}`);
+      await tell();
+    });
+    try {
+      await onCallTick();
+      await role("project_viewer");
+      await onCallTick();
+      await role("project_editor");
+      await onCallTick();
+      expect((await client`SELECT kind FROM on_call_deliveries WHERE schedule_id = ${schedule.id} AND user_id = ${people.you} AND kind IN ('shift', 'removed') AND method = 'email' ORDER BY created_at, id`).map((row) => row.kind)).toEqual(["shift", "removed", "shift"]);
+    } finally {
+      await client`UPDATE project_members SET role = 'project_editor' WHERE user_id = ${people.you} AND project_id = ${project}`;
+    }
+  });
+
   it("tells the person who is on call again at once, not within the hour", async () => {
     const { schedule } = ok(await createSchedule(actor(), weekly));
     ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
