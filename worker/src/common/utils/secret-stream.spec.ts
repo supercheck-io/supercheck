@@ -241,19 +241,6 @@ describe('scrubSecretsFromReportDir', () => {
     );
   });
 
-  it('skips an oversized index.html without the Playwright marker (a k6 dashboard)', async () => {
-    const warn = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
-    const big = path.join(dir, 'index.html');
-    await fsp.writeFile(big, '');
-    await fsp.truncate(big, 101 * 1024 * 1024);
-    await expect(
-      scrubSecretsFromReportDir(dir, secrets),
-    ).resolves.toBeUndefined();
-    warn.mockRestore();
-  });
-
   it('still scrubs plain text of an index.html with no embedded report', async () => {
     await fsp.writeFile(
       path.join(dir, 'index.html'),
@@ -265,18 +252,29 @@ describe('scrubSecretsFromReportDir', () => {
     );
   });
 
-  it('skips oversized text files with a warning instead of throwing', async () => {
-    const warn = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
-    const big = path.join(dir, 'big.html');
-    await fsp.writeFile(big, '');
+  it.each([
+    ['index.html', 101], // a k6 dashboard: no Playwright marker
+    ['report.html', 21],
+    ['big.txt', 21],
+    ['summary.json', 21],
+  ])('stores a note in place of a %s of %i MB', async (name, size) => {
+    const big = path.join(dir, name);
+    await fsp.writeFile(big, secrets.TOKEN);
+    await fsp.truncate(big, size * 1024 * 1024);
+    await scrubSecretsFromReportDir(dir, secrets);
+    const stored = await fsp.readFile(big, 'utf8');
+    const note = `This file is larger than ${size - 1} MB, so it was not stored: it could not be checked for secret values.`;
+    expect(name.endsWith('.json') ? JSON.parse(stored) : stored).toEqual(
+      name.endsWith('.json') ? { error: note } : note,
+    );
+  });
+
+  it('keeps a large file when the project has no secrets', async () => {
+    const big = path.join(dir, 'big.txt');
+    await fsp.writeFile(big, 'text');
     await fsp.truncate(big, 21 * 1024 * 1024);
-    await expect(
-      scrubSecretsFromReportDir(dir, secrets),
-    ).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('big.html'));
-    warn.mockRestore();
+    await scrubSecretsFromReportDir(dir, {});
+    expect((await fsp.stat(big)).size).toBe(21 * 1024 * 1024);
   });
 });
 

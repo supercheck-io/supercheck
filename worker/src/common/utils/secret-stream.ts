@@ -278,7 +278,7 @@ export function withEncodedSecretsBlob(
 export const MIN_REPORT_SECRET_LENGTH = 6;
 const TEXT_REPORT_EXT = new Set(['.html', '.json', '.txt', '.md', '.xml']);
 
-// Larger text files are skipped (with a warning) instead of read whole into memory.
+// A larger text file is not read whole into memory: a note is stored in its place.
 const MAX_SCRUB_FILE_BYTES = 20 * 1024 * 1024;
 // index.html can embed the whole Playwright report zip, so it gets a higher cap before failing closed.
 const MAX_SCRUB_REPORT_HTML_BYTES = 100 * 1024 * 1024;
@@ -587,7 +587,7 @@ export function scrubReportHtml(html: string, variants: string[]): string {
 }
 
 /**
- * Rewrites text-like report files in place with secret values replaced.
+ * Rewrites text-like report files in place with secret values replaced. One that is too large to check is replaced by a note.
  * Binary artifacts (trace.zip, screenshots, videos) are not scrubbed.
  */
 export async function scrubSecretsFromReportDir(
@@ -615,8 +615,12 @@ export async function scrubSecretsFromReportDir(
             (await fs.readFile(full)).includes(MARKER)
           )
             throw new Error('Report index.html is too large to scrub');
-          console.warn(
-            `Skipping secret scrub of oversized report file: ${entry.name}`,
+          const note = `This file is larger than ${limit / 1024 / 1024} MB, so it was not stored: it could not be checked for secret values.`;
+          await fs.writeFile(
+            full,
+            path.extname(entry.name).toLowerCase() === '.json'
+              ? JSON.stringify({ error: note })
+              : note,
           );
           continue;
         }
