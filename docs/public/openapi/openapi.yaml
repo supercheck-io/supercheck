@@ -7696,7 +7696,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "500":
+        "503":
           description: Failed to generate RSS feed
   /api/validate-script:
     post:
@@ -10571,6 +10571,75 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: patchRequirementTags
+      summary: Add or remove requirement tags
+      tags:
+        - Requirements
+      description: Atomically add and/or remove individual tags without replacing the
+        whole set, so concurrent changes are not lost. Requires
+        `requirement:update`. Removed tags are applied first; adding an
+        already-assigned tag or removing an unassigned tag is a no-op. Added
+        tags must exist in the current project and the result may hold at most
+        10 tags (400 otherwise). The same tag cannot be in both lists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                add:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    format: uuid
+                remove:
+                  type: array
+                  maxItems: 10
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "200":
+          description: Requirement tags after the change
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+                    color:
+                      type:
+                        - string
+                        - "null"
+                    createdByUserId:
+                      type:
+                        - string
+                        - "null"
+        "400":
+          description: Invalid input, tag not in this project, or more than 10 tags
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":

@@ -212,14 +212,15 @@ describe("GET /api/status-pages/[id]/rss", () => {
     );
   });
 
-  it("returns a generic 500 without leaking the failure", async () => {
+  it("returns a generic 503 without leaking the failure", async () => {
     (db.query.incidents.findMany as jest.Mock).mockRejectedValue(
       new Error("postgres connection string leaked"),
     );
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
       const response = await call();
-      expect(response.status).toBe(500);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Cache-Control")).toBeNull();
       expect(await response.json()).toEqual({
         error: "Failed to generate RSS feed",
       });

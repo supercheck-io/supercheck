@@ -357,22 +357,10 @@ const MemberActionsCell = ({
       // Fetch current member project assignments from projectMembers table
       const response = await fetch(`/api/projects/members/${member.id}`);
 
-      let selectedProjects: string[] = [];
-
-      // Check if response is JSON and successful
-      const contentType = response.headers.get("content-type");
-      if (
-        contentType &&
-        contentType.includes("application/json") &&
-        response.ok
-      ) {
-        const data = await response.json();
-        if (data.success && data.projects) {
-          selectedProjects = data.projects.map(
-            (p: { projectId: string }) => p.projectId
-          );
-        }
-      }
+      // Saving replaces the whole list, so the dialog opens only with the projects the member really has.
+      const data = await response.json();
+      if (!response.ok || !data.success || !Array.isArray(data.projects)) throw new Error(data.error);
+      let selectedProjects: string[] = data.projects.map((p: { projectId: string }) => p.projectId);
 
       // For project_viewer role, they should have access to all projects automatically
       // But we don't need to set selectedProjects since our dialog handles this
@@ -388,13 +376,7 @@ const MemberActionsCell = ({
       setShowEditDialog(true);
     } catch (error) {
       console.error("Error fetching member projects:", error);
-      // Fallback to default data
-      setMemberData({
-        email: member.email,
-        role: member.role,
-        selectedProjects: member.role === "project_viewer" ? [] : [],
-      });
-      setShowEditDialog(true);
+      toast.error("Could not load this member's access", { description: "Nothing was changed. Please try again." });
     }
   };
 

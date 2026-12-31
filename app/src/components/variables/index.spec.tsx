@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import Variables from "./index";
 
 jest.mock("@/hooks/use-project-context", () => ({
@@ -11,6 +12,7 @@ jest.mock("./data-table", () => ({
     <div>
       <span data-testid="count">{data.length}</span>
       <span data-testid="decrypted">{meta.decryptedValues.v1 ?? ""}</span>
+      <span data-testid="shown">{String(Boolean(meta.secretVisibility.v1))}</span>
       <button onClick={() => meta.onToggleSecretVisibility("v1")}>reveal</button>
       <button onClick={() => meta.onSuccess()}>saved</button>
     </div>
@@ -38,6 +40,22 @@ it("drops the cached revealed secret after the variable is saved", async () => {
     fireEvent.click(screen.getByText("saved"));
   });
   await waitFor(() => expect(screen.getByTestId("decrypted")).toBeEmptyDOMElement());
+});
+
+it.each([
+  ["the server refuses", async () => ({ ok: false, status: 500, json: async () => ({ error: "Internal server error" }) })],
+  ["the network fails", async () => { throw new TypeError("Failed to fetch"); }],
+])("says so and keeps the secret hidden when it cannot be read because %s", async (_name, decrypt) => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(toast.error).mockClear();
+  (global.fetch as jest.Mock).mockImplementation(async (url: string) => (url.endsWith("/decrypt") ? decrypt() : listOk));
+  render(<Variables />);
+  await waitFor(() => expect(screen.getByTestId("count")).toHaveTextContent("1"));
+  await act(async () => {
+    fireEvent.click(screen.getByText("reveal"));
+  });
+  expect(toast.error).toHaveBeenCalledWith("Could not load the secret", expect.anything());
+  expect(screen.getByTestId("shown")).toHaveTextContent("false");
 });
 
 it("shows an error with Retry on first-load failure, not an empty table", async () => {

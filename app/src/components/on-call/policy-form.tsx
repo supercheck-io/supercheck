@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { nextPersonText, testPageText } from "@/components/on-call/format";
 import { TARGET_LOOK } from "@/components/on-call/policy-steps";
 import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
@@ -51,7 +52,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const channels = useNotificationProviders();
   const calls = useCallSetup().data?.calls;
   const currentUserId = useSession().data?.user?.id;
-  const services = useQuery({ queryKey: ["sre-services", "picker", projectId], queryFn: () => getSreServices(), enabled: Boolean(projectId), staleTime: 60_000 });
+  const services = useSreServicePicker();
   const { save, pending } = useOnCallSave();
 
   const nextKey = useRef(policy?.steps.length ?? 1);
@@ -76,6 +77,13 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   /** Next in turn means something only once the same schedule was paged. */
   const pagedBefore = (index: number, target: string) => steps.slice(0, index).some((step) => step.target === target.replace("next:", "schedule:"));
   const known = new Set([...nextItems, ...groups.flatMap((group) => group.items)].map((item) => item.value));
+  const targetsRead = Boolean(schedules.data && people.data && !channels.isLoading && !channels.error);
+  const targetsFailed = Boolean((!schedules.data && schedules.error) || (!people.data && people.error) || channels.error);
+  const retryTargets = () => {
+    void schedules.refetch();
+    void people.refetch();
+    void channels.refetch();
+  };
   // A target that is gone or switched off still shows by name, so it can be seen and replaced.
   const missing = (policy?.steps ?? []).map((step) => ({ value: targetValue(step), name: step.next ? nextLabel(step.targetName ?? "a removed schedule") : step.targetName ?? "Removed" })).filter((step, index, all) => !known.has(step.value) && all.findIndex((other) => other.value === step.value) === index);
 
@@ -159,7 +167,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     <Select value={step.target} onValueChange={(target) => update(index, { target })}>
                       <SelectTrigger aria-label={`Who step ${index + 1} pages`} className="h-8 min-w-0 flex-1"><SelectValue placeholder="Pick who to page" /></SelectTrigger>
                       <SelectContent>
-                        {missing.some((item) => item.value === step.target) && <SelectGroup><SelectLabel>Not available any more</SelectLabel>{missing.filter((item) => item.value === step.target).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}</SelectGroup>}
+                        {missing.some((item) => item.value === step.target) && <SelectGroup>{targetsRead && <SelectLabel>Not available any more</SelectLabel>}{missing.filter((item) => item.value === step.target).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}</SelectGroup>}
                         {nextItems.some((item) => item.value === step.target || pagedBefore(index, item.value)) && (
                           <SelectGroup>
                             <SelectLabel>Next in turn</SelectLabel>
@@ -187,6 +195,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                   <span>then page the project admins.</span>
                 </li>
               </ol>
+              {targetsFailed && <InlineErrorState message="Some people, schedules or channels could not be loaded." onRetry={retryTargets} />}
               <Button type="button" variant="outline" size="sm" disabled={steps.length >= MAX_STEPS} onClick={() => { const key = nextKey.current++; setSteps((list) => [...list, { key, target: "", wait: "5" }]); }}><Plus className="h-4 w-4" />Step</Button>
               {steps.length >= MAX_STEPS && <span className="ml-2 text-xs text-muted-foreground">A policy has at most {MAX_STEPS} steps.</span>}
             </div>
@@ -225,6 +234,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                 </PopoverTrigger>
                 <PopoverContent className="max-h-72 w-[var(--radix-popover-trigger-width)] space-y-1 overflow-y-auto p-2" align="start">
                   <label className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"><Checkbox checked={wholeProject} onCheckedChange={(on) => setWholeProject(on === true)} />Whole project</label>
+                  {services.error && !services.data && <div className="px-2 py-1.5"><InlineErrorState message="Services could not be loaded." onRetry={() => void services.refetch()} /></div>}
                   {serviceItems.map((service) => (
                     <label key={service.id} className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent">
                       <Checkbox checked={serviceIds.includes(service.id)} onCheckedChange={(on) => setServiceIds((ids) => (on === true ? [...ids, service.id] : ids.filter((id) => id !== service.id)))} />

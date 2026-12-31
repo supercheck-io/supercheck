@@ -273,7 +273,7 @@ export function VariableDialog({
         const body = new FormData();
         body.append('key', formData.key);
         body.append('type', 'file');
-        if (normalizedDescription) {
+        if (isEditing || normalizedDescription) {
           body.append('description', normalizedDescription);
         }
         if (selectedFile) {

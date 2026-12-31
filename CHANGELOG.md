@@ -308,6 +308,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Mobile app and time zones.** A phone with a time zone name that Supercheck does not know now gets alerts. It used to stay at "This phone is not connected yet".
 - **Removed from a project in the mobile app.** The app now leaves a project you were removed from. It used to stay on its old data until you opened the app again.
 - **Alert settings in the mobile app.** Changing several settings quickly on a slow connection no longer loses one of them.
+- **Member access and tags.** Editing a member, test or requirement no longer removes projects or tags that could not be loaded or that a teammate just added.
+- **Status page during a short outage of ours.** Visitors and feed readers no longer hear that your status page or incident does not exist.
+- **Failed loads say so.** Escalation policies, paging, status pages, linked tests and service pickers now show an error with **Retry** instead of looking empty.
+- **Runs that stay "running".** The Playground and a run's page now show the result after a lost connection, or when the run ends while the page opens.
+- **API keys and variables.** A key reads **Expired** as soon as it ends, a file variable's description can be cleared, and a secret that cannot be shown says so.
 
 ### Security
 

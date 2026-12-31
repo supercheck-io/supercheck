@@ -182,7 +182,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
     const expiry = new Date(expiresAt);
     const daysUntilExpiry = Math.ceil((expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 
-    if (daysUntilExpiry < 0) {
+    if (expiry <= now) {
       return { status: "expired", text: "Expired", className: "bg-failure/10 text-failure" };
     } else if (daysUntilExpiry <= 7) {
       return { status: "expiring", text: `Expires in ${daysUntilExpiry}d`, className: "bg-warning/10 text-warning" };

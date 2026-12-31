@@ -71,15 +71,15 @@ describe("RunStatusListener reconnects after a stream error", () => {
     }
   });
 
-  it("refreshes the page when a reconnect opens, but not on the first connection", () => {
+  it("refreshes the page on every connection: the stream sends no state, so a run that ended before it opened would stay running", () => {
     refresh.mockClear();
     render(<RunStatusListener runId="run-1" status="running" />);
     act(() => latest().onopen?.());
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
     act(() => latest().onerror?.(new Event("error")));
     act(() => jest.advanceTimersByTime(2000));
     act(() => latest().onopen?.());
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("keeps backing off when a reconnect opens and drops without a message", () => {

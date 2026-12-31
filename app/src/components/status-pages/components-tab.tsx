@@ -3,6 +3,7 @@
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { ListErrorState } from "@/components/shared/list-states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -218,6 +219,7 @@ export function ComponentsTab({
 }: ComponentsTabProps) {
   const [components, setComponents] = useState<Component[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingComponent, setEditingComponent] = useState<
     Component | undefined
@@ -244,15 +246,18 @@ export function ComponentsTab({
 
       if (result.success) {
         setComponents(result.components as Component[]);
+        setLoadFailed(false);
         setCurrentPage(1);
       } else {
         console.error("Failed to fetch components:", result.message);
+        setLoadFailed(true);
         toast.error("Failed to load components", {
           description: result.message,
         });
       }
     } catch (error) {
       console.error("Error loading components:", error);
+      setLoadFailed(true);
       toast.error("Failed to load components", {
         description: "An unexpected error occurred",
       });
@@ -483,7 +488,9 @@ export function ComponentsTab({
           )}
         </CardHeader>
         <CardContent className="pt-0">
-          {components.length === 0 ? (
+          {loadFailed && components.length === 0 ? (
+            <ListErrorState title="Components could not be loaded" onRetry={() => void loadComponents()} />
+          ) : components.length === 0 ? (
             <DashboardEmptyState
               className="min-h-[420px]"
               icon={<Layers className="h-10 w-10" />}

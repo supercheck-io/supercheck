@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { InlineErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -362,7 +363,10 @@ export function IncidentFormDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                {!statusPages.loading && pageOptions.length === 0 && (
+                {statusPages.error && pageOptions.length === 0 && (
+                  <InlineErrorState message="Status pages could not be loaded." onRetry={() => void statusPages.refetch()} />
+                )}
+                {!statusPages.loading && !statusPages.error && pageOptions.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     {excludeStatusPageIds?.length
                       ? "This incident is already on every status page in this project."
