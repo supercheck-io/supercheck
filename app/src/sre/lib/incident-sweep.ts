@@ -1,12 +1,13 @@
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lt, ne, not, or, sql, type SQL } from "drizzle-orm";
 
-import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
+import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidentTimelineEvents, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { incidentHasFailingCheck, openedByAlert, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
 import { isMultiLocationMonitor, jobRecoveryAt, monitorRecoveryAt, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
+  announceNewIncident,
   handleSourceRecovery,
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
@@ -45,6 +46,10 @@ const SIGNAL_GRACE_MS = 30_000;
 const INCIDENT_REFRESH_MS = 24 * 60 * 60 * 1000;
 const MISSED_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ssl_expiring"];
 
+// An incident's first message: past the grace its alert job no longer runs, past the window the news is too old to send.
+const ANNOUNCE_GRACE_MS = 2 * 60 * 1000;
+const ANNOUNCE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
 type AlertConfig = { autoResolveIncident?: boolean; recoveryThreshold?: number } | null;
 type SourceType = "monitor" | "job";
 
@@ -66,6 +71,11 @@ export async function sweepSreIncidents(now = new Date()) {
     // First, so re-triage below sees dead runs as failed and manual runs do not wait for someone to open the incident.
     const failedStale = await failStaleSreRuns().catch((error) => {
       logger.error({ error }, "Stale run sweep failed");
+      return 0;
+    });
+    // Before the recoveries, so an outage that is over is still announced before it is resolved.
+    const announced = await announceMissedIncidents(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
+      logger.error({ error }, "Missed incident message sweep failed");
       return 0;
     });
     const reconciled = await reconcileRecoveries(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
@@ -90,8 +100,45 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Unsignalled failure sweep failed");
       return 0;
     });
-    return { failedStale, reconciled, retriaged, requeued, relayed, signalled };
+    return { failedStale, announced, reconciled, retriaged, requeued, relayed, signalled };
   });
+}
+
+/** Sends the first message of open incidents whose alert job stopped (a restart) between storing the incident and sending it. */
+export async function announceMissedIncidents(now = new Date(), deadline = Infinity): Promise<number> {
+  const rows = await db
+    .select({
+      organizationId: sreIncidents.organizationId,
+      projectId: sreIncidents.projectId,
+      incidentId: sreIncidents.id,
+      assigneeUserId: sreIncidents.assigneeUserId,
+      alertId: alertHistory.id,
+      alertStatus: alertHistory.status,
+      deliveryMetadata: alertHistory.deliveryMetadata,
+    })
+    .from(sreIncidents)
+    .innerJoin(sreIncidentTimelineEvents, eq(sreIncidentTimelineEvents.incidentId, sreIncidents.id))
+    .leftJoin(alertHistory, sql`${alertHistory.id} = (${sreIncidentTimelineEvents.eventData}->>'alertHistoryId')::uuid`)
+    .where(
+      and(
+        ne(sreIncidents.status, "resolved"),
+        isNull(sreIncidents.acknowledgedAt),
+        isNull(sreIncidents.reopenedAt), // the reopening had its own message
+        gte(sreIncidents.createdAt, new Date(now.getTime() - ANNOUNCE_MAX_AGE_MS)),
+        lt(sreIncidents.createdAt, new Date(now.getTime() - ANNOUNCE_GRACE_MS)),
+        sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`,
+        notInPendingOrganization(sreIncidents.organizationId),
+        sql`NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = ${sreIncidents.projectId} AND p.status = 'deleted')`,
+      ),
+    )
+    .orderBy(sreIncidents.createdAt)
+    .limit(BATCH);
+  let count = 0;
+  for (const { alertId, alertStatus, deliveryMetadata, ...incident } of rows) {
+    if (Date.now() > deadline) break;
+    if (await announceNewIncident(incident, { id: alertId, status: alertStatus ?? "", deliveryMetadata })) count += 1;
+  }
+  return count;
 }
 
 // Necessary conditions (the exact recovery check is sourceRecoveredSince): open, opened by or from an alert (never declared by a person),
