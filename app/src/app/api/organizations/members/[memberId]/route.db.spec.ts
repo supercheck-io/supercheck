@@ -105,6 +105,20 @@ it("keeps a lower role set for a project when an admin only adds another project
   expect(await assignments()).toMatchObject({ [first]: "project_viewer", [second]: "project_admin" });
 });
 
+it("keeps a lower role when the project id is sent in upper case", async () => {
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_viewer" }).where(eq(schema.projectMembers.projectId, first));
+  expect(await change("project_admin", [first.toUpperCase()])).toBe(200);
+  expect((await assignments())[first]).toBe("project_viewer");
+});
+
+it("gives a demoted organization admin the chosen role in projects they created", async () => {
+  // Creating a project adds its creator as project editor, whatever their organization role.
+  await mockDatabase.update(schema.member).set({ role: "org_admin" }).where(eq(schema.member.userId, memberId));
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_editor" }).where(eq(schema.projectMembers.userId, memberId));
+  expect(await change("project_admin", [first])).toBe(200);
+  expect(await assignments()).toEqual({ [first]: "project_admin", [deleted]: "project_admin" });
+});
+
 it("saves when a selected project is restored while the change runs", async () => {
   // Restores the project right after the kept assignment is updated, before the selected projects are read.
   await client.unsafe(`

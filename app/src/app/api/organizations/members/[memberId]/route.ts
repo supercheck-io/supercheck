@@ -87,7 +87,7 @@ export async function PUT(
     }
 
     const normalizedSelectedProjects = Array.from(
-      new Set(extractedProjectIds.map((projectId) => (projectId as string).trim()))
+      new Set(extractedProjectIds.map((projectId) => (projectId as string).trim().toLowerCase()))
     );
 
     // Validate request body using Zod schema
@@ -217,8 +217,8 @@ export async function PUT(
         .where(eq(projects.organizationId, organizationId));
 
       // Assignments to the selected projects, and to deleted ones (they can be restored but not selected here), are kept
-      // and follow the new role, unless it was set lower for that project. Every other assignment is removed. Other roles
-      // reach every project without assignments.
+      // and follow the new role, unless it was set lower for that project. An organization admin's assignments never
+      // counted, so those all follow. Every other assignment is removed. Other roles reach every project without assignments.
       const keptProjectIds = requiresProjectAssignments
         ? organizationProjects.filter((project) => project.status === 'deleted' || selectedProjectIds.includes(project.id)).map((project) => project.id)
         : [];
@@ -242,7 +242,7 @@ export async function PUT(
             and(
               eq(projectMembers.userId, resolvedParams.memberId),
               inArray(projectMembers.projectId, keptProjectIds),
-              eq(projectMembers.role, lockedMember.role)
+              lockedMember.role === 'org_admin' ? undefined : eq(projectMembers.role, lockedMember.role)
             )
           );
       }
