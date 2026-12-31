@@ -411,7 +411,10 @@ export function useDeviceSettings() {
   const put = (device: Partial<DeviceSettings>) => client.setQueryData<Me>(["me"], (me) => me && { ...me, device: { ...me.device, ...device } });
   /** Whether no newer change waits. The one that just ended still counts. */
   const isLast = () => client.isMutating({ mutationKey: DEVICE_SETTINGS }) === 1;
-  return useMutation({
+  const pending = () => client.getMutationCache().findAll({ mutationKey: DEVICE_SETTINGS, status: "pending" }).map(({ state }) => state.variables as DeviceChange);
+  /** The levels of all projects, to change one: they are saved together, and a read of the account can still have those from before a change that waits. */
+  const levels = (device: DeviceSettings) => pending().map((change) => change.projectLevels).findLast(Boolean) ?? device.projectLevels;
+  const mutation = useMutation({
     mutationKey: DEVICE_SETTINGS,
     mutationFn: (change: DeviceChange) => api<{ device: DeviceSettings }>("/api/mobile/device", { method: "PATCH", body: change }),
     // One at a time, so a slow answer never overwrites a newer choice.
@@ -426,7 +429,7 @@ export function useDeviceSettings() {
     onError: (_error, change, context) => {
       const { before } = context ?? {};
       // Only what this change set moves back, and not where a newer choice waits.
-      const waiting = client.getMutationCache().findAll({ mutationKey: DEVICE_SETTINGS, status: "pending" }).map(({ state }) => state.variables as DeviceChange).filter((other) => other !== change);
+      const waiting = pending().filter((other) => other !== change);
       if (before) put(Object.assign(Object.fromEntries(Object.keys(change).map((key) => [key, before[key as keyof DeviceChange]])), ...waiting));
       if (isLast()) void client.invalidateQueries({ queryKey: ["me"] });
     },
@@ -437,4 +440,5 @@ export function useDeviceSettings() {
       put(device);
     },
   });
+  return { ...mutation, levels };
 }
