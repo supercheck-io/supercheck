@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { SreAssistantUiThread } from "./sre-assistant-ui-thread";
 
 jest.mock("@/hooks/use-project-context", () => ({
+  useOpenedProjectId: () => "p-opened",
   useProjectContext: () => ({ currentProject: { userRole: "project_admin" } }),
 }));
 

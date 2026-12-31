@@ -19,6 +19,9 @@ const monitorTypeSchema = z.enum([
 const hostnamePattern =
   /^(?=.{1,253}\.?$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.?$/;
 
+/** Only an IPv4 address ends in a number (999.1.1.1 looks like a hostname but never resolves). */
+export const endsInNumber = (host: string) => /(^|\.)\d+\.?$/.test(host);
+
 type MonitorValidationInput = {
   type: unknown;
   target: unknown;
@@ -400,7 +403,7 @@ export function validateMonitorConfiguration({
   if (typeof incomingTarget === "string" && URL.canParse(incomingTarget)) {
     const url = new URL(incomingTarget);
     if ((url.protocol === "http:" || url.protocol === "https:") && (url.username || url.password)) {
-      return invalid("Invalid monitor target", "target must not include a username or password; use config.auth instead");
+      return invalid("Invalid monitor target", "target must not include a username or password; set them under authentication (config.auth in the API)");
     }
   }
 
@@ -517,7 +520,8 @@ export function validateMonitorConfiguration({
 
   if (
     (monitorType === "ping_host" || monitorType === "port_check") &&
-    !hostnamePattern.test(target) && !z.ipv6().safeParse(target).success
+    (!hostnamePattern.test(target) || (typeof incomingTarget === "string" && endsInNumber(target) && !z.ipv4().safeParse(target).success)) &&
+    !z.ipv6().safeParse(target).success
   ) {
     return invalid(
       "Invalid monitor target",

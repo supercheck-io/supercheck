@@ -23,6 +23,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Calendar } from "@/components/ui/calendar";
 import { UserCell } from "@/components/ui/user-cell";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
 import {
   Popover,
   PopoverContent,
@@ -135,6 +137,7 @@ export function CliTokensTable() {
   const [hasExpiry, setHasExpiry] = useState(false);
   const [expiryDate, setExpiryDate] = useState<Date>();
   const [isCreating, setIsCreating] = useState(false);
+  const openedProjectId = useOpenedProjectId();
   const [createdToken, setCreatedToken] = useState<CreatedToken | null>(null);
   const [showKey, setShowKey] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -268,7 +271,7 @@ export function CliTokensTable() {
 
       const response = await fetch("/api/cli-tokens", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}) },
         body: JSON.stringify(payload),
       });
 

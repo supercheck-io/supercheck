@@ -132,6 +132,7 @@ export async function GET(request: NextRequest) {
           avgResponseTime: avg(k6PerformanceRuns.avgResponseTimeMs),
           avgRequestRate: avg(k6PerformanceRuns.requestRate),
           totalRequests: sql<number>`SUM(${k6PerformanceRuns.totalRequests})`,
+          runsWithResults: count(),
         })
         .from(k6PerformanceRuns)
         .where(and(...baseConditions)),
@@ -382,6 +383,7 @@ export async function GET(request: NextRequest) {
         avgResponseTime: Math.round(Number(stats?.avgResponseTime) || 0),
         avgRequestRate: Math.round((Number(stats?.avgRequestRate) || 0) / 100 * 10) / 10, // Convert and round
         totalRequests: Number(stats?.totalRequests) || 0,
+        runsWithResults: Number(stats?.runsWithResults) || 0,
       },
       chartData,
       comparison: comparisonData,

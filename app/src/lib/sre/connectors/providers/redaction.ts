@@ -1,5 +1,24 @@
 // Shared by the app and the Private Agent worker, see provider-core.ts.
 // Rules start with (?:\b|(?<=\\[nrt])): in JSON text the letter of an escaped line break hides the word boundary.
+const anyCase = (words: string) =>
+  words.replace(
+    /[a-z]/gi,
+    (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`,
+  );
+/** A quoted value, also inside a JSON string (the closing quote then has as many backslashes), or cut off at the end of its line. */
+const QUOTED = String.raw`(?:"(?:\\.|[^"\\\n])*"?|(?<depth>\\{1,15})"[^\n]*?(?:(?<!\\)(?:\k<depth>\k<depth>\\\\)*\k<depth>"|(?=\n)|$)|'(?:\\.|[^'\\\n])*'?)`;
+const VALUE_NAME = `(?:${anyCase('token|key|secret|password')})[ \\t]*=[ \\t]*`;
+/** The start of a name=value field. A value that ends in "=" before a closing quote is not one. */
+const FIELD = String.raw`[A-Za-z_][\w.-]*=(?:\\*["'](?=[^\s"'\\,;)}\]])|[\w[{-])`;
+/**
+ * An auth scheme with its value: one word, quoted, or named (Token token="..."). A field after the scheme is the next
+ * one, not its value. Any case without the "i" flag, because the camelCase rule needs case.
+ */
+const AUTH_VALUE =
+  String.raw`(?:${VALUE_NAME}(?=\S)|` +
+  `(?:${anyCase('bearer|basic|apikey|digest|negotiate|ntlm|token|splunk|geniekey')})[ \\t]+` +
+  String.raw`(?:${VALUE_NAME}(?=\S)|(?!${FIELD})))(?:${QUOTED}|[^\s,;"'\\]+)`;
+
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // The password may contain "/" or "@": greedy to the last "@" before whitespace (bounded, so still linear); a port (then / ? # , or space) is not a password; an IPv6 bracket host is not a user.
   // One cut off before its "@" runs to the end of its line, real or escaped, or to a mark that says text was cut.
@@ -67,7 +86,15 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
     /(?:\b|(?<=\\[nrt]))(authorization[ \t]*:[ \t]*Basic\s+)[A-Za-z0-9._~+/-]+=*/gi,
     '$1[REDACTED]',
   ],
-  [/(?:\b|(?<=\\[nrt]))(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
+  [
+    new RegExp(
+      String.raw`(?:\b|(?<=\\[nrt]))(Bearer\s+)(?:${VALUE_NAME}(?:${QUOTED}|[A-Za-z0-9._~+/-]+=*)|[A-Za-z0-9._~+/-]+=*)`,
+      'gi',
+    ),
+    '$1[REDACTED]',
+  ],
+  // The proof in a Digest header.
+  [/(\bresponse=\\*"?)[a-f0-9]{32,128}/gi, '$1[REDACTED]'],
   // Elasticsearch keys are sent encoded, so the stored value may not match. A short value needs a digit, so "ApiKey authentication_error" stays readable.
   [
     /(?:\b|(?<=\\[nrt]))(ApiKey\s+)(?:[A-Za-z0-9._~+/-]{40,}|(?=[A-Za-z._~+/-]*\d)[A-Za-z0-9._~+/-]{20,})=*/gi,
@@ -75,14 +102,21 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
   // KEY=value whose name ends in a secret word, "_" or "-" separated (DB_PASSWORD, AWS_SECRET_ACCESS_KEY, client_secret).
   // The value may be quoted, also inside a JSON string, and a cut-off one runs to the end of the line.
+  // An auth scheme before the value ("Basic abc...") is hidden with it. Authorization is here for "=" only: the header rule has ":".
   // Ending, not containing, so diagnostic names such as token_count or secret_name stay readable.
   [
-    /(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/gi,
+    new RegExp(
+      String.raw`(?:\b|(?<=\\[nrt]))((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|key|secret|password|passwd|pwd|pass|pgpassword|authorization(?=\s*=)))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|${AUTH_VALUE}|[^\s,;"']+)`,
+      'gi',
+    ),
     '$1=[REDACTED]',
   ],
   // camelCase names (clientSecret, apiKey, dbPassword); case-sensitive so "monkey" or "bypass" stay untouched.
   [
-    /(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|[^\s,;"']+)/g,
+    new RegExp(
+      String.raw`(?:\b|(?<=\\[nrt]))([a-z][a-z0-9]{0,30}(?:Token|Secret|Password|Passwd|Pwd|Pass|ApiKey|Key))\s*[:=]\s*(?:"(?:\\.|[^"\\\n])*"?|(\\{1,15})"[^\n]*?(?:(?<!\\)(?:\2\2\\\\)*\2"|(?=\n)|$)|'[^'\n]*'?|\[REDACTED\]|${AUTH_VALUE}|[^\s,;"']+)`,
+      'g',
+    ),
     '$1=[REDACTED]',
   ],
   [

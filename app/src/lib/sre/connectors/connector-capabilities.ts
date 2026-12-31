@@ -107,3 +107,10 @@ export function isLiveSearchConnectorType(connectorType: ConnectorType) {
     isPrivateAgentConnectorType(connectorType)
   );
 }
+
+/** The vendor's own address is used when none is given; every other integration cannot run without one. */
+const ENDPOINT_OPTIONAL_CONNECTOR_TYPES: readonly string[] = ["github", "gitlab", "pagerduty", "datadog", "aws_cloudwatch", "notion", "newrelic", "gcp_monitoring", "azure_monitor"] satisfies ConnectorType[];
+
+export function connectorRequiresEndpoint(connectorType: string) {
+  return !ENDPOINT_OPTIONAL_CONNECTOR_TYPES.includes(connectorType);
+}

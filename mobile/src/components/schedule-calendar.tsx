@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { CoverSheet } from "@/components/cover-sheet";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
@@ -42,6 +42,8 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
 
   // On old data a change could replace what a colleague did meanwhile.
   const online = useOnline();
+  // Beside a button, large names would break into pieces.
+  const large = useWindowDimensions().fontScale > 1.3;
   const stale = query.isError || !online;
   const toneOf = useMemo(() => personTones(schedule), [schedule]);
   const look = ({ person }: CalendarShift) => {
@@ -139,10 +141,10 @@ export function ScheduleCalendar({ schedule, projectId, canCover, userId, now }:
                 <Button
                   label="Remove cover"
                   onPress={() => setRemoving(shift)}
-                  style={styles.action}
+                  style={[styles.action, large && styles.below]}
                 />
               ) : (
-                <Button label={shift.person?.id === userId ? "Hand over" : "Take over"} onPress={() => setCovering(shift)} style={styles.action} />
+                <Button label={shift.person?.id === userId ? "Hand over" : "Take over"} onPress={() => setCovering(shift)} style={[styles.action, large && styles.below]} />
               )}
             </View>
           ))
@@ -199,4 +201,5 @@ const styles = StyleSheet.create({
   nobody: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderStyle: "dashed" },
   words: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
   action: { minHeight: 48, paddingHorizontal: 14 },
+  below: { flexBasis: "100%" },
 });

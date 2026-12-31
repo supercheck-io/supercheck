@@ -92,6 +92,9 @@ export type RunRow = {
 export type IncidentDetail = {
   incident: IncidentRow & {
     serviceName: string | null;
+    /** Who stopped the reminders, not always the assignee. Missing from an older server. */
+    acknowledgedByUserId?: string | null;
+    acknowledgedByName?: string | null;
     resolutionSummary: string | null;
     rootCause: string | null;
     confidence: number | null;

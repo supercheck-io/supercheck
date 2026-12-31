@@ -184,3 +184,29 @@ describe("expectedProjectId guard", () => {
     expect(mockSet).not.toHaveBeenCalled();
   });
 });
+
+describe("a credential that must not leak or vanish", () => {
+  const id = "018f0000-0000-7000-8000-000000000004";
+
+  it("hides a credential that the failure repeats, whatever its form", async () => {
+    mockSet.mockClear();
+    const { createDirectConnector, decryptConnectorCredential } = jest.requireMock("@/lib/sre/connectors");
+    const secret = "first-half\r\nsecond-half";
+    decryptConnectorCredential.mockReturnValueOnce({ secret });
+    createDirectConnector.mockReturnValueOnce({
+      validate: async () => ({ status: "unreachable", message: `Headers.append: "Bearer ${secret}" is an invalid header value.` }),
+    });
+    mockFindConnector.mockResolvedValue({ id, type: "sentry", status: "configured", privateAgentId: null, config: { endpointUrl: "https://sentry.io" }, outputLimits: {} });
+    const result = await validateSreConnector({ id });
+    const persisted = mockSet.mock.calls.find(([v]) => v.lastValidationStatus)?.[0];
+    for (const text of [persisted.lastValidationError, JSON.stringify(result)]) expect(text).not.toMatch(/first-half|second-half/);
+    expect(persisted.lastValidationError).toContain("invalid header value");
+  });
+
+  it.each<Record<string, string>>([{}, { foo: "x" }, { secret: "  " }])("refuses a rotation without a new credential: %j", async (value) => {
+    mockSet.mockClear();
+    mockFindConnector.mockResolvedValue({ id, type: "github", status: "valid", privateAgentId: null, config: {}, updatedAt: new Date() });
+    expect(await rotateSreConnectorCredential({ id, credentialType: "api_key", value })).toEqual({ success: false, error: "Enter the new credential" });
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+});

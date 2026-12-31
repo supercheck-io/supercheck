@@ -40,6 +40,10 @@ describe("the sentence of each version of the page", () => {
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "You are handling it. Nobody else is paged."], ["open_incident"]],
     ["somebody else has it", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }) },
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair is handling it."], ["open_incident"]],
+    ["somebody else acknowledged mine", { incident: incident({ acknowledgedAt: at(0), assignee: { id: ME, name: "Me" }, acknowledgedBy: PRIYA }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair acknowledged it. It is assigned to you."], ["open_incident"]],
+    ["I acknowledged one of somebody else", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA, acknowledgedBy: { id: ME, name: "Me" } }) },
+      ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "You acknowledged it. It is assigned to Priya Nair."], ["open_incident"]],
     ["watching the fix", { incident: incident({ displayStatus: "monitoring" }, { monitors: { up: 2, total: 2, closesItself: true } }) },
       ["warning", "Watching the fix", "Checkout is working again", "Both monitors are up. The incident closes when it stays that way."], ["open_incident"]],
     ["acknowledged and its monitor is up again", { incident: incident({ acknowledgedAt: at(0), assignee: PRIYA }, { monitors: { up: 1, total: 1, closesItself: false, alertsRecovered: true } }) },
@@ -204,6 +208,11 @@ describe("never says more than is known", () => {
 it("names who was paged and who is next", () => {
   const { pager } = topLine({ ...base, incident: incident({}, { paging: paged({ id: ME, name: "Me" }) }) });
   expect(pager!.map(({ id, name, note }) => [id, name, sentence(note, NOW)])).toEqual([[ME, "Me", "Paged 4 minutes ago"], [null, "Sam Ortiz", "Next, in 1 minute"]]);
+});
+
+it("names both when one acknowledged what is assigned to another", () => {
+  const { pager } = topLine({ ...base, incident: incident({ acknowledgedAt: at(0), assignee: PRIYA, acknowledgedBy: { id: ME, name: "Me" } }) });
+  expect(pager!.map(({ id, note }) => [id, sentence(note, NOW)])).toEqual([[ME, "Acknowledged 2:41 PM"], ["priya", "Assigned"]]);
 });
 
 it("keeps its key while only the time passes, and changes it when somebody acknowledges", () => {

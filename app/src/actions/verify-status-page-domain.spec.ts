@@ -1,6 +1,8 @@
 jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: jest.fn() } }, update: jest.fn() } }));
 jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn(async () => ({ userId: "user", organizationId: "org", project: { id: "project" } })) }));
-jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
+const hasPermission = jest.fn(async () => true);
+jest.mock("@/lib/rbac/middleware", () => ({ hasPermission: () => hasPermission() }));
+jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResult: async (_org: string, message: string) => ({ success: false, error: message, message }) }));
 const checkFeatureAvailability = jest.fn();
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkFeatureAvailability: (...args: unknown[]) => checkFeatureAvailability(...args) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -34,6 +36,11 @@ describe("custom domain ownership proof", () => {
     expect((await verifyStatusPageDomain(pageId)).success).toBe(true);
     expect(resolveTxt).toHaveBeenCalledWith("_supercheck-challenge.status.customer.test");
     expect(db.update).toHaveBeenCalledTimes(1);
+  });
+  it("tells a viewer that the role is the reason, before any lookup", async () => {
+    hasPermission.mockResolvedValueOnce(false);
+    expect(await verifyStatusPageDomain(pageId)).toMatchObject({ success: false, message: "Insufficient permissions to verify status page domains" });
+    expect(resolveTxt).not.toHaveBeenCalled();
   });
   it("refuses to verify a custom domain on a plan without the feature, before any DNS lookup", async () => {
     checkFeatureAvailability.mockResolvedValue({ available: false, error: "Custom domains are not available on your free trial." });

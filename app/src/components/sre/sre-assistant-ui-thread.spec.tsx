@@ -19,6 +19,7 @@ jest.mock("@assistant-ui/react-ai-sdk", () => ({
 }));
 
 jest.mock("@/hooks/use-project-context", () => ({
+  useOpenedProjectId: () => "p-opened",
   useProjectContext: jest.fn(),
 }));
 
@@ -47,6 +48,8 @@ describe("Incident Copilot live sources", () => {
 
       expect(AssistantChatTransport).toHaveBeenLastCalledWith(
         expect.objectContaining({
+          // The chat answers about the project it was opened in, whatever another tab switched to.
+          headers: { "x-supercheck-project-id": "p-opened" },
           body: expect.objectContaining({
             incidentId,
             useLiveConnectorTools: enabled,
@@ -226,6 +229,9 @@ describe("getQuickRepliesForAssistantText", () => {
 
 describe("SRE assistant-ui prompt helpers", () => {
   it("formats JSON API errors as readable UI messages", () => {
+    expect(
+      formatCopilotError(new Error("JSON parsing failed: Text: {not json\nError message: x")),
+    ).toBe("Copilot sent an answer that could not be read. Try again.");
     expect(
       formatCopilotError(new Error('{"error":"Invalid Copilot chat request"}')),
     ).toBe("Invalid Copilot chat request");

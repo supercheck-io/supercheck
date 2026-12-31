@@ -124,7 +124,7 @@ async function deliverPasswordResetEmail({
   if (!emailRateLimit.allowed) {
     const resetTime = emailRateLimit.resetTime ? new Date(emailRateLimit.resetTime) : new Date();
     const remainingTime = Math.ceil((resetTime.getTime() - Date.now()) / 1000 / 60);
-    throw new Error(`Too many password reset attempts. Please try again in ${remainingTime} minutes.`);
+    throw new Error(`Too many password reset attempts. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`);
   }
 
   // Rate limit by IP address as additional protection. An unknown address would put every such
@@ -134,7 +134,7 @@ async function deliverPasswordResetEmail({
     const resetTime = "resetTime" in ipRateLimit && ipRateLimit.resetTime ? new Date(ipRateLimit.resetTime) : new Date();
     const remainingTime = Math.ceil((resetTime.getTime() - Date.now()) / 1000 / 60);
     throw new Error(
-      `Too many password reset attempts from this location. Please try again in ${remainingTime} minutes.`,
+      `Too many password reset attempts from this location. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`,
     );
   }
 
@@ -249,7 +249,7 @@ export const auth = betterAuth({
               (resetTime.getTime() - Date.now()) / 1000 / 60,
             );
             throw new APIError("TOO_MANY_REQUESTS", {
-              message: `Too many verification email requests. Please try again in ${remainingTime} minutes.`,
+              message: `Too many verification email requests. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`,
             });
           }
 
@@ -267,7 +267,7 @@ export const auth = betterAuth({
               (resetTime.getTime() - Date.now()) / 1000 / 60,
             );
             throw new APIError("TOO_MANY_REQUESTS", {
-              message: `Too many verification email requests from this location. Please try again in ${remainingTime} minutes.`,
+              message: `Too many verification email requests from this location. Please try again in ${remainingTime} minute${remainingTime === 1 ? "" : "s"}.`,
             });
           }
 

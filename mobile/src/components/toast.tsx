@@ -3,7 +3,7 @@ import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Txt } from "@/components/ui";
-import { errorText } from "@/lib/api";
+import { errorText, unclear } from "@/lib/api";
 import { useColors } from "@/lib/theme";
 
 type Message = { text: string; failed: boolean };
@@ -50,7 +50,8 @@ export function useToast() {
     () => ({
       done: (text: string) => show({ text, failed: false }),
       warn: (text: string) => show({ text, failed: true }),
-      failed: (error: unknown) => show({ text: errorText(error), failed: true }),
+      /** Without a clear answer the change may have been made, so it never says that it was not. */
+      failed: (error: unknown) => show({ text: unclear(error) ? "We could not confirm that this went through. Check before you try again." : errorText(error), failed: true }),
     }),
     [show],
   );

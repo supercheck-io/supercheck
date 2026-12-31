@@ -292,6 +292,15 @@ it("lists what else is open, by incident, monitor and job", async () => {
   ]);
 });
 
+it("says who acknowledged, and calls nobody the holder before that", async () => {
+  const one = (id: string, over: object) => ({ id, number: 2, title: id, severity: "sev3" as const, displayStatus: "investigating" as const, serviceName: null, openedAt: ago(60), openingAt: ago(60), acknowledgedAt: null, assignee: { id: "sam", name: "Sam Ortiz" }, ...over });
+  current = answer({ alsoOpen: { incidents: [one("a", {}), one("b", { acknowledgedAt: ago(50), acknowledgedBy: { id: "priya", name: "Priya" } })], monitors: [], jobs: [], more: false, moreJobs: false, moreMonitors: false, jobsFailed: false, incidentsKnown: true } });
+  await show();
+  const rows = within(card("also-open")!).getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows[0]).toContain("Assigned to Sam Ortiz, open for");
+  expect(rows[1]).toContain("Priya acknowledged it, assigned to Sam Ortiz, open for");
+});
+
 it("puts a long list of open problems in pages, worst first", async () => {
   const open = (n: number) => ({ id: `i${n}`, number: n, title: `Problem ${n}`, severity: "sev2" as const, displayStatus: "triggered" as const, serviceName: null, openedAt: ago(9), openingAt: ago(9), acknowledgedAt: null, assignee: null });
   const jobs = ["Nightly", "Weekly"].map((jobName) => ({ jobId: jobName, jobName, runId: "r1", at: ago(3) }));

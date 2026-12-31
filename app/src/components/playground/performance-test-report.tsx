@@ -24,6 +24,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatBillingBlockedMessage, isBillingBlockedStatus } from "@/lib/billing-errors";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { isCancellationError } from "@/lib/run-cancellation-marker";
 
 const HEARTBEAT_STALE_THRESHOLD_MS = 45_000;
 const HEARTBEAT_CHECK_INTERVAL_MS = 15_000;
@@ -34,6 +35,8 @@ export const CONSOLE_TRUNCATED_NOTICE = "[earlier output truncated]\n";
 
 interface PerformanceTestReportProps {
   runId: string;
+  /** Why the run failed, when the caller knows it; else the stored k6 error is shown. */
+  failureReason?: string | null;
   onStatusChange?: (
     status: K6RunStatus,
     payload?: {
@@ -45,6 +48,7 @@ interface PerformanceTestReportProps {
 }
 export function PerformanceTestReport({
   runId,
+  failureReason,
   onStatusChange,
 }: PerformanceTestReportProps) {
   const [status, setStatus] = useState<K6RunStatus>("running");
@@ -540,6 +544,12 @@ export function PerformanceTestReport({
     return `/api/test-results/${encodeURIComponent(runId)}/summary.json`;
   }, [runDetails, runId]);
 
+  const storedReason = failureReason ?? runDetails?.errorDetails;
+  const shownReason =
+    (status === "failed" || status === "error") && !isCancellationError(storedReason)
+      ? storedReason
+      : null;
+
   const billingBlockedMessage =
     status === "blocked"
       ? formatBillingBlockedMessage(runDetails?.errorDetails)
@@ -667,10 +677,11 @@ export function PerformanceTestReport({
                 <Alert className="border-muted bg-muted/95 text-muted-foreground shadow-sm">
                   <AlertTriangle className="h-4 w-4 text-amber-500 dark:text-amber-400" />
                   <AlertTitle className="text-sm font-medium">
-                    Logs not fully available
+                    {shownReason ? "Run failed" : "Logs not fully available"}
                   </AlertTitle>
                   <AlertDescription className="text-sm">
-                    Execution may have been cancelled by user or the system encountered an issue while saving the log.
+                    {shownReason ||
+                      "Execution may have been cancelled by user or the system encountered an issue while saving the log."}
                   </AlertDescription>
                 </Alert>
               </div>

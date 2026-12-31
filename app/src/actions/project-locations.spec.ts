@@ -58,6 +58,15 @@ describe("project-locations actions", () => {
     mockHasPermission.mockResolvedValue(true);
   });
 
+  it("never returns the database's own error text", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    (mockDb.query.projects.findFirst as jest.Mock).mockRejectedValue(new Error('Failed query: select "id" from "projects"'));
+    expect(await getProjectLocationRestrictions("nope")).toEqual({ success: false, error: "Failed to get location restrictions" });
+    expect(await setProjectLocationRestrictions("nope", [])).toEqual({ success: false, error: "Failed to save location restrictions" });
+    mockRequireProjectContext.mockRejectedValue(new Error("Authentication required"));
+    expect(await getProjectLocationRestrictions("nope")).toEqual({ success: false, error: "Authentication required" });
+  });
+
   it("authorizes restriction reads against the target project, not the active project", async () => {
     mockHasPermission.mockResolvedValue(false);
 

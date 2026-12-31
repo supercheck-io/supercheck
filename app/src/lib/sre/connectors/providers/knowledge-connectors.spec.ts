@@ -576,3 +576,10 @@ describe("third-party fields reach the model fenced", () => {
     expect(fenceUntrustedTitle("Notion", "  ")).toBe("[Untrusted Notion title] item");
   });
 });
+
+it.each(["jira", "confluence"] as const)("%s: a sign-in page instead of JSON names the endpoint, not the page", async (type) => {
+  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => JSON.parse("<html>Sign in</html>") })) as unknown as typeof fetch;
+  const connector = createDirectConnector({ ...base, type, endpointUrl: "https://acme.atlassian.net", credential: { apiKey: "token", email: "a@acme.test" } });
+  const result = await connector.validate();
+  expect(result).toMatchObject({ status: "unreachable", message: "the endpoint did not answer with JSON; check the endpoint URL" });
+});

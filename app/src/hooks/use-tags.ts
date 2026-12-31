@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient, UseQueryResult, useIsRestoring, keepPreviousData } from "@tanstack/react-query";
-import { useProjectContext } from "./use-project-context";
+import { PROJECT_HEADER } from "@/lib/project-header";
+import { useOpenedProjectId, useProjectContext } from "./use-project-context";
 
 export interface Tag {
   id: string;
@@ -35,10 +36,10 @@ async function fetchTestTags(testId: string): Promise<Tag[]> {
   return response.json();
 }
 
-async function createTagApi(data: { name: string; color?: string }): Promise<Tag> {
+async function createTagApi(data: { name: string; color?: string }, openedProjectId?: string): Promise<Tag> {
   const response = await fetch("/api/tags", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}) },
     body: JSON.stringify(data),
   });
   if (!response.ok) {
@@ -124,9 +125,10 @@ export function useTestTags(testId: string | null): UseQueryResult<Tag[], Error>
 
 export function useTagMutations() {
   const queryClient = useQueryClient();
+  const openedProjectId = useOpenedProjectId();
 
   const createTag = useMutation({
-    mutationFn: createTagApi,
+    mutationFn: (data: { name: string; color?: string }) => createTagApi(data, openedProjectId),
     onSuccess: () => {
       // Invalidate all tags queries to ensure fresh data
       queryClient.invalidateQueries({ queryKey: TAGS_QUERY_KEY, refetchType: 'all' });

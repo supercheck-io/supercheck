@@ -35,24 +35,27 @@ jest.mock("@/components/ui/tag-selector", () => ({
 
 const testCase = { title: "T", description: "D", priority: "medium" as const, type: "browser" as const, script: "x" };
 
+const form = (props: Partial<React.ComponentProps<typeof TestForm>> = {}) => (
+  <TestForm
+    testCase={testCase}
+    setTestCase={jest.fn()}
+    errors={{}}
+    validateForm={() => true}
+    editorContent="script"
+    isRunning={false}
+    setInitialEditorContent={jest.fn()}
+    initialFormValues={testCase}
+    initialEditorContent="script"
+    testId="t1"
+    isCurrentScriptValidated
+    isCurrentScriptReadyToSave
+    testExecutionStatus="passed"
+    {...props}
+  />
+);
+
 function renderForm() {
-  const utils = render(
-    <TestForm
-      testCase={testCase}
-      setTestCase={jest.fn()}
-      errors={{}}
-      validateForm={() => true}
-      editorContent="script"
-      isRunning={false}
-      setInitialEditorContent={jest.fn()}
-      initialFormValues={testCase}
-      initialEditorContent="script"
-      testId="t1"
-      isCurrentScriptValidated
-      isCurrentScriptReadyToSave
-      testExecutionStatus="passed"
-    />
-  );
+  const utils = render(form());
   fireEvent.click(screen.getByText("pick tag"));
   return utils;
 }
@@ -131,4 +134,25 @@ describe("compactStamp", () => {
     expect(compactStamp(new Date(2025, 0, 3, 9, 0), now)).toBe("Jan 3, 2025, 9:00 AM");
     expect(compactStamp("not a date", now)).toBe("Invalid date");
   });
+});
+
+it.each([
+  ["title", { title: "New" }],
+  ["description", { description: "New" }],
+  ["priority", { priority: "high" as const }],
+])("reports an unsaved %s, so leaving can ask first", (_field, change) => {
+  const onDetailsChanged = jest.fn();
+  const view = render(form({ onDetailsChanged }));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(false);
+  view.rerender(form({ onDetailsChanged, testCase: { ...testCase, ...change } }));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(true);
+});
+
+it("reports unsaved tags, but not a k6 location, which is never saved", () => {
+  const onDetailsChanged = jest.fn();
+  const k6 = { ...testCase, type: "performance" as const, location: "global" };
+  render(form({ onDetailsChanged, testCase: { ...k6, location: "eu" }, initialFormValues: k6, performanceLocation: "eu" }));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByText("pick tag"));
+  expect(onDetailsChanged).toHaveBeenLastCalledWith(true);
 });

@@ -8,9 +8,12 @@ import type {
 } from "@/lib/types";
 
 const LIVE = 30_000;
+const RETRY = 15_000;
 const NO_PERMISSIONS: Permissions = { updateIncidents: false, investigate: false, updateMonitors: false, runJobs: false, cancelRuns: false, postStatus: false };
 
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: ({ signal }) => api<Me>("/api/mobile/me", { signal }), staleTime: 60_000 });
+/** Everything of a project waits for this, so after a failure it asks again by itself. */
+export const useMe = () =>
+  useQuery({ queryKey: ["me"], queryFn: ({ signal }) => api<Me>("/api/mobile/me", { signal }), staleTime: 60_000, refetchInterval: ({ state }) => (state.status === "error" ? RETRY : false) });
 
 export function pickProject(projects: Project[], preferred: string | null): Project | undefined {
   return projects.find((project) => project.id === preferred) ?? projects.find((project) => project.isDefault) ?? projects[0];
@@ -327,7 +330,8 @@ export const useAcknowledge = (id: string, opening?: string) =>
 /** `acknowledgedBy`: someone else has it already, so nothing changed. */
 export const acknowledgedText = ({ acknowledgedBy }: { acknowledgedBy?: string }) => (acknowledgedBy ? `Already acknowledged by ${acknowledgedBy}.` : "Acknowledged. Reminders stop.");
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
-export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
+/** `requestId`: the same one again never adds a second note. */
+export const useAddNote = (id: string) => useProjectMutation((note: { requestId: string; text: string }, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: note }));
 /** The web's own address, so its permissions, allowance and one-at-a-time rule hold here too. Resolves after the incident was read again. */
 export const useInvestigate = (id: string) => useProjectMutation((_: void, projectId) => api("/api/sre/investigate", { method: "POST", projectId, body: { incidentId: id } }), { readFirst: true });
 /** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */
@@ -400,11 +404,13 @@ export const usePostStatus = (mutationKey: MutationKey) =>
 
 type DeviceChange = Partial<Pick<DeviceSettings, "breakThrough" | "jobFailures" | "hideDetails" | "quietHours" | "quietStart" | "quietEnd" | "projectLevels">>;
 
-/** Saves an alert setting. The switch moves at once and moves back when the server refuses. */
+const DEVICE_SETTINGS = ["device-settings"];
+/** Saves an alert setting. The switch moves at once and moves back when that fails; what the server has is then read again. */
 export function useDeviceSettings() {
   const client = useQueryClient();
   const put = (device: Partial<DeviceSettings>) => client.setQueryData<Me>(["me"], (me) => me && { ...me, device: { ...me.device, ...device } });
   return useMutation({
+    mutationKey: DEVICE_SETTINGS,
     mutationFn: (change: DeviceChange) => api<{ device: DeviceSettings }>("/api/mobile/device", { method: "PATCH", body: change }),
     // One at a time, so a slow answer never overwrites a newer choice.
     scope: { id: "device-settings" },
@@ -414,7 +420,11 @@ export function useDeviceSettings() {
       put(change);
       return { before };
     },
-    onError: (_error, _change, context) => context?.before && put(context.before),
+    onError: (_error, _change, context) => {
+      if (context?.before) put(context.before);
+      // Not while another change waits: an answer from before it would undo it on screen.
+      if (client.isMutating({ mutationKey: DEVICE_SETTINGS }) === 1) void client.invalidateQueries({ queryKey: ["me"] });
+    },
     onSuccess: ({ device }) => put(device),
   });
 }

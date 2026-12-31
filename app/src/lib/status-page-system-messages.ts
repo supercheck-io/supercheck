@@ -6,7 +6,7 @@
  * Existing rows are never rewritten when the language changes.
  */
 
-import type { SupportedLanguage } from "./status-page-translations";
+import { getTranslations, type SupportedLanguage } from "./status-page-translations";
 
 export type StatusPageSystemMessages = {
   autoOutageTitle: string;
@@ -297,10 +297,18 @@ export function formatSystemMessage(
   );
 }
 
-/** Every language's rendering of the "incident created" message for a name, to recognise an untouched system message. */
-export function incidentCreatedBodies(name: string): Map<string, string> {
+/** The first update of a post nobody wrote text for: a scheduled post is maintenance, not an incident. */
+export function postCreatedBody(language: string, name: string, scheduled: boolean): string {
+  return scheduled
+    ? `${getTranslations(language).scheduledMaintenance}: ${name}`
+    : formatSystemMessage(getSystemMessages(language).incidentCreatedBody, { name });
+}
+
+/** Every language's rendering of that message for a name (older maintenance posts used the incident one), to recognise an untouched one. */
+export function postCreatedBodies(name: string): Map<string, string> {
   return new Map(
-    Object.entries(SYSTEM_MESSAGES).map(([language, m]) => [formatSystemMessage(m.incidentCreatedBody, { name }), language]),
+    Object.keys(SYSTEM_MESSAGES).flatMap((language) =>
+      [false, true].map((scheduled): [string, string] => [postCreatedBody(language, name, scheduled), language])),
   );
 }
 

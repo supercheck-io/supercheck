@@ -4,7 +4,8 @@ import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { hasPermission } from "@/lib/rbac/middleware";
 import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
 import { revalidatePath } from "next/cache";
 import { resolve4, resolve6, resolveCname, resolveTxt } from "node:dns/promises";
@@ -36,10 +37,9 @@ export async function verifyStatusPageDomain(statusPageId: string) {
     }
 
     const { userId, organizationId, project } = await requireProjectContext();
-    await requirePermissions(
-      { status_page: ["update"] },
-      { organizationId, projectId: project.id }
-    );
+    if (!(await hasPermission("status_page", "update", { organizationId, projectId: project.id }))) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to verify status page domains");
+    }
 
     const availability = await checkFeatureAvailability(organizationId, "customDomains");
     if (!availability.available) {

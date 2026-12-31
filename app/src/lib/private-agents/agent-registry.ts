@@ -44,6 +44,9 @@ export class PrivateAgentUnavailableError extends Error {
   }
 }
 
+/** The agent cannot take this work, for example because its version is too old. The message is safe to show. */
+export class PrivateAgentRouteError extends Error {}
+
 export function getPrivateAgentHealth(
   agent: Pick<PrivateAgentRecord, "status" | "lastHeartbeatAt">,
   options: { now?: Date; staleAfterMs?: number } = {}
