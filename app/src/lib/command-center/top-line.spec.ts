@@ -106,6 +106,8 @@ describe("the sentence of each version of the page", () => {
       ["warning", "1 thing to look at", "Everything is up, but nobody is on call", "The next turn starts Monday 9:00 AM."], ["add_cover", "open_schedule"]],
     ["paged in another project", { waiting: { data: { here: [], elsewhere: true } } },
       ["success", "Nothing wrong here", "Storefront is working", "The incident above is in another project."], []],
+    ["paged in another project, and no job here has run", { monitors: noMonitors, jobResults: { data: { total: 2, passed: 0 } }, waiting: { data: { here: [], elsewhere: true } } },
+      ["neutral", "No problem found so far", "No job has a recent result", "This project has no monitors. The incident above is in another project."], []],
     ["checks stopped", { monitors: watched({ stoppedSince: at(-18) }) },
       ["warning", "No fresh results", "Checks have not run for 18 minutes", "We can't say if your sites work right now. This is usually a problem at Supercheck, not at your sites."], ["system_status"]],
     ["on-call could not be loaded", { waiting: "failed" }, ["neutral", "No problem found so far", "Everything we watch is working", "On-call could not be loaded. We keep trying."], []],

@@ -318,17 +318,17 @@ export function topLine(input: TopLineInput): TopLine {
       text: [`${upper([lost.slice(0, -1).join(", "), lost.at(-1)].filter(Boolean).join(" and "))} could not be loaded. We keep trying.`], actions: [],
     };
   }
-  if (elsewhere) {
-    return { key: "clear:elsewhere", kind: "clear", tone: "success", state: ["Nothing wrong here"], title: [`${input.project.name} is working`], text: ["The incident above is in another project."], actions: [] };
-  }
   if (jobsOnly && jobsOnly !== "failed") {
     const { total, passed } = jobsOnly.data;
     const all = passed === total;
     return {
       key: "clear:jobs", kind: "clear", tone: all ? "success" : "neutral", state: [all ? "All clear" : "No problem found so far"],
       title: [!passed ? "No job has a recent result" : !all ? `${passed} of ${total} jobs passed their last run` : total === 1 ? "Your job passed its last run" : `All ${total} jobs passed their last run`],
-      text: [`${passed && !all ? "The others have no recent result. " : ""}This project has no monitors.`], actions: [],
+      text: [`${passed && !all ? "The others have no recent result. " : ""}This project has no monitors.${elsewhere ? " The incident above is in another project." : ""}`], actions: [],
     };
+  }
+  if (elsewhere) {
+    return { key: "clear:elsewhere", kind: "clear", tone: "success", state: ["Nothing wrong here"], title: [`${input.project.name} is working`], text: ["The incident above is in another project."], actions: [] };
   }
   return {
     // Only the plain one makes room for a new project's own words.
