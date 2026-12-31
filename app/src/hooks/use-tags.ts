@@ -63,14 +63,19 @@ async function deleteTagApi(tagId: string): Promise<{ deletedTag?: { name: strin
   return response.json();
 }
 
-async function saveTestTagsApi(testId: string, tagIds: string[]): Promise<void> {
-  const response = await fetch(`/api/tests/${testId}/tags`, {
-    method: "POST",
+/** Adds and removes tags relative to the loaded set, so tags written elsewhere (another person, CLI, config as code) meanwhile are kept. */
+async function patchTags(path: string, from: string[], to: string[], failure: string): Promise<void> {
+  const add = to.filter((id) => !from.includes(id));
+  const remove = from.filter((id) => !to.includes(id));
+  if (add.length === 0 && remove.length === 0) return;
+  const response = await fetch(path, {
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tagIds }),
+    body: JSON.stringify({ add, remove }),
   });
   if (!response.ok) {
-    throw new Error("Failed to save test tags");
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || failure);
   }
 }
 
@@ -153,9 +158,9 @@ export function useSaveTestTags() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ testId, tagIds }: { testId: string; tagIds: string[] }) => {
+    mutationFn: ({ testId, from, to }: { testId: string; from: string[]; to: string[] }) => {
       if (!testId) throw new Error("Test ID is required");
-      return saveTestTagsApi(testId, tagIds);
+      return patchTags(`/api/tests/${testId}/tags`, from, to, "Failed to save test tags");
     },
     onSuccess: () => {
       // Invalidate all test tags queries to ensure consistency
@@ -170,17 +175,6 @@ async function fetchRequirementTags(requirementId: string): Promise<Tag[]> {
     throw new Error("Failed to fetch requirement tags");
   }
   return response.json();
-}
-
-async function saveRequirementTagsApi(requirementId: string, tagIds: string[]): Promise<void> {
-  const response = await fetch(`/api/requirements/${requirementId}/tags`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tagIds }),
-  });
-  if (!response.ok) {
-    throw new Error("Failed to save requirement tags");
-  }
 }
 
 export function useRequirementTags(requirementId: string | null): UseQueryResult<Tag[], Error> & { requirementTags: Tag[] } {
@@ -208,9 +202,9 @@ export function useSaveRequirementTags() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ requirementId, tagIds }: { requirementId: string; tagIds: string[] }) => {
+    mutationFn: ({ requirementId, from, to }: { requirementId: string; from: string[]; to: string[] }) => {
       if (!requirementId) throw new Error("Requirement ID is required");
-      return saveRequirementTagsApi(requirementId, tagIds);
+      return patchTags(`/api/requirements/${requirementId}/tags`, from, to, "Failed to save requirement tags");
     },
     onSuccess: () => {
       // Invalidate requirement tags queries and requirements list
@@ -244,25 +238,12 @@ export function useMonitorTags(monitorId: string | null) {
   });
 }
 
-/** Adds and removes tags relative to the loaded set, so tags written elsewhere (CLI, config as code) meanwhile are kept. */
 export function useSaveMonitorTags() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ monitorId, from, to }: { monitorId: string; from: string[]; to: string[] }) => {
-      const add = to.filter((id) => !from.includes(id));
-      const remove = from.filter((id) => !to.includes(id));
-      if (add.length === 0 && remove.length === 0) return;
-      const response = await fetch(`/api/monitors/${monitorId}/tags`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ add, remove }),
-      });
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || "Failed to save monitor tags");
-      }
-    },
+    mutationFn: ({ monitorId, from, to }: { monitorId: string; from: string[]; to: string[] }) =>
+      patchTags(`/api/monitors/${monitorId}/tags`, from, to, "Failed to save monitor tags"),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: MONITOR_TAGS_QUERY_KEY, refetchType: "all" });
       queryClient.invalidateQueries({ queryKey: ["monitors"], refetchType: "all" });

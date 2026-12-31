@@ -49,7 +49,8 @@ import {
   updateComponent,
   type UpdateComponentData,
 } from "@/actions/update-component";
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { toast } from "sonner";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -228,16 +229,8 @@ export function ComponentFormDialog({
   const aggregationMethod = watch("aggregationMethod");
   const showcase = watch("showcase");
 
-  const [services, setServices] = useState<Array<{ id: string; name: string }>>(
-    [],
-  );
-  useEffect(() => {
-    if (open) {
-      void getSreServices().then((result) => {
-        if (result.success) setServices(result.services);
-      });
-    }
-  }, [open]);
+  const servicesQuery = useSreServicePicker(open);
+  const services = servicesQuery.data?.services ?? [];
 
   // Reset form when dialog opens with new component data
   useEffect(() => {
@@ -599,6 +592,7 @@ export function ComponentFormDialog({
                     </Select>
                   )}
                 />
+                {servicesQuery.error && !servicesQuery.data && <InlineErrorState message="Services could not be loaded." onRetry={() => void servicesQuery.refetch()} />}
                 {linkedService && (
                   <p className="text-xs text-muted-foreground">
                     Linked to {linkedService.name}. Internal only.

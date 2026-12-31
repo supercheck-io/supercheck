@@ -4,6 +4,7 @@ import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-stat
 
 import Link from "next/link";
 import React, { useState, useEffect, useCallback } from "react";
+import { ListErrorState } from "@/components/shared/list-states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Table,
@@ -115,6 +116,7 @@ export function IncidentsTab({
 }: IncidentsTabProps) {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -143,15 +145,18 @@ export function IncidentsTab({
 
       if (result.success) {
         setIncidents(result.incidents as Incident[]);
+        setLoadFailed(false);
         if (!quiet) setCurrentPage(1);
       } else {
         console.error("Failed to fetch incidents:", result.message);
+        setLoadFailed(true);
         toast.error("Failed to load incidents", {
           description: result.message,
         });
       }
     } catch (error) {
       console.error("Error loading incidents:", error);
+      setLoadFailed(true);
       toast.error("Failed to load incidents", {
         description: "An unexpected error occurred",
       });
@@ -389,7 +394,9 @@ export function IncidentsTab({
           </div>
         )}
 
-        {incidents.length === 0 ? (
+        {loadFailed && incidents.length === 0 ? (
+          <ListErrorState title="Status updates could not be loaded" onRetry={() => void loadIncidents()} />
+        ) : incidents.length === 0 ? (
           <DashboardEmptyState
             className="min-h-[420px]"
             icon={<CheckCircle2 className="h-10 w-10" />}

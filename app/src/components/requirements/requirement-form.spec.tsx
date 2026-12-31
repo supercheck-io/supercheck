@@ -21,7 +21,7 @@ jest.mock("@/actions/requirements", () => ({
 jest.mock("@/hooks/use-tags", () => ({
   useTags: () => ({ tags: [], isLoading: false }),
   // Stable like the real hook (a new [] each render would loop the tag-reset effect).
-  useRequirementTags: () => ({ requirementTags: mockNoTags, isLoading: false }),
+  useRequirementTags: () => ({ requirementTags: mockNoTags, isSuccess: true, isFetchedAfterMount: true }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
   useSaveRequirementTags: () => ({ mutateAsync: mockSaveRequirementTags }),
 }));

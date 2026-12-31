@@ -157,7 +157,7 @@ ${rssItems}
     console.error("[RSS Feed] Error generating feed:", error);
     return NextResponse.json(
       { error: "Failed to generate RSS feed" },
-      { status: 500 }
+      { status: 503 }
     );
   }
 }

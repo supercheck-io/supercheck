@@ -2,14 +2,24 @@ import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { requirements, requirementTags, tags } from '@/db/schema';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { MAX_TAGS_PER_ENTITY, TagLimitError, tagPatchSchema } from '@/lib/tag-patch';
 import { z } from 'zod';
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
+import { logAuditEvent } from '@/lib/audit-logger';
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+// A tag deleted after validation fails the insert with FK violation 23503 (drizzle wraps the driver error in `cause`).
+// Only the tag FK: a concurrently deleted test or monitor must not read as a missing tag.
+const isFkViolation = (e: unknown) =>
+  [e, (e as { cause?: unknown })?.cause].some((x) => {
+    const pg = x as { code?: string; constraint_name?: string } | undefined;
+    return pg?.code === "23503" && Boolean(pg.constraint_name?.endsWith("_tag_id_tags_id_fk"));
+  });
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -176,6 +186,115 @@ export async function POST(
       );
     }
     console.error('Error updating requirement tags:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const context = await requireAuthContext();
+    const originError = requireSessionSameOrigin(request, context.isCliAuth);
+    if (originError) return originError;
+    const { project, organizationId } = context;
+
+    if (!checkPermissionWithContext('requirement', 'update', context)) {
+      return await permissionDeniedResponse(organizationId, 'Insufficient permissions to update requirement tags');
+    }
+
+    const { id: requirementId } = await params;
+    if (!isUuid(requirementId)) return NextResponse.json({ error: "Requirement not found" }, { status: 404 });
+
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const raw: unknown = read.body;
+    const parsed = tagPatchSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Invalid request body: add/remove must be arrays of tag UUIDs' }, { status: 400 });
+    }
+    const { add, remove } = parsed.data;
+
+    const requirementScope = and(
+      eq(requirements.id, requirementId),
+      eq(requirements.organizationId, organizationId),
+      eq(requirements.projectId, project.id)
+    );
+    const requirement = await db.select({ id: requirements.id }).from(requirements).where(requirementScope).limit(1);
+    if (requirement.length === 0) {
+      return NextResponse.json({ error: 'Requirement not found' }, { status: 404 });
+    }
+
+    if (add.length > 0) {
+      const validTags = await db
+        .select({ id: tags.id })
+        .from(tags)
+        .where(and(inArray(tags.id, add), eq(tags.organizationId, organizationId), eq(tags.projectId, project.id)));
+      if (validTags.length !== add.length) {
+        return NextResponse.json(
+          { error: 'One or more tags are invalid or not accessible in this project' },
+          { status: 400 }
+        );
+      }
+    }
+
+    try {
+      await db.transaction(async (tx) => {
+        // Row lock serializes concurrent patches of one requirement so the cap check below cannot be raced.
+        const locked = await tx.select({ id: requirements.id }).from(requirements).where(requirementScope).for('update');
+        if (locked.length === 0) throw new TagLimitError('not-found');
+        if (remove.length > 0) {
+          await tx.delete(requirementTags).where(and(eq(requirementTags.requirementId, requirementId), inArray(requirementTags.tagId, remove)));
+        }
+        if (add.length > 0) {
+          await tx.insert(requirementTags).values(add.map((tagId) => ({ requirementId, tagId }))).onConflictDoNothing();
+          const [{ count }] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(requirementTags)
+            .where(eq(requirementTags.requirementId, requirementId));
+          if (count > MAX_TAGS_PER_ENTITY) throw new TagLimitError('limit');
+        }
+        await logAuditEvent(
+          {
+            userId: context.userId,
+            organizationId,
+            action: 'requirement_tags_updated',
+            resource: 'requirement',
+            resourceId: requirementId,
+            metadata: { add, remove, projectId: project.id },
+            success: true,
+          },
+          tx,
+          { strict: true },
+        );
+      });
+    } catch (error) {
+      if (error instanceof TagLimitError) {
+        return error.message === 'not-found'
+          ? NextResponse.json({ error: 'Requirement not found' }, { status: 404 })
+          : NextResponse.json({ error: `Maximum of ${MAX_TAGS_PER_ENTITY} tags allowed per requirement` }, { status: 400 });
+      }
+      throw error;
+    }
+
+    const updatedTags = await db
+      .select({ id: tags.id, name: tags.name, color: tags.color, createdByUserId: tags.createdByUserId })
+      .from(requirementTags)
+      .innerJoin(tags, eq(requirementTags.tagId, tags.id))
+      .where(eq(requirementTags.requirementId, requirementId))
+      .orderBy(tags.name);
+
+    return NextResponse.json(updatedTags);
+  } catch (error) {
+    if (isAuthError(error)) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : 'Authentication required' },
+        { status: authErrorStatus(error) }
+      );
+    }
+    if (isFkViolation(error)) return NextResponse.json({ error: "One or more tags no longer exist" }, { status: 400 });
+    console.error('Error patching requirement tags:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

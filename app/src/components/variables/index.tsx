@@ -212,17 +212,16 @@ export default function Variables() {
           }
         );
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.data?.value) {
-            setDecryptedValues(prev => ({
-              ...prev,
-              [variableId]: data.data.value
-            }));
-          }
-        }
+        const data = await response.json();
+        if (!response.ok || typeof data.data?.value !== "string") throw new Error(data.error);
+        setDecryptedValues(prev => ({
+          ...prev,
+          [variableId]: data.data.value
+        }));
       } catch (error) {
         console.error("Error decrypting secret:", error);
+        toast.error("Could not load the secret", { description: "Please try again." });
+        return;
       }
     }
 
