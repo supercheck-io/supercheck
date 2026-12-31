@@ -920,6 +920,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         sourceId,
         targetName,
         fingerprintHash,
+        // Removed by announceNewIncident; what a restart leaves behind is sent by the incident sweep.
+        announcePending: true,
       },
       actorType: "system",
       createdAt: new Date(),
@@ -938,15 +940,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
 
   const report: { fallback?: IncidentFallback } = {};
   if (!result.skipped && "createdAssigneeUserId" in result) {
-    await notifyIncidentEvent({
-      organizationId,
-      projectId,
-      incidentId: result.incidentId,
-      event: "created",
-      assigneeUserId: result.createdAssigneeUserId,
-      triggerAlertHistoryId: alert.id ?? undefined,
-      report,
-    });
+    await announceNewIncident({ organizationId, projectId, incidentId: result.incidentId, assigneeUserId: result.createdAssigneeUserId ?? null }, alert);
   }
   if (!result.skipped && "reopenedAssigneeUserId" in result) {
     // Carries the alert's row and type, so a reopen whose page reached nobody still falls back to the policy channels.
@@ -959,7 +953,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     });
   }
   // After the opening or reopening message, so the entry records where that message went instead.
-  if (!result.skipped) await recordPageFailed(result.incidentId, alert, report.fallback ?? "none");
+  if (!result.skipped && !("createdAssigneeUserId" in result)) await recordPageFailed(result.incidentId, alert, report.fallback ?? "none");
 
   if ("correlation" in result && result.correlation) {
     await logAuditEvent({
@@ -999,6 +993,26 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
   }
 
   return result;
+}
+
+/**
+ * Sends an incident's first message, once: whoever removes the pending mark sends it (the alert job, or the incident sweep
+ * after a restart). The mark goes first, so a stop while sending can lose the message but never sends it twice.
+ */
+export async function announceNewIncident(
+  incident: { organizationId: string; projectId: string; incidentId: string; assigneeUserId: string | null },
+  alert: Parameters<typeof recordPageFailed>[1],
+): Promise<boolean> {
+  const [claimed] = await db
+    .update(sreIncidentTimelineEvents)
+    .set({ eventData: sql`${sreIncidentTimelineEvents.eventData} - 'announcePending'` })
+    .where(and(eq(sreIncidentTimelineEvents.incidentId, incident.incidentId), sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`))
+    .returning({ id: sreIncidentTimelineEvents.id });
+  if (!claimed) return false;
+  const report: { fallback?: IncidentFallback } = {};
+  await notifyIncidentEvent({ ...incident, event: "created", triggerAlertHistoryId: alert.id ?? undefined, report });
+  await recordPageFailed(incident.incidentId, alert, report.fallback ?? "none");
+  return true;
 }
 
 /**
