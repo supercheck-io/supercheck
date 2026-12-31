@@ -16111,6 +16111,14 @@
                   "properties": {
                     "policy": {
                       "$ref": "#/components/schemas/IncidentPolicy"
+                    },
+                    "updatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When the policy was last saved; null if it never was. Send it as expectedUpdatedAt when you save."
                     }
                   }
                 }
@@ -16152,6 +16160,14 @@
                   "properties": {
                     "policy": {
                       "$ref": "#/components/schemas/IncidentPolicy"
+                    },
+                    "updatedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "When the policy was last saved; null if it never was. Send it as expectedUpdatedAt when you save."
                     }
                   }
                 }
@@ -16166,6 +16182,9 @@
           },
           "403": {
             "description": "Insufficient permissions, or the organization is pending deletion"
+          },
+          "409": {
+            "description": "The policy changed since the expectedUpdatedAt you sent. Nothing was saved; read it again and retry"
           },
           "413": {
             "description": "Body too large"
@@ -25252,6 +25271,14 @@
           },
           "autoInvestigateOnOpen": {
             "type": "boolean"
+          },
+          "expectedUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The updatedAt you read (null if it was null). The save fails with 409 if the policy changed since. Omit the field to save without this check."
           }
         },
         "required": [

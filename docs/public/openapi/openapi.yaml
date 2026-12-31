@@ -11243,6 +11243,13 @@ paths:
                 properties:
                   policy:
                     $ref: "#/components/schemas/IncidentPolicy"
+                  updatedAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                    description: When the policy was last saved; null if it never was. Send it as
+                      expectedUpdatedAt when you save.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11274,12 +11281,22 @@ paths:
                 properties:
                   policy:
                     $ref: "#/components/schemas/IncidentPolicy"
+                  updatedAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                    description: When the policy was last saved; null if it never was. Send it as
+                      expectedUpdatedAt when you save.
         "400":
           description: Validation failed
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           description: Insufficient permissions, or the organization is pending deletion
+        "409":
+          description: The policy changed since the expectedUpdatedAt you sent. Nothing
+            was saved; read it again and retry
         "413":
           description: Body too large
   /api/monitors/{id}/heartbeat-url:
@@ -17942,6 +17959,14 @@ components:
           description: A project member who can act on incidents; emailed
         autoInvestigateOnOpen:
           type: boolean
+        expectedUpdatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: The updatedAt you read (null if it was null). The save fails with
+            409 if the policy changed since. Omit the field to save without this
+            check.
       required:
         - channelIds
         - emailServiceOwnersOnSev12

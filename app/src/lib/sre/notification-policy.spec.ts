@@ -36,15 +36,17 @@ const legacy = { channelIds: [], emailServiceOwnersOnSev12: false, renotifyUnack
 const base = { ...legacy, renotifyRepeatMinutes: null, renotifyMax: 3, escalateAfterMinutes: null, escalateChannelId: null, escalateUserId: null };
 const whereClauses: unknown[] = [];
 const rows = (r: unknown[]) => ({ from: () => ({ where: (w: unknown) => { whereClauses.push(w); const p = Promise.resolve(r); return Object.assign(p, { limit: async () => r, for: async () => r }); } }) });
+let savedRows: unknown[];
 let upserted: { values: Record<string, unknown>; set: Record<string, unknown> } | undefined;
 
 beforeEach(() => {
   jest.clearAllMocks();
   whereClauses.length = 0;
   upserted = undefined;
+  savedRows = [{ id: "policy" }];
   storedPolicy = [];
   isAssignableUser.mockResolvedValue(true);
-  insert.mockReturnValue({ values: (values: Record<string, unknown>) => ({ onConflictDoUpdate: async ({ set }: { set: Record<string, unknown> }) => { upserted = { values, set }; } }) });
+  insert.mockReturnValue({ values: (values: Record<string, unknown>) => ({ onConflictDoUpdate: ({ set }: { set: Record<string, unknown> }) => { upserted = { values, set }; return { returning: async () => savedRows }; } }) });
 });
 
 describe("saveNotificationPolicy rejections (A19)", () => {
@@ -104,6 +106,12 @@ it("upserts the full policy and writes the incident_policy_updated audit without
     metadata: expect.objectContaining({ renotifyRepeatMinutes: 60, renotifyMax: 4, escalateTarget: "channel" }),
   }));
   expect(JSON.stringify(logAuditEvent.mock.calls[0][0].metadata)).not.toContain("hooks.slack.com");
+});
+
+it("reports a conflict, without an audit event, when the expected version is gone", async () => {
+  savedRows = [];
+  expect(await saveNotificationPolicy(scope, base, "2026-12-30T10:00:00.000Z")).toEqual({ success: false, conflict: true, error: expect.stringContaining("Try again") });
+  expect(logAuditEvent).not.toHaveBeenCalled();
 });
 
 it("an older client's save keeps the stored repeat and escalation settings", async () => {

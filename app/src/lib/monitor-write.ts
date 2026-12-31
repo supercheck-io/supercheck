@@ -7,6 +7,7 @@ import { isUuid } from "@/lib/uuid";
 import { channelsOptional } from "@/lib/incident-settings";
 import { alertThresholdError } from "@/lib/alert-thresholds";
 import { sanitizeString } from "@/lib/input-sanitizer";
+import { monitorTargetForRead } from "@/lib/monitor-read-config";
 import { MAX_CHECK_TIMEOUT_SECONDS } from "@/lib/monitor-validation";
 import catalog from "@/lib/billing/plan-catalog.json";
 import { normalizeWarningToggles } from "@/lib/alerts/warning-kinds";
@@ -177,9 +178,9 @@ export function withMcpAlertDefaults(type: unknown, raw: Raw): Raw {
   };
 }
 
-/** Audit trail records an MCP endpoint as its host only: the path can identify a tenant or carry a key. */
+/** The audit trail has no credentials of a target, and an MCP endpoint as its host only: the path can identify a tenant or carry a key. */
 export function monitorAuditTarget(type: unknown, target: string | null | undefined): string | null | undefined {
-  if (type !== "mcp_server" || !target) return target;
+  if (type !== "mcp_server" || !target) return monitorTargetForRead(target, false);
   try {
     return new URL(target.trim()).host;
   } catch {

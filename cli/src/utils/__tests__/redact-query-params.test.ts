@@ -10,3 +10,10 @@ describe('redactText query parameters', () => {
     for (const secret of ['k1', 's3cr3t', 'abc']) expect(out).not.toContain(secret)
   })
 })
+
+it('masks a login in a URL without its slashes, which is still a valid URL', () => {
+  for (const url of ['https:user:hunter2@example.com/health', 'https:/user:hunter2@example.com/health']) {
+    expect(redactText(`target ${url}`)).toBe('target https://REDACTED@example.com/health')
+  }
+  expect(redactText('Unsupported protocol http: use https:')).toBe('Unsupported protocol http: use https:')
+})

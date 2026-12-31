@@ -321,6 +321,11 @@ describe("monitorAuditTarget", () => {
     expect(monitorAuditTarget("mcp_server", undefined)).toBeUndefined();
     expect(monitorAuditTarget("http_request", "https://a.example.com/p")).toBe("https://a.example.com/p");
   });
+
+  it("leaves the login and keys of a URL out", () => {
+    expect(monitorAuditTarget("http_request", "https://user:hunter2@a.example.com/p?api_key=abc")).toBe("https://REDACTED@a.example.com/p?api_key=REDACTED");
+    expect(monitorAuditTarget("port_check", "db.example.com")).toBe("db.example.com");
+  });
 });
 
 describe("configKeepingWorkerKeys", () => {
