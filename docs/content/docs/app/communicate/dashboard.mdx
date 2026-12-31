@@ -27,12 +27,13 @@ It shows the most important thing first, in this order.
 | **Watching the fix** | The incident is set to Monitoring to see if the fix holds. If one of its monitors goes down again, it turns red and says **is down again** |
 | **Not sure** | Monitors or incidents could not be loaded |
 | **Failing** or **Degraded** | A [service](/docs/app/investigate#service-catalog) is not well and no incident is open for it |
-| **Nothing is watched yet** | Add the first website, API or script. When every monitor is paused it says **Nothing is watched** and **All monitors are paused** |
+| **1 thing to look at** (or more) | Nobody is on call right now, or a job's last run failed in the last 14 days. A monitor without a fresh result, or a status page that still shows a problem, comes after planned work |
+| **Nothing is watched yet** | The project has no monitors and no jobs. Add the first website, API or script |
+| **Paused** | Every monitor is paused |
 | **Planned work** | A [maintenance window](/docs/app/monitor#maintenance-windows) is open |
-| **Waiting for checks** | Monitors exist but have no result yet |
-| **1 thing to look at** (or more) | Nobody is on call right now, a job's last run failed in the last 14 days, a monitor has no fresh result, or a status page still shows a problem |
-| **No problem found so far** | Your monitors are up, but a part of the page could not be loaded |
-| **All clear** | No monitor is down, no incident is open and no status page shows a problem. The text notes monitors still waiting for a first check |
+| **Waiting for checks** | Monitors exist but have no result yet, or were just resumed |
+| **No problem found so far** | Nothing is wrong, but a part of the page could not be loaded, or some jobs in a project without monitors have no recent result |
+| **All clear** | No monitor is down, no incident is open and no status page shows a problem. The text notes monitors still waiting for a first check. In a project with only jobs, it says how many passed their last run |
 | **Nothing wrong here** | This project is working; the incident above is in another project |
 
 **Acknowledge** tells your team you have the incident and stops the paging. It works here and on the incident page.
@@ -45,7 +46,7 @@ If you are paged in another project, a line above the top line opens that incide
 |---|---|
 | **Also open** | Other open incidents, monitors that are down without an incident, and jobs whose last run failed in the last 14 days |
 | **What we watch** | Your [services](/docs/app/investigate#service-catalog) and their health, or your monitors when the project has no services, with the uptime of the last 30 days |
-| **Your status page** or **Your status pages** | A published status page where something is broken and no update is posted, or it is fixed and an update is still open |
+| **Your status page** or **Your status pages** | A published status page that shows the broken monitor or its service and has no update, or it is fixed and an update is still open |
 | **On call now** or **Alerts go to** | Who is on call, until when, and who is next. Without on-call it shows where alerts go. Set it up on [On-call](/docs/app/investigate/on-call) |
 | **Recently fixed** | Up to 3 incidents resolved in the last 7 days. While something else is open, it is a tab beside **Also open** |
 

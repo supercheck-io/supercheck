@@ -7,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -155,6 +155,60 @@ describe("withResumeWithinPlan", () => {
     expect(resumed).toMatchObject({ lastPingAt: old, pingSeq: 5 });
     expect(Date.now() - new Date(resumed!.anchorAt!).getTime()).toBeLessThan(60_000);
     expect(await read(http.id)).toEqual({ anchorAt: old });
+  });
+
+  it("waits for a first check after a resume, whatever status the caller sent, and never undoes a pause", async () => {
+    const { organization, project } = await seedOrg();
+    const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "paused")).returning();
+    const write = (status: "up" | "down" | "paused") => withResumeWithinPlan(organization.id, "monitor", row.id, (tx) =>
+      tx.update(schema.monitors).set({ status }).where(eq(schema.monitors.id, row.id)).returning());
+    const stored = async () => (await mockDatabase.select({ status: schema.monitors.status }).from(schema.monitors).where(eq(schema.monitors.id, row.id)))[0].status;
+    await expect(write("paused")).resolves.toMatchObject({ value: [{ status: "paused" }] });
+    expect(await stored()).toBe("paused");
+    await expect(write("up")).resolves.toMatchObject({ value: [{ status: "pending" }] });
+    expect(await stored()).toBe("pending");
+    // The same request again, after its schedule could not be updated: still no check.
+    await expect(write("up")).resolves.toMatchObject({ value: [{ status: "pending" }] });
+    expect(await stored()).toBe("pending");
+    // A status set by hand before the first check is not a resume.
+    await expect(write("down")).resolves.toMatchObject({ value: [{ status: "down" }] });
+    expect(await stored()).toBe("down");
+    // Already running: its result stays.
+    await mockDatabase.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id));
+    await write("up");
+    expect(await stored()).toBe("up");
+  });
+
+  it("still waits for a first check when a pause lands while the resume reads the monitor", async () => {
+    const { organization, project } = await seedOrg();
+    const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "up")).returning();
+    let resume: Promise<unknown> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.update(schema.monitors).set({ status: "paused" }).where(eq(schema.monitors.id, row.id));
+      resume = withResumeWithinPlan(organization.id, "monitor", row.id, (inner) =>
+        inner.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id)).returning());
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    await resume;
+    expect((await mockDatabase.select({ status: schema.monitors.status }).from(schema.monitors).where(eq(schema.monitors.id, row.id)))[0].status).toBe("pending");
+  });
+
+  it("does not deadlock with a pause that already holds the monitor's status lock", async () => {
+    const { organization, project } = await seedOrg();
+    const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "up")).returning();
+    const statusLock = sql`select pg_advisory_xact_lock(hashtext(${`monitor-status:${row.id}`}))`;
+    let resume: Promise<unknown> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.execute(statusLock);
+      resume = withResumeWithinPlan(organization.id, "monitor", row.id, async (inner) => {
+        await inner.execute(statusLock);
+        return inner.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id)).returning();
+      });
+      resume.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await tx.update(schema.monitors).set({ status: "paused" }).where(eq(schema.monitors.id, row.id));
+    });
+    await expect(resume).resolves.toMatchObject({ ok: true });
   });
 
   it("lets only one of several simultaneous publishes take the last status page slot", async () => {

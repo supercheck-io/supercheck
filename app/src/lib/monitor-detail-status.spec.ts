@@ -31,6 +31,10 @@ describe("resolveMonitorDetailStatus", () => {
     expect(resolveMonitorDetailStatus("paused", [{ location: "eu-central", isUp: true }], "eu-central")).toBe("paused");
   });
 
+  it("waits for a first check after a resume when a region filter is active", () => {
+    expect(resolveMonitorDetailStatus("pending", [{ location: "eu-central", isUp: false }], "eu-central")).toBe("pending");
+  });
+
   it("falls back to the backend status when the selected location has no result", () => {
     expect(
       resolveMonitorDetailStatus(

@@ -10,12 +10,6 @@ export function canToggleMonitors(role: Role | null | undefined): boolean {
   return role ? hasPermission(role, "monitor", "update") : false;
 }
 
-/** Status a paused monitor returns to: its last known result, or pending until the next check. */
-export function getResumeStatus(lastResultIsUp?: boolean | null): "up" | "down" | "pending" {
-  if (lastResultIsUp === undefined || lastResultIsUp === null) return "pending";
-  return lastResultIsUp ? "up" : "down";
-}
-
 /** Refresh every cache a monitor write can change: list, single monitor, stats, results, dashboard. */
 export function invalidateMonitorCaches(queryClient: QueryClient, monitorId?: string | null) {
   const opts = { refetchType: "all" as const };

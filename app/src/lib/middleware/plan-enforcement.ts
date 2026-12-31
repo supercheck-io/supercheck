@@ -9,7 +9,7 @@ import { getExecutionPolicy } from "@/lib/execution/execution-policy";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { db } from "@/utils/db";
-import { monitors, organization, statusPages } from "@/db/schema";
+import { monitors, organization, statusPages, projects } from "@/db/schema";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { EXTRA_MEMBER_PRICE_CENTS, MAX_MEMBER_SEATS, effectiveMemberLimit } from "@/lib/billing/member-seats";
 import { notInDeletedProject, withPlanLimitLock, PlanLimitBusyError, type PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
@@ -205,34 +205,41 @@ export async function withResumeWithinPlan<T>(
   targetId: string,
   write: (tx: PlanLimitTransaction) => Promise<T>,
   /** Runs under the lock when the target is paused (a pre-lock read may have missed a concurrent pause); a throw aborts the resume. */
-  whenPaused?: () => Promise<void>,
+  whenPaused?: (tx: PlanLimitTransaction) => Promise<void>,
 ): Promise<ResumeOutcome<T>> {
   // Resolve the plan before taking the lock: it needs its own pool connection.
   const plan = isPolarEnabled() ? await subscriptionService.getOrganizationPlan(organizationId) : undefined;
   try {
     return await withPlanLimitLock(organizationId, resource === "monitor" ? "monitors" : "status_pages", async (tx) => {
+      if (resource === "monitor") {
+        // The order of every status write (project, monitor-status, monitor row): another order can deadlock with a pause.
+        await tx.select({ id: projects.id }).from(projects)
+          .where(eq(projects.id, sql`(select ${monitors.projectId} from ${monitors} where ${monitors.id} = ${targetId})`)).for("share");
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`monitor-status:${targetId}`}))`);
+      }
       const [current] = resource === "monitor"
-        ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId))
+        // Locked: a pause that lands between this read and the write must count as paused.
+        ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId)).for("update")
         : await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, targetId));
       const alreadyOn = resource === "monitor" ? current?.status !== "paused" : current?.status === "published";
-      if (resource === "monitor" && current?.status === "paused") await whenPaused?.();
+      if (resource === "monitor" && current?.status === "paused") await whenPaused?.(tx);
       if (current && !alreadyOn) {
         const cap = await checkResumeWithinPlan(organizationId, resource, { executor: tx, plan });
         if (!cap.allowed) return { ok: false as const, denied: cap };
       }
       const value = await write(tx);
-      // A heartbeat resumed here counts its deadline from now, not from its last ping before the pause.
-      if (resource === "monitor" && current?.status === "paused") {
-        const [anchored] = await tx
+      // Its last result is from before the pause, so whatever status the caller sent, it waits for a first check.
+      // A heartbeat counts its deadline from now, not from its last ping before the pause.
+      // Still waiting and set to "up" (the resume is retried after a scheduling error): it keeps waiting, and keeps its deadline.
+      if (resource === "monitor" && (current?.status === "paused" || current?.status === "pending")) {
+        const [resumed] = await tx
           .update(monitors)
-          .set({ heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME })
-          .where(and(eq(monitors.id, targetId), eq(monitors.type, "heartbeat"), ne(monitors.status, "paused")))
-          .returning({ heartbeatState: monitors.heartbeatState });
-        // The written row (one object, or the rows array) was read before the anchor; refresh it for the response.
+          .set({ status: "pending", ...(current.status === "paused" && { heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME }) })
+          .where(and(eq(monitors.id, targetId), current.status === "paused" ? ne(monitors.status, "paused") : eq(monitors.status, "up")))
+          .returning({ status: monitors.status, heartbeatState: monitors.heartbeatState });
+        // The written row (one object, or the rows array) was read before this; refresh it for the response.
         const row = Array.isArray(value) ? value[0] : value;
-        if (anchored && row && typeof row === "object" && "heartbeatState" in row) {
-          (row as { heartbeatState: unknown }).heartbeatState = anchored.heartbeatState;
-        }
+        if (resumed && row && typeof row === "object" && "heartbeatState" in row) Object.assign(row, resumed);
       }
       return { ok: true as const, value };
     });
