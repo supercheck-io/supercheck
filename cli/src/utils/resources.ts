@@ -1,5 +1,5 @@
 import { getApiClient } from '../api/client.js'
-import { discoverFiles, readFileContent } from './discovery.js'
+import { discoverFiles, hasUnsupportedGlob, readFileContent } from './discovery.js'
 import { logger } from './logger.js'
 import { ApiRequestError, CLIError, ExitCode } from './errors.js'
 import { extractUuidFromFilename, headerKind, readScriptMetadata, stripTitleMetadata } from './slug.js'
@@ -141,9 +141,16 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
     })
   }
 
-  const files = discoverFiles(cwd, testPatterns(config))
+  const patterns = testPatterns(config)
+  const files = discoverFiles(cwd, patterns)
+  for (const [type, pattern] of Object.entries(patterns)) {
+    if (hasUnsupportedGlob(pattern) && !files.some((file) => file.type === type)) {
+      throw new CLIError(`tests.${type}.testMatch "${pattern}" matches no files. Use a path relative to the project with only *, **, ? and {a,b}.`, ExitCode.ConfigError)
+    }
+  }
   for (const file of files) {
     const script = readFileContent(file.absolutePath)
+    if (script === '') logger.warn(`Skipped empty test file: ${file.relativePath}`)
     if (script) {
       // Parse UUID from filename — supports both formats:
       //   slug.uuid.pw.ts (new)  and  uuid.pw.ts (legacy)

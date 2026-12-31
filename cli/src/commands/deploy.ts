@@ -20,7 +20,8 @@ import { resolveTagIds, setAssignedTags } from '../utils/tag-assignment.js'
 import { withStepTargets } from '../utils/escalation-steps.js'
 import { compactLocationConfig } from '../utils/location-config.js'
 import { buildLocalResources, fetchRemoteResources, getApiEndpoint } from '../utils/resources.js'
-import { managedKinds } from '../config/schema.js'
+import { managedKinds, testPatterns, type SupercheckConfig } from '../config/schema.js'
+import { testFilesById } from '../utils/discovery.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { finishWrite } from '../utils/interrupt.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -235,13 +236,20 @@ export async function checkPlan(
   client: import('../api/client.js').ApiClient,
   changes: ResourceChange[],
   remote: RemoteResource[],
-  state: Pick<ReturnType<typeof managedState>, 'resolve'>,
-  { preview }: { preview: boolean },
+  state: Pick<ReturnType<typeof managedState>, 'resolve' | 'testFile'>,
+  { preview, config, cwd }: { preview: boolean; config: SupercheckConfig; cwd: string },
 ): Promise<void> {
   const actionable = changes.filter((change) => change.action !== 'no-change')
   if (actionable.length === 0) return
   const picksLocations = actionable.some((change) => change.type === 'monitor' && change.local && selectedLocations(change.local.definition))
   const problems = changeProblems(changes, remote, picksLocations ? await fetchLocationCodes(client, '/api/locations/available') : undefined)
+  // A test is deleted only when its file is gone. A file that was not used does not mean that.
+  const deletedTests = actionable.filter((change) => change.action === 'delete' && change.type === 'test')
+  const testFiles = deletedTests.length > 0 ? testFilesById(cwd, testPatterns(config)) : undefined
+  for (const { id, name } of deletedTests) {
+    const file = testFiles?.get(id!.toLowerCase()) ?? state.testFile(id!, cwd)
+    if (file) problems.push(`test/${name}: would be deleted, but its file ${file} is still there. The file is empty, unreadable, in a folder that is not searched (such as build or vendor), or not matched by tests.*.testMatch. Fix that to keep the test, or delete the file to delete the test.`)
+  }
   for (const change of actionable) {
     const missing = change.action !== 'delete' && change.local ? missingValue(change.local, change.action === 'update') : null
     if (missing && preview) change.notes = [...(change.notes ?? []), missing]
@@ -574,7 +582,7 @@ export const deployCommand = new Command('deploy')
         return
       }
 
-      await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true })
+      await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true, config, cwd })
       if (getOutputFormat() !== 'json') formatChangePlan(changes, keptRemote)
       const secrets = reportSecretsNotCompared(changes)
       const deletions = actionable.filter((change) => change.action === 'delete')

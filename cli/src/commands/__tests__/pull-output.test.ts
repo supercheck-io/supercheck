@@ -139,6 +139,27 @@ describe('pull output and local file effects', () => {
     expect(output()).not.toContain('Install dependencies:')
   })
 
+  it.each([
+    ['_supercheck_/playwright/**/*.pw.ts', '_supercheck_/playwright'],
+    ['./e2e/**/*.pw.ts', 'e2e'],
+    ['e2e/**/*.{pw,spec}.ts', 'e2e'],
+    ['{e2e,web}/*.pw.ts', undefined],
+  ])('restores an empty or missing test file with testMatch %s', async (testMatch, folder) => {
+    resources['/api/tests'] = [{ ...remoteTest, script: Buffer.from('export {}\n').toString('base64') }]
+    existingConfig = { config: { schemaVersion: '1.0', project: { organization: 'org', project: 'project' }, tests: { playwright: { testMatch } } }, configPath: resolve(cwd, 'supercheck.config.ts') }
+    if (!folder) {
+      await expect(pull('--tests-only', '--force')).rejects.toThrow('Cannot import test into custom pattern')
+      return
+    }
+    await pull('--tests-only', '--force')
+    const [name] = readdirSync(resolve(cwd, folder))
+    const file = resolve(cwd, folder, name!)
+    expect(readFileSync(file, 'utf8')).toContain('export {}')
+    writeFileSync(file, '')
+    await pull('--tests-only', '--force')
+    expect(readFileSync(file, 'utf8')).toContain('export {}')
+    expect(readdirSync(resolve(cwd, folder)).filter((entry) => entry.endsWith('.pw.ts'))).toEqual([name])
+  })
   it('keeps dry-run read-only and labels skipped file variables', async () => {
     unlinkSync(resolve(cwd, 'package.json'))
     resources['/api/variables'] = [{ id: 'file', key: 'UPLOAD', type: 'file' }]
