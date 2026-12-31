@@ -618,6 +618,16 @@ describe("two saves of the policy at once", () => {
     });
     expect(await saving!).toEqual({ success: true });
   }
+  it("gives every save a newer version, also when the stored one is from a clock that is ahead", async () => {
+    const scope = { organizationId: org, projectId: project.toUpperCase() };
+    expect(await saveNotificationPolicy(scope, { ...settings, escalateAfterMinutes: null, escalateChannelId: null, escalateUserId: null })).toEqual({ success: true });
+    const [{ read }] = await client`UPDATE notification_policies SET updated_at = now() + interval '1 minute' WHERE project_id = ${project} RETURNING updated_at AS read` as unknown as [{ read: string }];
+    const save = () => saveNotificationPolicy(scope, { ...settings, escalateAfterMinutes: null, escalateChannelId: null, escalateUserId: null }, new Date(read).toISOString());
+    expect(await save()).toEqual({ success: true });
+    expect(await client`SELECT updated_at > ${read}::timestamptz AS newer FROM notification_policies WHERE project_id = ${project}`).toEqual([{ newer: true }]);
+    expect(await save()).toMatchObject({ conflict: true });
+  });
+
   const overdue = () => incident({ openedAt: new Date(Date.now() - 20 * 60_000) });
 
   it("sends an incident that is only overdue by the second one's shorter time, on a project without a policy too", async () => {

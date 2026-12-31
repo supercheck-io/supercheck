@@ -109,8 +109,11 @@ it("upserts the full policy and writes the incident_policy_updated audit without
 });
 
 it("reports a conflict, without an audit event, when the expected version is gone", async () => {
+  // Changed by someone else after the first check, so only the save itself can see it.
+  storedPolicy = [{ ...base, updatedAt: new Date("2026-12-30T10:00:00.000Z") }];
   savedRows = [];
   expect(await saveNotificationPolicy(scope, base, "2026-12-30T10:00:00.000Z")).toEqual({ success: false, conflict: true, error: expect.stringContaining("Try again") });
+  expect(insert).toHaveBeenCalled();
   expect(logAuditEvent).not.toHaveBeenCalled();
 });
 

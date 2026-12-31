@@ -217,7 +217,7 @@ export async function saveNotificationPolicy(
       if (owned.length !== held.length) return "unknown channel";
     }
     // One save at a time, also for the first one, which has no row to lock: the second must see that the first already switched escalation on.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`notification-policy:${projectId}`}))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`notification-policy:${projectId.toLowerCase()}`}))`);
     const [before] = await tx
       .select({ escalateAfterMinutes: notificationPolicies.escalateAfterMinutes })
       .from(notificationPolicies)
@@ -229,6 +229,8 @@ export async function saveNotificationPolicy(
         target: notificationPolicies.projectId,
         set: {
           ...updates,
+          // Always newer than the stored version, also when another server's clock is ahead: a client that read the stored one must conflict.
+          updatedAt: sql`greatest(now(), date_trunc('milliseconds', ${notificationPolicies.updatedAt}) + interval '1 millisecond')`,
           autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? sql`coalesce(${notificationPolicies.autoInvestigateEnabledAt}, now())` : null,
         },
         setWhere: unchangedSince(notificationPolicies.updatedAt, expectedUpdatedAt),
