@@ -125,8 +125,13 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
     }
     return current
   }
+  const onDisk = (alias: string, cwd: string) => ['', '_supercheck_'].some((folder) => existsSync(resolve(cwd, folder, alias.slice('test:'.length))))
   return {
     path, target,
+    /** The path this file knows a test by, when a file is still there. A test deployed from a file without an ID in its name is only known this way. */
+    testFile(id: string, cwd: string): string | undefined {
+      return Object.entries(ids).find(([alias, ownedId]) => alias.startsWith('test:') && lookup('test', ownedId) === id && onDisk(alias, cwd))?.[0].slice('test:'.length)
+    },
     /**
      * Gives each local resource the ID this file (or its own `id`) ties it to. `remote` also lets a renamed test file keep
      * its test; `cwd` is the folder the test files were discovered in.
@@ -143,9 +148,8 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       // A test's path is its identity, so a renamed file looks new. When its title matches the one test this file owns
       // whose path is gone, it is that test. Anything less certain stays a new resource. A path that this config does not
       // list can belong to another config with the same state file, so only the disk tells that it is gone.
-      const onDisk = (alias: string) => ['', '_supercheck_'].some((folder) => existsSync(resolve(cwd, folder, alias.slice('test:'.length))))
       const claimed = new Set(resolved.filter((item) => item.type === 'test').map((item) => item.id))
-      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !onDisk(alias))
+      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !onDisk(alias, cwd))
         .map(([alias, ownedId]) => ({ alias, id: lookup('test', ownedId) })).filter(({ id }) => !claimed.has(id))
       for (const item of resolved) {
         const title = item.definition.title

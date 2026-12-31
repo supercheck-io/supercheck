@@ -93,6 +93,32 @@ it("keeps a lower role set for the deleted project", async () => {
   expect(await assignments()).toEqual({ [second]: "project_editor", [deleted]: "project_viewer" });
 });
 
+it("keeps a lower role set for a project when an admin only adds another project", async () => {
+  // Set through the public API: PUT /api/projects/{id}/members. The member dialog then sends the unchanged organization role.
+  const lowered = await setProjectRole(
+    new NextRequest(`http://localhost/api/projects/${first}/members`, { method: "PUT", body: JSON.stringify({ userId: memberId, role: "project_viewer" }) }),
+    { params: Promise.resolve({ id: first }) },
+  );
+  expect(lowered.status).toBe(200);
+  expect((await assignments())[first]).toBe("project_viewer");
+  expect(await change("project_admin", [first, second])).toBe(200);
+  expect(await assignments()).toMatchObject({ [first]: "project_viewer", [second]: "project_admin" });
+});
+
+it("keeps a lower role when the project id is sent in upper case", async () => {
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_viewer" }).where(eq(schema.projectMembers.projectId, first));
+  expect(await change("project_admin", [first.toUpperCase()])).toBe(200);
+  expect((await assignments())[first]).toBe("project_viewer");
+});
+
+it("gives a demoted organization admin the chosen role in projects they created", async () => {
+  // Creating a project adds its creator as project editor, whatever their organization role.
+  await mockDatabase.update(schema.member).set({ role: "org_admin" }).where(eq(schema.member.userId, memberId));
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_editor" }).where(eq(schema.projectMembers.userId, memberId));
+  expect(await change("project_admin", [first])).toBe(200);
+  expect(await assignments()).toEqual({ [first]: "project_admin", [deleted]: "project_editor" });
+});
+
 it("saves when a selected project is restored while the change runs", async () => {
   // Restores the project right after the kept assignment is updated, before the selected projects are read.
   await client.unsafe(`
@@ -414,3 +440,18 @@ describe("a member on call", () => {
     expect((await ask()).status).toBe(403);
   });
 });
+
+it.each([["change", () => change("project_editor", [first])], ["removal", () => remove()]])(
+  "refuses a %s by an admin who is demoted while it runs", async (_name, act) => {
+    const [admin] = await mockDatabase.insert(schema.user).values({ name: "Admin", email: "admin@example.com" }).returning();
+    await mockDatabase.insert(schema.member).values({ userId: admin.id, organizationId, role: "org_admin", createdAt: new Date() });
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: admin.id, organizationId, projectId: null, isCliAuth: false });
+    let running: Promise<number> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.update(schema.member).set({ role: "project_viewer" }).where(eq(schema.member.userId, admin.id));
+      running = act();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(await running).toBe(403);
+    expect(await mockDatabase.select({ role: schema.member.role }).from(schema.member).where(eq(schema.member.userId, memberId))).toEqual([{ role: "project_admin" }]);
+  });

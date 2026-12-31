@@ -240,6 +240,8 @@ The whole section is optional. Anything you leave out uses the default. CLI 0.9.
 | `tests.playwright.browser` | `string` | `chromium` | Browser for local execution (`chromium`, `firefox`, or `webkit`) |
 | `tests.k6.testMatch` | `string` | `_supercheck_/k6/**/*.k6.ts` | Glob pattern for k6 test files |
 
+A pattern is a path relative to the project. It can use `*`, `**` (any folders), `?` (one character) and `{pw,spec}` (either one). Folders such as `build`, `dist`, `vendor` and `node_modules` are not searched, unless the pattern starts with that folder.
+
 </Accordion>
 <Accordion title="jobs[]" id="jobs">
 
