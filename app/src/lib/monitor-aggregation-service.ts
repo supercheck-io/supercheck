@@ -37,7 +37,7 @@ import {
 } from "@/db/schema";
 import { sql, and, eq, gte, lt, lte, or, inArray, isNull, desc, type SQL } from "drizzle-orm";
 import type { MonitoringLocation } from "@/db/schema/types";
-import { excludeMaintenanceResults, excludeSupersededSyntheticResults, uptimeResults } from "@/lib/monitor-result-filters";
+import { excludeMaintenanceResults, excludeSupersededSyntheticResults, excludeUncheckedResults, uptimeResults } from "@/lib/monitor-result-filters";
 import { monitorCyclePolicy } from "@/lib/monitor-cycles";
 
 // ============================================================================
@@ -326,6 +326,8 @@ export function groupChecks(
     const hint = [...new Set(group.flatMap((row) => row.expectedLocations ?? []))];
     const policy = resolve(groupId, Object.keys(results), hint.length > 0 ? hint : null);
     const start = group[0].checkedAt.getTime();
+    // A cycle that ended without a verdict, and no expected region reported: neither up nor down.
+    if (policy?.expected.length === 0) continue;
     const waiting = policy?.expected.some((location) => !(location in results));
     if (waiting && nowMs < (policy?.deadlineAt ?? start + CYCLE_SETTLE_MS)) continue;
     checks.push({ start, isUp: isCycleUp(policy, results) });
@@ -446,7 +448,7 @@ async function cycleShapes(input: {
         min(b.checked_at) OVER (PARTITION BY b.mid, b.gid) AS first_at,
         -- the latest attempt of a region decides, as in groupChecks
         row_number() OVER (PARTITION BY b.mid, b.gid, b.location ORDER BY b.checked_at DESC, b.id DESC) AS rn,
-        c.strategy, c.threshold, c.deadline_at,
+        c.strategy, c.threshold, c.deadline_at, c.status = 'aborted' AS aborted,
         -- expected regions: the persisted snapshot, else what the worker enqueued, else unknown
         CASE WHEN c.id IS NOT NULL THEN ARRAY(SELECT jsonb_array_elements_text(c.expected_locations))
              ELSE ex.arr END AS exp
@@ -458,10 +460,12 @@ async function cycleShapes(input: {
       SELECT mid, gid, min(first_at) AS first_at, max(deadline_at) AS deadline_at,
         (count(*) FILTER (WHERE exp IS NULL OR location = ANY(exp)))::int AS observed,
         (count(*) FILTER (WHERE is_up AND (exp IS NULL OR location = ANY(exp))))::int AS up,
-        max(strategy) AS strategy, max(threshold) AS threshold, max(cardinality(exp)) AS expected
+        max(strategy) AS strategy, max(threshold) AS threshold,
+        -- a cycle that ended without a verdict is judged by the expected regions that reported, and left out without any
+        CASE WHEN bool_or(aborted) THEN (count(*) FILTER (WHERE location = ANY(exp)))::int ELSE max(cardinality(exp)) END AS expected
       FROM r WHERE rn = 1
       GROUP BY mid, gid
-      HAVING ${input.firstAtFilter}
+      HAVING (${input.firstAtFilter}) AND (bool_or(aborted) IS NOT TRUE OR bool_or(location = ANY(exp)))
     )
     SELECT mid AS monitor_id, observed, up,
       (${input.nowIso}::timestamptz < COALESCE(deadline_at, first_at + interval '60 minutes')) AS recent,
@@ -518,6 +522,7 @@ async function loadPolicyResolver(
       threshold: monitorCycles.threshold,
       expectedLocations: monitorCycles.expectedLocations,
       deadlineAt: monitorCycles.deadlineAt,
+      status: monitorCycles.status,
     })
     .from(monitorCycles)
     .where(
@@ -535,7 +540,10 @@ async function loadPolicyResolver(
       return {
         strategy: snapshot.strategy,
         threshold: snapshot.threshold,
-        expected: snapshot.expectedLocations,
+        // A silent region is down only in a cycle that got a verdict.
+        expected: snapshot.status === "aborted"
+          ? snapshot.expectedLocations.filter((location) => observed.includes(location))
+          : snapshot.expectedLocations,
         deadlineAt: snapshot.deadlineAt.getTime(),
       };
     }
@@ -787,7 +795,7 @@ export function chunkWholePeriods<T extends { monitorId: string; periodType: str
 const isUpSample = (row: CheckRow) =>
   row.isUp && row.responseTimeMs !== null && row.responseTimeMs > 0;
 
-/** Read the raw checks of the given [from, to) ranges (excluding superseded synthetic rows). */
+/** Read the raw checks of the given [from, to) ranges (excluding superseded synthetic rows and checks that could not run). */
 async function fetchCheckRows(
   monitorId: string,
   ranges: [number, number][],
@@ -818,6 +826,7 @@ async function fetchCheckRows(
           ),
         ),
         excludeSupersededSyntheticResults,
+        excludeUncheckedResults,
         location ? eq(monitorResults.location, location as MonitoringLocation) : undefined,
       ),
     );
@@ -1404,7 +1413,7 @@ export class MonitorAggregationService {
         excludeSupersededSyntheticResults,
         location ? eq(monitorResults.location, location) : undefined,
       );
-      const counted = and(base, excludeMaintenanceResults);
+      const counted = and(base, excludeUncheckedResults, excludeMaintenanceResults);
 
       if (location) {
         const [counts] = await db

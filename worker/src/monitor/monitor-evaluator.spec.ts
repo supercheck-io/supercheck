@@ -1017,6 +1017,49 @@ describe('incident-only monitors (alerts off or no channel)', () => {
     expect(alertService.sendNotification).toHaveBeenCalledTimes(1);
     expect(alertService.signalRecovery).toHaveBeenCalledTimes(1);
   });
+
+  it('sends the recovery when it cannot be read whether the monitor is down again', async () => {
+    const readMonitor = jest.fn().mockRejectedValue(new Error('timeout'));
+    const latest = {
+      id: 'r1',
+      consecutiveSuccessCount: 1,
+      alertsSentForRecovery: 0,
+      details: { recoverySequence: true },
+    };
+    const alertService = {
+      sendNotification: jest.fn(async () => ({ delivered: true })),
+      signalFailure: jest.fn(),
+      signalRecovery: jest.fn(async () => true),
+    };
+    const evaluator = new MonitorEvaluator(
+      {
+        db: {
+          query: {
+            monitorResults: { findFirst: jest.fn(async () => latest) },
+            monitors: { findFirst: readMonitor },
+          },
+          update: jest.fn(() => ({
+            set: jest.fn(() => ({ where: jest.fn() })),
+          })),
+        },
+      } as never,
+      alertService as never,
+    );
+    const res = await evaluator.evaluateAndSendAlert({
+      monitorId: 'm1',
+      monitor: {
+        alertConfig: { enabled: true, alertOnRecovery: true },
+        config: {},
+      } as never,
+      previousStatus: 'down',
+      currentStatus: 'up',
+      reason: 'up',
+      metadata: {},
+    });
+    expect(res).toEqual({ alertSent: true, alertType: 'recovery' });
+    expect(alertService.sendNotification).toHaveBeenCalledTimes(1);
+    expect(readMonitor).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('MonitorEvaluator reminder cadence details', () => {

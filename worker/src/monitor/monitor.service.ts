@@ -116,6 +116,7 @@ import {
 import { lastResultsOf } from './skipped-location';
 import { markSuperseded, notSuperseded } from './superseded-result';
 import {
+  failureStart,
   frozenFailureCounters,
   nextOutageKey,
 } from '../monitor-control/sequence-counters';
@@ -1821,18 +1822,16 @@ export class MonitorService {
                 monitorId,
               ),
         {
-          // The AI check enforces its own limits; the grace lets it report "timeout", not a system error.
-          timeoutMs: config?.aiEndpoint
-            ? checkTimeoutSeconds(
-                config.timeoutSeconds,
-                AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
-              ) *
-                1000 +
-              5000
-            : checkTimeoutSeconds(
-                config?.timeoutSeconds,
-                TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
-              ) * 1000,
+          // The check enforces its own limit; the grace lets it report "timeout", not a system error.
+          timeoutMs:
+            checkTimeoutSeconds(
+              config?.timeoutSeconds,
+              config?.aiEndpoint
+                ? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS
+                : TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
+            ) *
+              1000 +
+            5000,
           maxMemoryMB: MEMORY_LIMITS.MAX_MEMORY_PER_REQUEST_MB,
         },
       );
@@ -3357,7 +3356,7 @@ export class MonitorService {
       // Get the last monitor result to track consecutive failures and successes
       // Counters are tracked per location: another region's latest result must
       // not reset or advance this location's failure/recovery sequence.
-      const lastResult = freshSequence
+      const previousResult = freshSequence
         ? undefined
         : await this.dbService.db.query.monitorResults.findFirst({
             where: and(
@@ -3367,6 +3366,13 @@ export class MonitorService {
             ),
             orderBy: [desc(schema.monitorResults.checkedAt)],
           });
+      const { last: lastResult, flag } =
+        resultData.isUp || freshSequence
+          ? { last: previousResult, flag: undefined }
+          : failureStart(
+              await this.getMonitorById(resultData.monitorId),
+              previousResult,
+            );
 
       let consecutiveFailureCount = 0;
       let consecutiveSuccessCount = 0;
@@ -3459,8 +3465,8 @@ export class MonitorService {
               lastResult?.details?.recoverySequence === true),
           // Id of this outage, so its alerts are claimed once whichever worker evaluates them.
           ...(outageKey ? { outageKey } : {}),
-          // Failures that began inside a maintenance window, and the recovery that ends them, are no outage:
-          // that recovery sends no alert.
+          // Failures that began inside a maintenance window, or that nobody was told about, and the recovery that
+          // ends them, are no outage: that recovery sends no alert.
           ...((
             resultData.isUp
               ? lastResult &&
@@ -3468,20 +3474,23 @@ export class MonitorService {
                   ? lastResult.details?.recoverySequence === true &&
                     lastResult.details?.maintenanceOnly === true
                   : lastResult.details?.maintenanceOnly === true)
-              : inMaintenance &&
+              : !flag &&
+                inMaintenance &&
                 (!lastResult ||
                   lastResult.isUp ||
                   lastResult.details?.maintenanceOnly === true)
           )
             ? { maintenanceOnly: true }
             : {}),
+          ...(flag ? { [flag]: true } : {}),
           // Length of an outage that sent no failure alert; gates the recovery alert on the failure threshold.
           ...(resultData.isUp && lastResult
             ? lastResult.isUp
               ? typeof lastResult.details?.priorFailureCount === 'number'
                 ? { priorFailureCount: lastResult.details.priorFailureCount }
                 : {}
-              : (lastResult.alertsSentForFailure ?? 0) === 0
+              : (lastResult.alertsSentForFailure ?? 0) === 0 &&
+                  lastResult.details?.failureCountUnknown !== true
                 ? {
                     priorFailureCount: lastResult.consecutiveFailureCount || 0,
                   }

@@ -9,6 +9,59 @@ export type LastResult = {
   details?: object | null;
 };
 
+type ResumableMonitor = {
+  status: string;
+  lastCheckAt: Date | null;
+  updatedAt: Date | null;
+};
+
+/**
+ * True for a check that began before the monitor was resumed: the monitor waits as `pending` for one made after.
+ * There is no resume time column. On a `pending` monitor `updated_at` is the resume (or a later edit), because
+ * checks never write it. A monitor without any judged check was only created or edited, not resumed.
+ */
+export function beganBeforeResume(
+  monitor: ResumableMonitor,
+  startedAt: Date,
+): boolean {
+  return (
+    monitor.status === 'pending' &&
+    monitor.lastCheckAt !== null &&
+    monitor.updatedAt !== null &&
+    monitor.updatedAt > startedAt
+  );
+}
+
+/**
+ * How a failed check of a monitor with one location starts: `last` is the result it continues, if any, and `flag`
+ * goes into the details of the new row. The first failure of a `pending` monitor sends no alert, so its recovery
+ * must not either (`maintenanceOnly`). But an outage announced before a pause is still open for the people alerted:
+ * its recovery is due however few checks fail after the resume (`failureCountUnknown`).
+ */
+export function failureStart<T extends LastResult>(
+  monitor: { status: string } | undefined,
+  last: T | undefined,
+): {
+  last: T | undefined;
+  flag?: 'maintenanceOnly' | 'failureCountUnknown';
+} {
+  const pending = monitor?.status === 'pending';
+  const marked =
+    (last?.details as { failureCountUnknown?: boolean } | null | undefined)
+      ?.failureCountUnknown === true;
+  const announced =
+    last?.isUp === false &&
+    (marked || (pending && (last.alertsSentForFailure ?? 0) > 0));
+  return {
+    last: pending ? undefined : last,
+    flag: announced
+      ? 'failureCountUnknown'
+      : pending
+        ? 'maintenanceOnly'
+        : undefined,
+  };
+}
+
 /**
  * Per-location failure/recovery sequence counters for a new result row. Mirrors
  * MonitorService.saveMonitorResultToDb so a synthetic missing-region row continues the same
