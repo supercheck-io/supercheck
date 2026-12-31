@@ -466,4 +466,47 @@ suite('Job alerts after a worker crash (PostgreSQL)', () => {
       },
     });
   });
+
+  /** The app's scheduler leaves one blocked run for the whole spell (trial or plan ended, spending limit). */
+  const blocked = () =>
+    testDb.db.insert(schema.runs).values({
+      jobId,
+      projectId,
+      status: 'blocked',
+      trigger: 'schedule',
+      errorDetails: 'Monthly spending limit reached',
+      createdAt: new Date(clock),
+      completedAt: new Date(clock),
+    } as never);
+
+  it('signals the recovery of a job whose runs were blocked for days between its failure and its next pass', async () => {
+    const day = 24 * 60 * 60_000;
+    clock = Date.now() - 4 * day;
+    await worker().handleJobNotifications(await finish('failed'));
+    await blocked();
+    // Past the two days in which the app's incident sweep would still repair a lost signal.
+    clock = Date.now() - 60 * 60_000;
+    await worker().handleJobNotifications(await finish('passed'));
+    expect(enqueueSourceRecovery).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the success alert although a run between the two passes was blocked', async () => {
+    await newJob({ recoveryThreshold: 2, alertOnSuccess: true });
+    await worker().handleJobNotifications(await finish('failed'));
+    await worker().handleJobNotifications(await finish('passed'));
+    await blocked();
+    clock += 60_000;
+    await worker().handleJobNotifications(await finish('passed'));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][1]).toMatchObject({ type: 'job_success' });
+  });
+
+  it('signals no recovery for a pass when a newer run failed and later ones were blocked', async () => {
+    await worker().handleJobNotifications(await finish('failed'));
+    const pass = await finish('passed');
+    await finish('failed');
+    await blocked();
+    await worker().handleJobNotifications(pass);
+    expect(enqueueSourceRecovery).not.toHaveBeenCalled();
+  });
 });

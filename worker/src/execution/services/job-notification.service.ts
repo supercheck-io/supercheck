@@ -146,9 +146,12 @@ export class JobNotificationService {
     recoveryThreshold: number,
     redeliveredFor?: Date,
   ): Promise<void> {
+    // Without blocked runs: a job whose runs were blocked after it failed recovers on its next pass.
     let recentRuns = await this.dbService.getRecentRunsForJob(
       jobId,
       recoveryThreshold + 1,
+      undefined,
+      true,
     );
     if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
     // Later passes must not hide that this run was the one that recovered the job.
@@ -157,6 +160,7 @@ export class JobNotificationService {
         jobId,
         recoveryThreshold + 1,
         redeliveredFor,
+        true,
       );
     // The passing run's finish time: failures are compared on run time, not on when this code ran.
     const recoveredAt =
@@ -328,14 +332,22 @@ export class JobNotificationService {
         // +1 so the count can pass the last alert point (otherwise it saturates there).
         maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
       );
+      // A pass is judged as for its incident: a run that never started does not break the recovery.
+      const withoutBlocked = finalStatus === 'passed';
       const recentRuns = await this.dbService.getRecentRunsForJob(
         jobId,
         recentRunsLimit,
         redeliveredFor,
+        withoutBlocked,
       );
       // What finished after the run of a redelivered alert; the same list otherwise.
       const latestRuns = redeliveredFor
-        ? await this.dbService.getRecentRunsForJob(jobId, recentRunsLimit)
+        ? await this.dbService.getRecentRunsForJob(
+            jobId,
+            recentRunsLimit,
+            undefined,
+            withoutBlocked,
+          )
         : recentRuns;
 
       // A timeout is a failed run for the streak; alertOnTimeout only picks the alert type.

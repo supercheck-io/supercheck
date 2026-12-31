@@ -37,6 +37,7 @@ import * as triageQueue from "@/sre/lib/background-alert-triage-queue";
 import { relayControlPlaneSignals } from "./control-plane-signal-relay";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { validateAIConfiguration } from "@/lib/ai/ai-provider";
+import { WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 import { editIncident } from "@/lib/sre/incident-edit";
 
 const execFileAsync = promisify(execFile);
@@ -96,7 +97,7 @@ async function setMonitor(t: Tenant, status: "up" | "down", changedMinutesAgo: n
     .where(eq(schema.monitors.id, t.monitorId));
 }
 
-async function jobRun(t: Tenant, status: "passed" | "failed", completedMinutesAgo: number) {
+async function jobRun(t: Tenant, status: "passed" | "failed" | "blocked", completedMinutesAgo: number) {
   await mockDatabase.insert(schema.runs).values({ jobId: t.jobId, projectId: t.projectId, status, completedAt: minutesAgo(completedMinutesAgo) });
 }
 
@@ -389,6 +390,24 @@ describe("recovery reconcile", () => {
     const oldId = await incident(old, { source: "job", alertMinutesAgo: 30 });
     expect(await reconcileRecoveries()).toBe(1);
     expect(await statusOf(okId, badId, oldId)).toEqual({ [okId]: "resolved", [badId]: "triggered", [oldId]: "triggered" });
+  });
+
+  it("job source: resolves although the runs after the pass were blocked", async () => {
+    const t = await tenant();
+    await jobRun(t, "passed", 20);
+    await jobRun(t, "blocked", 10);
+    const id = await incident(t, { source: "job", alertMinutesAgo: 30 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(id)).toEqual({ [id]: "resolved" });
+  });
+
+  it("job source: resolves although a worker restart cut off the run after the pass", async () => {
+    const t = await tenant();
+    await jobRun(t, "passed", 20);
+    await mockDatabase.insert(schema.runs).values({ jobId: t.jobId, projectId: t.projectId, status: "failed", errorDetails: WORKER_INTERRUPTED_ERROR, completedAt: minutesAgo(10) });
+    const id = await incident(t, { source: "job", alertMinutesAgo: 30 });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(id)).toEqual({ [id]: "resolved" });
   });
 
   it("isolates tenants: only the organization whose source recovered changes", async () => {

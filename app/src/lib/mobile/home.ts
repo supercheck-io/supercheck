@@ -4,7 +4,7 @@ import { incidents, jobs, monitors, runs, statusPages } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveJob } from "@/lib/deletion/visibility";
 import { monitorInMaintenanceSql } from "@/lib/maintenance/predicate";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
 
 const LIST_LIMIT = 5;
@@ -20,12 +20,12 @@ export function monitorState(now: Date) {
     ELSE 'pending' END`;
 }
 
-/** The latest finished run of a job. A cancelled run says nothing about the job, so it is looked past. */
+/** The latest finished run of a job. A cancelled or interrupted run says nothing about the job, so it is looked past. */
 const latestRun = () =>
   db
     .select({ id: runs.id, status: runs.status, completedAt: runs.completedAt, createdAt: runs.createdAt })
     .from(runs)
-    .where(and(eq(runs.jobId, jobs.id), inArray(runs.status, ["passed", "failed", "error"]), sql`NOT ${runCancelledSql}`))
+    .where(and(eq(runs.jobId, jobs.id), inArray(runs.status, ["passed", "failed", "error"]), sql`NOT ${runSaysNothingSql()}`))
     .orderBy(desc(runs.createdAt))
     .limit(1)
     .as("latest");
