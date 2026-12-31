@@ -4296,6 +4296,7 @@ describe('MonitorService', () => {
       alertsSentForFailure: 0,
       alertsSentForRecovery: 0,
     });
+    mockDbService.db.query.monitors.findFirst.mockResolvedValueOnce(monitor);
     mockAlertService.sendNotification.mockResolvedValueOnce({
       suppressed: true,
     });

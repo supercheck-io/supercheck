@@ -37,8 +37,8 @@ export function getMonitorWorkload(monitorType?: string | null): LocationWorkloa
 function workloadUnavailableError(workload: LocationWorkload): Error {
   return new Error(
     `${MONITOR_WORKLOAD_UNAVAILABLE_PREFIX}${workload === "browser" ? "browser checks" : workload}: ` +
-      "no eligible location supports this monitor type. Update the monitor's location " +
-      "configuration or enable the capability for a location in Super Admin."
+      "no available location can run this type of monitor. Choose another location in the monitor's settings, " +
+      "or ask your administrator to make one available."
   );
 }
 
@@ -87,7 +87,7 @@ export async function resolveMonitorLocations(
       `${MONITOR_CONFIGURED_LOCATIONS_UNAVAILABLE_PREFIX}${configuredLocations.join(", ")}] ` +
         `but none are currently enabled${workload === "browser" ? " and browser-capable" : ""}` +
         `${projectId ? " for this project" : ""}. ` +
-        "Re-enable the locations or update the monitor's location configuration."
+        "Choose another location in the monitor's settings."
     );
   }
 

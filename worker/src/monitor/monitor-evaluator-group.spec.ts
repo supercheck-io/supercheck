@@ -44,6 +44,8 @@ function fakeGroupStore(
     from: (table: unknown) => ({
       limit: () => thenable([]),
       where: () => ({
+        // Awaited itself for the start of a resumed monitor's group: none stored, so the check's own time counts.
+        then: thenable([]).then,
         // The order check's subquery; the pg spec covers ordering, so no row here reports `older`.
         groupBy: () => ({ as: () => ({}) }),
         limit: () => {

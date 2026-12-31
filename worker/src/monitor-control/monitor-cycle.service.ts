@@ -15,7 +15,13 @@ import {
 import type { MonitorExecutionResult } from '../monitor/types/monitor-result.type';
 import { BillingHoldService } from './billing-hold.service';
 import { decideMonitorCycle } from './cycle-policy';
-import { nextOutageKey, nextSequenceCounters } from './sequence-counters';
+import {
+  beganBeforeResume,
+  failureStart,
+  nextOutageKey,
+  nextSequenceCounters,
+  statusBeforeFailure,
+} from './sequence-counters';
 import { lastResultsOf } from '../monitor/skipped-location';
 import { markSuperseded, notSuperseded } from '../monitor/superseded-result';
 
@@ -189,6 +195,12 @@ export class MonitorCycleService {
         await this.finish(tx, cycleId, 'aborted', now);
         return 'aborted';
       }
+      // From before a pause: its results stay in the history, but only a check made after the resume decides.
+      if (beganBeforeResume(monitor, cycle.scheduledFor)) {
+        await markSuperseded(tx, cycle.monitorId, cycleId);
+        await this.finish(tx, cycleId, 'aborted', now);
+        return 'aborted';
+      }
       // Checked on the same transaction (no second connection). A failed verification throws,
       // rolling back and leaving the cycle open for the next tick.
       const hold = await this.billing.isHeld(
@@ -244,7 +256,7 @@ export class MonitorCycleService {
         cycle.scheduledFor,
       );
       for (const location of synthetic) {
-        const [previous] = await tx
+        const [stored] = await tx
           .select()
           .from(schema.monitorResults)
           .where(
@@ -256,6 +268,11 @@ export class MonitorCycleService {
           )
           .orderBy(desc(schema.monitorResults.checkedAt))
           .limit(1);
+        const { last: previous, flag } = failureStart(
+          monitor,
+          stored,
+          cycle.scheduledFor,
+        );
         const counters = nextSequenceCounters(previous, false, inMaintenance);
         await tx.insert(schema.monitorResults).values({
           monitorId: cycle.monitorId,
@@ -271,13 +288,15 @@ export class MonitorCycleService {
             recoverySequence: false,
             outageKey: nextOutageKey(previous, false, inMaintenance),
             // Like a real failed check: an outage that began inside a window sends no recovery alert.
-            ...(inMaintenance &&
-            (!previous ||
-              previous.isUp ||
-              (previous.details as { maintenanceOnly?: boolean } | null)
-                ?.maintenanceOnly === true)
-              ? { maintenanceOnly: true }
-              : {}),
+            ...(flag
+              ? { [flag]: true }
+              : inMaintenance &&
+                  (!previous ||
+                    previous.isUp ||
+                    (previous.details as { maintenanceOnly?: boolean } | null)
+                      ?.maintenanceOnly === true)
+                ? { maintenanceOnly: true }
+                : {}),
           },
           isStatusChange: counters.isStatusChange,
           consecutiveFailureCount: counters.consecutiveFailureCount,
@@ -341,7 +360,9 @@ export class MonitorCycleService {
           ...this.evaluator.advanceAggregatedAlertState(
             tracksAlertState(monitor.alertConfig),
             monitor.config,
-            previousStatus,
+            decision.status === 'down'
+              ? statusBeforeFailure(monitor, checkedAt)
+              : previousStatus,
             decision.status,
             evaluatedInMaintenance,
           ),

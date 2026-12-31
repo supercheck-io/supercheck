@@ -204,6 +204,38 @@ export class MonitorAlertService {
   }
 
   /**
+   * The outage ended before its alert went out, so the alert is dropped. Its incident is still recorded: an alert
+   * that was tried has a history row that opens one, otherwise the failure is reported here. The app resolves the
+   * incident at once when the monitor is up again. False when the report must be retried.
+   */
+  async signalEndedOutage(
+    monitor: { id: string; alertConfig: { incidentEnabled?: boolean } | null },
+    outageKey: string | undefined,
+    reason: string,
+    observedAt?: Date,
+  ): Promise<boolean> {
+    if (monitor.alertConfig?.incidentEnabled === false) return true;
+    if (outageKey) {
+      const [tried] = await this.dbService.db
+        .select({ id: schema.alertHistory.id })
+        .from(schema.alertHistory)
+        .where(
+          and(
+            eq(schema.alertHistory.monitorId, monitor.id),
+            eq(schema.alertHistory.outageKey, outageKey),
+            eq(schema.alertHistory.type, 'monitor_failure'),
+            // A row left 'pending' by a sender that died never reached incidents.
+            inArray(schema.alertHistory.status, ['sent', 'failed']),
+          ),
+        )
+        .limit(1);
+      if (tried) return true;
+    }
+    const signal = await this.signalFailure(monitor.id, reason, observedAt);
+    return signal.suppressed === true;
+  }
+
+  /**
    * Reserves one alert_history row per provider for this alert of this outage, before anything is sent.
    * A provider whose row already exists is not returned, unless that row is 'failed' with attempts left or a
    * 'pending' claim abandoned by a dead process; those are taken over in the same statement, so two
