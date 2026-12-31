@@ -16,6 +16,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({ unassignRevokedUser: jest.fn(), isAssignableUser: jest.fn() }));
 import { isAssignableUser, unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
 import { logAuditEvent } from "@/lib/audit-logger";
+import { watchAccess } from "@/lib/on-call/off-call";
 import { DELETE, GET, POST, PUT } from "./route";
 import { db } from "@/utils/db";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
@@ -59,11 +60,14 @@ it("waits for a concurrent leave then rejects instead of recreating project assi
   expect((await response).status).toBe(400);
   expect(insert).not.toHaveBeenCalled();
 });
-it("inserts only while holding a valid organization membership lock", async () => {
+it("inserts only while holding a valid organization membership lock, and then has the on-call schedules checked", async () => {
+  const tellOnCall = jest.fn(async () => { expect(insert).toHaveBeenCalledTimes(1); return []; });
+  (watchAccess as jest.Mock).mockResolvedValueOnce(tellOnCall);
   lock.mockResolvedValue([{ id: "membership-1", role: "project_admin" }]);
   insert.mockReturnValue({ values: () => ({ returning: async () => [{ id: "assignment-1" }] }) });
   expect((await post()).status).toBe(201);
   expect(insert).toHaveBeenCalledTimes(1);
+  expect(tellOnCall).toHaveBeenCalledTimes(1);
   expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
     userId: "admin-1", organizationId: "org-1", action: "project_member_added",
     metadata: { targetUserId: "6f0c2b1e-1b7d-4c3a-9d2e-5a4b3c2d1e0f", role: "project_admin" },

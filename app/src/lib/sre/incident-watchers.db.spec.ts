@@ -67,6 +67,15 @@ it("emails watchers who can see the project, including org-level viewers, and no
   expect(watchers.map((row) => row.name).sort()).toEqual(["admin", "editor", "owner", "staleAdmin", "viewer"]);
 });
 
+it("does not email a watcher who is suspended", async () => {
+  await client`UPDATE "user" SET banned = true WHERE id = ${users.editor}`;
+  try {
+    expect((await listWatchers(org, project, incident)).map((row) => row.name)).not.toContain("editor");
+  } finally {
+    await client`UPDATE "user" SET banned = false WHERE id = ${users.editor}`;
+  }
+});
+
 it("falls back only to current owners and admins, not a stale project_admin row", async () => {
   const admins = await listProjectAdmins(org, project);
   expect(admins.map((row) => row.name).sort()).toEqual(["admin", "owner"]);

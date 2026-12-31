@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { notificationPolicies, notificationProviders, type PlainNotificationProviderConfig } from "@/db/schema";
+import { notificationPolicies, notificationProviders, sreIncidents, type PlainNotificationProviderConfig } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { db } from "@/utils/db";
@@ -206,6 +206,12 @@ export async function saveNotificationPolicy(
         .for("share");
       if (owned.length !== held.length) return false;
     }
+    // One save at a time, also for the first one, which has no row to lock: the second must see that the first already switched escalation on.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`notification-policy:${projectId}`}))`);
+    const [before] = await tx
+      .select({ escalateAfterMinutes: notificationPolicies.escalateAfterMinutes })
+      .from(notificationPolicies)
+      .where(eq(notificationPolicies.projectId, projectId));
     await tx
       .insert(notificationPolicies)
       .values({ organizationId, projectId, ...values, autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? new Date() : null })
@@ -216,6 +222,21 @@ export async function saveNotificationPolicy(
           autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? sql`coalesce(${notificationPolicies.autoInvestigateEnabledAt}, now())` : null,
         },
       });
+    if ((before?.escalateAfterMinutes ?? null) === null && data.escalateAfterMinutes !== null && !omitted.includes("escalateAfterMinutes")) {
+      // Switched on: incidents already past the limit count as escalated, or every old one would be sent at once.
+      await tx
+        .update(sreIncidents)
+        .set({ escalatedAt: sql`now()` })
+        .where(
+          and(
+            eq(sreIncidents.projectId, projectId),
+            ne(sreIncidents.status, "resolved"),
+            isNull(sreIncidents.acknowledgedAt),
+            isNull(sreIncidents.escalatedAt),
+            sql`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) <= now() - make_interval(mins => ${data.escalateAfterMinutes})`,
+          ),
+        );
+    }
     return true;
   });
   if (!channelsFound) return { success: false, error: "Some channels do not belong to this project" };

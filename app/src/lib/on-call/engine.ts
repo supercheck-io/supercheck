@@ -4,7 +4,7 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, sreIncidents, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -279,11 +279,12 @@ async function announceShift(): Promise<boolean> {
     const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number, since?: Date) => {
       const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
         .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), isNull(onCallDeliveries.shiftStartsAt), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(MAX_SHIFT_NOTICES);
-      // Someone else was told it is theirs after that: this person must hear that they have it back.
+      // Someone else was told it is theirs after that, or this person that it is not theirs any more: they must hear that they have it back.
       if (kind === "shift") {
-        const [other] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
-          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
-        if (other && (!since || other.at > since)) since = other.at;
+        // A deleted account leaves its deliveries without a person.
+        const [changed] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
+          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), or(and(sql`${onCallDeliveries.userId} IS DISTINCT FROM ${userId}::uuid`, eq(onCallDeliveries.kind, kind)), and(eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, "removed"))))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
+        if (changed && (!since || changed.at > since)) since = changed.at;
       }
       const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;
       if (told) return;
