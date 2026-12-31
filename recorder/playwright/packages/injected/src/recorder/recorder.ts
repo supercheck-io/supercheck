@@ -201,6 +201,7 @@ class RecordActionTool implements RecorderTool {
   private _ownPressDown = false;
   private _ownPress = false;
   private _userPress: { target: HTMLElement, passes: boolean, interrupted: boolean } | undefined;
+  private _lastPressed: HTMLElement | undefined;
   // The text field the user clicked more than once, as the next click selects more of its text.
   private _multiClick: { target: HTMLElement, time: number } | undefined;
   // The field where the user selected more text while the clicks before were still performed.
@@ -284,6 +285,9 @@ class RecordActionTool implements RecorderTool {
     // Only allow double click dispatch while action is in progress.
     if (this._actionInProgress(event))
       return;
+    // Each of its clicks checked or unchecked it already.
+    if (asCheckbox(this._recorder.deepEventTarget(event)))
+      return;
     const model = this._modelForPress(event);
     if (this._consumedDueToNoModel(event, model))
       return;
@@ -351,9 +355,10 @@ class RecordActionTool implements RecorderTool {
     }
     const target = this._recorder.deepEventTarget(event);
     // In a text field quick clicks select text, which only the browser can do.
-    const passes = isTextField(target) && !asCheckbox(target) && (!!this._performingActions.size ||
+    const passes = isTextField(target) && !asCheckbox(target) && ((!!this._performingActions.size && this._lastPressed === target) ||
       (this._multiClick?.target === target && event.timeStamp - this._multiClick.time < 500));
     this._userPress = { target, passes, interrupted: this._ownPressDown };
+    this._lastPressed = target;
     if (!passes)
       consumeEvent(event);
   }
@@ -566,10 +571,12 @@ class RecordActionTool implements RecorderTool {
   private _actionInProgress(event: Event): boolean {
     // If Playwright is performing action for us, bail.
     const isKeyEvent = event instanceof KeyboardEvent;
+    // The browser clicks a button for a key press. Without detail it is such a click.
+    const isKeyClick = event.type === 'click' && !(event as MouseEvent).detail;
     if (event instanceof MouseEvent && (this._ownPress || this._userPress?.passes))
       return true;
     for (const action of this._performingActions) {
-      if (isKeyEvent && action.name === 'press' && event.key === action.key)
+      if (action.name === 'press' && (isKeyClick || (isKeyEvent && event.key === action.key)))
         return true;
     }
 
@@ -630,7 +637,7 @@ class RecordActionTool implements RecorderTool {
       this._commitPendingClickAction();
     if (this._waitingActions.length || (this._performingActions.size && !isKey))
       this._waitingActions.push({ action, target });
-    else
+    else if (!isLost(action, target))
       this._startAction(action);
   }
 
@@ -641,6 +648,10 @@ class RecordActionTool implements RecorderTool {
     if (!next)
       return;
     const { action, target } = next;
+    if (isLost(action, target)) {
+      this._startNextAction();
+      return;
+    }
     if (target?.isConnected) {
       // The action before can have changed the name or the state of the element.
       action.selector = this._generateSelector(target).selector;
@@ -709,7 +720,7 @@ class RecordActionTool implements RecorderTool {
       return false;
     const hasModifier = event.ctrlKey || event.altKey || event.metaKey;
     if (event.key.length === 1 && !hasModifier)
-      return !!asCheckbox(this._recorder.deepEventTarget(event));
+      return !!asCheckbox(this._recorder.deepEventTarget(event)) || (event.key === ' ' && isButton(this._recorder.deepEventTarget(event)));
     return true;
   }
 
@@ -1630,6 +1641,17 @@ type HighlightModel = {
 type HighlightModelWithSelector = HighlightModel & {
   selector: string;
 };
+
+/** The element is gone, and its place in the page can belong to another one now, such as the next row of a list. */
+function isLost(action: actions.PerformOnRecordAction, target: HTMLElement | undefined): boolean {
+  return !!target && !target.isConnected && action.selector.includes('nth=');
+}
+
+/** An element the browser clicks when Space is pressed on it. */
+function isButton(target: HTMLElement): boolean {
+  return ['BUTTON', 'SUMMARY'].includes(target.nodeName) ||
+    (target.nodeName === 'INPUT' && ['button', 'submit', 'reset'].includes((target as HTMLInputElement).type));
+}
 
 function isTextField(target: HTMLElement): boolean {
   return target.isContentEditable || target.nodeName === 'TEXTAREA' ||

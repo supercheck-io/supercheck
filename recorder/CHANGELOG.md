@@ -16,6 +16,8 @@ Notable changes to the Supercheck Recorder browser extension for Chrome and Edge
 - **Replay.** Resume and step work in every recording, not only in the first one after the browser starts.
 - **Repeated clicks.** Clicking the same element again is recorded every time, also with the right button. Only the first click used to be recorded.
 - **Quick clicks.** Clicks you make while the page is still busy with the previous one are recorded, in order. They used to be missing from the script.
+- **Keys on buttons.** Enter and Space press the focused button while you record. The key was recorded, but the button did nothing, and Space was not recorded.
+- **Double-clicked checkbox.** A checkbox you double-click is checked and unchecked once, not three times.
 - **Triple click.** A triple click selects all the text of a field while you record, not only one word.
 - **File uploads.** A file chosen through a button that opens a hidden file input is recorded on the input, so the recorded test runs.
 - **Clear.** After **Clear**, the script starts with the open pages again, also when several tabs are open or recording is stopped. Options from an edited test, such as the viewport or device, are removed too.
