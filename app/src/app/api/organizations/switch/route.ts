@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSameOriginRequest } from "@/lib/security/same-origin";
 import { OrganizationManagementError, switchOrganization } from "@/lib/services/organization-management";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { safeErrorFields } from "@/lib/log-safe-error";
 
 const schema = z.object({ organizationId: z.string().guid() }).strict();
 
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof OrganizationManagementError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error("Failed to switch organization:", error);
+    console.error("Failed to switch organization:", safeErrorFields(error));
     return NextResponse.json({ error: "Failed to switch organization" }, { status: 500 });
   }
 }

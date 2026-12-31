@@ -25,6 +25,7 @@ import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { takeLink } from "@/lib/links";
 import { alertHealth } from "@/lib/phone";
+import { createQueryClient } from "@/lib/query-client";
 import { endSession, getPreferences, getSession, setPreferences, startSession } from "@/lib/session";
 import { sentence } from "../../../app/src/lib/command-center/format";
 import { topLine } from "../../../app/src/lib/command-center/top-line";
@@ -88,7 +89,7 @@ function serve(can: Permissions, rest: Record<string, unknown>) {
 }
 let client: QueryClient;
 function show(children: ReactNode) {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: 0, networkMode: "always" } } });
+  client = createQueryClient({ queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: 0, networkMode: "always" } });
   return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
 }
 
@@ -2669,6 +2670,63 @@ describe("A change without an answer", () => {
     await waitFor(() => expect(toggle().props.value).toBe(false));
   });
 
+  // The server keeps the whole list of levels it gets, as the real one does.
+  it.each(["after", "before"])("keeps every project's level when the third is chosen %s the second was saved", async (when) => {
+    const names = ["Storefront", "Warehouse", "Billing"];
+    serve(ALL, {});
+    const me = answers["/api/mobile/me"] as { device: { projectLevels: Record<string, string> }; projects: object[] };
+    me.projects = names.map((name, index) => ({ ...me.projects[0], id: `p${index + 1}`, name }));
+    let stored = me.device;
+    const waiting: (() => void)[] = [];
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
+      if (options.method !== "PATCH") return read(url, options);
+      stored = { ...stored, ...JSON.parse(options.body!) };
+      const saved = JSON.stringify({ device: stored });
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return { ok: true, status: 200, text: async () => saved };
+    });
+    const answerNext = async () => {
+      await waitFor(() => expect(waiting).not.toHaveLength(0));
+      await act(async () => waiting.shift()!());
+    };
+    const turnOff = async (name: string) => {
+      await fireEvent.press(await screen.findByRole("button", { name: new RegExp(`^${name}, (All incidents|Off)$`) }));
+      await fireEvent.press(await screen.findByRole("button", { name: /^Off/ }));
+    };
+    await show(<SettingsScreen />);
+    await turnOff("Storefront");
+    await turnOff("Warehouse");
+    await answerNext();
+    if (when === "after") await answerNext();
+    await turnOff("Billing");
+    if (when === "before") await answerNext();
+    await answerNext();
+    expect(stored.projectLevels).toEqual({ p1: "off", p2: "off", p3: "off" });
+  });
+
+  it("moves back only the switch that failed while a newer change waits", async () => {
+    serve(ALL, {});
+    const me = answers["/api/mobile/me"] as { device: object };
+    const toggle = (name: string) => screen.getByRole("switch", { name });
+    const read = fetchMock.getMockImplementation()!;
+    const waiting: ((answer: object) => void)[] = [];
+    fetchMock.mockImplementation((url: string, options: { method: string }) => (options.method === "PATCH" ? new Promise((resolve) => waiting.push(resolve)) : read(url, options)));
+    const answerNext = async (status: number, body: object) => {
+      await waitFor(() => expect(waiting).not.toHaveLength(0));
+      await act(async () => waiting.shift()!({ ok: status === 200, status, text: async () => JSON.stringify(body) }));
+    };
+    await show(<SettingsScreen />);
+    await screen.findByRole("switch", { name: "Break through silent mode" });
+    await fireEvent(toggle("Break through silent mode"), "valueChange", false);
+    await fireEvent(toggle("When a job fails"), "valueChange", true);
+    await answerNext(500, { error: "Could not save your settings" });
+    await waitFor(() => expect(toggle("Break through silent mode").props.value).toBe(true));
+    expect(toggle("When a job fails").props.value).toBe(true);
+    await answerNext(200, { device: { ...me.device, jobFailures: true } });
+    expect([toggle("Break through silent mode").props.value, toggle("When a job fails").props.value]).toEqual([true, true]);
+  });
+
   it("does not read the settings again while a newer change waits", async () => {
     serve(ALL, {});
     await show(<SettingsScreen />);
@@ -2685,6 +2743,36 @@ describe("A change without an answer", () => {
     expect(screen.getByRole("switch", { name: "Break through silent mode" }).props.value).toBe(false);
     expect(get("/api/mobile/me")).toBe(before);
   });
+});
+
+it.each([["/api/mobile/home", HomeScreen], ["/api/sre/incidents?status=open", IncidentsScreen], ["/api/monitors?page=1&limit=100", MonitorsScreen]])("asks for the account once, not without end, when %s stays refused", async (path, Tab) => {
+  serve(ALL, {});
+  const answer = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, options: object) => (url.endsWith(path) ? { ok: false, status: 403, text: async () => JSON.stringify({ error: "Access denied" }) } : answer(url, options)));
+  const asked = (address: string) => fetchMock.mock.calls.filter(([url]) => String(url).endsWith(address)).length;
+  await show(<Tab />);
+  await waitFor(() => expect(asked("/api/mobile/me")).toBe(2));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect([asked("/api/mobile/me"), asked(path)]).toEqual([2, 1]);
+});
+
+it("Home leaves a project the person was removed from when it is pulled down", async () => {
+  serve(ALL, {});
+  const me = answers["/api/mobile/me"] as { projects: object[] };
+  const [left] = me.projects;
+  const other = { ...left, id: "p2", name: "Warehouse", isDefault: false };
+  me.projects = [left!, other];
+  await show(<HomeScreen />);
+  expect(await screen.findByRole("button", { name: "Project Storefront. Switch project" })).toBeTruthy();
+  await screen.findByText(sentence(LINES.clear.title, Date.now()));
+  // Removed on the web: the account no longer lists it, and the server refuses it.
+  answers["/api/mobile/me"] = { ...me, projects: [other] };
+  const answer = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, options: { method: string; headers: Record<string, string> }) =>
+    url.endsWith("/api/mobile/home") && options.headers["x-project-id"] === "p1" ? { ok: false, status: 403, text: async () => JSON.stringify({ error: "Access denied: You do not have access to the requested project." }) } : answer(url, options));
+  const [list] = screen.container.queryAll((node) => Boolean(node.props.refreshControl));
+  await act(async () => list!.props.refreshControl.props.onRefresh());
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Project / }).props.accessibilityLabel).toBe("Project Warehouse. Switch project"));
 });
 
 it("Home comes back by itself after the server was down when the app opened", async () => {
