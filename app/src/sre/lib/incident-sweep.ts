@@ -3,6 +3,7 @@ import { and, eq, gte, isNotNull, isNull, ne, not, or, sql, type SQL } from "dri
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { incidentHasFailingCheck, openedByAlert, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
 import { isMultiLocationMonitor, jobRecoveryAt, monitorRecoveryAt, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
@@ -197,7 +198,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       ),
     )
     .groupBy(jobs.id)
-    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > ${latestFiredAt} order by r.completed_at desc limit 1) = 'passed'`)
+    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > ${latestFiredAt} and not ${runSaysNothingSql(sql`r.error_details`)} order by r.completed_at desc limit 1) = 'passed'`)
     .orderBy(sql`random()`)
     .limit(BATCH);
   return [

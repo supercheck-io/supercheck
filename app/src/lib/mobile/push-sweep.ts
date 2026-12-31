@@ -4,8 +4,7 @@ import { alertHistory, jobs, member, mobileAlerts, mobileDeliveries, mobileDevic
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { checkReceipts, deliverAlert, deliverIncidentPush, findRecipients, sendSignOutWarnings, type SentTicket } from "@/lib/mobile/push-deliver";
-import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
 
 /** A failure waits this long, so an incident that opens for it sends its own alert instead. */
@@ -45,15 +44,15 @@ async function failedJobAlerts(now: Date): Promise<void> {
         gt(runs.completedAt, new Date(now.getTime() - LOOK_BACK_MS)),
         lt(runs.completedAt, new Date(now.getTime() - SETTLE_MS)),
         inArray(runs.status, ["failed", "error"]),
-        sql`NOT ${runCancelledSql}`,
+        sql`NOT ${runSaysNothingSql()}`,
         liveJob(),
         notInPendingOrganization(jobs.organizationId),
         organizationHasPhone(jobs.organizationId),
-        // The run before this one, cancelled ones aside, did not fail.
+        // The run before this one, cancelled and interrupted ones aside, did not fail.
         sql`coalesce((
           SELECT prev.status FROM runs prev
           WHERE prev.job_id = ${runs.jobId} AND prev.created_at < ${runs.createdAt} AND prev.status IN ('passed', 'failed', 'error')
-            AND NOT (prev.status = 'error' AND prev.error_details IS NOT DISTINCT FROM ${RUN_CANCELLATION_MARKER})
+            AND NOT ${runSaysNothingSql(sql`prev.error_details`)}
           ORDER BY prev.created_at DESC LIMIT 1), 'passed') = 'passed'`,
         sql`NOT EXISTS (
           SELECT 1 FROM ${sreAlertEvents} e JOIN ${sreIncidentAlerts} a ON a.alert_event_id = e.id JOIN ${sreIncidents} i ON i.id = a.incident_id

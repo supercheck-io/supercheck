@@ -15,6 +15,7 @@ export type HelperName = 'getFile' | 'readFile' | 'getSecret';
 
 export interface HelperCall {
   name: HelperName;
+  /** Unset for a computed key, and for a helper that is passed on instead of called. */
   literalKey?: string;
 }
 
@@ -341,6 +342,12 @@ function collectHelperCallsWithAst(
         return;
       }
 
+      case 'Identifier':
+        if (helperNameSet.has(node.name) && !isBound(scope, node.name)) {
+          calls.push({ name: node.name });
+        }
+        return;
+
       case 'CallExpression':
         if (
           node.callee?.type === 'Identifier' &&
@@ -351,11 +358,15 @@ function collectHelperCallsWithAst(
             name: node.callee.name,
             literalKey: extractLiteralKey(node.arguments?.[0]),
           });
+          // Not the callee, which would count as a helper passed on.
+          for (const argument of node.arguments) visit(argument, scope);
+          return;
         } else if (
           node.callee?.type === 'MemberExpression' &&
           !node.callee.computed &&
           node.callee.object?.type === 'Identifier' &&
           node.callee.object.name === 'globalThis' &&
+          !isBound(scope, 'globalThis') &&
           node.callee.property?.type === 'Identifier' &&
           helperNameSet.has(node.callee.property.name)
         ) {
@@ -456,6 +467,18 @@ function collectHelperCallsWithRegex(
         name: helperName,
         literalKey: match[1],
       });
+    }
+
+    // Passed on instead of called, as in `keys.map(getFile)`.
+    const passedOnPattern = new RegExp(
+      '\\b' +
+        escapedName +
+        '\\b(?!\\s*\\()(?<=[=(,[:?]\\s*' +
+        escapedName +
+        ')',
+    );
+    if (passedOnPattern.test(script)) {
+      calls.push({ name: helperName });
     }
   }
 

@@ -111,6 +111,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Runs that lose their runner.** A run whose runner is removed before it finishes is now recorded as interrupted instead of cancelled by a user, and a synthetic monitor skips that check instead of counting it as downtime. If it happens three times in a row, the monitor reports an error.
 - **Synthetic checks during runner problems.** When the test runner itself fails, a synthetic monitor now skips that check instead of reporting your site as down. If it happens three times in a row, the monitor reports an error.
 - **Large test results.** A run that produces more than 100 MB of files now fails with that reason. Long performance tests no longer reach the limit because of raw data that was never shown.
+- **After an interrupted run.** A job run that was cut off on our side no longer sends "Job failed" to your phone, turns a requirement to failing or keeps an incident open. A real failure right after it now reaches your phone.
+- **Incidents of paused jobs.** When a job fails and its next runs are blocked for days, for example by a spending limit, its incident now ends once the job passes again.
+- **File variables.** A script can now pass `getFile` or `readFile` on, as in `keys.map(getFile)`. The run used to say the file variable was not defined.
 - **Cancelled runs.** Cancelling a run whose runner had stopped now ends the test itself, not only its record.
 - **Scripts that start their own browser.** A Playwright script that calls `chromium.launch()` itself, or records its own trace, now runs exactly as you wrote it. Supercheck used to add code to it that could make it fail.
 - **Results when a report cannot be saved.** A job or performance test keeps its real result when only its report could not be saved. It used to be marked as failed.

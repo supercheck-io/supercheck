@@ -14,6 +14,7 @@ type HelperName = "getFile" | "readFile" | "getSecret" | "getVariable";
 
 interface HelperCall {
   name: HelperName;
+  /** Unset for a computed key, and for a helper that is passed on instead of called. */
   literalKey?: string;
 }
 
@@ -338,6 +339,12 @@ function collectHelperCallsWithAst(
         return;
       }
 
+      case "Identifier":
+        if (helperNameSet.has(node.name) && !isBound(scope, node.name)) {
+          calls.push({ name: node.name });
+        }
+        return;
+
       case "CallExpression":
         if (
           node.callee?.type === "Identifier" &&
@@ -348,6 +355,9 @@ function collectHelperCallsWithAst(
             name: node.callee.name,
             literalKey: extractLiteralKey(node.arguments?.[0]),
           });
+          // Not the callee, which would count as a helper passed on.
+          for (const argument of node.arguments) visit(argument, scope);
+          return;
         } else if (
           node.callee?.type === "MemberExpression" &&
           !node.callee.computed &&
@@ -459,6 +469,18 @@ function collectHelperCallsWithRegex(
         literalKey: match[1],
       });
     }
+
+    // Passed on instead of called, as in `keys.map(getFile)`.
+    const passedOnPattern = new RegExp(
+      "\\b" +
+        escapedName +
+        "\\b(?!\\s*\\()(?<=[=(,[:?]\\s*" +
+        escapedName +
+        ")"
+    );
+    if (passedOnPattern.test(script)) {
+      calls.push({ name: helperName });
+    }
   }
 
   return calls;
@@ -480,7 +502,7 @@ function collectUnboundHelperCalls(
 // ─── App-specific public API ─────────────────────────────────────────
 
 /**
- * Returns true when `script` contains at least one call to `helperName`
+ * Returns true when `script` calls `helperName`, or passes it on, at least once
  * that is NOT shadowed by a local declaration (function, variable, import).
  */
 export function hasUnboundHelperCall(

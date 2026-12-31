@@ -9,6 +9,7 @@ import {
 } from '../../monitor-control/pg-test-database';
 import { DbService } from './db.service';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
+import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-executor.service';
 
 jest.setTimeout(120_000);
 
@@ -218,6 +219,29 @@ suite('DbService.getLinkedTestsWithStatus (PostgreSQL)', () => {
       status: 'error',
       trigger: 'manual',
       errorDetails: RUN_CANCELLATION_MARKER,
+      createdAt: new Date('2026-01-02T00:00:00Z'),
+      completedAt: new Date('2026-01-02T00:00:00Z'),
+    } as never);
+
+    const result = await service.getLinkedTestsWithStatus(
+      ctx.requirement.id,
+      'org',
+    );
+    expect(result.map((r) => r.status)).toEqual(['passed']);
+  });
+
+  it('ignores a run that a worker restart cut off: it says nothing about the test', async () => {
+    const ctx = await seed();
+    await testDb.db
+      .insert(schema.testRequirements)
+      .values([{ testId: ctx.a.id, requirementId: ctx.requirement.id }]);
+    await run(ctx, 'passed', '2026-01-01T00:00:00Z');
+    await testDb.db.insert(schema.runs).values({
+      jobId: ctx.job.id,
+      projectId: ctx.project.id,
+      status: 'failed',
+      trigger: 'schedule',
+      errorDetails: WORKER_INTERRUPTED_ERROR,
       createdAt: new Date('2026-01-02T00:00:00Z'),
       completedAt: new Date('2026-01-02T00:00:00Z'),
     } as never);

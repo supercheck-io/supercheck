@@ -146,9 +146,12 @@ export class JobNotificationService {
     recoveryThreshold: number,
     redeliveredFor?: Date,
   ): Promise<void> {
+    // Without blocked runs: a job whose runs were blocked after it failed recovers on its next pass.
     let recentRuns = await this.dbService.getRecentRunsForJob(
       jobId,
       recoveryThreshold + 1,
+      undefined,
+      true,
     );
     if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
     // Later passes must not hide that this run was the one that recovered the job.
@@ -157,6 +160,7 @@ export class JobNotificationService {
         jobId,
         recoveryThreshold + 1,
         redeliveredFor,
+        true,
       );
     // The passing run's finish time: failures are compared on run time, not on when this code ran.
     const recoveredAt =

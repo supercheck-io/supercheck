@@ -11,6 +11,17 @@ describe("hasUnboundHelperCall globalThis", () => {
   });
 });
 
+describe("hasUnboundHelperCall for a helper passed on instead of called", () => {
+  it.each([
+    ["keys.map(readFile);", true],
+    ["const keys: string[] = []; keys.map(readFile);", true],
+    ["const readFile = (path) => path; keys.map(readFile);", false],
+    ["fs.readFile;", false],
+  ])("%s is %s", (script, expected) => {
+    expect(hasUnboundHelperCall(script, "readFile")).toBe(expected);
+  });
+});
+
 describe("hasUnboundHelperCall in a script that does not parse", () => {
   it.each([
     ["imports that are never closed", "import { a ".repeat(20_000)],
