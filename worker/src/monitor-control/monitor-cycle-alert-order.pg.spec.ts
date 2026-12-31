@@ -324,9 +324,7 @@ suite('alert order across cycles (PostgreSQL)', () => {
         },
       );
 
-      it('still goes out when the monitor was paused and failed once after the resume', async () => {
-        await configure({ failureThreshold: 2, recoveryThreshold: 2 });
-        await checks('PFFP');
+      const pauseAndResume = async () => {
         for (const status of ['paused', 'pending'] as const)
           await db
             .update(schema.monitors)
@@ -335,6 +333,12 @@ suite('alert order across cycles (PostgreSQL)', () => {
               updatedAt: new Date(Date.UTC(2026, 9, 21, 10, minute, 30)),
             })
             .where(eq(schema.monitors.id, monitorId));
+      };
+
+      it('still goes out when the monitor was paused and failed once after the resume', async () => {
+        await configure({ failureThreshold: 2, recoveryThreshold: 2 });
+        await checks('PFFP');
+        await pauseAndResume();
         await checks('FPPP');
         expect(sent).toEqual([down, up]);
       });
@@ -356,13 +360,25 @@ suite('alert order across cycles (PostgreSQL)', () => {
         },
       );
 
+      it('does not go out after a short failure when the outage before it was over while alerts were off', async () => {
+        await configure({
+          failureThreshold: 2,
+          recoveryThreshold: 2,
+          enabled: false,
+        });
+        await checks('PFFP');
+        await configure({ enabled: true });
+        await checks('FPPP');
+        expect(sent).toEqual([]);
+      });
+
       it('goes out once per outage when one passed check is enough', async () => {
         await configure({ failureThreshold: 2 });
         await checks('PFFPFPFP');
         expect(sent).toEqual([down, up]);
       });
 
-      it.each(['PFFWWWWWWWFP', 'PFFWWWWWWWMP'])(
+      it.each(['PFFWWWWWWWFP', 'PFFWWWWWWWMP', 'PFFWMWWWWWWWP'])(
         'goes out once when a long maintenance window held it and a failed check followed: %s',
         async (pattern) => {
           await configure({ failureThreshold: 2 });
@@ -399,6 +415,13 @@ suite('alert order across cycles (PostgreSQL)', () => {
         it('goes out once when it is tried again before the next passed check', async () => {
           expect(await service.notifyCycle(late)).toBe(true);
           expect(sent).toEqual([down]);
+          await checks('PP');
+          expect(sent).toEqual([down, up]);
+        });
+
+        it('goes out once when the monitor is paused and resumed before it is tried again', async () => {
+          await pauseAndResume();
+          expect(await service.notifyCycle(late)).toBe(true);
           await checks('PP');
           expect(sent).toEqual([down, up]);
         });

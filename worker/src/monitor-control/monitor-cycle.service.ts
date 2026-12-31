@@ -281,7 +281,12 @@ export class MonitorCycleService {
             errorMessage: `No result from ${location} before the cycle deadline`,
             executionGroupId: cycle.id,
             recoverySequence: false,
-            outageKey: nextOutageKey(previous, false, inMaintenance),
+            outageKey: nextOutageKey(
+              previous,
+              false,
+              inMaintenance,
+              flag === 'failureCountUnknown',
+            ),
             // Like a real failed check: an outage that began inside a window sends no recovery alert.
             ...(flag
               ? { [flag]: true }
