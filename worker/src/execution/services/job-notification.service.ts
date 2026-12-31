@@ -332,14 +332,22 @@ export class JobNotificationService {
         // +1 so the count can pass the last alert point (otherwise it saturates there).
         maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
       );
+      // A pass is judged as for its incident: a run that never started does not break the recovery.
+      const withoutBlocked = finalStatus === 'passed';
       const recentRuns = await this.dbService.getRecentRunsForJob(
         jobId,
         recentRunsLimit,
         redeliveredFor,
+        withoutBlocked,
       );
       // What finished after the run of a redelivered alert; the same list otherwise.
       const latestRuns = redeliveredFor
-        ? await this.dbService.getRecentRunsForJob(jobId, recentRunsLimit)
+        ? await this.dbService.getRecentRunsForJob(
+            jobId,
+            recentRunsLimit,
+            undefined,
+            withoutBlocked,
+          )
         : recentRuns;
 
       // A timeout is a failed run for the streak; alertOnTimeout only picks the alert type.

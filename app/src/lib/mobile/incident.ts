@@ -23,7 +23,7 @@ import { checkColumns, checkFailure } from "@/lib/mobile/check";
 import { withoutMarkdown } from "@/lib/mobile/plain";
 import { getMobileRun } from "@/lib/mobile/run";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
 import { listIncidentResources } from "@/lib/sre/incident-resources";
@@ -94,7 +94,7 @@ async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date, 
       eq(runs.jobId, jobId),
       eq(runs.projectId, context.project.id),
       inArray(runs.status, ["failed", "error"]),
-      sql`NOT ${runCancelledSql}`,
+      sql`NOT ${runSaysNothingSql()}`,
       runId ? eq(runs.id, runId) : and(
         lte(runs.completedAt, openedAt),
         gte(runs.completedAt, new Date(openedAt.getTime() - 60 * 60_000)),

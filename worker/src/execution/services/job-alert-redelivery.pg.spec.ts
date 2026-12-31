@@ -490,6 +490,17 @@ suite('Job alerts after a worker crash (PostgreSQL)', () => {
     expect(enqueueSourceRecovery).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the success alert although a run between the two passes was blocked', async () => {
+    await newJob({ recoveryThreshold: 2, alertOnSuccess: true });
+    await worker().handleJobNotifications(await finish('failed'));
+    await worker().handleJobNotifications(await finish('passed'));
+    await blocked();
+    clock += 60_000;
+    await worker().handleJobNotifications(await finish('passed'));
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][1]).toMatchObject({ type: 'job_success' });
+  });
+
   it('signals no recovery for a pass when a newer run failed and later ones were blocked', async () => {
     await worker().handleJobNotifications(await finish('failed'));
     const pass = await finish('passed');

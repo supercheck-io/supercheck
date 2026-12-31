@@ -198,7 +198,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       ),
     )
     .groupBy(jobs.id)
-    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > ${latestFiredAt} and not ${runSaysNothingSql(sql`r.error_details`)} order by r.completed_at desc limit 1) = 'passed'`)
+    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > ${latestFiredAt} and r.status in ('passed', 'failed', 'error') and not ${runSaysNothingSql(sql`r.error_details`)} order by r.completed_at desc limit 1) = 'passed'`)
     .orderBy(sql`random()`)
     .limit(BATCH);
   return [

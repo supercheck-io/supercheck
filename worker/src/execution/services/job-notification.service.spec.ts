@@ -1360,6 +1360,7 @@ describe('JobNotificationService', () => {
         'job-1',
         12,
         undefined,
+        false,
       );
     });
   });

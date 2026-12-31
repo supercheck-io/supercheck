@@ -304,6 +304,16 @@ function collectHelperCallsWithAst(
   const scopeMap = buildScopeMap(ast);
   const calls: HelperCall[] = [];
 
+  /** `globalThis.getFile`, called or passed on. */
+  const isGlobalHelper = (node: any, scope: Scope): boolean =>
+    node?.type === "MemberExpression" &&
+    !node.computed &&
+    node.object?.type === "Identifier" &&
+    node.object.name === "globalThis" &&
+    !isBound(scope, "globalThis") &&
+    node.property?.type === "Identifier" &&
+    helperNameSet.has(node.property.name);
+
   const visit = (node: any, scope: Scope): void => {
     switch (node.type) {
       case "Program": {
@@ -339,6 +349,32 @@ function collectHelperCallsWithAst(
         return;
       }
 
+      case "UnaryExpression":
+        // `typeof readFile` only asks whether the helper exists.
+        if (
+          node.operator === "typeof" &&
+          (node.argument.type === "Identifier" ||
+            isGlobalHelper(node.argument, scope))
+        ) {
+          return;
+        }
+        recurseChildren(node, scope, visit);
+        return;
+
+      case "AssignmentExpression":
+        // `globalThis.getFile = …` defines the helper.
+        if (!isGlobalHelper(node.left, scope)) visit(node.left, scope);
+        visit(node.right, scope);
+        return;
+
+      case "MemberExpression":
+        if (isGlobalHelper(node, scope)) {
+          calls.push({ name: node.property.name });
+          return;
+        }
+        recurseChildren(node, scope, visit);
+        return;
+
       case "Identifier":
         if (helperNameSet.has(node.name) && !isBound(scope, node.name)) {
           calls.push({ name: node.name });
@@ -358,19 +394,14 @@ function collectHelperCallsWithAst(
           // Not the callee, which would count as a helper passed on.
           for (const argument of node.arguments) visit(argument, scope);
           return;
-        } else if (
-          node.callee?.type === "MemberExpression" &&
-          !node.callee.computed &&
-          node.callee.object?.type === "Identifier" &&
-          node.callee.object.name === "globalThis" &&
-          !isBound(scope, "globalThis") &&
-          node.callee.property?.type === "Identifier" &&
-          helperNameSet.has(node.callee.property.name)
-        ) {
+        }
+        if (isGlobalHelper(node.callee, scope)) {
           calls.push({
             name: node.callee.property.name,
             literalKey: extractLiteralKey(node.arguments?.[0]),
           });
+          for (const argument of node.arguments) visit(argument, scope);
+          return;
         }
         recurseChildren(node, scope, visit);
         return;
@@ -474,7 +505,7 @@ function collectHelperCallsWithRegex(
     const passedOnPattern = new RegExp(
       "\\b" +
         escapedName +
-        "\\b(?!\\s*\\()(?<=[=(,[:?]\\s*" +
+        "\\b(?!\\s*(?:\\(|=(?!=)))(?<=(?:[=(,[:?>]|globalThis\\.|\\breturn\\b)\\s*" +
         escapedName +
         ")"
     );

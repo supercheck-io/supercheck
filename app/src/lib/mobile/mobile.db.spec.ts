@@ -921,6 +921,7 @@ describe("screens", () => {
     const cancelled = await addRun(failing.id, "error", 10, { errorDetails: RUN_CANCELLATION_MARKER });
     await addRun(recovered.id, "failed", 20);
     await addRun(recovered.id, "passed", 10);
+    await addRun(recovered.id, "failed", 5, { errorDetails: WORKER_INTERRUPTED_ERROR });
     const incident = await addIncident();
     const [page] = await mockDatabase
       .insert(schema.statusPages)
