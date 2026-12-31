@@ -24,6 +24,7 @@ import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/
 import { lockStatusPageComponents, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
 import { db } from "@/utils/db";
 import { occurrenceAtOrAfter, validateSchedule, type Occurrence, type WindowSchedule } from "./occurrence";
+import { nextVersion } from "./predicate";
 import { publishSeries } from "./status-page-posts";
 
 const logger = createLogger({ module: "maintenance-windows" }) as { error: (data: unknown, message?: string) => void };
@@ -526,12 +527,6 @@ function unchanged(row: WindowRow) {
     sql`date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) = ${row.updatedAt.toISOString()}::timestamptz`,
   );
 }
-
-/**
- * The new version for any write to a window: strictly later than the stored one even within the same
- * millisecond, so the updated_at guard in unchanged() always rejects a read taken before the write.
- */
-export const nextVersion = sql`greatest(now(), date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) + interval '1 millisecond')`;
 
 /**
  * Links a just-created status-page post to its window, under the window's row lock. Someone may have cancelled,

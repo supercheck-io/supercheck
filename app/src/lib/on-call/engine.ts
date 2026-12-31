@@ -283,7 +283,7 @@ async function announceShift(): Promise<boolean> {
       if (kind === "shift") {
         // A deleted account leaves its deliveries without a person.
         const [changed] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
-          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), or(and(sql`${onCallDeliveries.userId} IS DISTINCT FROM ${userId}::uuid`, eq(onCallDeliveries.kind, kind)), and(eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, "removed"))))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
+          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), or(and(sql`${onCallDeliveries.userId} IS DISTINCT FROM ${userId}::uuid`, eq(onCallDeliveries.kind, kind)), and(eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, "removed"), sql`${onCallDeliveries.status} IN ('pending', 'sent')`)))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
         if (changed && (!since || changed.at > since)) since = changed.at;
       }
       const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;

@@ -1,8 +1,15 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { maintenanceWindows } from "@/db/schema";
 import { db } from "@/utils/db";
 
 type Executor = Pick<typeof db, "execute">;
+
+/**
+ * The new version for any write to a window: strictly later than the stored one even within the same
+ * millisecond, so the updated_at guard in unchanged() (windows.ts) always rejects a read taken before the write.
+ */
+export const nextVersion = sql`greatest(now(), date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) + interval '1 millisecond')`;
 
 /**
  * SQL that is true while a maintenance window, or a status-page scheduled maintenance, covers the monitor whose id

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 jest.mock("@/utils/db", () => ({ db: {} }));
-jest.mock("./windows", () => ({ nextVersion: {} }));
+jest.mock("./predicate", () => ({ nextVersion: {} }));
 jest.mock("@/lib/status-page-incident-core", () => ({ createIncidentSchema: { parse: jest.fn() }, insertStatusPageIncident: jest.fn() }));
 
 import { maintenanceReminderFields, MAINTENANCE_REMINDER_HOURS } from "@/lib/status-page-incident-update";
