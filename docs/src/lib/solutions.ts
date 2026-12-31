@@ -174,7 +174,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/communicate/alerts",
         linkLabel: "Alerts and channels",
-        visual: shot("notification-channels", "Notification channels list with webhook and email channels"),
+        visual: shot("notification-channels", "Notification channels list with Slack, webhook and email channels"),
       },
       {
         title: "Investigate with cited evidence",

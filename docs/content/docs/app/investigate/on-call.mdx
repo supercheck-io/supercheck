@@ -8,7 +8,7 @@ import { onCallExplainer } from "../../../../src/lib/on-call-explainer";
 
 On-call pages people one step at a time, until someone acknowledges the incident.
 
-When something breaks, one named person's phone rings. If they don't answer, the next person's rings. It goes on until someone says "I have it".
+When something breaks, one named person is paged. If they don't answer, the next person is. It goes on until someone says "I have it".
 
 <Explainer {...onCallExplainer} />
 
@@ -68,6 +68,8 @@ flowchart LR
 ### Fill in the short form
 
 Open **Respond → On-call** and select **Set up on-call**. Add who takes turns, when the turn changes, and how long to wait for an answer. Only organization owners and admins can do this.
+
+![Set up on-call form with three people in turn, a weekly handoff and a 5-minute wait](/screenshots/on-call-setup.webp)
 </Step>
 <Step>
 ### Select Save and test
@@ -101,6 +103,8 @@ After a schedule step, a later step can page the **Next person in** that schedul
 Set the wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next step is paged right away. After the last step, all steps repeat once. Choose 0 to 5 repeats.
 
 **Ask again if it's still open** sets when whoever acknowledged is asked if they are still working: after 30 minutes, 1, 2 or 4 hours, or never. New policies ask after 1 hour. Policies made before this setting existed are **Off** until you change them.
+
+![Escalation policy that pages the schedule, then the next person, then one named person](/screenshots/on-call-policy.webp)
 </Step>
 <Step>
 ### Choose what it covers
@@ -117,13 +121,15 @@ Adding a severity also pages open unacknowledged incidents of that severity from
 <Step>
 ### Send a test page
 
-Select **Send test page** on the policy. Everyone it would page now gets a test email, and an alarm on their phone if they use the mobile app. If the policy calls people, they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
+Select **Send test page** on the policy. Everyone it would page now gets a test email, and an alarm on their phone if they use the mobile app. If the policy [calls people](#phone-calls), they also get a test call. Channels and the next person in turn are skipped. A project can send 5 test pages in 10 minutes.
 </Step>
 </Steps>
 
 ## Schedules and cover
 
 A schedule shows who is on call now, a calendar and the next 30 days of shifts. A dashed bar means nobody is on call.
+
+![Schedule with who is on call now, the month calendar, cover and the next shifts](/screenshots/on-call-schedule.webp)
 
 **Cover** puts someone else on call for a set time up to a year, such as a holiday. The rotation does not change.
 
@@ -196,6 +202,8 @@ The incident's **Paging** card shows who was paged, who is next and when. If you
 | **Escalate now** | The next step is paged without waiting. |
 | **Pass to...** | The person you pick is paged, and the wait starts again. |
 
+![Paging card on an incident: one person paged, the next one in 4 minutes](/screenshots/on-call-incident-paging.webp)
+
 ## Pages on your phone
 
 The mobile app works with Supercheck Cloud. It is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
@@ -210,7 +218,7 @@ Before your first shift, open **Settings** in the app and select **Test the on-c
 
 ## Phone calls
 
-Supercheck can call people who do not answer a page. Phone calls need a plan that includes them.
+Phone calls are not available on Supercheck Cloud yet. When they are, Supercheck can call people who do not answer a page, on a plan that includes calls.
 
 1. Everyone on call opens **Notifications → My phones**, adds their number and enters the code from the call. Nobody else can see the number.
 2. A project admin opens the escalation policy and turns on **Call people who don't answer**. The form names people who have no verified number yet.

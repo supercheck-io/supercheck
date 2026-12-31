@@ -18,8 +18,8 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
 - **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
-- **On-call:** rotating schedules, cover, and escalation policies that page the next person when nobody acknowledges an incident.
-- **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and configured connectors.
+- **On-call:** rotating schedules shared by every project, cover for time off, and escalation policies that page the next person when nobody acknowledges an incident. Works from the web app, the CLI and MCP.
+- **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and the integrations you connect.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, webhooks and paging service presets, plus public status pages and subscriber notifications.
 - **AI tools (MCP):** a remote MCP server with OAuth that lets Claude, Cursor, VS Code and other clients read a project, work incidents and maintenance windows, and start AI SRE analysis, with permissions you grant per project.
 - **Governance:** organizations, projects, six RBAC roles, API keys, audit trails, requirements traceability, and coverage snapshots.
@@ -58,6 +58,17 @@ Failing monitors and jobs open an incident you can work from (on by default, per
 </td>
 <td width="50%" valign="top">
 
+### [On-call](https://supercheck.io/docs/app/investigate/on-call)
+
+Page the person on call, and the next one when nobody answers.
+
+<img src="docs/public/screenshots/site/on-call-schedule.webp" alt="On-call schedule with who is on call now, the calendar and upcoming shifts" width="100%">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
 ### [Communicate](https://supercheck.io/docs/app/communicate)
 
 Tell your team first, then tell your users.
@@ -65,8 +76,6 @@ Tell your team first, then tell your users.
 <img src="docs/public/screenshots/site/status-page-public.webp" alt="Public status page with a degraded performance banner, an active incident and 90 days of uptime per component" width="100%">
 
 </td>
-</tr>
-<tr>
 <td width="50%" valign="top">
 
 ### [Load testing](https://supercheck.io/docs/app/automate/performance-test)
@@ -76,6 +85,8 @@ Run k6 load tests and compare two runs side by side.
 <img src="docs/public/screenshots/site/dashboard-k6-report-comparison.webp" alt="Run comparison dialog showing two k6 reports side by side" width="100%">
 
 </td>
+</tr>
+<tr>
 <td width="50%" valign="top">
 
 ### [AI test creation](https://supercheck.io/docs/app/automate/playground)
@@ -85,8 +96,6 @@ Describe what to test and get a Playwright or k6 script to review.
 <img src="docs/public/screenshots/ai-create-prompt.webp" alt="Supercheck AI create-test dialog with a plain-language test description" width="100%">
 
 </td>
-</tr>
-<tr>
 <td width="50%" valign="top">
 
 ### [Requirements traceability](https://supercheck.io/docs/app/automate/requirements)
@@ -96,7 +105,9 @@ Link requirements to tests and track which ones are covered.
 <img src="docs/public/screenshots/site/requirements-list.webp" alt="Requirements list with coverage status, priority, tags and Export button" width="100%">
 
 </td>
-<td width="50%" valign="top">
+</tr>
+<tr>
+<td colspan="2" valign="top">
 
 ### [Command Center](https://supercheck.io/docs/app/communicate/dashboard)
 
@@ -156,13 +167,14 @@ supercheck diff
 supercheck deploy
 ```
 
-Manual AI SRE triage and investigations are enabled by default with a configured AI provider. Automatic AI work and live connector access remain opt-in. On-call engineers can use the incident number shown by `incident list` or its UUID:
+Manual AI SRE triage and investigations are enabled by default with a configured AI provider. Automatic AI work and live access to integrations remain opt-in. On-call engineers can use the incident number shown by `incident list` or its UUID:
 
 ```bash
 supercheck incident list
 supercheck sre triage <incident-number-or-uuid>
 supercheck sre investigate <incident-number-or-uuid> --live-connectors
 supercheck sre ask "Summarize the strongest evidence" --incident <incident-number-or-uuid>
+supercheck on-call now
 ```
 
 See the [CLI guide](cli/) and [command reference](https://supercheck.io/docs/cli/commands) for resource management, local execution, and CI/CD usage.
@@ -226,6 +238,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 - [Automate: tests, jobs, and runs](https://supercheck.io/docs/app/automate)
 - [Monitor](https://supercheck.io/docs/app/monitor)
 - [Investigate with AI SRE](https://supercheck.io/docs/app/investigate)
+- [On-call](https://supercheck.io/docs/app/investigate/on-call)
 - [Communicate: alerts and status pages](https://supercheck.io/docs/app/communicate)
 - [Administration](https://supercheck.io/docs/app/admin/organization)
 - [CLI](https://supercheck.io/docs/cli/commands)

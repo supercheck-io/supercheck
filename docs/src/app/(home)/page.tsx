@@ -68,7 +68,7 @@ const products = [
     icon: Globe,
     summary: "Know when something breaks before your users tell you.",
     href: "/docs/app/monitor",
-    shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, port, heartbeat, MCP, AI endpoint and synthetic monitors" },
+    shot: { src: "/screenshots/site/monitors-list.webp", alt: "Monitors list with HTTP, website, port, ping, heartbeat, MCP and synthetic monitors" },
     items: [
       "HTTP, website, ping and port checks",
       "MCP server, AI endpoint and heartbeat monitors",

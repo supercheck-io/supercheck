@@ -167,13 +167,12 @@ async function ensureResolvedIncident(api: APIRequestContext, baseUrl: string): 
   expect(resolved.ok(), await resolved.text()).toBe(true);
 }
 
-export async function seedShowcase(page: Page, baseUrl: string): Promise<void> {
+export async function seedShowcase(page: Page, api: APIRequestContext, baseUrl: string): Promise<void> {
   // A failed shot restarts the worker, which would seed again; once per capture run is enough.
   const marker = path.join(OUT_DIR, '.showcase-seeded');
   if (fs.existsSync(marker)) return;
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(marker, new Date().toISOString());
-  const api = page.request;
   const [monitors, services, pages] = await Promise.all([
     list(api, '/api/monitors', 'data'),
     list(api, '/api/sre/services', 'services'),
