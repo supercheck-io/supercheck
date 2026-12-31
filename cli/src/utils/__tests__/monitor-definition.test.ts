@@ -144,6 +144,10 @@ describe('monitorDefinitionProblems: settings the server refuses', () => {
     [{ auth: { type: 'none', secretKey: 'TOKEN' } }, 'config.mcp.auth.type must be bearer or header'],
     [{ auth: { type: 'bearer' } }, 'config.mcp.auth.secretKey is required'], [{ auth: { type: 'bearer', secretKey: ' ' } }, 'config.mcp.auth.secretKey is required'],
     [{ auth: { type: 'header', secretKey: 'TOKEN' } }, 'config.mcp.auth.headerName is required'],
+    [{ auth: { type: 'header', secretKey: 'TOKEN', headerName: 'X Api Key' } }, 'config.mcp.auth.headerName must be a valid header name'],
+    [{ auth: { type: 'header', secretKey: 'TOKEN', headerName: 'Cookie' } }, 'config.mcp.auth.headerName must not be Cookie'],
+    [{ auth: { type: 'bearer', secretKey: 'T'.repeat(256) } }, 'config.mcp.auth.secretKey must be at most 255'],
+    [{ auth: { type: 'bearer', secretKey: 'TOKEN', token: 'x' } }, 'config.mcp.auth has unknown keys: token'],
     [{ auth: { type: 'bearer', secretKey: 'TOKEN', headerName: 'X-Key' } }, 'config.mcp.auth.headerName is only used'],
     [{ auth: { type: 'none' } }, 'config.timeoutSeconds must be from 5 to 60', { timeoutSeconds: 4 }], [{ auth: { type: 'none' } }, 'config.timeoutSeconds must be from 5 to 60', { timeoutSeconds: 400 }],
   ])('rejects the MCP settings %j', (config, message, more = {}) => {
