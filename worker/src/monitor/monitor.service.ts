@@ -3436,6 +3436,7 @@ export class MonitorService {
         lastResult,
         resultData.isUp,
         inMaintenance,
+        flag === 'failureCountUnknown',
       );
 
       // Determine if this is a status change

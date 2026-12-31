@@ -1119,6 +1119,13 @@ export class MonitorEvaluator {
       if (!current) return false;
       if (current.recoverySequence && current.outageKey !== outageKey)
         return endsOutage(current, monitor.alertConfig);
+      // Handed on to the failure after it, also while the monitor is paused or waits for its first check.
+      if (
+        current.failureCountUnknown &&
+        !current.recoverySequence &&
+        current.outageKey
+      )
+        return true;
       return (
         monitor.status === 'down' &&
         ((current.alertsSentForFailure ?? 0) > 0 ||

@@ -105,7 +105,9 @@ export function owesRecovery(
   return (
     state.recoverySequence === true &&
     !state.alertsSentForRecovery &&
-    endsOutage(state, monitor?.alertConfig) &&
+    state.maintenanceOnly !== true &&
+    // A count is kept only when no failure alert went out, for example while alerts were off: nobody waits then.
+    state.priorFailureCount === undefined &&
     (recoveryStillDue(
       state.consecutiveSuccessCount ?? 0,
       monitor?.alertConfig,
@@ -212,13 +214,16 @@ export function nextOutageKey(
   last: LastResult | undefined,
   isUp: boolean,
   inMaintenance = false,
+  recoveryOwed = false,
 ): string | undefined {
   const stored = (last?.details as { outageKey?: unknown } | null | undefined)
     ?.outageKey;
   const carried = typeof stored === 'string' ? stored : undefined;
   // A failure inside a window never starts an outage: it keeps one already open before the window, and
-  // otherwise has no key, so the first failure after the window opens a fresh one.
-  if (!isUp && inMaintenance) return last && !last.isUp ? carried : undefined;
+  // otherwise has no key, so the first failure after the window opens a fresh one. One that interrupts a recovery
+  // still due keeps its key too: the hold of that recovery is found by it.
+  if (!isUp && inMaintenance)
+    return (last && !last.isUp) || recoveryOwed ? carried : undefined;
   if (!isUp)
     return last && !last.isUp ? (carried ?? randomUUID()) : randomUUID();
   const recovering =
