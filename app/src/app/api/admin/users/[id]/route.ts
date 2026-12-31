@@ -1,4 +1,5 @@
 import { isUuid } from "@/lib/uuid";
+import { isUniqueViolation } from "@/lib/auth/device-authorization";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
@@ -162,6 +163,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   } catch (error) {
     const denied = adminDeniedResponse(error);
     if (denied) return denied;
+    if (isUniqueViolation(error)) return NextResponse.json({ success: false, error: 'Another user already has this email' }, { status: 409 });
     console.error('Admin user PUT error:', safeErrorFields(error));
     return NextResponse.json(
       { success: false, error: 'Failed to update user' },
@@ -293,6 +295,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { action, organizationId } = body;
     
     if (action === 'impersonate') {
+      if (organizationId && !isUuid(organizationId)) return NextResponse.json({ success: false, error: 'Invalid organization' }, { status: 400 });
       // Nested impersonation would record the impersonated admin, not the real one, as the actor.
       if (await isImpersonatedSession()) {
         return NextResponse.json(

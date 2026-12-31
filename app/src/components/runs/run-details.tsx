@@ -724,6 +724,7 @@ export function RunDetails({
           <div className={isNotificationView ? "h-[calc(100vh-270px)]" : "h-full"}>
             <PerformanceTestReport
               runId={run.id}
+              failureReason={failureReason}
               onStatusChange={(status: K6RunStatus, payload) => {
                 handleStatusUpdate(
                   status,

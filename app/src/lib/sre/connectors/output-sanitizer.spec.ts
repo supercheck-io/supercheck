@@ -557,3 +557,61 @@ it("hides YAML values that run over several lines", () => {
   for (const name of ["Cookie", "Authorization"]) expect(redactConnectorText(`headers:\n  ${name}: >-\n    sid=fake-1\n  Accept: text/html`)).toBe(`headers:\n  ${name}: [REDACTED]\n  Accept: text/html`);
   expect(redactConnectorText("description: |\n  password reset is slow\nhost: db")).toBe("description: |\n  password reset is slow\nhost: db");
 });
+
+it("hides the value after an auth scheme in name=value text", () => {
+  for (const name of ["authorization", "Proxy-Authorization", "password", "token", "clientSecret"]) {
+    for (const scheme of ["Basic", "Token", "Digest"]) {
+      const out = redactConnectorText(`GET /a ${name}=${scheme} ZmFrZTpmYWtlLTE= status=500`);
+      expect(out).toBe(`GET /a ${name}=[REDACTED] status=500`);
+    }
+  }
+  expect(redactConnectorText("secret: Token ZmFrZTpmYWtlLTE=, retry")).toBe("secret=[REDACTED], retry");
+  expect(redactConnectorText("authorization-mode=RBAC authorization failed")).toBe("authorization-mode=RBAC authorization failed");
+});
+
+it.each([
+  "authorization=Basic YTpiYw==",
+  "Authorization=Splunk YTpiYw",
+  "dbPassword=basic YTpiYw==",
+  "clientSecret: bearer YTpiYw",
+])("hides a short value after its scheme: %s", (line) => {
+  expect(redactConnectorText(`${line} status=503`)).toMatch(/\[REDACTED\] status=503$/);
+  expect(redactConnectorText(line)).not.toContain("YTpiYw");
+});
+
+it("hides a value after its auth scheme however it is written, and keeps the field after it", () => {
+  const names = ["Authorization=", "authorization = ", "DB_TOKEN=", "db_password: ", "clientSecret=", "apiKey: "];
+  const schemes = ["Basic", "Bearer", "APIKEY", "Token", "bAsIc", "Splunk"];
+  const values = [
+    "YTpiYw", "YTpiYw==", "YWJjZA=", "YTpiYw/x+YTpiYw=", '"YTpiYw=="', "'YTpiYw=='", 'token="YTpiYw"', "token='YTpiYw'", "token=YTpiYw", 'token = "YTpiYw"', "token = YTpiYw",
+    "'x\\'YTpiYw'", '"x\\"YTpiYw"', '\\"YTpiYw==\\"', '\\"x\\\\\\"YTpiYw\\"', 'token=\\"YTpiYw\\"',
+  ];
+  const wrong: string[] = [];
+  for (const name of names) for (const scheme of schemes) for (const value of values) {
+    for (const rest of [" status=503", ' status="503"', "", ". Retry failed", ", status=503", '"', "'", '\\"', "\\nHost: x", ")"]) {
+      const out = redactConnectorText(`${name}${scheme} ${value}${rest}`);
+      if (/YTpiYw|YWJjZA/.test(out) || (/^[ ,]/.test(rest) && !out.endsWith(rest))) wrong.push(`${name}${scheme} ${value}${rest} -> ${out}`);
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
+it.each(["token=basic status=503", 'clientSecret=bAsIc status="503"', "token=basic retries=0"])("keeps the field after a value that is only a scheme's name: %s", (line) => {
+  expect(redactConnectorText(line)).toBe(line.replace(/=(basic|bAsIc)/, "=[REDACTED]"));
+});
+
+it.each(['Authorization=token="YTpiYw"', 'Authorization=token = "YTpiYw"', "Authorization=token = YTpiYw"])("hides a named value without a scheme: %s", (line) => {
+  expect(redactConnectorText(line)).not.toContain("YTpiYw");
+});
+
+it("hides a named Bearer value in a JSON log and the proof in a Digest header", () => {
+  expect(redactConnectorText('{"message":"HTTP 401: invalid Bearer token=YTpiYw"}')).not.toContain("YTpiYw");
+  const proof = "1234567890abcdef".repeat(2);
+  expect(redactConnectorText(`headers={Authorization=Digest username="a", nonce="n", response="${proof}"}`)).not.toContain(proof);
+});
+
+it("stays fast on long text after a scheme", () => {
+  const start = Date.now();
+  for (const part of ["a", "=", '\\"', "\\", "' ", "token=basic "]) redactConnectorText(`Authorization=Basic ${part.repeat(50_000)}`);
+  expect(Date.now() - start).toBeLessThan(5_000);
+});

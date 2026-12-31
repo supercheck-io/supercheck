@@ -168,6 +168,11 @@ export default function SubscribePage() {
   const [pricingData, setPricingData] = useState<PricingData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // Only self-hosted organizations have this plan, and they have nothing to subscribe to.
+  const selfHosted = access?.plan === "unlimited";
+  useEffect(() => {
+    if (selfHosted) hardNavigate("/");
+  }, [selfHosted]);
   const checkoutPending = useRef(false);
   const setupAttempted = useRef(false);
   // The setup request can fail (for example an unverified email); say so and let the user retry, instead
@@ -331,7 +336,7 @@ export default function SubscribePage() {
       </div>
     );
 
-  if (loading && !hasBillingContext) {
+  if (selfHosted || (loading && !hasBillingContext)) {
     return <SubscribeSkeleton />;
   }
 

@@ -144,6 +144,7 @@ export default function OnCallScreen() {
                 first={index === 0}
                 title={schedule.name}
                 detail={[schedule.onCallNow ? nowText(schedule.id, schedule.onCallNow) : "Nobody is on call", projects > 1 ? (schedule.project?.name ?? "") : ""].filter(Boolean).join(", ") + (pagesNobody(schedule.id) ? ". Pages nobody: no escalation policy uses it" : "")}
+                lines={6}
                 left={schedule.onCallNow ? <Avatar person={schedule.onCallNow.person} tone={toneOn(schedule)(schedule.onCallNow.person.id)} /> : <Dot color="failure" />}
                 onPress={() => open(schedule.id, schedule.project?.id ?? projectId!)}
               />

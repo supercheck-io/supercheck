@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { useProjectUptime } from "@/hooks/use-command-center";
 import { clock, moment } from "@/lib/command-center/format";
+import { splitHolders } from "@/lib/command-center/top-line";
 import type { CommandCenter, HealthState, MonitorState, OnCallNow } from "@/lib/command-center/types";
 import { formatUptime } from "@/lib/format-uptime";
 import { INCIDENT_DISPLAY_STATUSES } from "@/lib/sre/incident-status-display";
@@ -75,7 +76,10 @@ export function AlsoOpenCard({ alsoOpen, fixed, userId, now }: { alsoOpen: Comma
   const rows = [
     ...alsoOpen.incidents.map((incident) => {
       const status = INCIDENT_DISPLAY_STATUSES.find((entry) => entry.value === incident.displayStatus);
-      const who = !incident.assignee ? "Nobody has it" : incident.assignee.id === userId ? "You have it" : `${incident.assignee.name} has it`;
+      const by = splitHolders(incident);
+      const holder = by ?? incident.assignee;
+      const mine = holder?.id === userId;
+      const who = by && incident.assignee ? `${mine ? "You" : by.name} acknowledged it, assigned to ${incident.assignee.id === userId ? "you" : incident.assignee.name}` : !holder ? "Nobody has it" : incident.acknowledgedAt ? (mine ? "You have it" : `${holder.name} has it`) : `Assigned to ${mine ? "you" : holder.name}`;
       return (
         <Row key={incident.id} icon={Siren} iconClass="text-failure" href={`/incidents/${incident.id}`} title={incident.title}
           note={`${incident.severity.toUpperCase()}. ${who}, open for ${moment({ at: incident.openedAt, as: "for" }, now)}`}>

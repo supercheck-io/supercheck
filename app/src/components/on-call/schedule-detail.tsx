@@ -130,7 +130,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
           {schedule.unavailable.length > 0 && (
             <Alert variant="warning">
               <TriangleAlert className="h-4 w-4" />
-              <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on incidents in any project. Someone else is paged in their turn. {canManage ? "Edit the schedule to replace them." : "Ask an organization admin to change the schedule."}</AlertDescription>
+              <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on incidents in any project. {schedule.members.every((member) => schedule.unavailable.some((away) => away.id === member.id)) ? "Nobody is left in this rotation, so pages skip it unless someone covers." : "Someone else is paged in their turn."} {canManage ? "Edit the schedule to replace them." : "Ask an organization admin to change the schedule."}</AlertDescription>
             </Alert>
           )}
           {schedule.noPhone.length > 0 && (

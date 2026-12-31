@@ -24,6 +24,8 @@ export function formatCopilotError(error: unknown) {
     // Fall back to the raw runtime message below.
   }
 
+  // The AI SDK repeats the unreadable answer in its message, for example a proxy's error page.
+  if (/^(JSON parsing failed|Type validation failed)/.test(trimmed)) return "Copilot sent an answer that could not be read. Try again.";
   return trimmed || "Copilot chat failed";
 }
 

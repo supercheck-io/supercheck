@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 type PrivateAgentFormDialogProps = {
@@ -41,6 +42,7 @@ export function PrivateAgentFormDialog({
   onSaved,
 }: PrivateAgentFormDialogProps) {
   const [isPending, startTransition] = useTransition();
+  const openedProjectId = useOpenedProjectId();
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>();
   const [name, setName] = useState("");
   const [region, setRegion] = useState("");
@@ -62,7 +64,7 @@ export function PrivateAgentFormDialog({
         region,
         networkLabel,
         projectScoped,
-      }).catch(() => ({ success: false as const, error: "Could not confirm that the Private Agent was registered. Check the list before you try again.", fieldErrors: undefined }));
+      }, openedProjectId).catch(() => ({ success: false as const, error: "Could not confirm that the Private Agent was registered. Check the list before you try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);

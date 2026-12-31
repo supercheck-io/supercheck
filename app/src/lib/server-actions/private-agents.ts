@@ -9,7 +9,7 @@ import { externalConnectors, privateAgentCredentials, privateAgentJobs, privateA
 import { logAuditEvent } from "@/lib/audit-logger";
 import { effectivePrivateAgentStatus } from "@/lib/private-agents/agent-registry";
 import { buildPrivateAgentRegistrationMetadata } from "@/lib/private-agents/registration-token";
-import { requireProjectContext, type ProjectAuthContext } from "@/lib/project-context";
+import { PROJECT_MISMATCH_MESSAGE, requireProjectContext, type ProjectAuthContext } from "@/lib/project-context";
 import { checkPermissionWithContext, isImpersonatedSession } from "@/lib/rbac/middleware";
 import { hashApiKey } from "@/lib/security/api-key-hash";
 import { db } from "@/utils/db";
@@ -142,7 +142,7 @@ export async function getPrivateAgents(requestContext?: ProjectAuthContext): Pro
   }
 }
 
-export async function registerPrivateAgent(input: z.infer<typeof privateAgentInputSchema>): Promise<PrivateAgentActionResult> {
+export async function registerPrivateAgent(input: z.infer<typeof privateAgentInputSchema>, expectedProjectId?: string): Promise<PrivateAgentActionResult> {
   try {
     const parsed = privateAgentInputSchema.safeParse(input);
     if (!parsed.success) {
@@ -150,6 +150,7 @@ export async function registerPrivateAgent(input: z.infer<typeof privateAgentInp
     }
 
     const context = await requireConnectorConfigurationPermission();
+    if (expectedProjectId && expectedProjectId !== context.project.id) return { success: false, error: PROJECT_MISMATCH_MESSAGE };
     if (!context.allowed) {
       return await permissionDeniedResult(context.organizationId, "Insufficient permissions to register Private Agents");
     }

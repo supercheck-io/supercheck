@@ -37,7 +37,7 @@ import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
 import { onCallAt } from "@/lib/on-call/rotation";
-import { acknowledgeIncident, resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { addIncidentUpdate, acknowledgeIncident, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { watchShifts } from "@/lib/on-call/shift-changes";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
@@ -1076,6 +1076,30 @@ describe("screens", () => {
     expect(await read(passed.id)).toMatchObject({ isUp: true, responseTimeMs: 182, failure: null, reportPath: null, reportMissing: false });
     // It can be large, and there is nothing to read it for.
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("names who acknowledged and who did each entry, but nobody outside the organization", async () => {
+    const incident = await addIncident({ assigneeUserId: owner, acknowledgedAt: new Date(), acknowledgedByUserId: viewer });
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values([viewer, outsider].map((actorUserId, n) => (
+      { incidentId: incident.id, eventType: "state_change" as const, actorType: "user" as const, actorUserId, eventData: { state: "acknowledged" }, createdAt: new Date(Date.now() - n * 60_000) })));
+    const shown = (await getMobileIncident(contextFor(org), incident.id))!;
+    expect(shown.incident).toMatchObject({ assigneeUserId: owner, assigneeName: "Owner", acknowledgedByUserId: viewer, acknowledgedByName: "Viewer" });
+    expect(shown.timeline.map((event) => event.actor)).toEqual(["Viewer", null]);
+    await mockDatabase.update(schema.sreIncidents).set({ acknowledgedByUserId: outsider }).where(eq(schema.sreIncidents.id, incident.id));
+    expect((await getMobileIncident(contextFor(org), incident.id))!.incident.acknowledgedByName).toBeNull();
+  });
+
+  it("adds a note once however often it is sent, and never answers for another person's, incident's or text's", async () => {
+    const [incident, second] = [await addIncident(), await addIncident({ incidentNumber: 2 })];
+    const actor = { organizationId: org.id, projectId: org.projectId, userId: owner };
+    const requestId = randomUUID();
+    const both = await Promise.all([1, 2].map(() => addIncidentUpdate(actor, incident.id, "Rolling back", requestId)));
+    expect(both).toEqual([1, 2].map(() => expect.objectContaining({ ok: true, eventId: requestId })));
+    const refused = { ok: false, code: "invalid" };
+    expect(await addIncidentUpdate({ ...actor, userId: viewer }, incident.id, "Rolling back", requestId)).toMatchObject(refused);
+    expect(await addIncidentUpdate(actor, second.id, "Rolling back", requestId)).toMatchObject(refused);
+    expect(await addIncidentUpdate(actor, incident.id, "Something else", requestId)).toMatchObject(refused);
+    expect(await client`SELECT incident_id, event_data->>'text' AS text FROM sre_incident_timeline_events WHERE event_type = 'comment'`).toEqual([{ incident_id: incident.id, text: "Rolling back" }]);
   });
 
   it("gives each timeline line an icon and joins repeated paging", async () => {

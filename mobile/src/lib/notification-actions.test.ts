@@ -59,16 +59,19 @@ it("acknowledges again when the incident came back under the same identifier", a
   expect(apiMock).toHaveBeenCalledTimes(2);
 });
 
-it("says so when nothing was acknowledged, and can be tried again", async () => {
+it("says so when nothing was acknowledged or no answer came, and can be tried again", async () => {
+  const refresh = jest.spyOn(queryClient, "invalidateQueries");
+  refresh.mockClear();
   apiMock.mockRejectedValueOnce(new ConnectionError());
   await tap("two");
-  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ title: "Not acknowledged", body: expect.stringContaining("no connection"), data: incident }) }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ title: "May not be acknowledged", body: "We could not confirm that this went through. Open the incident to check.", data: incident }) }));
   await tap("two");
   expect(apiMock).toHaveBeenCalledTimes(2);
 
   apiMock.mockRejectedValueOnce(new ApiError("This incident is already resolved.", 409));
   await tap("three");
-  expect(notify.mock.calls[1][0].content.body).toContain("already resolved");
+  expect(notify.mock.calls[1][0].content).toMatchObject({ title: "Not acknowledged", body: expect.stringContaining("already resolved") });
 
   await endSession();
   await tap("four");
@@ -91,8 +94,8 @@ it("only accepts ids that are ids", () => {
   expect(pushTarget(undefined)).toBeNull();
 });
 
-it("asks again when the answer to \"Still working on this?\" was not saved", async () => {
+it("asks again when the answer to \"Still working on this?\" may not be saved", async () => {
   apiMock.mockRejectedValueOnce(new ConnectionError());
   await acknowledgeFromNotification({ actionIdentifier: "acknowledge", notification: { date: 1, request: { identifier: "asked", content: { data: incident, categoryIdentifier: "still_working" } } } } as never);
-  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.objectContaining({ title: "Your answer was not saved", categoryIdentifier: "still_working" }) }));
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.objectContaining({ title: "Your answer may not be saved", categoryIdentifier: "still_working" }) }));
 });

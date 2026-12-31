@@ -124,6 +124,13 @@ describe("signup plan selection", () => {
     global.fetch = originalFetch;
   });
 
+  it("sends a self-hosted organization back to the app instead of showing a subscription", async () => {
+    (useQuery as jest.Mock).mockImplementation(() => ({ ...subscriptionAccessFixture(), data: { organizationId: "org-default", isActive: true, plan: "unlimited", status: "active", reason: "self_hosted" } }));
+    render(<SubscribePage />);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+    expect(screen.queryByText("Your subscription")).not.toBeInTheDocument();
+  });
+
   async function openPage() {
     render(<SubscribePage />);
     return screen.findByRole("button", { name: "Subscribe to Plus" });

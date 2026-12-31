@@ -13,10 +13,7 @@ import { z } from "zod";
 import { apiKeyRateLimiter, type ApiKeyRateLimitResult } from "@/lib/api-key-rate-limiter";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
-import {
-  formatSystemMessage,
-  getSystemMessages,
-} from "@/lib/status-page-system-messages";
+import { postCreatedBody } from "@/lib/status-page-system-messages";
 import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate, type LockedIncident } from "@/lib/status-page-incident-update";
 import { lockStatusPageComponents, statusToSaveForMaintenance } from "@/lib/status-page-reconciliation";
@@ -275,10 +272,7 @@ export async function insertStatusPageIncident(
           createdByUserId: userId,
           body:
             validatedData.body ||
-            formatSystemMessage(
-              getSystemMessages(statusPage.language).incidentCreatedBody,
-              { name: validatedData.name },
-            ),
+            postCreatedBody(statusPage.language, validatedData.name, validatedData.status === "scheduled"),
           status: validatedData.status,
           deliverNotifications: validatedData.deliverNotifications,
           // A retrospective has one update, dated when it ended.

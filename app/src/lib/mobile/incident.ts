@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
   alertHistory,
+  member,
   monitorResults,
   monitors,
   runs,
@@ -130,6 +131,7 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
   // Before the incident: a run that ends in between then still looks busy, never finished without its findings.
   const investigation = checkPermissionWithContext("sre_investigation", "view", context) ? await latestInvestigation(scope, incidentId) : undefined;
   const assignee = alias(user, "assignee");
+  const acknowledger = alias(user, "acknowledger");
   const [incident] = await db
     .select({
       id: sreIncidents.id,
@@ -141,6 +143,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
       assigneeUserId: sreIncidents.assigneeUserId,
       assigneeName: assignee.name,
       acknowledgedAt: sreIncidents.acknowledgedAt,
+      acknowledgedByUserId: sreIncidents.acknowledgedByUserId,
+      acknowledgedByName: acknowledger.name,
       resolvedAt: sreIncidents.resolvedAt,
       resolutionSummary: sreIncidents.resolutionSummary,
       rootCause: sreIncidents.rootCauseSummary,
@@ -152,6 +156,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
+    // As on the timeline: no name of someone outside the organization.
+    .leftJoin(acknowledger, and(eq(acknowledger.id, sreIncidents.acknowledgedByUserId), exists(db.select({ id: member.id }).from(member).where(and(eq(member.userId, acknowledger.id), eq(member.organizationId, sreIncidents.organizationId))))))
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, scope.organizationId), eq(sreIncidents.projectId, scope.projectId)))
     .limit(1);
   if (!incident) return null;

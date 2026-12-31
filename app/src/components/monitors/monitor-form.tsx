@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { cn } from "@/lib/utils";
-import { isValidStatusCodes, validateHeaders } from "@/lib/monitor-validation";
+import { endsInNumber, isValidStatusCodes, validateHeaders } from "@/lib/monitor-validation";
 import { channelsOptional } from "@/lib/incident-settings";
 import { AlertSettings } from "@/components/alerts/alert-settings";
 import { MonitorTypesPopover } from "./monitor-types-popover";
@@ -238,7 +238,7 @@ export const formSchema = z
     // Port Check specific
     portConfig_port: z.coerce
       .number()
-      .int()
+      .int("Port must be a whole number")
       .min(1, "Port must be at least 1")
       .max(65535, "Port must be 65535 or less")
       .optional(),
@@ -352,7 +352,7 @@ export const formSchema = z
 
           // A bare IPv6 literal, as the server accepts it (bracketed forms are not dialled).
           const isIpv6 = target.includes(":") && /^[0-9a-fA-F:.]+$/.test(target) && ipv6Parses(target);
-          if (!hostnameRegex.test(target) && !ipRegex.test(target) && !isIpv6) {
+          if ((!hostnameRegex.test(target) || endsInNumber(target)) && !ipRegex.test(target) && !isIpv6) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               message: "Target must be a valid hostname or IP address",
@@ -793,11 +793,11 @@ export function MonitorForm({
               opts,
             );
       }
-      // A stored interval below the synthetic floor stays valid while it is left unchanged
-      if (editMode && values.interval === initialData?.interval && result.errors?.interval) {
-        const { interval: _ignored, ...rest } = result.errors;
-        void _ignored;
-        return Object.keys(rest).length ? { values: {}, errors: rest } : { values, errors: {} };
+      // A stored interval below the synthetic floor, or a stored target today's rules refuse, stays valid while it is left unchanged (the API keeps both)
+      const kept = (["interval", "target"] as const).filter((field) => editMode && values[field] && values[field] === initialData?.[field] && result.errors?.[field]);
+      if (kept.length) {
+        const rest = Object.fromEntries(Object.entries(result.errors).filter(([field]) => !(kept as string[]).includes(field)));
+        return (Object.keys(rest).length ? { values: {}, errors: rest } : { values: { ...values, portConfig_port: Number(values.portConfig_port), websiteConfig_sslDaysUntilExpirationWarning: Number(values.websiteConfig_sslDaysUntilExpirationWarning) }, errors: {} }) as typeof result;
       }
       // The form has no timeout field, so a stored timeout is kept; an interval shorter than it is shown at the interval field.
       // The AI preset manages its own timeout (checked against the interval in the schema).
@@ -1766,9 +1766,8 @@ export function MonitorForm({
                               placeholder="443"
                               {...field}
                               onChange={(e) => {
-                                const value = parseInt(e.target.value);
-                                // Unparseable input stays empty so the schema reports it, instead of saving a guessed port.
-                                field.onChange(isNaN(value) ? "" : value);
+                                // As typed: the schema reports what is no whole number, instead of saving a guessed port.
+                                field.onChange(e.target.value);
                               }}
                             />
                           </FormControl>

@@ -44,7 +44,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<CreateStatusPageData>({
     resolver: zodResolver(createStatusPageSchema),
     defaultValues: {
@@ -152,7 +152,8 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
         <Button type="button" variant="outline" onClick={onCancel} disabled={isCreating}>
           Cancel
         </Button>
-        <Button type="submit" disabled={isCreating}>
+        {/* isSubmitting is set on the click itself, before the checks: a double click would create two. */}
+        <Button type="submit" disabled={isCreating || isSubmitting}>
           {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {isCreating ? "Creating..." : "Create Status Page"}
         </Button>

@@ -43,6 +43,7 @@ import { labelRunTrend } from "@/lib/dashboard/chart-data";
 
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
+import { latestRunsNote } from "./analytics-description";
 
 
 
@@ -414,7 +415,7 @@ export function PlaywrightAnalyticsTab({
                                     <Timer className="h-4 w-4 text-muted-foreground shrink-0" />
                                     Execution Time Trend
                                 </CardTitle>
-                                <CardDescription>Test duration over time</CardDescription>
+                                <CardDescription>Test duration over time{latestRunsNote(data.chartData.length, data.stats.totalRuns)}</CardDescription>
                             </CardHeader>
                             <CardContent className="pt-2">
                                 {isMounted ? (

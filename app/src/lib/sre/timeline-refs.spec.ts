@@ -34,6 +34,13 @@ describe("loadTimelineRefs", () => {
     expect(new PgDialect().sqlToQuery(ex.wheres[1] as never).params).toEqual(expect.arrayContaining(["org-1", "project-1"]));
   });
 
+  it("names who did it, also when no other entry has their id, through the same organization scope", async () => {
+    const ex = executor([[{ id: uuid(5), name: "Sam" }]]);
+    const rows = [{ actorUserId: uuid(5), eventData: { state: "acknowledged" } }, { actorUserId: null, eventData: null }];
+    expect((await loadTimelineRefs(ex as never, { organizationId: "org-1", projectId: "p", rows })).users).toEqual({ [uuid(5)]: "Sam" });
+    expect(new PgDialect().sqlToQuery(ex.wheres[0] as never).params).toEqual([uuid(5)]);
+  });
+
   it("names channels only through an org- and project-scoped lookup, so another org's provider id never resolves", async () => {
     const ours = uuid(3);
     const theirs = uuid(4);

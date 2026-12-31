@@ -570,6 +570,11 @@ describe("policies", () => {
     expect(await createPolicy(actor(), { name: "A", steps })).toMatchObject({ code: "invalid" });
   });
 
+  it("sends the test of a policy with only channels to Notifications", async () => {
+    const { policy } = ok(await createPolicy(actor(), { name: "A", steps: [{ targetType: "channel", targetId: chat, waitMinutes: 5 }] }));
+    expect(await sendTestPage(actor(), policy.id)).toMatchObject({ code: "conflict", error: expect.stringContaining("Test the channels under Notifications") });
+  });
+
   it("saves nothing when a service is unknown", async () => {
     expect(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], serviceIds: [randomUUID()] })).toMatchObject({ code: "invalid" });
     expect(ok(await listPolicies(actor())).policies).toEqual([]);

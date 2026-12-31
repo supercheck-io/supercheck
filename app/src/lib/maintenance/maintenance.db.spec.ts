@@ -316,7 +316,7 @@ describe("window lifecycle (M10, AC12)", () => {
     // Clearing the description falls back to the system message built from the current title.
     expect(await updateMaintenanceWindow(admin, created.window.id, { description: "" }, "api")).toMatchObject({ ok: true });
     const [cleared] = await client`SELECT u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
-    expect(cleared!.body).toBe("Incident created: Renamed");
+    expect(cleared!.body).toBe("Scheduled Maintenance: Renamed");
   });
 
   it("keeps the post's reminder-relevant timestamp, a custom first update and its original language on a text edit", async () => {
@@ -332,7 +332,7 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(after!.name).toBe("Renamed");
     expect(new Date(after!.updated_at).getTime()).toBe(new Date(before!.updated_at).getTime());
     const first = () => client`SELECT u.id, u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
-    expect((await first())[0]!.body).toBe("Incident created: Renamed");
+    expect((await first())[0]!.body).toBe("Scheduled Maintenance: Renamed");
     // An owner-edited first update is not ours to overwrite.
     await client`UPDATE incident_updates SET body = 'Owner wrote this' WHERE id = ${(await first())[0]!.id}`;
     expect(await updateMaintenanceWindow(admin, created.window.id, { title: "Again" }, "api")).toMatchObject({ ok: true });

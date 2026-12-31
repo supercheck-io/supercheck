@@ -1,7 +1,7 @@
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useEffect, type ReactElement, type ReactNode } from "react";
-import { AppState, Dimensions, Linking, Platform } from "react-native";
+import { AppState, Dimensions, Linking, Platform, StyleSheet } from "react-native";
 
 import IncidentsScreen from "@/app/(tabs)/incidents";
 import RunsScreen from "@/app/runs";
@@ -482,21 +482,21 @@ describe("Home", () => {
     expect(screen.getByText("All clear")).toBeTruthy();
   });
 
-  it("says why when acknowledging fails without a connection", async () => {
+  it("does not say that acknowledging failed when no answer came", async () => {
     await show_({ line: LINES.incident });
     const button = await screen.findByRole("button", { name: "Acknowledge" });
     fetchMock.mockRejectedValue(new TypeError("Network request failed"));
     await fireEvent.press(button);
-    expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+    expect(await screen.findByText("We could not confirm that this went through. Check before you try again.")).toBeTruthy();
   });
 
   // On a network that hangs, reading again takes over a minute: silence would look as if it went through.
-  it("says at once that acknowledging failed, also while nothing else can be read", async () => {
+  it("says at once that acknowledging is not confirmed, also while nothing else can be read", async () => {
     await show_({ line: LINES.incident });
     const button = await screen.findByRole("button", { name: "Acknowledge" });
     fetchMock.mockImplementation((_url: string, options: { method: string }) => (options.method === "GET" ? new Promise(() => undefined) : Promise.reject(new TypeError("Network request failed"))));
     await fireEvent.press(button);
-    expect(await screen.findByText("No connection. Check your network and try again.")).toBeTruthy();
+    expect(await screen.findByText("We could not confirm that this went through. Check before you try again.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Acknowledge" })).toBeEnabled();
   });
 
@@ -1994,7 +1994,8 @@ describe("On-call on the phone", () => {
     const list = (usedByOthers?: boolean) => ({ "/api/on-call/schedules": { schedules: [{ id: "s2", name: "Primary", onCallNow, usedBy: [], usedByOthers }] } });
     serve(ALL, list(false));
     const view = await show(<OnCallScreen />);
-    expect(await screen.findByText(/Pages nobody: no escalation policy uses it/)).toBeTruthy();
+    // The warning comes last, so on a small phone two lines would cut it off.
+    expect((await screen.findByText(/Pages nobody: no escalation policy uses it/)).props.numberOfLines).toBeGreaterThanOrEqual(6);
     await view.unmount();
     for (const others of [true, undefined]) {
       serve(ALL, list(others));
@@ -2579,4 +2580,182 @@ it("Settings reports urgent alert readiness without promising to wake someone", 
   expect(alertHealth({ permission: "blocked", urgent: true }, device).ok).toBe(false);
   expect(alertHealth({ permission: "granted", urgent: true }, { ...device, pushEnabled: false }).ok).toBe(false);
   expect(alertHealth({ permission: "granted", urgent: true }, { ...device, breakThrough: false }).ok).toBe(false);
+});
+
+// "Lost": the server did it, but its answer never arrived.
+describe("A change without an answer", () => {
+  const UNSURE = "We could not confirm that this went through. Check before you try again.";
+  const get = (path: string) => fetchMock.mock.calls.filter(([url, options]) => (options as { method: string }).method === "GET" && String(url).endsWith(path)).length;
+  const monitor = { id: "i1", name: "Orders API", target: "https://example.com", type: "http_request", status: "up", enabled: true, frequencyMinutes: 1, lastCheckAt: now, lastStatusChangeAt: now };
+  const paged = { paging: { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: new Date(Date.now() + 180_000).toISOString(), type: "schedule", name: "Sam" } } };
+  const taken = { displayStatus: "acknowledged", acknowledgedAt: now } as const;
+  const people = { people: [{ id: "me", name: "Maya", inProject: true }, { id: "sam", name: "Sam", inProject: true }] };
+  const calendarOf = (person: { id: string; name: string }, coverId?: string) => {
+    const { schedule, calendar } = calendarData(person, coverId);
+    return { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar, "/api/on-call/people": people };
+  };
+  const [maya, sam] = [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }];
+
+  it.each<[string, () => ReactElement, () => Record<string, unknown>, string, string[]]>([
+    ["acknowledge", () => <IncidentScreen />, () => ({ "/api/mobile/incidents/i1": incident() }), "/api/mobile/incidents/i1", ["Acknowledge"]],
+    ["resolve", () => <IncidentScreen />, () => ({ "/api/mobile/incidents/i1": incident(taken, "up") }), "/api/mobile/incidents/i1", ["Resolve", "Resolve incident"]],
+    ["escalate", () => <IncidentScreen />, () => ({ "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paged }), "/api/sre/incidents/i1/paging", ["Pass to Sam"]],
+    ["pass", () => <IncidentScreen />, () => ({ "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paged, "/api/on-call/people": people }), "/api/sre/incidents/i1/paging", ["Someone else", "Sam"]],
+    ["check now", () => <MonitorScreen />, () => ({ "/api/monitors/i1": monitor }), "/api/monitors/i1", ["Check now"]],
+    ["pause", () => <MonitorScreen />, () => ({ "/api/monitors/i1": monitor }), "/api/monitors/i1", ["Pause", "Pause monitor"]],
+    ["resume", () => <MonitorScreen />, () => ({ "/api/monitors/i1": { ...monitor, status: "paused", enabled: false } }), "/api/monitors/i1", ["Resume"]],
+    ["take over", () => <ScheduleScreen />, () => calendarOf(sam), "/api/on-call/schedules/s1", ["Take over", "Take over"]],
+    ["hand over", () => <ScheduleScreen />, () => calendarOf(maya), "/api/on-call/schedules/s1", ["Hand over", "Sam", "Hand over to Sam"]],
+    ["remove cover", () => <ScheduleScreen />, () => calendarOf(sam, "c1"), "/api/on-call/schedules/s1", ["Remove cover", "Remove cover"]],
+  ])("does not say that it failed, and reads again: %s", async (name, screenOf, data, path, presses) => {
+    if (screenOf().type === ScheduleScreen) Object.assign(mockParams, { id: "s1", projectId: "p1" });
+    serve(ALL, data());
+    await show(screenOf());
+    for (const press of presses.slice(0, -1)) await fireEvent.press(await screen.findByRole("button", { name: press }));
+    await screen.findAllByRole("button", { name: presses.at(-1) });
+    loseAnswers();
+    const before = get(path);
+    await fireEvent.press(screen.getAllByRole("button", { name: presses.at(-1) }).at(-1)!);
+    expect(await screen.findAllByText(UNSURE)).not.toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    await waitFor(() => expect(get(path)).toBeGreaterThan(before));
+  });
+
+  it("assigns the same person when the same row is tapped again", async () => {
+    const three = [...incident().people, { id: "zoe", name: "Zoe" }];
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), people: three } });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    await openMenu();
+    await fireEvent.press(await screen.findByRole("button", { name: /^Assign/ }));
+    const rows = () => screen.getAllByRole("button", { name: /^(Me|Sam|Zoe)$/ });
+    await screen.findByRole("button", { name: "Zoe" });
+    loseAnswers(() => { answers["/api/mobile/incidents/i1"] = { ...incident({ assigneeUserId: "sam", assigneeName: "Sam" }), people: three }; });
+    await fireEvent.press(rows()[1]!);
+    expect(await screen.findAllByText(UNSURE)).not.toHaveLength(0);
+    expect(await screen.findByText("Assigned to Sam.")).toBeTruthy();
+    await fireEvent.press(rows()[1]!);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map(({ body }) => body)).toEqual([{ assigneeUserId: "sam" }, { assigneeUserId: "sam" }]);
+  });
+
+  it("sends the same note again under the same id, and keeps its text", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident() });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    await openMenu();
+    await fireEvent.press(await screen.findByRole("button", { name: /^Add a note/ }));
+    await fireEvent.changeText(await screen.findByLabelText("Note"), " Rolling back ");
+    const net = loseAnswers();
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
+    expect(await screen.findByText(/^We could not confirm that this was added\./)).toBeTruthy();
+    // A change now would be lost when the first try did arrive.
+    expect(screen.getByLabelText("Note").props).toMatchObject({ value: " Rolling back ", editable: false });
+    net.lost = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Note added")).toBeTruthy();
+    expect(sent.map(({ body }) => body)).toEqual([sent[0]!.body, { requestId: expect.stringMatching(/^uuid-/), text: "Rolling back" }]);
+  });
+
+  it("shows what the server has after a setting got no answer", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    const toggle = () => screen.getByRole("switch", { name: "Break through silent mode" });
+    expect((await screen.findByRole("switch", { name: "Break through silent mode" })).props.value).toBe(true);
+    const me = answers["/api/mobile/me"] as { device: object };
+    loseAnswers(() => { answers["/api/mobile/me"] = { ...me, device: { ...me.device, breakThrough: false } }; });
+    await fireEvent(toggle(), "valueChange", false);
+    expect(await screen.findAllByText(UNSURE)).not.toHaveLength(0);
+    await waitFor(() => expect(toggle().props.value).toBe(false));
+  });
+
+  it("does not read the settings again while a newer change waits", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await screen.findByRole("switch", { name: "Break through silent mode" });
+    const before = get("/api/mobile/me");
+    const net = loseAnswers(() => { if (sent.length === 2) net.lost = false; });
+    mockResult = { device: { breakThrough: false, jobFailures: true } };
+    await act(async () => {
+      void fireEvent(screen.getByRole("switch", { name: "Break through silent mode" }), "valueChange", false);
+      void fireEvent(screen.getByRole("switch", { name: "When a job fails" }), "valueChange", true);
+    });
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "When a job fails" }).props.value).toBe(true));
+    expect(screen.getByRole("switch", { name: "Break through silent mode" }).props.value).toBe(false);
+    expect(get("/api/mobile/me")).toBe(before);
+  });
+});
+
+it("Home comes back by itself after the server was down when the app opened", async () => {
+  jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+  try {
+    serve(ALL, {});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 503, text: async () => "" }));
+    await show(<HomeScreen />);
+    expect(await screen.findByText("This could not be loaded")).toBeTruthy();
+    fetchMock.mockClear();
+    await act(async () => { focusManager.setFocused(false); await jest.advanceTimersByTimeAsync(60_000); });
+    // Behind another app it asks nothing.
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/mobile/me"))).toHaveLength(0);
+    // Coming back to it reads once by itself, while the server is still down.
+    await act(async () => { focusManager.setFocused(true); await jest.advanceTimersByTimeAsync(1_000); });
+    expect(await screen.findByText("This could not be loaded")).toBeTruthy();
+    fetchMock.mockImplementation(answer);
+    await act(async () => { await jest.advanceTimersByTimeAsync(16_000); });
+    expect(await screen.findByText(sentence(LINES.clear.title, Date.now()))).toBeTruthy();
+    fetchMock.mockClear();
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/mobile/me"))).toHaveLength(0);
+  } finally {
+    focusManager.setFocused(undefined);
+    jest.useRealTimers();
+  }
+});
+
+describe("Who has an incident", () => {
+  const sam = { assigneeUserId: "sam", assigneeName: "Sam" };
+  const me = { assigneeUserId: "me", assigneeName: "Maya" };
+  const taken = { displayStatus: "acknowledged", acknowledgedAt: now } as const;
+  const by = (id: string, name: string) => ({ acknowledgedByUserId: id, acknowledgedByName: name });
+  it.each<[string, Partial<IncidentDetail["incident"]>]>([
+    ["Assigned to Sam.", sam],
+    ["Assigned to you.", me],
+    ["Not acknowledged yet.", {}],
+    ["Priya acknowledged it. It is assigned to Sam. Reminders have stopped.", { ...taken, ...sam, ...by("priya", "Priya") }],
+    ["You acknowledged it. It is assigned to Sam. Reminders have stopped.", { ...taken, ...sam, ...by("me", "Maya") }],
+    ["Priya acknowledged it. It is assigned to nobody. Reminders have stopped.", { ...taken, ...by("priya", "Priya") }],
+    ["Handled by Sam. Reminders have stopped.", { ...taken, ...sam, ...by("sam", "Sam") }],
+    // An older server does not say who acknowledged.
+    ["Handled by you. Reminders have stopped.", { ...taken, ...me }],
+    ["Acknowledged, but nobody is assigned.", taken],
+    ["Priya acknowledged it. It was assigned to Sam.", { ...taken, ...sam, ...by("priya", "Priya"), displayStatus: "resolved", resolvedAt: now }],
+    ["Assigned to Sam.", { ...sam, displayStatus: "resolved", resolvedAt: now }],
+  ])("%s", async (text, change) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident(change) });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it.each([["This incident is resolved.", false], ["Rolled back", true]])("shows what fixed it only when someone wrote it: %s", async (resolutionSummary, shown) => {
+    serve(ALL, { "/api/mobile/incidents/i1": incident({ displayStatus: "resolved", resolvedAt: now, resolutionSummary }) });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    expect(screen.queryAllByText("What fixed it")).toHaveLength(shown ? 1 : 0);
+  });
+});
+
+it.each([[1, undefined], [2, "100%"]])("puts the cover button on its own line only when the text is large (%s)", async (fontScale, basis) => {
+  const window = Dimensions.get("window");
+  Dimensions.set({ window: { ...window, fontScale } });
+  try {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    Object.assign(mockParams, { id: "s1", projectId: "p1" });
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    expect(StyleSheet.flatten((await screen.findByRole("button", { name: "Remove cover" })).props.style).flexBasis).toBe(basis);
+  } finally {
+    await act(async () => Dimensions.set({ window }));
+  }
 });

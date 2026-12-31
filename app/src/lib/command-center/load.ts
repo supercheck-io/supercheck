@@ -1,8 +1,9 @@
 import "server-only";
 
-import { and, desc, eq, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { and, desc, eq, exists, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 
-import { maintenanceWindows, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreServices, user } from "@/db/schema";
+import { maintenanceWindows, member, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreServices, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { isCloudHosted } from "@/lib/feature-flags";
@@ -38,6 +39,7 @@ const MAX_WATCHED = 50;
 const MAX_PAGES = 5;
 const FIXED_DAYS = 7;
 const UPTIME_DAYS = 30;
+const acknowledger = alias(user, "acknowledger");
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 const read = <T>(part: Part<T>) => (part && part !== "failed" ? part.data : null);
@@ -93,12 +95,14 @@ async function loadIncidents(context: AuthContext, only?: string[]) {
   return db
     .select({
       id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status, createdAt: sreIncidents.createdAt,
-      reopenedAt: sreIncidents.reopenedAt, resolvedAt: sreIncidents.resolvedAt, acknowledgedAt: sreIncidents.acknowledgedAt, assigneeId: user.id, assigneeName: user.name, serviceName: sreServices.name, rootCause: sreIncidents.rootCauseSummary, confidence: sreIncidents.confidenceScore,
+      reopenedAt: sreIncidents.reopenedAt, resolvedAt: sreIncidents.resolvedAt, acknowledgedAt: sreIncidents.acknowledgedAt, assigneeId: user.id, assigneeName: user.name, acknowledgerId: acknowledger.id, acknowledgerName: acknowledger.name, serviceName: sreServices.name, rootCause: sreIncidents.rootCauseSummary, confidence: sreIncidents.confidenceScore,
       // As text, a Date drops the microseconds.
       outage: sql<string>`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})::text`,
     })
     .from(sreIncidents)
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
+    // As on the timeline: no name of someone outside the organization.
+    .leftJoin(acknowledger, and(eq(acknowledger.id, sreIncidents.acknowledgedByUserId), exists(db.select({ id: member.id }).from(member).where(and(eq(member.userId, acknowledger.id), eq(member.organizationId, sreIncidents.organizationId))))))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .where(and(incidentScope(context), ne(sreIncidents.status, "resolved"), only && inArray(sreIncidents.id, only)))
     // One that is fixed and only being watched comes after those that still hurt; then most severe, then oldest.
@@ -117,6 +121,7 @@ function asIncidents(rows: Awaited<ReturnType<typeof loadIncidents>>) {
   const open: OpenIncident[] = rows.map((row) => ({
     id: row.id, number: row.number, title: row.title, severity: row.severity, displayStatus: getDisplayStatus(row.status, row.acknowledgedAt).value, serviceName: row.serviceName,
     openedAt: row.createdAt.toISOString(), openingAt: (row.reopenedAt ?? row.createdAt).toISOString(), acknowledgedAt: iso(row.acknowledgedAt), assignee: row.assigneeId ? { id: row.assigneeId, name: row.assigneeName! } : null,
+    acknowledgedBy: row.acknowledgerId ? { id: row.acknowledgerId, name: row.acknowledgerName! } : null,
   }));
   // An investigation that found no cause is stored with a confidence of 0: its text says so, and is no likely cause.
   const cause = rows[0]?.confidence != null && Number(rows[0].confidence) === 0 ? null : rows[0]?.rootCause ?? null;

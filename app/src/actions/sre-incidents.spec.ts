@@ -667,6 +667,13 @@ describe("createManualSreIncident", () => {
     expect(core).toHaveBeenCalledWith(context, { title: "Checkout down", severity: "sev2" }, "ui");
     expect(result).toEqual({ success: true, incident: { id: "incident-1", incidentNumber: 4, title: "t" }, warning: "status_page_failed", message: "Incident #4 created" });
   });
+  it("declares nothing when another tab switched the project after the form opened", async () => {
+    jest.mocked(requireProjectContext).mockResolvedValue(context);
+    const core = jest.requireMock("@/lib/sre/manual-incident").createManualIncident as jest.Mock;
+    core.mockClear();
+    expect((await createManualSreIncident({ title: "x" }, "project-2")).success).toBe(false);
+    expect(core).not.toHaveBeenCalled();
+  });
   it("maps core failures to the action's error shape", async () => {
     jest.mocked(requireProjectContext).mockResolvedValue(context);
     const core = jest.requireMock("@/lib/sre/manual-incident").createManualIncident as jest.Mock;
