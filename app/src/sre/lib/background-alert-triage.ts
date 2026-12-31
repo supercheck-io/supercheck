@@ -939,8 +939,9 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
   });
 
   const report: { fallback?: IncidentFallback } = {};
+  let announced = false;
   if (!result.skipped && "createdAssigneeUserId" in result) {
-    await announceNewIncident({ organizationId, projectId, incidentId: result.incidentId, assigneeUserId: result.createdAssigneeUserId ?? null }, alert);
+    announced = await announceNewIncident({ organizationId, projectId, incidentId: result.incidentId, assigneeUserId: result.createdAssigneeUserId ?? null }, alert);
   }
   if (!result.skipped && "reopenedAssigneeUserId" in result) {
     // Carries the alert's row and type, so a reopen whose page reached nobody still falls back to the policy channels.
@@ -953,7 +954,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     });
   }
   // After the opening or reopening message, so the entry records where that message went instead.
-  if (!result.skipped && !("createdAssigneeUserId" in result)) await recordPageFailed(result.incidentId, alert, report.fallback ?? "none");
+  if (!result.skipped && !announced) await recordPageFailed(result.incidentId, alert, report.fallback ?? "none");
 
   if ("correlation" in result && result.correlation) {
     await logAuditEvent({
@@ -1011,7 +1012,8 @@ export async function announceNewIncident(
         eq(sreIncidentTimelineEvents.incidentId, incident.incidentId),
         sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`,
         // Checked again here: someone may have taken it while the sweep was sending another one.
-        sql`EXISTS (SELECT 1 FROM sre_incidents i WHERE i.id = ${incident.incidentId}::uuid AND i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.reopened_at IS NULL)`,
+        sql`EXISTS (SELECT 1 FROM sre_incidents i WHERE i.id = ${incident.incidentId}::uuid AND i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.reopened_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = i.project_id AND p.status = 'deleted'))`,
       ),
     )
     .returning({ id: sreIncidentTimelineEvents.id });

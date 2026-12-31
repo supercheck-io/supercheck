@@ -409,7 +409,7 @@ describe("an incident whose first message was never sent", () => {
   const announced = () => (notifyIncidentEvent as jest.Mock).mock.calls.map(([event]) => event).filter(({ event }) => event === "created");
 
   /** With `stop`, the process stops right after the incident is stored: up to the commit all is real, nothing after it runs. */
-  async function open(t: Tenant, { stop }: { stop: boolean }) {
+  async function open(t: Tenant, { stop, stored }: { stop: boolean; stored?: () => Promise<unknown> }) {
     const [alert] = await mockDatabase
       .insert(schema.alertHistory)
       .values({ projectId: t.projectId, message: "down", type: "monitor_failure", target: "API", targetType: "monitor", monitorId: t.monitorId, provider: "slack", status: "failed", sentAt: new Date(), deliveryMetadata: { provider: { preset: "pagerduty" } } as never })
@@ -417,7 +417,10 @@ describe("an incident whose first message was never sent", () => {
     const transaction = mockDatabase.transaction.bind(mockDatabase);
     const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation((async (work: never) => {
       const result = await transaction(work);
-      if (result && typeof result === "object" && "createdAssigneeUserId" in result && stop) throw new Error("process stopped");
+      if (result && typeof result === "object" && "createdAssigneeUserId" in result) {
+        await stored?.();
+        if (stop) throw new Error("process stopped");
+      }
       return result;
     }) as never);
     const job = processSreBackgroundAlertTriageJob({ alertHistoryId: alert.id });
@@ -466,16 +469,30 @@ describe("an incident whose first message was never sent", () => {
     expect(announced()).toHaveLength(1);
   });
 
-  it("skips an incident that someone acknowledges while the sweep sends another one", async () => {
+  it("skips an incident that someone acknowledges, or whose project is deleted, while the sweep sends another one", async () => {
     const first = await openAndStop(await tenant());
     const second = await openAndStop(await tenant());
+    const gone = await tenant();
     await age(first.id, 4);
     await age(second.id, 3);
+    await age((await openAndStop(gone)).id, 3);
     (notifyIncidentEvent as jest.Mock).mockImplementationOnce(async () => {
       await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date() }).where(eq(schema.sreIncidents.id, second.id));
+      await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, gone.projectId));
     });
     expect(await announceMissedIncidents()).toBe(1);
     expect(announced().map(({ incidentId }) => incidentId)).toEqual([first.id]);
+  });
+
+  it("still records the failed page when someone acknowledges before the first message", async () => {
+    const t = await tenant();
+    const { id } = await open(t, {
+      stop: false,
+      stored: () => mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date() }).where(eq(schema.sreIncidents.projectId, t.projectId)),
+    });
+    expect(announced()).toHaveLength(0);
+    const events = await mockDatabase.select().from(schema.sreIncidentTimelineEvents).where(eq(schema.sreIncidentTimelineEvents.incidentId, id));
+    expect(events.filter((event) => event.eventType === "notification").map((event) => event.eventData)).toEqual([expect.objectContaining({ kind: "page_failed", fallback: "none" })]);
   });
 
   it("names where the late message went, also when the alert job was retried before it", async () => {
