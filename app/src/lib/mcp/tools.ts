@@ -513,7 +513,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
 
   tool("get_incident_policy", "Get the project's incident policy: which channels hear about incidents, unacknowledged reminders (first after N minutes, then every M, at most K) and the one escalation step. Channel and member ids only." + UNTRUSTED, "project", {}, async () => {
     // ctx.projectId is the connection's project, already bound to ctx.organizationId.
-    const { autoInvestigateEnabledAt, ...policy } = await getNotificationPolicy(ctx.projectId);
+    const { autoInvestigateEnabledAt, updatedAt: _updatedAt, ...policy } = await getNotificationPolicy(ctx.projectId);
     return { policy: { ...policy, autoInvestigateEnabledAt: iso(autoInvestigateEnabledAt) } };
   });
 

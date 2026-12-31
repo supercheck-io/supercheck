@@ -4,6 +4,7 @@ import { z } from "zod";
 import { notificationPolicies, notificationProviders, type PlainNotificationProviderConfig } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
+import { unchangedSince } from "@/lib/unchanged-since";
 import { db } from "@/utils/db";
 
 import { isPagingWebhook } from "./paging-webhook";
@@ -24,6 +25,8 @@ export type NotificationPolicy = {
   autoInvestigateOnOpen: boolean;
   /** When auto-investigate was last switched on; null while it is off. */
   autoInvestigateEnabledAt: Date | null;
+  /** When the policy was last saved; null while the project has none. */
+  updatedAt: Date | null;
 };
 
 /** A project with no saved policy behaves like this: nothing extra is sent or spent. */
@@ -38,6 +41,7 @@ export const DEFAULT_NOTIFICATION_POLICY: NotificationPolicy = {
   escalateUserId: null,
   autoInvestigateOnOpen: false,
   autoInvestigateEnabledAt: null,
+  updatedAt: null,
 };
 
 /** The reminder tick never wakes incidents older than this, so a schedule must finish inside it. */
@@ -73,6 +77,7 @@ const POLICY_COLUMNS = {
   escalateUserId: notificationPolicies.escalateUserId,
   autoInvestigateOnOpen: notificationPolicies.autoInvestigateOnOpen,
   autoInvestigateEnabledAt: notificationPolicies.autoInvestigateEnabledAt,
+  updatedAt: notificationPolicies.updatedAt,
 };
 
 export async function getNotificationPolicy(projectId: string): Promise<NotificationPolicy> {
@@ -104,15 +109,17 @@ export async function listPolicyProviders(organizationId: string, projectId: str
     .limit(10);
 }
 
-type SaveResult = { success: true } | { success: false; error: string };
+type SaveResult = { success: true } | { success: false; error: string; conflict?: true };
 
 /**
  * Validates and saves a project's policy. The caller has already proved the project is in `organizationId` and
  * that the user holds project:update; this checks everything the input names against the same project.
+ * With `expectedUpdatedAt` (the version the caller read, null for none), a policy saved since is kept: `conflict`.
  */
 export async function saveNotificationPolicy(
   scope: { organizationId: string; projectId: string; userId?: string },
   input: unknown,
+  expectedUpdatedAt?: string | null,
 ): Promise<SaveResult> {
   const parsed = notificationPolicyInputSchema.safeParse(input);
   if (!parsed.success) {
@@ -195,7 +202,7 @@ export async function saveNotificationPolicy(
   for (const key of omitted) if (!derived.has(key)) delete updates[key];
   // Stamped when auto-investigate turns on (kept while it stays on, cleared when off), so unrelated saves
   // never move the cut-off that keeps older incidents from being auto-run.
-  const channelsFound = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const held = [...new Set([...channelIds, ...(data.escalateChannelId && channelChanged ? [data.escalateChannelId] : [])].map((id) => id.toLowerCase()))];
     if (held.length > 0) {
       // Only this project's own channels may be named. Held until the save, so one deleted meanwhile cannot end up in the policy.
@@ -204,9 +211,9 @@ export async function saveNotificationPolicy(
         .from(notificationProviders)
         .where(and(inArray(notificationProviders.id, held), eq(notificationProviders.organizationId, organizationId), eq(notificationProviders.projectId, projectId)))
         .for("share");
-      if (owned.length !== held.length) return false;
+      if (owned.length !== held.length) return "unknown channel";
     }
-    await tx
+    const saved = await tx
       .insert(notificationPolicies)
       .values({ organizationId, projectId, ...values, autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? new Date() : null })
       .onConflictDoUpdate({
@@ -215,10 +222,13 @@ export async function saveNotificationPolicy(
           ...updates,
           autoInvestigateEnabledAt: values.autoInvestigateOnOpen ? sql`coalesce(${notificationPolicies.autoInvestigateEnabledAt}, now())` : null,
         },
-      });
-    return true;
+        setWhere: unchangedSince(notificationPolicies.updatedAt, expectedUpdatedAt),
+      })
+      .returning({ id: notificationPolicies.id });
+    return saved.length > 0 ? "saved" : "conflict";
   });
-  if (!channelsFound) return { success: false, error: "Some channels do not belong to this project" };
+  if (outcome === "unknown channel") return { success: false, error: "Some channels do not belong to this project" };
+  if (outcome === "conflict") return { success: false, conflict: true, error: "The incident policy changed after it was read. Try again." };
   await logAuditEvent({
     userId: scope.userId,
     organizationId,

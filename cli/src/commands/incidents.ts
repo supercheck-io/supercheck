@@ -110,7 +110,7 @@ policyCommand.command('set')
     if (ids.some((id) => !z.string().guid().safeParse(id).success)) throw new CLIError('Escalation targets must be UUIDs', ExitCode.ConfigError)
 
     const client = createAuthenticatedClient()
-    const { data: current } = await withSpinner('Fetching incident policy', () => withRouteCheck(() => client.get<{ policy: IncidentPolicy }>('/api/notification-policy')))
+    const { data: current } = await withSpinner('Fetching incident policy', () => withRouteCheck(() => client.get<{ policy: IncidentPolicy; updatedAt?: string | null }>('/api/notification-policy')))
     // The server stamps autoInvestigateEnabledAt itself and rejects it as input.
     const next: IncidentPolicy = { ...current.policy }
     delete next.autoInvestigateEnabledAt
@@ -137,7 +137,9 @@ policyCommand.command('set')
       Object.assign(next, { escalateChannelId: null, escalateUserId: null })
     }
 
-    const { data } = await withSpinner('Saving incident policy', () => client.put<{ policy: IncidentPolicy }>('/api/notification-policy', next))
+    // The server refuses the save when someone else changed the policy since. An older one returns no updatedAt and refuses the field.
+    const expected = current.updatedAt === undefined ? {} : { expectedUpdatedAt: current.updatedAt }
+    const { data } = await withSpinner('Saving incident policy', () => client.put<{ policy: IncidentPolicy }>('/api/notification-policy', { ...next, ...expected }))
     logger.success('Incident policy saved')
     outputDetail(data.policy)
   })

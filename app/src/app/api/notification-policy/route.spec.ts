@@ -35,21 +35,37 @@ it("returns the current project's policy to any project role", async () => {
   mockAuth = context("project_viewer");
   const res = await GET();
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ policy: stored });
+  expect(await res.json()).toEqual({ policy: stored, updatedAt: null });
   expect(getNotificationPolicy).toHaveBeenCalledWith("proj-1");
 });
 
 it("saves for a project admin, scoped to the token's project, then returns the stored policy", async () => {
   const res = await put(JSON.stringify({ renotifyUnackedMinutes: 15 }));
   expect(res.status).toBe(200);
-  expect(saveNotificationPolicy).toHaveBeenCalledWith({ organizationId: "org-1", projectId: "proj-1", userId: "user-1" }, { renotifyUnackedMinutes: 15 });
+  expect(saveNotificationPolicy).toHaveBeenCalledWith({ organizationId: "org-1", projectId: "proj-1", userId: "user-1" }, { renotifyUnackedMinutes: 15 }, undefined);
   expect((await res.json()).policy).toEqual(stored);
 });
 
 it("accepts the policy exactly as GET returned it (the server-owned stamp is ignored)", async () => {
   const res = await put(JSON.stringify({ renotifyUnackedMinutes: 15, autoInvestigateEnabledAt: "2026-11-14T00:00:00Z" }));
   expect(res.status).toBe(200);
-  expect(saveNotificationPolicy).toHaveBeenCalledWith(expect.anything(), { renotifyUnackedMinutes: 15 });
+  expect(saveNotificationPolicy).toHaveBeenCalledWith(expect.anything(), { renotifyUnackedMinutes: 15 }, undefined);
+});
+
+it("returns the version beside the policy, and answers 409 when a save sends an outdated one", async () => {
+  const updatedAt = "2026-12-30T10:00:00.000Z";
+  getNotificationPolicy.mockResolvedValue({ ...stored, updatedAt: new Date(updatedAt) });
+  expect(await (await GET()).json()).toEqual({ policy: stored, updatedAt });
+  saveNotificationPolicy.mockResolvedValue({ success: false, conflict: true, error: "Try again." });
+  const res = await put(JSON.stringify({ renotifyUnackedMinutes: 15, expectedUpdatedAt: updatedAt }));
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({ error: "Try again." });
+  expect(saveNotificationPolicy).toHaveBeenCalledWith(expect.anything(), { renotifyUnackedMinutes: 15 }, updatedAt);
+});
+
+it("rejects a malformed expectedUpdatedAt", async () => {
+  expect((await put(JSON.stringify({ expectedUpdatedAt: "yesterday" }))).status).toBe(400);
+  expect(saveNotificationPolicy).not.toHaveBeenCalled();
 });
 
 it("returns the validation error as 400", async () => {

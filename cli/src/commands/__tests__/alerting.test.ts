@@ -144,6 +144,20 @@ describe('incident policy', () => {
     })
   })
 
+  it.each(['2026-12-30T10:00:00.000Z', null])('set sends the version it read (%s), so a newer change is not undone', async (updatedAt) => {
+    mockGet.mockResolvedValueOnce({ data: { policy, updatedAt } })
+    mockPut.mockRejectedValueOnce(new ApiRequestError('Someone else changed the incident policy. Try again.', 409, {}))
+    await expect(incidentCommand.parseAsync(['node', 'incident', 'policy', 'set', '--max', '4'])).rejects.toThrow('Try again')
+    expect(mockPut.mock.calls[0][1]).toMatchObject({ expectedUpdatedAt: updatedAt, renotifyMax: 4 })
+  })
+
+  it('set sends no version to an older server, which would refuse the field', async () => {
+    mockGet.mockResolvedValueOnce({ data: { policy } })
+    mockPut.mockResolvedValueOnce({ data: { policy } })
+    await incidentCommand.parseAsync(['node', 'incident', 'policy', 'set', '--max', '4'])
+    expect(mockPut.mock.calls[0][1]).not.toHaveProperty('expectedUpdatedAt')
+  })
+
   it('set off clears dependent fields so the server accepts it', async () => {
     mockGet.mockResolvedValueOnce({ data: { policy: { ...policy, renotifyRepeatMinutes: 60, escalateAfterMinutes: 30, escalateChannelId: CHANNEL } } })
     mockPut.mockResolvedValueOnce({ data: { policy } })
