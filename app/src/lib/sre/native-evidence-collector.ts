@@ -1,6 +1,6 @@
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { createHash } from "crypto";
-import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import {
   alertHistory,
@@ -21,6 +21,7 @@ import { db } from "@/utils/db";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { alertSeverity } from "@/lib/sre/alert-severity";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
+import { nearAlertFirst } from "@/lib/sre/near-alert-first";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
@@ -33,6 +34,11 @@ const DEFAULT_FORWARD_BUFFER_MINUTES = 10;
 const DEPLOY_LOOKBACK_HOURS = 24;
 const MAX_DEPLOY_EVIDENCE = 5;
 const MAX_EXCERPT_LENGTH = 1800;
+const MAX_MONITOR_RESULTS = 10;
+const MAX_JOB_RUNS = 8;
+const MAX_K6_RUNS = 5;
+/** How far back from an alert to look for the run that raised it. */
+const MAX_RUNS_BEFORE_ALERT = 100;
 
 type EvidenceType = "metric" | "log" | "artifact" | "event" | "deployment";
 
@@ -254,6 +260,8 @@ export async function collectNativeEvidence(input: {
           resolvedAt: null,
         };
       });
+      // Newest first, like the linked alerts above.
+      linkedAlerts.sort((a, b) => b.firedAt.getTime() - a.firedAt.getTime());
     }
   }
 
@@ -272,12 +280,63 @@ export async function collectNativeEvidence(input: {
     new Set(linkedAlerts.flatMap((alert) => alert.sourceType === "job" && alert.sourceId ? [alert.sourceId] : []))
   );
 
+  // Newest alert first, so each source keeps its latest one. After a reopen the reopened outage is the one to explain.
+  const alertAtBySource = new Map<string, Date>();
+  for (const { sourceId, firedAt } of linkedAlerts) {
+    if (sourceId && !alertAtBySource.has(sourceId)) {
+      alertAtBySource.set(sourceId, incident.reopenedAt && incident.reopenedAt > firedAt ? incident.reopenedAt : firedAt);
+    }
+  }
+  const alertAtSql = (sourceId: string) => sql`${alertAtBySource.get(sourceId)!.toISOString()}::timestamptz`;
+
+  const loadMonitorResults = (monitorId: string) =>
+    db
+      .select()
+      .from(monitorResults)
+      .where(
+        and(
+          eq(monitorResults.monitorId, monitorId),
+          inArray(monitorResults.monitorId, db.select({ id: monitors.id }).from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor()))),
+          gte(monitorResults.checkedAt, window.since),
+          lte(monitorResults.checkedAt, window.until)
+        )
+      )
+      .orderBy(...nearAlertFirst(or(eq(monitorResults.isUp, false), eq(monitorResults.isStatusChange, true)), monitorResults.checkedAt, alertAtSql(monitorId)))
+      .limit(MAX_MONITOR_RESULTS);
+
+  const loadJobRuns = async (jobId: string) => {
+    const scope = and(eq(runs.projectId, input.projectId), eq(runs.jobId, jobId), liveRunOfLiveJob(runs.jobId));
+    const failing = inArray(runs.status, ["failed", "error"]);
+    const beforeAlert = db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(scope, lte(runs.createdAt, alertAtBySource.get(jobId)!)))
+      .orderBy(desc(runs.createdAt))
+      .limit(MAX_RUNS_BEFORE_ALERT);
+    const [alertRun, inWindow] = await Promise.all([
+      // The run that raised the alert can have started before the window.
+      db.select().from(runs).where(and(inArray(runs.id, beforeAlert), failing)).orderBy(desc(runs.createdAt)).limit(1),
+      db
+        .select()
+        .from(runs)
+        .where(and(scope, gte(runs.createdAt, window.since), lte(runs.createdAt, window.until)))
+        .orderBy(...nearAlertFirst(failing, sql`coalesce(${runs.completedAt}, ${runs.createdAt})`, alertAtSql(jobId)))
+        .limit(MAX_JOB_RUNS),
+    ]);
+    const jobRuns = [...alertRun, ...inWindow.filter((run) => run.id !== alertRun[0]?.id)].slice(0, MAX_JOB_RUNS);
+    if (jobRuns.length === 0) return { jobRuns, k6Runs: [] };
+    const k6Rows = await db
+      .select()
+      .from(k6PerformanceRuns)
+      .where(and(eq(k6PerformanceRuns.projectId, input.projectId), inArray(k6PerformanceRuns.runId, jobRuns.map((run) => run.id)), liveRunOfLiveJob(k6PerformanceRuns.jobId)));
+    return { jobRuns, k6Runs: jobRuns.flatMap((run) => k6Rows.filter((k6Run) => k6Run.runId === run.id)).slice(0, MAX_K6_RUNS) };
+  };
+
   const [
     monitorRows,
     monitorResultRows,
     jobRows,
-    runRows,
-    k6RunRows,
+    jobRunRows,
   ] = await Promise.all([
     monitorIds.length > 0
       ? db
@@ -292,20 +351,7 @@ export async function collectNativeEvidence(input: {
             )
           )
       : Promise.resolve([]),
-    monitorIds.length > 0
-      ? db
-          .select()
-          .from(monitorResults)
-          .where(
-            and(
-              inArray(monitorResults.monitorId, db.select({ id: monitors.id }).from(monitors).where(and(inArray(monitors.id, monitorIds), liveMonitor()))),
-              gte(monitorResults.checkedAt, window.since),
-              lte(monitorResults.checkedAt, window.until)
-            )
-          )
-          .orderBy(desc(monitorResults.checkedAt))
-          .limit(200)
-      : Promise.resolve([]),
+    Promise.all(monitorIds.map(loadMonitorResults)),
     jobIds.length > 0
       ? db
           .select()
@@ -319,52 +365,13 @@ export async function collectNativeEvidence(input: {
             )
           )
       : Promise.resolve([]),
-    jobIds.length > 0
-      ? db
-          .select()
-          .from(runs)
-          .where(and(eq(runs.projectId, input.projectId), inArray(runs.jobId, jobIds), liveRunOfLiveJob(runs.jobId)))
-          .orderBy(desc(runs.createdAt))
-          .limit(100)
-      : Promise.resolve([]),
-    jobIds.length > 0
-      ? db
-          .select()
-          .from(k6PerformanceRuns)
-          .where(and(eq(k6PerformanceRuns.projectId, input.projectId), inArray(k6PerformanceRuns.jobId, jobIds), liveRunOfLiveJob(k6PerformanceRuns.jobId)))
-          .orderBy(desc(k6PerformanceRuns.startedAt))
-          .limit(100)
-      : Promise.resolve([]),
+    Promise.all(jobIds.map(loadJobRuns)),
   ]);
 
   const monitorsById = new Map(monitorRows.map((monitor) => [monitor.id, monitor]));
   const jobsById = new Map(jobRows.map((job) => [job.id, job]));
-  const monitorResultsByMonitorId = new Map<string, typeof monitorResults.$inferSelect[]>();
-  for (const result of monitorResultRows) {
-    const results = monitorResultsByMonitorId.get(result.monitorId) ?? [];
-    if (results.length < 10) {
-      results.push(result);
-      monitorResultsByMonitorId.set(result.monitorId, results);
-    }
-  }
-  const runsByJobId = new Map<string, typeof runs.$inferSelect[]>();
-  for (const run of runRows) {
-    if (!run.jobId) continue;
-    const jobRuns = runsByJobId.get(run.jobId) ?? [];
-    if (jobRuns.length < 8) {
-      jobRuns.push(run);
-      runsByJobId.set(run.jobId, jobRuns);
-    }
-  }
-  const k6RunsByJobId = new Map<string, typeof k6PerformanceRuns.$inferSelect[]>();
-  for (const k6Run of k6RunRows) {
-    if (!k6Run.jobId) continue;
-    const jobK6Runs = k6RunsByJobId.get(k6Run.jobId) ?? [];
-    if (jobK6Runs.length < 5) {
-      jobK6Runs.push(k6Run);
-      k6RunsByJobId.set(k6Run.jobId, jobK6Runs);
-    }
-  }
+  const monitorResultsByMonitorId = new Map(monitorIds.map((id, i) => [id, monitorResultRows[i]]));
+  const runsByJobId = new Map(jobIds.map((id, i) => [id, jobRunRows[i]]));
 
   for (const alert of linkedAlerts) {
     addEvidence(evidence, {
@@ -470,9 +477,9 @@ export async function collectNativeEvidence(input: {
         });
       }
 
-      const recentRuns = runsByJobId.get(alert.sourceId) ?? [];
+      const { jobRuns = [], k6Runs = [] } = runsByJobId.get(alert.sourceId) ?? {};
 
-      for (const run of recentRuns) {
+      for (const run of jobRuns) {
         addEvidence(evidence, {
           sourceUri: `/runs/${run.id}`,
           title: `Job run: ${run.status}`,
@@ -504,8 +511,6 @@ export async function collectNativeEvidence(input: {
           },
         });
       }
-
-      const k6Runs = k6RunsByJobId.get(alert.sourceId) ?? [];
 
       for (const k6Run of k6Runs) {
         addEvidence(evidence, {

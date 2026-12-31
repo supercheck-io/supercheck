@@ -208,7 +208,7 @@ describe("job AI analysis k6 summary", () => {
       job: { id: testId, name: "checkout-rates", type: "k6" },
       k6SummaryJson: JSON.stringify(summary),
     }));
-    expect(AIStreamingService.generateStreamingResponse).toHaveBeenCalledWith(expect.objectContaining({ testType: "performance" }));
+    expect(AIStreamingService.generateStreamingResponse).toHaveBeenCalledWith(expect.objectContaining({ testType: "performance", isReport: true }));
     expect(new PgDialect().sqlToQuery(testQ.where.mock.calls[0][0]).params).toEqual([testId, "project-1"]);
   });
 

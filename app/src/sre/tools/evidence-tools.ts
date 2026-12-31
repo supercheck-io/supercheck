@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { tool } from "ai";
 import { z } from "zod";
 
@@ -9,6 +9,7 @@ import {
 } from "@/lib/sre/connectors";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
+import { nearAlertFirst } from "@/lib/sre/near-alert-first";
 import { db } from "@/utils/db";
 
 import { clean } from "./similar-incident-tools";
@@ -96,7 +97,7 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
   let rows: Awaited<ReturnType<typeof select>>;
   if (input.sourceMode === "native" && !input.evidenceType) {
     // Recorded deploys are older than the incident's telemetry, so a newest-first cut would drop the likely cause.
-    // Lead with a few, one per deploy (a re-collection after the deploy finished stores a newer copy), then telemetry.
+    // Lead with a few, one per deploy (a re-collection after the deploy finished stores a newer copy).
     const deployRows = await select(eq(sreEvidenceItems.evidenceType, "deployment"), MAX_EVIDENCE_ITEMS, [desc(sreEvidenceItems.createdAt)]);
     const seen = new Set<string>();
     const unique = deployRows
@@ -109,7 +110,10 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
       // Stored order follows insertion, not deploy time: lead with the deploys closest to the incident.
       .sort((a, b) => (b.observedAt?.getTime() ?? 0) - (a.observedAt?.getTime() ?? 0));
     const deploys = unique.slice(0, Math.min(MAX_LEADING_DEPLOYS, Math.ceil(limit / 2)));
-    const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, newestFirst);
+    // Then what the alert was about. The collector stores passing checks as sev4 and marks alerts, status changes and failed runs with a confidence of 0.85 or more.
+    const notable = or(ne(sreEvidenceItems.severity, "sev4"), gte(sreEvidenceItems.confidence, "0.85"));
+    const alertAt = sql`(select greatest(max(alert.observed_at), max(incident.reopened_at)) from sre_incidents incident left join sre_evidence_items alert on alert.incident_id = incident.id and alert.source_type = 'native' and alert.citation_query like 'sre_alert_events.id%' where incident.id = ${input.incidentId})`;
+    const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, nearAlertFirst(notable, sreEvidenceItems.observedAt, alertAt));
     // Little telemetry: the remaining deploys fill the room.
     rest.push(...unique.slice(deploys.length, deploys.length + limit - deploys.length - rest.length));
     rows = [...deploys, ...rest];
