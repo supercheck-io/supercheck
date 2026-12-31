@@ -522,7 +522,8 @@ export async function collectNativeEvidence(input: {
 
       for (const [rank, k6Run] of k6Runs.entries()) {
         addEvidence(evidence, {
-          rank,
+          // After the run it belongs to, so a job does not take two turns at once.
+          rank: rank + 0.25,
           sourceUri: `/runs/${k6Run.runId}`,
           title: `k6 performance run: ${k6Run.status}`,
           summary: `k6 thresholds ${k6Run.thresholdsPassed ? "passed" : "failed"}; p95 ${k6Run.p95ResponseTimeMs ?? "unknown"}ms; failed requests ${k6Run.failedRequests ?? "unknown"}.`,

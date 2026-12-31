@@ -116,7 +116,9 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
     const [first, ...nearest] = nearAlertFirst(notable, sreEvidenceItems.observedAt, alertAt);
     // One of each monitor or job at a time, so many failures of one do not push out another.
     const source = sql`coalesce(${sreEvidenceItems.metadata}->>'sourceId', ${sreEvidenceItems.metadata}->>'monitorId', ${sreEvidenceItems.metadata}->>'jobId')`;
-    const turn = sql`row_number() over (partition by ${source} order by ${first}, ${sql.join(nearest, sql`, `)})`;
+    // Its alert comes after its first failure, and its configuration after the second, as in the brief.
+    const after = sql`case when ${sreEvidenceItems.citationQuery} like 'sre_alert_events.id%' then 0.5 when ${sreEvidenceItems.citationQuery} like 'monitors.id%' or ${sreEvidenceItems.citationQuery} like 'jobs.id%' then 1.5 else 0 end`;
+    const turn = sql`row_number() over (partition by ${source}, ${after} order by ${first}, ${sql.join(nearest, sql`, `)}) + ${after}`;
     const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, [first, turn, ...nearest]);
     // Little telemetry: the remaining deploys fill the room.
     rest.push(...unique.slice(deploys.length, deploys.length + limit - deploys.length - rest.length));
