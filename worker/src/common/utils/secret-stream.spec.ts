@@ -290,11 +290,17 @@ describe('scrubSecretsFromReportDir', () => {
     await put('c.png', png);
     await put('d.pdf', pdf);
     await put('empty.log', '');
+    // Windows-1252, with the secret as a quoted field.
+    await put(
+      'old.csv',
+      Buffer.from(`café,"${secrets.TOKEN.replace(/"/g, '""')}"`, 'latin1'),
+    );
     await fsp.mkdir(path.join(dir, 'data'));
     await put('data/e.js', text);
     await scrubSecretsFromReportDir(dir, secrets);
     const read = (name: string) => fsp.readFile(path.join(dir, name));
     expect((await read('a.csv')).toString()).toBe('é,[SECRET]');
+    expect((await read('old.csv')).toString()).toContain('"[SECRET]"');
     expect((await read('data/e.js')).toString()).toBe('é,[SECRET]');
     expect((await read('b.dat')).toString()).toBe(
       `${'a'.repeat(8191)}é,[SECRET]`,

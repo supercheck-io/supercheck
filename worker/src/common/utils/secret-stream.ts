@@ -276,7 +276,10 @@ export function withEncodedSecretsBlob(
 
 /** Shorter values would mangle unrelated output (e.g. "1", "true"), so they are not redacted in reports. */
 export const MIN_REPORT_SECRET_LENGTH = 6;
-const TEXT_REPORT_EXT = new Set(['.html', '.json', '.txt', '.md', '.xml']);
+// By name, so that one in an older encoding, which does not look like text, is masked too.
+const TEXT_REPORT_EXT = new Set(
+  '.html .json .txt .md .xml .csv .tsv .yaml .yml .log'.split(' '),
+);
 
 // A larger text file is not read whole into memory: a note is stored in its place.
 const MAX_SCRUB_FILE_BYTES = 20 * 1024 * 1024;
@@ -324,6 +327,7 @@ export function secretRedactionVariants(
     out.add(url.replace(/%2F/g, '/')); // a URL path
     out.add(new URLSearchParams([['', value]]).toString().slice(1)); // a query string: "+" for a space
     out.add(JSON.stringify(value).slice(1, -1));
+    out.add(value.replace(/"/g, '""')); // a quoted CSV field
     out.add(
       value
         .replace(/&/g, '&amp;')
