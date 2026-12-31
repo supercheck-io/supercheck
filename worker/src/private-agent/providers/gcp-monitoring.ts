@@ -427,7 +427,8 @@ async function searchMetrics(
         .filter((value): value is number => value !== null);
       const samples = points.reduce<number>((n, p) => n + sampleCount(p), 0);
       const first = points[points.length - 1];
-      const last = points[0];
+      // The newest point with a value, so the latest value and its time belong together.
+      const last = points.find((p) => pointNumber(p) !== null) ?? points[0];
       const stats = values.length
         ? {
             points: values.length,

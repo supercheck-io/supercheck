@@ -122,6 +122,14 @@ describe("gcp provider", () => {
     expect(statsOf(records[0])).toMatchObject({ valuesAre: "mean per point", samples: 40, points: 2, latest: 4200, avg: 1117.5 });
   });
 
+  it("takes the latest value and its time from the same point when the newest one has no samples", async () => {
+    const point = (t: string, distributionValue: object) => ({ interval: { endTime: t }, value: { distributionValue } });
+    const { http } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { timeSeries: [{ metric: { type: "a/b" }, resource: { type: "global", labels: {} }, points: [point("2026-10-27T11:59:00Z", { count: "0" }), point("2026-10-27T11:58:00Z", { count: "10", mean: 90 })] }] } }));
+    const { records } = await searchGcp(makeContext(http, cred), params(metricQuery));
+    expect(statsOf(records[0]).latest).toBe(90);
+    expect(new Date(records[0].observedAt as string).toISOString()).toBe("2026-10-27T11:58:00.000Z");
+  });
+
   it("marks metrics truncated when series, pages, time or the query itself stop short", async () => {
     const many = metricServer(Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, values: [i] })), 1);
     const capped = await searchGcp(makeContext(many.http, cred), params(metricQuery, { maxRows: 2 }));

@@ -21,7 +21,7 @@ import { db } from "@/utils/db";
 import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from "@/lib/monitor-read-config";
 import { alertSeverity } from "@/lib/sre/alert-severity";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
-import { nearAlertFirst } from "@/lib/sre/near-alert-first";
+import { isNotable, nearAlertFirst, NOTABLE_CONFIDENCE } from "@/lib/sre/near-alert-first";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
@@ -37,8 +37,8 @@ const MAX_EXCERPT_LENGTH = 1800;
 const MAX_MONITOR_RESULTS = 10;
 const MAX_JOB_RUNS = 8;
 const MAX_K6_RUNS = 5;
-/** How far back from an alert to look for the run that raised it. */
-const MAX_RUNS_BEFORE_ALERT = 100;
+/** Longest time from the start of a run, with its wait in the queue, to its end: how far before the window to look for one that ended in it. */
+const MAX_RUN_HOURS = 24;
 
 type EvidenceType = "metric" | "log" | "artifact" | "event" | "deployment";
 
@@ -55,6 +55,8 @@ export type NativeEvidenceCandidate = {
   citationResultHash: string;
   tags: Record<string, unknown>;
   metadata: Record<string, unknown>;
+  /** Place within its own monitor or job: 0 is the most telling item. */
+  rank: number;
 };
 
 export type NativeEvidenceWindow = {
@@ -306,24 +308,21 @@ export async function collectNativeEvidence(input: {
 
   const loadJobRuns = async (jobId: string) => {
     const scope = and(eq(runs.projectId, input.projectId), eq(runs.jobId, jobId), liveRunOfLiveJob(runs.jobId));
-    const failing = inArray(runs.status, ["failed", "error"]);
-    const beforeAlert = db
-      .select({ id: runs.id })
+    const endedAt = sql`coalesce(${runs.completedAt}, ${runs.createdAt})`;
+    const jobRuns = await db
+      .select()
       .from(runs)
-      .where(and(scope, lte(runs.createdAt, alertAtBySource.get(jobId)!)))
-      .orderBy(desc(runs.createdAt))
-      .limit(MAX_RUNS_BEFORE_ALERT);
-    const [alertRun, inWindow] = await Promise.all([
-      // The run that raised the alert can have started before the window.
-      db.select().from(runs).where(and(inArray(runs.id, beforeAlert), failing)).orderBy(desc(runs.createdAt)).limit(1),
-      db
-        .select()
-        .from(runs)
-        .where(and(scope, gte(runs.createdAt, window.since), lte(runs.createdAt, window.until)))
-        .orderBy(...nearAlertFirst(failing, sql`coalesce(${runs.completedAt}, ${runs.createdAt})`, alertAtSql(jobId)))
-        .limit(MAX_JOB_RUNS),
-    ]);
-    const jobRuns = [...alertRun, ...inWindow.filter((run) => run.id !== alertRun[0]?.id)].slice(0, MAX_JOB_RUNS);
+      .where(
+        and(
+          scope,
+          gte(runs.createdAt, new Date(window.since.getTime() - MAX_RUN_HOURS * 3_600_000)),
+          lte(runs.createdAt, window.until),
+          // The run that raised the alert can have started before the window, but it ended in it.
+          or(gte(runs.createdAt, window.since), and(gte(endedAt, window.since.toISOString()), lte(endedAt, window.until.toISOString())))
+        )
+      )
+      .orderBy(...nearAlertFirst(inArray(runs.status, ["failed", "error"]), endedAt, alertAtSql(jobId)))
+      .limit(MAX_JOB_RUNS);
     if (jobRuns.length === 0) return { jobRuns, k6Runs: [] };
     const k6Rows = await db
       .select()
@@ -373,8 +372,12 @@ export async function collectNativeEvidence(input: {
   const monitorResultsByMonitorId = new Map(monitorIds.map((id, i) => [id, monitorResultRows[i]]));
   const runsByJobId = new Map(jobIds.map((id, i) => [id, jobRunRows[i]]));
 
+  const alertsBySource = new Map<string | null, number>();
   for (const alert of linkedAlerts) {
+    const alertRank = alertsBySource.get(alert.sourceId) ?? 0;
+    alertsBySource.set(alert.sourceId, alertRank + 1);
     addEvidence(evidence, {
+      rank: alertRank,
       // Stored URI kept stable so evidence dedupe still matches older rows; /alerts redirects to Notifications delivery history.
       sourceUri: `/alerts?tab=sre-alerts&fingerprint=${encodeURIComponent(alert.fingerprintHash)}`,
       title: `Alert event: ${alert.title}`,
@@ -400,6 +403,7 @@ export async function collectNativeEvidence(input: {
 
       if (monitor) {
         addEvidence(evidence, {
+          rank: 0,
           sourceUri: `/monitors/${monitor.id}`,
           title: `Monitor configuration: ${monitor.name}`,
           summary: monitor.type === "heartbeat"
@@ -426,9 +430,10 @@ export async function collectNativeEvidence(input: {
 
       const results = monitorResultsByMonitorId.get(alert.sourceId) ?? [];
 
-      for (const rawResult of results) {
+      for (const [rank, rawResult] of results.entries()) {
         const result = monitorResultForRead(rawResult);
         addEvidence(evidence, {
+          rank,
           sourceUri: `/monitors/${alert.sourceId}?result=${result.id}`,
           title: `Monitor result: ${result.status} at ${result.location}`,
           summary: `Monitor check was ${result.status}; response time ${result.responseTimeMs ?? "unknown"}ms; consecutive failures ${result.consecutiveFailureCount}.`,
@@ -444,7 +449,7 @@ export async function collectNativeEvidence(input: {
           }),
           evidenceType: result.testReportS3Url ? "artifact" : "metric",
           severity: result.isUp ? "sev4" : alert.severity,
-          confidence: result.isStatusChange ? 0.9 : 0.75,
+          confidence: result.isStatusChange ? 0.9 : result.isUp ? 0.75 : NOTABLE_CONFIDENCE,
           observedAt: result.checkedAt,
           citationQuery: `monitor_results.id = ${result.id}`,
           tags: { source: "supercheck_native", resourceType: "monitor_result", location: result.location },
@@ -463,6 +468,7 @@ export async function collectNativeEvidence(input: {
 
       if (job) {
         addEvidence(evidence, {
+          rank: 0,
           sourceUri: `/jobs/${job.id}`,
           title: `Job configuration: ${job.name}`,
           summary: `${job.jobType} job is currently ${job.status}.`,
@@ -479,8 +485,9 @@ export async function collectNativeEvidence(input: {
 
       const { jobRuns = [], k6Runs = [] } = runsByJobId.get(alert.sourceId) ?? {};
 
-      for (const run of jobRuns) {
+      for (const [rank, run] of jobRuns.entries()) {
         addEvidence(evidence, {
+          rank,
           sourceUri: `/runs/${run.id}`,
           title: `Job run: ${run.status}`,
           summary: `Run ${run.status}; duration ${run.durationMs ?? "unknown"}ms; trigger ${run.trigger}.`,
@@ -497,7 +504,7 @@ export async function collectNativeEvidence(input: {
           }),
           evidenceType: hasNonEmptyText(run.logs) || hasNonEmptyText(run.errorDetails) ? "log" : "artifact",
           severity: run.status === "failed" || run.status === "error" ? alert.severity : "sev4",
-          confidence: run.status === "failed" || run.status === "error" ? 0.85 : 0.65,
+          confidence: run.status === "failed" || run.status === "error" ? NOTABLE_CONFIDENCE : 0.65,
           observedAt: run.completedAt ?? run.startedAt ?? run.createdAt ?? alert.firedAt,
           citationQuery: `runs.id = ${run.id}`,
           tags: { source: "supercheck_native", resourceType: "run", runStatus: run.status },
@@ -512,8 +519,9 @@ export async function collectNativeEvidence(input: {
         });
       }
 
-      for (const k6Run of k6Runs) {
+      for (const [rank, k6Run] of k6Runs.entries()) {
         addEvidence(evidence, {
+          rank,
           sourceUri: `/runs/${k6Run.runId}`,
           title: `k6 performance run: ${k6Run.status}`,
           summary: `k6 thresholds ${k6Run.thresholdsPassed ? "passed" : "failed"}; p95 ${k6Run.p95ResponseTimeMs ?? "unknown"}ms; failed requests ${k6Run.failedRequests ?? "unknown"}.`,
@@ -532,7 +540,7 @@ export async function collectNativeEvidence(input: {
           }),
           evidenceType: "metric",
           severity: k6Run.thresholdsPassed === false ? alert.severity : "sev4",
-          confidence: 0.8,
+          confidence: k6Run.thresholdsPassed === false || k6Run.status === "failed" || k6Run.status === "error" ? NOTABLE_CONFIDENCE : 0.8,
           observedAt: k6Run.completedAt ?? k6Run.startedAt ?? k6Run.createdAt ?? alert.firedAt,
           citationQuery: `k6_performance_runs.id = ${k6Run.id}`,
           tags: { source: "supercheck_native", resourceType: "k6_run", location: k6Run.location },
@@ -541,6 +549,9 @@ export async function collectNativeEvidence(input: {
       }
     }
   }
+
+  // Every source's alerts and failures come before any passes, one of each source at a time, so a noisy source does not push out another.
+  evidence.sort((a, b) => Number(isNotable(b)) - Number(isNotable(a)) || a.rank - b.rank);
 
   // Deploys go first: the brief keeps only the first items, and a busy monitor would otherwise push the likely cause out.
   const deploys: NativeEvidenceCandidate[] = [];
@@ -598,6 +609,7 @@ async function addDeployEvidence(
     const timing = minutesBefore >= 0 ? `${minutesBefore} minutes before the incident started` : `${-minutesBefore} minutes after the incident started`;
     const label = deploy.version ?? deploy.commitSha?.slice(0, 12) ?? "a deploy";
     addEvidence(evidence, {
+      rank: 0,
       sourceUri: `/services/${deploy.serviceId}`,
       title: `Deploy of ${deploy.serviceName}: ${label} (${deploy.status.replaceAll("_", " ")})`,
       summary: `${deploy.serviceName} was deployed to ${deploy.environment} ${timing}.`,

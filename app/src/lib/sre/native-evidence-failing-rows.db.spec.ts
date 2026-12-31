@@ -12,7 +12,7 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 
 import { listStoredSreEvidence } from "@/sre/tools/evidence-tools";
-import { persistNativeEvidence } from "./evidence-brief-orchestrator";
+import { persistNativeEvidence, selectBriefEvidence } from "./evidence-brief-orchestrator";
 import { collectNativeEvidence } from "./native-evidence-collector";
 
 const execFileAsync = promisify(execFile);
@@ -129,6 +129,20 @@ describe("runs around an alert", () => {
     expect(await citations(incident.scope, "runs")).toEqual([near, early, newest, pass].map((run) => `runs.id = ${run.id}`));
   });
 
+  it("starts with the failure nearest the alert, also when that one ended just after it", async () => {
+    const incident = await jobIncident();
+    const [early, near] = await addRuns(incident, [{ created: 190, status: "failed" }, { created: 119, status: "failed" }]);
+    expect(await citations(incident.scope, "runs")).toEqual([near, early].map((run) => `runs.id = ${run.id}`));
+  });
+
+  it("does not show a failure of an earlier outage after a reopen", async () => {
+    const incident = await jobIncident();
+    await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: minutesAgo(30) }).where(eq(schema.sreIncidents.id, incident.scope.incidentId));
+    await addRuns(incident, [{ created: 3 * 7 * 24 * 60, status: "failed" }, { created: 300, status: "failed" }]);
+    const passes = await addRuns(incident, [{ created: 25, status: "passed" }, { created: 35, status: "passed" }]);
+    expect(await citations(incident.scope, "runs")).toEqual(passes.map((run) => `runs.id = ${run.id}`));
+  });
+
   it("shows the k6 result of the failing run after 8 later passes", async () => {
     const incident = await jobIncident();
     const { organizationId, projectId } = incident.scope;
@@ -192,4 +206,59 @@ it("starts from the newest alert when an incident only has older alert records",
   const citations = (await collectNativeEvidence(scope))!.evidence.map((e) => e.citationQuery);
   expect(citations.filter((query) => query.startsWith("sre_alert_events.id"))).toEqual([alerts[1], alerts[0]].map((alert) => `sre_alert_events.id = ${alert.id}`));
   expect(citations.find((query) => query.startsWith("runs.id"))).toBe(`runs.id = ${near.id}`);
+});
+
+it.each([
+  ["recovered at once", false],
+  ["is still failing", true],
+])("keeps the older monitor's failure in the brief when the newer one %s", async (_name, stillFailing) => {
+  const addMonitor = async (owner: { organizationId: string; projectId: string }, name: string) =>
+    (await mockDatabase.insert(schema.monitors).values({ ...owner, name, type: "http_request", target: "https://example.com", status: "up" }).returning())[0].id;
+  const { scope, sourceId: newer } = await incidentFor("monitor", (owner) => addMonitor(owner, "Newer"));
+  const { incidentId, ...owner } = scope;
+  const older = await addMonitor(owner, "Older");
+  const [alert] = await mockDatabase.insert(schema.sreAlertEvents).values({
+    ...owner, sourceType: "monitor", sourceId: older, title: "Older failed", severity: "sev2", status: "firing", fingerprintHash: "b".repeat(64), dedupKey: "older", firedAt: minutesAgo(200),
+  }).returning();
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId, alertEventId: alert.id, role: "related" });
+  const [service] = await mockDatabase.insert(schema.sreServices).values({ ...owner, name: "api" }).returning();
+  await mockDatabase.update(schema.sreIncidents).set({ primaryServiceId: service.id }).where(eq(schema.sreIncidents.id, incidentId));
+  await mockDatabase.insert(schema.sreServiceDeployments).values({ serviceId: service.id, projectId: owner.projectId, deployedAt: minutesAgo(130), source: "ci", version: "v2" });
+  const result = (monitorId: string, at: number, isUp: boolean) => ({ monitorId, checkedAt: minutesAgo(at), status: isUp ? ("up" as const) : ("down" as const), isUp });
+  const failures = await mockDatabase.insert(schema.monitorResults).values([result(newer, 120, false), result(older, 200, false)]).returning();
+  await mockDatabase.insert(schema.monitorResults).values(Array.from({ length: 14 }, (_, i) => [result(newer, 119.5 - i / 2, !stillFailing), result(older, 199 - i, true)]).flat());
+
+  const { rows } = await persistNativeEvidence({ ...scope, userId: null });
+  // Connector evidence keeps 8 of the 20 places.
+  const brief = selectBriefEvidence([...rows, ...Array.from({ length: 8 }, () => ({ ...rows[0], sourceType: "loki" as const }))]).filter((row) => row.sourceType === "native");
+  expect(brief[0].evidenceType).toBe("deployment");
+  expect(brief.map((row) => row.citationQuery)).toEqual(expect.arrayContaining(failures.map((failure) => `monitor_results.id = ${failure.id}`)));
+  expect(brief.filter((row) => row.title.startsWith("Alert event"))).toHaveLength(2);
+  const isPass = rows.map((row) => row.title.startsWith("Monitor result: up"));
+  expect(isPass.indexOf(true)).toBeGreaterThan(rows.findLastIndex((row) => row.title.startsWith("Monitor result: down") || row.title.startsWith("Alert event")));
+});
+
+it("leads with the failure, not a pass, when the alert has the lowest severity", async () => {
+  const { scope, sourceId } = await incidentFor("monitor", async (owner) => (await mockDatabase.insert(schema.monitors).values({ ...owner, name: "Checkout", type: "http_request", target: "https://example.com", status: "up" }).returning())[0].id);
+  await mockDatabase.update(schema.sreAlertEvents).set({ severity: "sev4" }).where(eq(schema.sreAlertEvents.sourceId, sourceId));
+  const result = (at: number, isUp: boolean) => ({ monitorId: sourceId, checkedAt: minutesAgo(at), status: isUp ? ("up" as const) : ("down" as const), isUp });
+  const [failing] = await mockDatabase.insert(schema.monitorResults).values(result(121, false)).returning();
+  await mockDatabase.insert(schema.monitorResults).values([result(119, true), result(118, true)]);
+  await persistNativeEvidence({ ...scope, userId: null });
+  // The alert, the monitor and the failure come before both passes.
+  const shown = await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 3 });
+  expect(shown.map((row) => row.citationQuery)).toContain(`monitor_results.id = ${failing.id}`);
+});
+
+it("leads with a failed k6 result when the alert has the lowest severity", async () => {
+  const { scope, sourceId } = await incidentFor("job", async (owner) => (await mockDatabase.insert(schema.jobs).values({ ...owner, name: "Load", jobType: "k6" }).returning())[0].id);
+  await mockDatabase.update(schema.sreAlertEvents).set({ severity: "sev4" }).where(eq(schema.sreAlertEvents.sourceId, sourceId));
+  const [run] = await mockDatabase.insert(schema.runs).values({ jobId: sourceId, projectId: scope.projectId, status: "failed", trigger: "schedule", createdAt: minutesAgo(121), completedAt: minutesAgo(121) }).returning();
+  const [pass] = await mockDatabase.insert(schema.runs).values({ jobId: sourceId, projectId: scope.projectId, status: "passed", trigger: "schedule", createdAt: minutesAgo(118), completedAt: minutesAgo(118) }).returning();
+  const { organizationId, projectId } = scope;
+  const [failing] = await mockDatabase.insert(schema.k6PerformanceRuns).values([run, pass].map((r) => ({ organizationId, projectId, jobId: sourceId, runId: r.id, status: r.status, thresholdsPassed: r.status === "passed", startedAt: r.createdAt, completedAt: r.completedAt }))).returning();
+  await persistNativeEvidence({ ...scope, userId: null });
+  // The alert, the failed run and its k6 result.
+  const shown = await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 3 });
+  expect(shown.map((row) => row.citationQuery)).toContain(`k6_performance_runs.id = ${failing.id}`);
 });
