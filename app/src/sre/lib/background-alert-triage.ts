@@ -1006,7 +1006,14 @@ export async function announceNewIncident(
   const [claimed] = await db
     .update(sreIncidentTimelineEvents)
     .set({ eventData: sql`${sreIncidentTimelineEvents.eventData} - 'announcePending'` })
-    .where(and(eq(sreIncidentTimelineEvents.incidentId, incident.incidentId), sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`))
+    .where(
+      and(
+        eq(sreIncidentTimelineEvents.incidentId, incident.incidentId),
+        sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`,
+        // Checked again here: someone may have taken it while the sweep was sending another one.
+        sql`EXISTS (SELECT 1 FROM sre_incidents i WHERE i.id = ${incident.incidentId}::uuid AND i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.reopened_at IS NULL)`,
+      ),
+    )
     .returning({ id: sreIncidentTimelineEvents.id });
   if (!claimed) return false;
   const report: { fallback?: IncidentFallback } = {};
@@ -1222,7 +1229,16 @@ async function recordPageFailed(
         ),
       )
       .limit(1);
-    if (existing) return;
+    if (existing) {
+      // Written by a retry of the alert job before the incident's first message went out: say where that message went.
+      if (fallback !== "none") {
+        await db
+          .update(sreIncidentTimelineEvents)
+          .set({ eventData: sql`${sreIncidentTimelineEvents.eventData} || ${JSON.stringify({ fallback })}::jsonb` })
+          .where(and(eq(sreIncidentTimelineEvents.id, existing.id), sql`${sreIncidentTimelineEvents.eventData}->>'fallback' = 'none'`));
+      }
+      return;
+    }
     await db.insert(sreIncidentTimelineEvents).values({
       incidentId,
       eventType: "notification",

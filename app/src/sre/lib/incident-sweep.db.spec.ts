@@ -456,8 +456,38 @@ describe("an incident whose first message was never sent", () => {
     const resolved = await openAndStop(await tenant());
     await age(resolved.id, 3);
     await mockDatabase.update(schema.sreIncidents).set({ status: "resolved", resolvedAt: new Date() }).where(eq(schema.sreIncidents.id, resolved.id));
+    const reopened = await openAndStop(await tenant());
+    await age(reopened.id, 3);
+    await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: new Date() }).where(eq(schema.sreIncidents.id, reopened.id));
+    const deletedProject = await tenant();
+    await age((await openAndStop(deletedProject)).id, 3);
+    await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, deletedProject.projectId));
     expect(await announceMissedIncidents()).toBe(0);
     expect(announced()).toHaveLength(1);
+  });
+
+  it("skips an incident that someone acknowledges while the sweep sends another one", async () => {
+    const first = await openAndStop(await tenant());
+    const second = await openAndStop(await tenant());
+    await age(first.id, 4);
+    await age(second.id, 3);
+    (notifyIncidentEvent as jest.Mock).mockImplementationOnce(async () => {
+      await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date() }).where(eq(schema.sreIncidents.id, second.id));
+    });
+    expect(await announceMissedIncidents()).toBe(1);
+    expect(announced().map(({ incidentId }) => incidentId)).toEqual([first.id]);
+  });
+
+  it("names where the late message went, also when the alert job was retried before it", async () => {
+    const { id, alertId } = await openAndStop(await tenant());
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: alertId });
+    await age(id, 3);
+    (notifyIncidentEvent as jest.Mock).mockImplementationOnce(async ({ report }) => {
+      report.fallback = "policy_channels";
+    });
+    expect(await announceMissedIncidents()).toBe(1);
+    const events = await mockDatabase.select().from(schema.sreIncidentTimelineEvents).where(eq(schema.sreIncidentTimelineEvents.incidentId, id));
+    expect(events.filter((event) => event.eventType === "notification").map((event) => event.eventData)).toEqual([expect.objectContaining({ kind: "page_failed", fallback: "policy_channels" })]);
   });
 });
 

@@ -123,10 +123,12 @@ export async function announceMissedIncidents(now = new Date(), deadline = Infin
       and(
         ne(sreIncidents.status, "resolved"),
         isNull(sreIncidents.acknowledgedAt),
+        isNull(sreIncidents.reopenedAt), // the reopening had its own message
         gte(sreIncidents.createdAt, new Date(now.getTime() - ANNOUNCE_MAX_AGE_MS)),
         lt(sreIncidents.createdAt, new Date(now.getTime() - ANNOUNCE_GRACE_MS)),
         sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`,
         notInPendingOrganization(sreIncidents.organizationId),
+        sql`NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = ${sreIncidents.projectId} AND p.status = 'deleted')`,
       ),
     )
     .orderBy(sreIncidents.createdAt)
