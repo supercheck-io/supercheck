@@ -15,12 +15,16 @@ Notable changes to the Supercheck Recorder browser extension for Chrome and Edge
 - **Edits while recording.** Code you change in the side panel is kept when the next action is recorded, including comments and your own assertions.
 - **Replay.** Resume and step work in every recording, not only in the first one after the browser starts.
 - **Repeated clicks.** Clicking the same element again is recorded every time, also with the right button. Only the first click used to be recorded.
+- **Quick clicks.** Clicks you make while the page is still busy with the previous one are recorded, in order. They used to be missing from the script.
+- **Triple click.** A triple click selects all the text of a field while you record, not only one word.
 - **File uploads.** A file chosen through a button that opens a hidden file input is recorded on the input, so the recorded test runs.
-- **Clear.** After **Clear**, the script starts with the open pages again, also when several tabs are open or recording is stopped.
+- **Clear.** After **Clear**, the script starts with the open pages again, also when several tabs are open or recording is stopped. Options from an edited test, such as the viewport or device, are removed too.
 - **New tabs and dialogs.** You can edit a recording that opens a new tab or answers a dialog. The editor used to report an error. **Resume** now says why it stops at a step in a new tab. It also accepts a dialog when your edited code does.
 - **Starting again.** Starting a recording works the first time when the previous recorder is still open, for example after you closed the recorded tab or canceled debugging. A recording started from Supercheck stays linked to it.
-- **Pick locator.** Picking a locator while recording no longer stops the recording, also when you use the keyboard shortcut. Pages that open while you pick are recorded.
-- **Toolbar.** Every button is visible at the default side panel width. Step over, Clear, color mode and help were cut off.
+- **Pick locator.** Picking a locator while recording no longer stops the recording, also when you use the keyboard shortcut. Pages that open while you pick are recorded. Moving the cursor in the code no longer ends picking or an assertion.
+- **Closed tab.** Closing the recorded tab ends the recording and keeps its code.
+- **Interrupted recording.** If the browser stops the extension while you record, the page reacts to clicks again after a few seconds, and you can start the next recording without reloading it.
+- **Toolbar.** Every button is visible at the default side panel width. Step over, Clear, color mode and help were cut off. **Record** stays highlighted while you assert a value or a snapshot.
 - **Test ID attribute.** The attribute set in the options is used for recorded locators from the next recording on, and added to the recorded test. If you remove it from the code, `data-testid` is used again.
 - **Failed connection.** Supercheck is told when the extension could not store the connection or the recording, instead of being told that it worked.
 - **Incognito replay.** Replaying a recording in an incognito window works reliably, and assertions are recorded there too.

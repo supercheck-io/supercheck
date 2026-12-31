@@ -141,7 +141,6 @@ for (const doubleClick of [true, false]) {
       await press(page, clickCount);
       if (doubleClick && clickCount === 1)
         continue;
-      // The recorder clicks for the user, and misses a press made while it does.
       await expect.poll(async () => {
         const code = await getCode(recorderPage);
         return code.split('.click()').length - 1 + 2 * (code.split('.dblclick()').length - 1);
@@ -153,20 +152,102 @@ for (const doubleClick of [true, false]) {
   });
 }
 
-test('should keep the text a triple click selected', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
-  await mockPaths({ 'field.html': `<html><input value="hello"></html>` });
-  const recorderPage = await attachRecorder(page);
-  await recordAction(() => page.goto(`${baseURL}/field.html`));
-  await page.getByRole('textbox').hover();
-  for (const clickCount of [1, 2, 3]) {
-    await press(page, clickCount);
-    await page.waitForTimeout(100);
-  }
-  await page.keyboard.type('Beta');
+const recordedClicks = (code: string) => code.split('.click(').length - 1 + 2 * (code.split('.dblclick(').length - 1);
 
-  await expect(page.getByRole('textbox')).toHaveValue('Beta');
-  await expect.poll(() => getCode(recorderPage)).toContain(`.fill('Beta')`);
+// Each click blocks the page, so most of the next ones arrive while the recorder still performs the one before.
+const slowClicks = `<button id="a">First</button><button id="b">Second</button><input type="checkbox">
+  <script>window.seen = []; document.addEventListener('click', e => {
+    seen.push(e.target.textContent || String(e.target.checked));
+    for (const end = performance.now() + 400; performance.now() < end;);
+  });</script>`;
+
+for (const quick of [true, false]) {
+  test(`should record ${quick ? 'quick' : 'separate'} clicks made while the page is busy`, async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+    await mockPaths({ 'slow.html': slowClicks });
+    const recorderPage = await attachRecorder(page);
+    await recordAction(() => page.goto(`${baseURL}/slow.html`));
+    await page.locator('#a').hover();
+
+    // not awaited: the browser answers only when the page has handled the press
+    const presses: Promise<void>[] = [];
+    for (const [index, delay] of [100, 300, 200, 100, 250].entries()) {
+      const clickCount = quick ? index + 1 : 1;
+      presses.push(page.mouse.down({ clickCount }));
+      await recorderPage.waitForTimeout(60);
+      presses.push(page.mouse.up({ clickCount }));
+      await recorderPage.waitForTimeout(delay - 60);
+    }
+    await Promise.all(presses);
+
+    await expect.poll(async () => recordedClicks(await getCode(recorderPage)), { timeout: 10_000 }).toBe(5);
+    // nothing more comes
+    await page.waitForTimeout(1000);
+    expect(recordedClicks(await getCode(recorderPage))).toBe(5);
+    expect(await page.evaluate(() => (window as any).seen)).toEqual(Array(5).fill('First'));
+  });
+}
+
+test('should record clicks on several elements in order while the page is busy', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+  await mockPaths({ 'slow.html': slowClicks });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/slow.html`));
+  const boxes = await Promise.all(['#a', '#b', 'input'].map(async selector => (await page.locator(selector).boundingBox())!));
+
+  const input: Promise<void>[] = [];
+  for (const box of [...boxes, boxes[2], boxes[0]]) {
+    input.push(page.mouse.move(box.x + box.width / 2, box.y + box.height / 2), page.mouse.down());
+    await recorderPage.waitForTimeout(60);
+    input.push(page.mouse.up());
+    await recorderPage.waitForTimeout(90);
+  }
+  await Promise.all(input);
+
+  await expect.poll(async () => (await getCode(recorderPage)).split('\n').slice(4, -1), { timeout: 10_000 }).toEqual([
+    `  await page.getByRole('button', { name: 'First' }).click();`,
+    `  await page.getByRole('button', { name: 'Second' }).click();`,
+    `  await page.getByRole('checkbox').check();`,
+    `  await page.getByRole('checkbox').uncheck();`,
+    `  await page.getByRole('button', { name: 'First' }).click();`,
+  ]);
+  expect(await page.evaluate(() => (window as any).seen)).toEqual(['First', 'Second', 'true', 'false', 'First']);
 });
+
+test('should record a press that is held while the recorder clicks', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+  await mockPaths({ 'clicks.html': `<button onclick="window.count = (window.count || 0) + 1">Add</button>` });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/clicks.html`));
+  await page.locator('button').hover();
+  await press(page, 1);
+  await page.waitForTimeout(100);
+  await page.mouse.down();
+  await expect.poll(() => page.evaluate(() => (window as any).count)).toBe(1);
+  await page.mouse.up();
+
+  await expect.poll(async () => recordedClicks(await getCode(recorderPage))).toBe(2);
+  await expect.poll(() => page.evaluate(() => (window as any).count)).toBe(2);
+});
+
+for (const [text, delay] of [['hello', 100], ['hello world', 100], ['hello world', 10], ['hello world', 250]] as const) {
+  test(`should keep the text a triple click selected in "${text}" with ${delay} ms between clicks`, async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+    await mockPaths({ 'field.html': `<html><input value="${text}"></html>` });
+    const recorderPage = await attachRecorder(page);
+    await recordAction(() => page.goto(`${baseURL}/field.html`));
+    await page.getByRole('textbox').hover({ position: { x: 15, y: 10 } });
+    for (const clickCount of [1, 2, 3]) {
+      await page.mouse.down({ clickCount });
+      await page.waitForTimeout(40);
+      await page.mouse.up({ clickCount });
+      await page.waitForTimeout(delay);
+    }
+    // the recorder has performed its clicks
+    await page.waitForTimeout(300);
+    expect(await page.getByRole('textbox').evaluate((input: HTMLInputElement) => input.value.substring(input.selectionStart!, input.selectionEnd!))).toBe(text);
+    await page.keyboard.type('Beta');
+
+    await expect(page.getByRole('textbox')).toHaveValue('Beta');
+    await expect.poll(() => getCode(recorderPage)).toContain(`.fill('Beta')`);
+  });
+}
 
 test('should record every click on the same element', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
   // the browser's own menu would keep the window from closing

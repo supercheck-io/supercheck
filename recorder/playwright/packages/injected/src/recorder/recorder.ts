@@ -194,7 +194,17 @@ class RecordActionTool implements RecorderTool {
   private _hoveredElement: HTMLElement | null = null;
   private _activeModel: HighlightModelWithSelector | null = null;
   private _expectProgrammaticKeyUp = false;
-  private _pendingClickAction: { action: actions.ClickAction, timeout: number } | undefined;
+  private _pendingClickAction: { action: actions.ClickAction, target: HTMLElement, timeout: number } | undefined;
+  // What the user did while an action was performed, to perform next.
+  private _waitingActions: { action: actions.PerformOnRecordAction, target?: HTMLElement }[] = [];
+  // The recorder's own press is down, and whether the current mouse events belong to it.
+  private _ownPressDown = false;
+  private _ownPress = false;
+  private _userPress: { target: HTMLElement, passes: boolean, interrupted: boolean } | undefined;
+  // The text field the user clicked more than once, as the next click selects more of its text.
+  private _multiClick: { target: HTMLElement, time: number } | undefined;
+  // The field where the user selected more text while the clicks before were still performed.
+  private _keepSelectionIn: HTMLElement | undefined;
 
   constructor(recorder: Recorder) {
     this._recorder = recorder;
@@ -222,25 +232,29 @@ class RecordActionTool implements RecorderTool {
       return;
     if (this._shouldIgnoreMouseEvent(event))
       return;
+    const target = this._recorder.deepEventTarget(event);
+    if (!this._ownPress && event.detail > 1 && isTextField(target))
+      this._multiClick = { target, time: event.timeStamp };
     if (this._actionInProgress(event))
       return;
-    if (this._consumedDueToNoModel(event, this._hoveredModel))
+    const model = this._modelForPress(event);
+    if (this._consumedDueToNoModel(event, model))
       return;
 
-    const checkbox = asCheckbox(this._recorder.deepEventTarget(event));
+    const checkbox = asCheckbox(target);
     if (checkbox) {
       // Interestingly, inputElement.checked is reversed inside this event handler.
       this._performAction({
         name: checkbox.checked ? 'check' : 'uncheck',
-        selector: this._hoveredModel!.selector,
+        selector: model!.selector,
         signals: [],
-      });
+      }, target);
       return;
     }
 
     const action: actions.ClickAction = {
       name: 'click',
-      selector: this._hoveredModel!.selector,
+      selector: model!.selector,
       position: positionForEvent(event),
       signals: [],
       button: buttonForEvent(event),
@@ -249,15 +263,16 @@ class RecordActionTool implements RecorderTool {
     };
     // Stall click in case we are observing double-click.
     if (event.detail === 1) {
-      this._cancelPendingClickAction();
+      this._commitPendingClickAction();
       this._pendingClickAction = {
         action,
+        target,
         timeout: this._recorder.injectedScript.utils.builtins.setTimeout(() => this._commitPendingClickAction(), 200)
       };
-    } else if (event.detail > 2 && !isTextField(this._recorder.deepEventTarget(event))) {
+    } else if (event.detail > 2 && !isTextField(target)) {
       // Quick clicks keep counting after the double-click, each of these is one more. In a text field they select text,
       // and one more click would clear what the double-click selected.
-      this._performAction(action);
+      this._performAction(action, target);
     }
   }
 
@@ -269,7 +284,8 @@ class RecordActionTool implements RecorderTool {
     // Only allow double click dispatch while action is in progress.
     if (this._actionInProgress(event))
       return;
-    if (this._consumedDueToNoModel(event, this._hoveredModel))
+    const model = this._modelForPress(event);
+    if (this._consumedDueToNoModel(event, model))
       return;
 
     // Without a pending click the first one was performed already, so only the second is left.
@@ -278,19 +294,20 @@ class RecordActionTool implements RecorderTool {
 
     this._performAction({
       name: 'click',
-      selector: this._hoveredModel!.selector,
+      selector: model!.selector,
       position: positionForEvent(event),
       signals: [],
       button: buttonForEvent(event),
       modifiers: modifiersForEvent(event),
       clickCount
-    });
+    }, this._recorder.deepEventTarget(event));
   }
 
   private _commitPendingClickAction() {
-    if (this._pendingClickAction)
-      this._performAction(this._pendingClickAction.action);
+    const pending = this._pendingClickAction;
     this._cancelPendingClickAction();
+    if (pending)
+      this._performAction(pending.action, pending.target);
   }
 
   private _cancelPendingClickAction() {
@@ -307,38 +324,84 @@ class RecordActionTool implements RecorderTool {
       return;
     if (this._actionInProgress(event))
       return;
-    if (this._consumedDueToNoModel(event, this._hoveredModel))
+    const model = this._modelForPress(event);
+    if (this._consumedDueToNoModel(event, model))
       return;
 
     this._performAction({
       name: 'click',
-      selector: this._hoveredModel!.selector,
+      selector: model!.selector,
       position: positionForEvent(event),
       signals: [],
       button: 'right',
       modifiers: 0,
       clickCount: 0
-    });
+    }, this._recorder.deepEventTarget(event));
   }
 
   onPointerDown(event: PointerEvent) {
     if (this._shouldIgnoreMouseEvent(event))
       return;
-    if (!this._performingActions.size)
+    this._ownPress = this._isOwnPress(event);
+    if (this._ownPress) {
+      this._ownPressDown = true;
+      if (this._userPress)
+        this._userPress.interrupted = true;
+      return;
+    }
+    const target = this._recorder.deepEventTarget(event);
+    // In a text field quick clicks select text, which only the browser can do.
+    const passes = isTextField(target) && !asCheckbox(target) && (!!this._performingActions.size ||
+      (this._multiClick?.target === target && event.timeStamp - this._multiClick.time < 500));
+    this._userPress = { target, passes, interrupted: this._ownPressDown };
+    if (!passes)
       consumeEvent(event);
   }
 
   onPointerUp(event: PointerEvent) {
     if (this._shouldIgnoreMouseEvent(event))
       return;
-    if (!this._performingActions.size)
-      consumeEvent(event);
+    if (this._isOwnPress(event)) {
+      this._ownPress = true;
+      this._ownPressDown = false;
+      if (this._userPress)
+        this._userPress.interrupted = true;
+      return;
+    }
+    const press = this._userPress;
+    // The browser sends one click for two presses at the same time. It is the recorder's, so record the user's here.
+    this._ownPress = this._ownPressDown;
+    if (press?.passes)
+      return;
+    consumeEvent(event);
+    const target = this._recorder.deepEventTarget(event);
+    if (press?.interrupted && press.target === target && event.button !== 2) {
+      if (isTextField(target))
+        this._multiClick = { target, time: event.timeStamp };
+      this._recordInterruptedPress(event, target);
+    }
+    this._userPress = undefined;
   }
 
   onMouseDown(event: MouseEvent) {
     if (this._shouldIgnoreMouseEvent(event))
       return;
-    if (!this._performingActions.size)
+    if (this._ownPress) {
+      if (this._keepSelectionIn === this._recorder.deepEventTarget(event))
+        event.preventDefault();
+    } else if (this._userPress?.passes) {
+      // Its click event is missing when the recorder clicks during this press.
+      if (event.detail > 1)
+        this._multiClick = { target: this._userPress.target, time: event.timeStamp };
+      if (this._performingActions.size) {
+        this._keepSelectionIn = event.detail > 2 ? this._userPress.target : undefined;
+        return;
+      }
+      // It was not quick enough, so this is a new click.
+      if (event.detail < 3)
+        this._userPress.passes = false;
+    }
+    if (!this._ownPress && !this._userPress?.passes)
       consumeEvent(event);
     this._activeModel = this._hoveredModel;
   }
@@ -346,7 +409,7 @@ class RecordActionTool implements RecorderTool {
   onMouseUp(event: MouseEvent) {
     if (this._shouldIgnoreMouseEvent(event))
       return;
-    if (!this._performingActions.size)
+    if (!this._ownPress && !this._userPress?.passes)
       consumeEvent(event);
   }
 
@@ -503,17 +566,47 @@ class RecordActionTool implements RecorderTool {
   private _actionInProgress(event: Event): boolean {
     // If Playwright is performing action for us, bail.
     const isKeyEvent = event instanceof KeyboardEvent;
-    const isMouseOrPointerEvent = event instanceof MouseEvent || event instanceof PointerEvent;
+    if (event instanceof MouseEvent && (this._ownPress || this._userPress?.passes))
+      return true;
     for (const action of this._performingActions) {
       if (isKeyEvent && action.name === 'press' && event.key === action.key)
-        return true;
-      if (isMouseOrPointerEvent && (action.name === 'click' || action.name === 'check' || action.name === 'uncheck'))
         return true;
     }
 
     // Consume event if action is not being executed.
     consumeEvent(event);
     return false;
+  }
+
+  // Playwright marks the presses it sends, see RawMouseImpl.
+  private _isOwnPress(event: PointerEvent): boolean {
+    return !!this._performingActions.size && event.tangentialPressure === 1 / 1024;
+  }
+
+  // There is no hovered model while an action is performed.
+  private _modelForPress(event: MouseEvent): HighlightModelWithSelector | null {
+    // Without detail it is a click the browser makes for a key press.
+    if (!this._performingActions.size || (!event.detail && event.type === 'click'))
+      return this._hoveredModel;
+    return { ...this._generateSelector(this._recorder.deepEventTarget(event)), color: HighlightColors.action };
+  }
+
+  private _generateSelector(element: Element) {
+    return this._recorder.injectedScript.generateSelector(element, { testIdAttributeName: this._recorder.state.testIdAttributeName });
+  }
+
+  private _recordInterruptedPress(event: PointerEvent, target: HTMLElement) {
+    const { selector } = this._generateSelector(target);
+    const checkbox = asCheckbox(target);
+    this._performAction(checkbox ? { name: nextCheckAction(checkbox), selector, signals: [] } : {
+      name: 'click',
+      selector,
+      position: positionForEvent(event),
+      signals: [],
+      button: buttonForEvent(event),
+      modifiers: modifiersForEvent(event),
+      clickCount: 1
+    }, target);
   }
 
   private _consumedDueToNoModel(event: Event, model: HighlightModel | null): boolean {
@@ -530,7 +623,35 @@ class RecordActionTool implements RecorderTool {
     return true;
   }
 
-  private _performAction(action: actions.PerformOnRecordAction) {
+  private _performAction(action: actions.PerformOnRecordAction, target?: HTMLElement) {
+    // Keys do not wait for a click, as the text typed after them would not either.
+    const isKey = action.name === 'press';
+    if (!isKey)
+      this._commitPendingClickAction();
+    if (this._waitingActions.length || (this._performingActions.size && !isKey))
+      this._waitingActions.push({ action, target });
+    else
+      this._startAction(action);
+  }
+
+  private _startNextAction() {
+    if (this._performingActions.size)
+      return;
+    const next = this._waitingActions.shift();
+    if (!next)
+      return;
+    const { action, target } = next;
+    if (target?.isConnected) {
+      // The action before can have changed the name or the state of the element.
+      action.selector = this._generateSelector(target).selector;
+      const checkbox = asCheckbox(target);
+      if (checkbox && (action.name === 'check' || action.name === 'uncheck'))
+        action.name = nextCheckAction(checkbox);
+    }
+    this._startAction(action);
+  }
+
+  private _startAction(action: actions.PerformOnRecordAction) {
     this._hoveredElement = null;
     this._hoveredModel = null;
     this._activeModel = null;
@@ -538,6 +659,12 @@ class RecordActionTool implements RecorderTool {
     this._performingActions.add(action);
     void this._recorder.performAction(action).then(() => {
       this._performingActions.delete(action);
+      if (!this._performingActions.size) {
+        this._ownPress = false;
+        this._ownPressDown = false;
+        if (!this._waitingActions.length)
+          this._keepSelectionIn = undefined;
+      }
 
       // If that was a keyboard action, it similarly requires new selectors for active model.
       this._onFocus(false);
@@ -550,6 +677,7 @@ class RecordActionTool implements RecorderTool {
           active: this._activeModel ? (this._activeModel as any).selector : null,
         }));
       }
+      this._startNextAction();
     });
   }
 
@@ -1513,6 +1641,10 @@ function asCheckbox(node: Node | null): HTMLInputElement | null {
     return null;
   const inputElement = node as HTMLInputElement;
   return ['checkbox', 'radio'].includes(inputElement.type) ? inputElement : null;
+}
+
+function nextCheckAction(checkbox: HTMLInputElement): 'check' | 'uncheck' {
+  return checkbox.checked && checkbox.type === 'checkbox' ? 'uncheck' : 'check';
 }
 
 function isRangeInput(node: Node | null): node is HTMLInputElement {
