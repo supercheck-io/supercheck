@@ -84,12 +84,18 @@ describe("updateMonitorHandler schedule synchronization", () => {
     expect((db.update as jest.Mock).mock.results[0].value.set).toHaveBeenCalledWith(expect.objectContaining({status:"down"}));
     expect(reconcileMonitorSchedule).not.toHaveBeenCalled();
   });
-  it("resumes with the explicitly requested status", async () => {
+  it.each(["up", "down", "pending"] as const)("waits for a first check after a resume, also when the caller sends %s", async (status) => {
     (db.query.monitors.findFirst as jest.Mock).mockResolvedValue({...existing,status:"paused",enabled:false});
-    mockUpdate({status:"up",enabled:true});
-    await updateMonitorHandler(existing.id, {status:"up",enabled:true});
-    expect((db.update as jest.Mock).mock.results[0].value.set).toHaveBeenCalledWith(expect.objectContaining({status:"up",enabled:true}));
+    mockUpdate({status:"pending",enabled:true});
+    await updateMonitorHandler(existing.id, {status,enabled:true});
+    expect((db.update as jest.Mock).mock.results[0].value.set).toHaveBeenCalledWith(expect.objectContaining({status:"pending",enabled:true}));
     expect(reconcileMonitorSchedule).toHaveBeenCalled();
+  });
+  it("keeps a paused monitor paused when the caller sends paused", async () => {
+    (db.query.monitors.findFirst as jest.Mock).mockResolvedValue({...existing,status:"paused",enabled:false});
+    mockUpdate({status:"paused",enabled:false});
+    await updateMonitorHandler(existing.id, {status:"paused",enabled:false});
+    expect((db.update as jest.Mock).mock.results[0].value.set).toHaveBeenCalledWith(expect.objectContaining({status:"paused"}));
   });
   it("does not reschedule a metadata-only update", async () => {
     mockUpdate({ name: "Renamed" });

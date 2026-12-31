@@ -3,15 +3,16 @@
  * fake channel layer. Skipped unless MONITOR_CYCLE_TEST_DATABASE_URL is set (CI sets it).
  */
 import postgres = require('postgres');
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schema from '../db/schema';
 import type { DbService } from '../db/db.service';
+import { MonitorEvaluator } from '../monitor/monitor-evaluator';
+import { MonitorService } from '../monitor/monitor.service';
 import { MonitorAlertService } from '../monitor/services/monitor-alert.service';
 import type { BillingHoldService } from './billing-hold.service';
 import { MonitorCycleService } from './monitor-cycle.service';
 import { createTestDatabase, seedMonitor } from './pg-test-database';
-import { nextOutageKey, nextSequenceCounters } from './sequence-counters';
 
 jest.mock('../common/notification-provider-crypto', () => ({
   decryptNotificationProviderConfig: jest.fn((config) => config),
@@ -26,6 +27,8 @@ suite('alert order across cycles (PostgreSQL)', () => {
   let client: ReturnType<typeof postgres>;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let service: MonitorCycleService;
+  /** Stores the results, as a location's worker does. */
+  let worker: MonitorService;
   let monitorId: string;
   let channelDown = false;
   let locations: string[] = [];
@@ -69,6 +72,11 @@ suite('alert order across cycles (PostgreSQL)', () => {
         isHeld: async () => ({ blocked: false }),
       } as unknown as BillingHoldService,
     );
+    worker = Object.assign(Object.create(MonitorService.prototype), {
+      dbService,
+      logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      evaluator: new MonitorEvaluator(dbService, {} as never),
+    }) as MonitorService;
   });
   afterAll(async () => {
     if (testDb) await testDb.drop();
@@ -130,38 +138,23 @@ suite('alert order across cycles (PostgreSQL)', () => {
       strategy: 'all',
       threshold: 100,
     });
-    for (const location of locations) {
-      const [last] = await db
-        .select()
-        .from(schema.monitorResults)
-        .where(
-          and(
-            eq(schema.monitorResults.monitorId, monitorId),
-            eq(schema.monitorResults.location, location),
-          ),
-        )
-        .orderBy(desc(schema.monitorResults.checkedAt))
-        .limit(1);
-      const { recoverySequence, ...counters } = nextSequenceCounters(
-        last,
-        isUp,
-        inMaintenance,
+    if (inMaintenance)
+      await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+        SELECT uuidv7(), organization_id, project_id, 'Deploy', 'project', 'once', 'UTC', '10:00', 60, '2026-10-21',
+          ${at.toISOString()}::timestamptz, ${new Date(at.getTime() + 30_000).toISOString()}::timestamptz
+        FROM monitors WHERE id = ${monitorId}`;
+    for (const location of locations)
+      await worker['saveMonitorResultToDb'](
+        {
+          monitorId,
+          location,
+          checkedAt: new Date(at.getTime() + 1000),
+          status: isUp ? 'up' : 'down',
+          isUp,
+          details: { executionGroupId: id },
+        },
+        true,
       );
-      await db.insert(schema.monitorResults).values({
-        monitorId,
-        location,
-        checkedAt: new Date(at.getTime() + 1000),
-        status: isUp ? ('up' as const) : ('down' as const),
-        isUp,
-        inMaintenance,
-        executionGroupId: id,
-        ...counters,
-        details: {
-          recoverySequence,
-          outageKey: nextOutageKey(last, isUp, inMaintenance),
-        } as never,
-      });
-    }
     return new Date(at.getTime() + 2000);
   }
 
@@ -241,7 +234,7 @@ suite('alert order across cycles (PostgreSQL)', () => {
   });
 
   describe.each(['one location', 'several locations'])(
-    'a late "Recovered" of a monitor with %s',
+    'the "Recovered" of a monitor with %s',
     (name) => {
       beforeEach(async () => {
         if (name === 'several locations') return;
@@ -283,29 +276,154 @@ suite('alert order across cycles (PostgreSQL)', () => {
         ]);
       });
 
+      let minute = 0;
+      const configure = (alertConfig: object) =>
+        client`UPDATE monitors SET alert_config = alert_config || ${JSON.stringify(alertConfig)}::jsonb WHERE id = ${monitorId}`;
+      /** One check per letter: P passed, F failed, N never answered; in a maintenance window: W passed, M failed. */
+      const checks = async (pattern: string) => {
+        for (const letter of pattern) {
+          const id = `k${(minute += 1)}`;
+          if (letter === 'N') {
+            const at = new Date(Date.UTC(2026, 9, 21, 10, minute));
+            await db.insert(schema.monitorCycles).values({
+              id,
+              monitorId,
+              scheduledFor: at,
+              deadlineAt: at,
+              expectedLocations: locations,
+              strategy: 'all',
+              threshold: 100,
+            });
+            expect(await service.closeCycle(id, at)).toBe('closed');
+          } else
+            await closeCheck(
+              id,
+              minute,
+              'PW'.includes(letter),
+              'WM'.includes(letter),
+            );
+          await service.notifyCycle(id);
+        }
+      };
+      const [down, up] = ['monitor_failure', 'monitor_recovery'];
+
       it.each([
-        ['below the failure threshold', 2, false],
-        ['inside a maintenance window', 1, true],
+        ['a failed check', 'PFFPFPPP', [down, up]],
+        ['two of them', 'PFFPFPFPPP', [down, up]],
+        ['a check that never answered', 'PFFPNPPP', [down, up]],
+        ['a failed check in a maintenance window', 'PFFPMPPP', [down, up]],
+        ['a new outage, which is told too', 'PFFPFFFPPP', [down, down, up]],
       ])(
-        'is still sent when the site only failed a check %s since',
-        async (_name, failureThreshold, inMaintenance) => {
-          await client`UPDATE monitors SET alert_config = alert_config || ${JSON.stringify({ failureThreshold })}::jsonb WHERE id = ${monitorId}`;
-          await closeCheck('u0', 0, true);
-          await closeCheck('u1', 1, false);
-          await service.notifyCycle('u1');
-          await closeCheck('u2', 2, false);
-          await service.notifyCycle('u2');
-          expect(sent).toEqual(['monitor_failure']);
-          channelDown = true;
-          await closeCheck('u3', 3, true);
-          expect(await service.notifyCycle('u3')).toBe(false);
-          channelDown = false;
-          await closeCheck('u4', 4, false, inMaintenance);
-          await service.notifyCycle('u4');
-          expect(await service.notifyCycle('u3')).toBe(true);
-          expect(sent).toEqual(['monitor_failure', 'monitor_recovery']);
+        'still goes out, once, after %s interrupted it',
+        async (_name, pattern, expected) => {
+          await configure({ failureThreshold: 2, recoveryThreshold: 2 });
+          await checks(pattern);
+          expect(sent).toEqual(expected);
+          // The incident is resolved once, by the recovery that lasted.
+          expect(triage.enqueueSourceRecovery).toHaveBeenCalledTimes(1);
         },
       );
+
+      it('still goes out when the monitor was paused and failed once after the resume', async () => {
+        await configure({ failureThreshold: 2, recoveryThreshold: 2 });
+        await checks('PFFP');
+        for (const status of ['paused', 'pending'] as const)
+          await db
+            .update(schema.monitors)
+            .set({
+              status,
+              updatedAt: new Date(Date.UTC(2026, 9, 21, 10, minute, 30)),
+            })
+            .where(eq(schema.monitors.id, monitorId));
+        await checks('FPPP');
+        expect(sent).toEqual([down, up]);
+      });
+
+      it.each([
+        ['too short to alert', {}, 'PFPFPPP'],
+        ['only in a maintenance window', {}, 'PMMPFPPP'],
+        ['while alerts are off', { enabled: false }, 'PFFPFPPP'],
+      ])(
+        'does not go out for an outage nobody was told about: %s',
+        async (_name, alertConfig, pattern) => {
+          await configure({
+            failureThreshold: 2,
+            recoveryThreshold: 2,
+            ...alertConfig,
+          });
+          await checks(pattern);
+          expect(sent).toEqual([]);
+        },
+      );
+
+      it('goes out once per outage when one passed check is enough', async () => {
+        await configure({ failureThreshold: 2 });
+        await checks('PFFPFPFP');
+        expect(sent).toEqual([down, up]);
+      });
+
+      it.each(['PFFWWWWWWWFP', 'PFFWWWWWWWMP'])(
+        'goes out once when a long maintenance window held it and a failed check followed: %s',
+        async (pattern) => {
+          await configure({ failureThreshold: 2 });
+          await checks(pattern);
+          expect(sent).toEqual([down, up]);
+        },
+      );
+
+      it('is not owed any more once it was given up', async () => {
+        await configure({ failureThreshold: 2 });
+        await checks('PFF');
+        channelDown = true;
+        await checks('PPPPPPP');
+        channelDown = false;
+        await checks('FP');
+        expect(sent).toEqual([down]);
+      });
+
+      describe.each([
+        ['below the failure threshold', 'F'],
+        ['in a maintenance window', 'M'],
+      ])('found no channel, then a check failed %s', (_name, letter) => {
+        let late: string;
+        beforeEach(async () => {
+          await configure({ failureThreshold: 2 });
+          await checks('PFF');
+          channelDown = true;
+          await checks('P');
+          late = `k${minute}`;
+          channelDown = false;
+          await checks(letter);
+        });
+
+        it('goes out once when it is tried again before the next passed check', async () => {
+          expect(await service.notifyCycle(late)).toBe(true);
+          expect(sent).toEqual([down]);
+          await checks('PP');
+          expect(sent).toEqual([down, up]);
+        });
+
+        it('goes out once when it is tried again after the next passed check', async () => {
+          await checks('P');
+          await service.notifyCycle(late);
+          expect(sent).toEqual([down, up]);
+        });
+      });
+
+      it('goes out late during a failed check that an older worker stored, which gets none', async () => {
+        await configure({ failureThreshold: 2 });
+        await checks('PFF');
+        channelDown = true;
+        await checks('P');
+        const late = `k${minute}`;
+        channelDown = false;
+        await checks('F');
+        await client`UPDATE monitors SET config = config #- '{aggregatedAlertState,failureCountUnknown}' WHERE id = ${monitorId}`;
+        await client`UPDATE monitor_results SET details = details - 'failureCountUnknown' WHERE monitor_id = ${monitorId}`;
+        expect(await service.notifyCycle(late)).toBe(true);
+        await checks('P');
+        expect(sent).toEqual([down, up]);
+      });
 
       it('is tried again only while incidents have not heard about it', async () => {
         await failAgainBeforeRetry();
@@ -450,10 +568,10 @@ suite('alert order across cycles (PostgreSQL)', () => {
     });
 
     it.each([
-      ['still sends a late recovery', false],
-      ['drops a late recovery of the outage before', true],
+      ['its outage', false],
+      ['the outage before', true],
     ])(
-      '%s after one failed check that sends no alert',
+      'sends a late recovery of %s only with the next passed check',
       async (_name, newOutage) => {
         await client`UPDATE monitors SET alert_config = alert_config || ${JSON.stringify({ failureThreshold: newOutage ? 2 : 1 })}::jsonb WHERE id = ${monitorId}`;
         await check(true);
@@ -469,9 +587,7 @@ suite('alert order across cycles (PostgreSQL)', () => {
         await check(false);
         await service.notifyCycle(late);
         const failures = Array(newOutage ? 2 : 1).fill('monitor_failure');
-        expect(sent).toEqual(
-          newOutage ? failures : [...failures, 'monitor_recovery'],
-        );
+        expect(sent).toEqual(failures);
         await check(true);
         expect(sent).toEqual([...failures, 'monitor_recovery']);
       },

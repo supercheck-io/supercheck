@@ -86,7 +86,8 @@ flowchart LR
 - Deduplicate repeated failing observations while preserving meaningful reminders/escalations configured by the product.
 - Recovery closes the active condition once (one recovery alert per outage). There is no mute feature.
 - A failure alert is dropped, not sent or retried, when its outage is over by then (`MonitorEvaluator.endedOutage`: the monitor is not `down`, or is down in an outage with another key). The incident is still recorded (`signalEndedOutage`). Heartbeats are exempt: their sweep orders its own alerts.
-- A recovery alert is dropped the same way when the monitor is `down` again by then in an outage that gets a recovery of its own (`inNextOutage`, heartbeats too); failed checks that alert nobody do not hold it back. Its incident signal went out before that check, and only a lost signal is retried.
+- A failure that interrupts a recovery still due (`owesRecovery`) carries it on as `failureCountUnknown`: the next recovery is sent however short that failure was.
+- A recovery alert is dropped, not retried, when a later outage gets one instead (`takenOver`, heartbeats too). Failed checks that alert nobody and carry nothing do not hold it back. Its incident signal went out before that check, and only a lost signal is retried.
 - Pause and resume (`worker/src/monitor-control/sequence-counters.ts`):
   - **Status:** a resumed monitor is `pending`. A cycle or group that began before `updated_at` (`beganBeforeResume`), and a heartbeat ping before the anchor, does not set its status.
   - **First check down:** starts a new outage (new key, zeroed counters). It sends no alert; the next failure does. It is marked `maintenanceOnly`, so its recovery sends none either, unless the outage before the pause was announced.

@@ -358,6 +358,7 @@ export class MonitorCycleService {
             previousStatus,
             decision.status,
             evaluatedInMaintenance,
+            monitor,
           ),
           executionGroupId: cycle.id,
         };
