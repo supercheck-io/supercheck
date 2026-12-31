@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
@@ -32,6 +33,7 @@ import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-servi
 import { saveNotificationPolicy } from "@/lib/sre/notification-policy";
 
 import { onCallTick } from "./engine";
+import { watchAccess } from "./off-call";
 import { loadRotation } from "./load-rotation";
 import {
   addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
@@ -916,6 +918,37 @@ describe("shift change notices", () => {
   });
 });
 
+describe("access that is given back", () => {
+  it("tells the person who is on call again at once, not within the hour", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
+    const role = (value: string) => mockDatabase.transaction(async (tx) => {
+      const tell = await watchAccess(tx as unknown as Parameters<typeof watchAccess>[0], { organizationId: org, userId: people.you }, people.sam);
+      await tx.execute(sql`UPDATE project_members SET role = ${value} WHERE user_id = ${people.you} AND project_id = ${project}`);
+      await tell();
+    });
+    const told = async () => (await client`SELECT kind, user_id FROM on_call_deliveries WHERE run_id IS NULL AND kind IN ('shift', 'removed') AND method = 'email' ORDER BY created_at, id`)
+      .map((row) => `${row.kind}:${Object.entries(people).find(([, id]) => id === row.user_id)?.[0]}`);
+    try {
+      await onCallTick();
+      expect(await told()).toEqual(["shift:you"]);
+      await role("project_viewer");
+      await onCallTick();
+      expect((await told()).sort()).toEqual(["removed:you", "shift:sam", "shift:you"]);
+      await role("project_editor");
+      await onCallTick();
+      // A page goes to "you" from this moment on.
+      await incident();
+      await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '1 hour'`;
+      await onCallTick();
+      expect(await client`SELECT user_id FROM on_call_deliveries WHERE kind = 'page'`).toEqual([{ user_id: people.you }]);
+      expect((await told()).filter((line) => line === "shift:you")).toHaveLength(2);
+    } finally {
+      await client`UPDATE project_members SET role = 'project_editor' WHERE user_id = ${people.you} AND project_id = ${project}`;
+    }
+  });
+});
+
 describe("leaveSchedules", () => {
   const extra = [randomUUID(), randomUUID()];
   const DAY = 86_400_000;
@@ -963,6 +996,26 @@ describe("leaveSchedules", () => {
     for (let day = 0; day < 8; day += 1) {
       expect(onCallAt(after, handover(day))?.userId).toBe(expected[day % expected.length]);
     }
+  });
+
+  it("tells the person who is on call again at once when whoever covers them, and is not in the rotation, deletes their account", async () => {
+    const { schedule } = ok(await createSchedule(actor(), daily([people.you], "Covered from outside")));
+    ok(await createPolicy(actor(), { name: "P", steps: [{ targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
+    const cover = extra[0]!;
+    // Told within the last hour that the shift is theirs, before the cover took it.
+    await onCallTick();
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule.id}, ${cover}, now() - interval '1 hour', now() + interval '1 day')`;
+    await client`UPDATE on_call_schedules SET next_check_at = now() WHERE id = ${schedule.id}`;
+    await onCallTick();
+    expect((await client`SELECT announced_user_id FROM on_call_schedules WHERE id = ${schedule.id}`)[0]!.announced_user_id).toBe(cover);
+    // As deleteUserAccount does.
+    await mockDatabase.transaction(async (tx) => {
+      await leaveSchedules(tx as unknown as Parameters<typeof leaveSchedules>[0], cover);
+      await tx.execute(sql`DELETE FROM "user" WHERE id = ${cover}`);
+    });
+    expect(onCallAt(await rotationOf(schedule.id), new Date())!.userId).toBe(people.you);
+    await onCallTick();
+    expect(await client`SELECT 1 FROM on_call_deliveries WHERE kind = 'shift' AND method = 'email' AND user_id = ${people.you}`).toHaveLength(2);
   });
 
   it("leaves a one-member schedule with no members and no error", async () => {

@@ -9,8 +9,12 @@ jest.mock("@/utils/db", () => {
     select: (...a: unknown[]) =>
       a[0] && typeof a[0] === "object" && "renotifyMax" in (a[0] as object)
         ? { from: () => ({ where: () => ({ limit: async () => storedPolicy }) }) }
-        : select(...a),
+        : a[0] && typeof a[0] === "object" && Object.keys(a[0]).join() === "escalateAfterMinutes"
+          ? { from: () => ({ where: () => ({ for: async () => storedPolicy }) }) }
+          : select(...a),
     insert: (...a: unknown[]) => insert(...a),
+    // Switching escalation on; covered in incident-renotify.schedule.db.spec.ts.
+    update: () => ({ set: () => ({ where: async () => [] }) }),
   };
   return { db };
 });

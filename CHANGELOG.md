@@ -59,6 +59,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Suspended people and incidents.** Someone whose account is suspended can no longer be given an incident, and gets no incident emails. An escalation to them shows on the timeline as not sent.
+- **Recurring maintenance on status pages.** Later dates of a recurring maintenance window are now always posted to its status pages, even if creating the window was interrupted.
+- **Switching escalation on.** Open incidents that are already past the time you set are no longer all escalated at once. Newer ones follow the setting.
 - **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
 - **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
 - **Request body.** A monitor now sends the body exactly as you typed it.

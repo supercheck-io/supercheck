@@ -61,6 +61,23 @@ export async function publishMaintenanceOccurrences(now = new Date()): Promise<n
   return published;
 }
 
+/** Posts the stored occurrence of a series to its status pages now. False when a page is still without its post. */
+export async function publishSeries(windowId: string): Promise<boolean> {
+  const configs = await db.select().from(maintenanceWindowStatusPages).where(eq(maintenanceWindowStatusPages.windowId, windowId));
+  for (const config of configs) {
+    try {
+      // Read for each page: a post is a change to the window.
+      const [window] = await db.select().from(maintenanceWindows).where(eq(maintenanceWindows.id, windowId));
+      if (window?.occurrenceStartsAt) await publishOccurrence(config, window);
+    } catch (error) {
+      logger.error({ error, windowId }, "Posting a maintenance window to a status page failed");
+    }
+  }
+  const [missing] = await db.select({ id: maintenanceWindowStatusPages.id }).from(maintenanceWindowStatusPages)
+    .where(and(eq(maintenanceWindowStatusPages.windowId, windowId), isNull(maintenanceWindowStatusPages.postedOccurrenceStartsAt))).limit(1);
+  return !missing;
+}
+
 async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<boolean> {
   const startsAt = window.occurrenceStartsAt!;
   const endsAt = window.occurrenceEndsAt!;

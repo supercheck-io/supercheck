@@ -30,7 +30,7 @@ import {
   type IncidentFallback,
   type IncidentNotifyEvent,
 } from "./incident-notifier";
-import { watchIncident } from "./incident-watchers";
+import { notSuspended, watchIncident } from "./incident-watchers";
 import { monitorPassCount, sourceRecoveredSince } from "./source-recovery";
 
 export const MAX_RESOLUTION_SUMMARY_LENGTH = 2000;
@@ -65,7 +65,7 @@ export const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
 
 /**
  * Users who may be given an incident: org owners/admins (all projects) and
- * project admins/editors of this project. Viewers cannot act on incidents.
+ * project admins/editors of this project. Viewers cannot act on incidents, and neither can someone who is suspended.
  */
 export async function listAssignableUsers(
   organizationId: string,
@@ -92,6 +92,7 @@ export async function listAssignableUsers(
     .where(
       and(
         eq(member.organizationId, organizationId),
+        notSuspended(),
         onlyIds ? inArray(member.userId, onlyIds) : undefined,
         or(
           inArray(member.role, ORG_WIDE_ROLES),
@@ -137,7 +138,7 @@ export async function unassignableProjectIds(
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .leftJoin(projectMembers, and(eq(projectMembers.userId, member.userId), inArray(projectMembers.projectId, projectIds)))
-    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
+    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId), notSuspended()));
   if (rows.length === 0) return projectIds;
   if (ORG_WIDE_ROLES.includes(rows[0].orgRole)) return [];
   // lower-of-two, as in listAssignableUsers: the org role must also allow writes

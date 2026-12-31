@@ -10,6 +10,9 @@ const ORG_WIDE_ROLES = ["org_owner", "org_admin"];
 const ORG_VIEW_ROLES = [...ORG_WIDE_ROLES, "project_viewer"];
 const MAX_WATCHERS = 100;
 
+/** A suspended person keeps their memberships but cannot sign in. */
+export const notSuspended = () => or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`);
+
 /** Idempotent: a second call for the same pair changes nothing. */
 export async function watchIncident(executor: Executor, incidentId: string, userId: string) {
   await executor.insert(sreIncidentWatchers).values({ incidentId, userId }).onConflictDoNothing();
@@ -47,6 +50,7 @@ export async function listWatchers(organizationId: string, projectId: string, in
     .where(
       and(
         eq(sreIncidentWatchers.incidentId, incidentId),
+        notSuspended(),
         or(inArray(member.role, ORG_VIEW_ROLES), sql`${projectMembers.id} IS NOT NULL`),
       ),
     )
@@ -63,7 +67,7 @@ export async function listProjectAdmins(organizationId: string, projectId: strin
     .where(
       and(
         eq(member.organizationId, organizationId),
-        or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`),
+        notSuspended(),
         or(
           inArray(member.role, ORG_WIDE_ROLES),
           // Both roles must say admin, like assignment, so a stale project row cannot outlive an org downgrade.
