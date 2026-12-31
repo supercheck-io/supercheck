@@ -634,7 +634,7 @@ export function IncidentsTab({
                         setCurrentPage(1);
                       }}
                     >
-                      <SelectTrigger className="h-8 w-[70px]">
+                      <SelectTrigger aria-label="Rows per page" className="h-8 w-[70px]">
                         <span>{itemsPerPage}</span>
                       </SelectTrigger>
                       <SelectContent side="top">

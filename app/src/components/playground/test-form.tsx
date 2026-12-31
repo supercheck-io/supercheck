@@ -793,11 +793,13 @@ export function TestForm({
             placeholder="Enter test title"
             className="h-10"
             disabled={isRunning}
+            aria-invalid={Boolean(errors.title)}
+            aria-describedby={errors.title ? "title-error" : undefined}
           />
         </div>
         <div className="flex justify-between items-center">
           {errors.title && (
-            <p className="text-destructive text-xs">{errors.title}</p>
+            <p id="title-error" className="text-destructive text-xs">{errors.title}</p>
           )}
           <p
             className={cn(
@@ -833,10 +835,12 @@ export function TestForm({
             isRunning ? "opacity-70 cursor-not-allowed" : ""
           )}
           disabled={isRunning}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={errors.description ? "description-error" : undefined}
         />
         <div className="flex justify-between items-center">
           {errors.description && (
-            <p className="text-destructive text-xs">{errors.description}</p>
+            <p id="description-error" className="text-destructive text-xs">{errors.description}</p>
           )}
           <p
             className={cn(
@@ -869,6 +873,8 @@ export function TestForm({
           >
             <SelectTrigger
               aria-label="Priority"
+              aria-invalid={Boolean(errors.priority)}
+              aria-describedby={errors.priority ? "priority-error" : undefined}
               className={cn(
                 "h-10",
                 isRunning ? "opacity-70 cursor-not-allowed" : ""
@@ -905,7 +911,7 @@ export function TestForm({
             </SelectContent>
           </Select>
           {errors.priority && (
-            <p className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
+            <p id="priority-error" className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
           )}
         </div>
 

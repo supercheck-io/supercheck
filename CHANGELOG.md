@@ -27,6 +27,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Keyboard and screen readers.** Monitors, requirements and a job's tests open from the list with **Enter**, a file variable can be added without a mouse, and menus, locations and form errors have names a screen reader can say. **Enter** in the tag search now picks the highlighted tag; choose **Create tag** to add a new one with a similar name.
+- **Typed forms ask first.** The variable, status update, component, integration and service forms now ask before **Escape** or a click outside drops what you typed.
 - **One name for each thing.** What the app called connectors are now **Integrations**, and the assistant is **Copilot** on every screen.
 - **New monitors tell someone from the start.** The new monitor form now has alerts switched on, for failure and recovery, to your project's channels. A **When it fails** line says who is told, which incident opens and who is paged. **Create monitor** saves from the first step, and new monitors check every 5 minutes (Playwright monitors every 30; heartbeat monitors keep their own schedule). Existing monitors stay as they are.
 - **Shorter monitor and alert forms.** A new monitor needs an address and an interval. Everything else is under **Advanced**, which says in one line what is set. Without a title, the monitor is named after the host of its address. Alert settings now ask who is told, whether to open an incident and who is paged.

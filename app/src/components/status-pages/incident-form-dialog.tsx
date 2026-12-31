@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -215,7 +216,7 @@ export function IncidentFormDialog({
     watch,
     reset,
     setValue,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<IncidentFormData>({
     resolver: zodResolver(incidentFormSchema),
     defaultValues: {
@@ -231,6 +232,7 @@ export function IncidentFormDialog({
       affectedComponentIds: [],
     },
   });
+  const { close, dialog } = useDiscardDialog(open && isDirty, "This status update", () => onOpenChange(false));
 
   const status = watch("status");
   const affectedComponentIds = watch("affectedComponentIds");
@@ -321,7 +323,7 @@ export function IncidentFormDialog({
     sreIncidents.find((incident) => incident.id === watch("sreIncidentId"));
 
   return (
-    <FormSheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onOpenChange={(next) => !next && close()}>
       <FormSheetContent>
         <FormSheetHeader>
           <FormSheetTitle>New status update</FormSheetTitle>
@@ -378,10 +380,12 @@ export function IncidentFormDialog({
                 id="name"
                 placeholder="Database connectivity issues"
                 {...register("name")}
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "name-error" : undefined}
                 disabled={isSubmitting}
               />
               {errors.name && (
-                <p className="text-xs text-failure">{errors.name.message}</p>
+                <p id="name-error" className="text-xs text-failure">{errors.name.message}</p>
               )}
             </div>
 
@@ -391,12 +395,14 @@ export function IncidentFormDialog({
                 id="body"
                 placeholder="We are investigating..."
                 {...register("body")}
+                aria-invalid={Boolean(errors.body)}
+                aria-describedby={errors.body ? "body-error" : undefined}
                 rows={4}
                 disabled={isSubmitting}
                 className="resize-none"
               />
               {errors.body && (
-                <p className="text-xs text-failure">{errors.body.message}</p>
+                <p id="body-error" className="text-xs text-failure">{errors.body.message}</p>
               )}
               <p className="text-xs text-muted-foreground">
                 This update is published immediately. You can add more updates
@@ -497,10 +503,12 @@ export function IncidentFormDialog({
                       id="maintenance-start"
                       type="datetime-local"
                       {...register("scheduledFor")}
+                      aria-invalid={Boolean(errors.scheduledFor)}
+                      aria-describedby={errors.scheduledFor ? "maintenance-start-error" : undefined}
                       disabled={isSubmitting}
                     />
                     {errors.scheduledFor && (
-                      <p className="text-xs text-failure">
+                      <p id="maintenance-start-error" className="text-xs text-failure">
                         {errors.scheduledFor.message}
                       </p>
                     )}
@@ -513,10 +521,12 @@ export function IncidentFormDialog({
                       id="maintenance-end"
                       type="datetime-local"
                       {...register("scheduledUntil")}
+                      aria-invalid={Boolean(errors.scheduledUntil)}
+                      aria-describedby={errors.scheduledUntil ? "maintenance-end-error" : undefined}
                       disabled={isSubmitting}
                     />
                     {errors.scheduledUntil && (
-                      <p className="text-xs text-failure">
+                      <p id="maintenance-end-error" className="text-xs text-failure">
                         {errors.scheduledUntil.message}
                       </p>
                     )}
@@ -767,6 +777,7 @@ export function IncidentFormDialog({
             </div>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );

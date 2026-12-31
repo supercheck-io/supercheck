@@ -1905,8 +1905,9 @@ const Playground: React.FC<PlaygroundProps> = ({
           </ResizablePanelGroup>
         </div>
         {loading && (
-          <div className="fixed top-0 left-0 right-0 bottom-0 bg-[#1e1e1e] flex items-center justify-center">
+          <div role="status" className="fixed top-0 left-0 right-0 bottom-0 bg-[#1e1e1e] flex items-center justify-center">
             <Loader2Icon className="h-8 w-8 animate-spin" />
+            <span className="sr-only">Loading...</span>
           </div>
         )}
       </div>

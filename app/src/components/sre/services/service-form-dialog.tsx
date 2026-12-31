@@ -9,6 +9,7 @@ import {
   updateSreService,
   type SreServiceListItem,
 } from "@/actions/sre-services";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import {
   FormSheet,
@@ -107,9 +108,12 @@ export function ServiceFormDialog({
   const [advancedOpen, setAdvancedOpen] = useState(() =>
     Boolean(service && (tier !== "3" || status !== "active" || environment || ownerTeam || repoUrl || otelServiceName || slackChannel || description || tags))
   );
+  const values = JSON.stringify([name, description, tier, environment, ownerTeam, ownerUserId, repoUrl, otelServiceName, slackChannel, status, tags]);
+  const [initialValues] = useState(values);
+  const { close, dialog } = useDiscardDialog(open && values !== initialValues, "This service", () => onOpenChange(false));
   const errorText = (field: string) => {
     const error = firstError(fieldErrors, field);
-    return error && <p className="text-xs text-destructive">{error}</p>;
+    return error && <p id={`service-${field}-error`} className="text-xs text-destructive">{error}</p>;
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -151,7 +155,7 @@ export function ServiceFormDialog({
   };
 
   return (
-    <FormSheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onOpenChange={(next) => !next && close()}>
       <FormSheetContent>
         <FormSheetHeader>
           <FormSheetTitle>{service ? "Edit service" : "Add service"}</FormSheetTitle>
@@ -169,7 +173,7 @@ export function ServiceFormDialog({
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="checkout-api"
-                aria-invalid={Boolean(firstError(fieldErrors, "name"))}
+                aria-invalid={Boolean(firstError(fieldErrors, "name"))} aria-describedby={firstError(fieldErrors, "name") ? "service-name-error" : undefined}
               />
               {errorText("name")}
             </div>
@@ -180,7 +184,7 @@ export function ServiceFormDialog({
                 value={ownerUserId ?? NO_OWNER}
                 onValueChange={(value) => setOwnerUserId(value === NO_OWNER ? null : value)}
               >
-                <SelectTrigger id="service-owner-user" aria-invalid={Boolean(firstError(fieldErrors, "ownerUserId"))}>
+                <SelectTrigger id="service-owner-user" aria-invalid={Boolean(firstError(fieldErrors, "ownerUserId"))} aria-describedby={firstError(fieldErrors, "ownerUserId") ? "service-ownerUserId-error" : undefined}>
                   <SelectValue placeholder="No owner" />
                 </SelectTrigger>
                 <SelectContent>
@@ -242,7 +246,7 @@ export function ServiceFormDialog({
                   <Label htmlFor="service-environment">Environment</Label>
                   <Input
                     id="service-environment"
-                    aria-invalid={Boolean(firstError(fieldErrors, "environment"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "environment"))} aria-describedby={firstError(fieldErrors, "environment") ? "service-environment-error" : undefined}
                     value={environment}
                     onChange={(event) => setEnvironment(event.target.value)}
                     placeholder="production"
@@ -254,7 +258,7 @@ export function ServiceFormDialog({
                   <Label htmlFor="service-owner">Owner team</Label>
                   <Input
                     id="service-owner"
-                    aria-invalid={Boolean(firstError(fieldErrors, "ownerTeam"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "ownerTeam"))} aria-describedby={firstError(fieldErrors, "ownerTeam") ? "service-ownerTeam-error" : undefined}
                     value={ownerTeam}
                     onChange={(event) => setOwnerTeam(event.target.value)}
                     placeholder="payments-platform"
@@ -266,7 +270,7 @@ export function ServiceFormDialog({
                   <Label htmlFor="service-otel">OpenTelemetry service</Label>
                   <Input
                     id="service-otel"
-                    aria-invalid={Boolean(firstError(fieldErrors, "otelServiceName"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "otelServiceName"))} aria-describedby={firstError(fieldErrors, "otelServiceName") ? "service-otelServiceName-error" : undefined}
                     value={otelServiceName}
                     onChange={(event) => setOtelServiceName(event.target.value)}
                     placeholder="checkout-api"
@@ -278,7 +282,7 @@ export function ServiceFormDialog({
                   <Label htmlFor="service-slack">Slack channel</Label>
                   <Input
                     id="service-slack"
-                    aria-invalid={Boolean(firstError(fieldErrors, "slackChannel"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "slackChannel"))} aria-describedby={firstError(fieldErrors, "slackChannel") ? "service-slackChannel-error" : undefined}
                     value={slackChannel}
                     onChange={(event) => setSlackChannel(event.target.value)}
                     placeholder="#payments-alerts"
@@ -293,7 +297,7 @@ export function ServiceFormDialog({
                     value={repoUrl}
                     onChange={(event) => setRepoUrl(event.target.value)}
                     placeholder="https://github.com/acme/checkout-api"
-                    aria-invalid={Boolean(firstError(fieldErrors, "repoUrl"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "repoUrl"))} aria-describedby={firstError(fieldErrors, "repoUrl") ? "service-repoUrl-error" : undefined}
                   />
                   {errorText("repoUrl")}
                 </div>
@@ -302,7 +306,7 @@ export function ServiceFormDialog({
                   <Label htmlFor="service-tags">Tags</Label>
                   <Input
                     id="service-tags"
-                    aria-invalid={Boolean(firstError(fieldErrors, "tags"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "tags"))} aria-describedby={firstError(fieldErrors, "tags") ? "service-tags-error" : undefined}
                     value={tags}
                     onChange={(event) => setTags(event.target.value)}
                     placeholder="payments, node, postgres"
@@ -315,7 +319,7 @@ export function ServiceFormDialog({
                   <Label htmlFor="service-description">Description</Label>
                   <Textarea
                     id="service-description"
-                    aria-invalid={Boolean(firstError(fieldErrors, "description"))}
+                    aria-invalid={Boolean(firstError(fieldErrors, "description"))} aria-describedby={firstError(fieldErrors, "description") ? "service-description-error" : undefined}
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
                     placeholder="What this service owns and what users notice when it fails."
@@ -337,6 +341,7 @@ export function ServiceFormDialog({
             </Button>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );

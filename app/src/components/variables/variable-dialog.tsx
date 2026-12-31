@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
   FormSheet,
@@ -22,6 +22,7 @@ import { TYPE_TEXT, VARIABLE_TYPES, typeText } from "@/lib/type-tones";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Variable } from "./schema";
 import { MAX_FILE_SIZE } from "@/lib/validations/variable";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import {
   Select,
   SelectContent,
@@ -83,6 +84,12 @@ export function VariableDialog({
     isSecret: defaultIsSecret,
     type: initialType,
   });
+  // What the form was opened with, to tell whether closing it would lose anything.
+  const [initialData, setInitialData] = useState(formData);
+  const loadForm = useCallback((data: VariableFormData) => {
+    setFormData(data);
+    setInitialData(data);
+  }, []);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchingData, setFetchingData] = useState(false);
@@ -104,7 +111,7 @@ export function VariableDialog({
 
   useEffect(() => {
     if (!variable || !open) {
-      setFormData({
+      loadForm({
         key: '',
         value: '',
         description: '',
@@ -156,7 +163,7 @@ export function VariableDialog({
         }
 
         if (!abortController.signal.aborted) {
-          setFormData({
+          loadForm({
             key: sourceVariable.key,
             value: resolvedValue,
             description: sourceVariable.description || '',
@@ -173,7 +180,7 @@ export function VariableDialog({
         const isSecretValue = toBoolean(variable.isSecret);
         if (isSecretValue && canViewSecrets && initialSecretValue) revealedValueRef.current = initialSecretValue;
         const varType: VariableType = variable.type || (isSecretValue ? 'secret' : 'variable');
-        setFormData({
+        loadForm({
           key: variable.key,
           value: varType === 'file' ? '' : (isSecretValue ? (canViewSecrets ? (initialSecretValue || '') : '') : (variable.value || '')),
           description: variable.description || '',
@@ -192,7 +199,7 @@ export function VariableDialog({
     return () => {
       abortController.abort();
     };
-  }, [variable, open, projectId, defaultIsSecret, initialType, canViewSecrets, initialSecretValue]);
+  }, [variable, open, projectId, defaultIsSecret, initialType, canViewSecrets, initialSecretValue, loadForm]);
 
   // Decrypting is audited server-side, so it only happens on an explicit click.
   const revealSecret = async () => {
@@ -213,6 +220,7 @@ export function VariableDialog({
       const plaintext: string = decryptData?.data?.value || '';
       revealedValueRef.current = plaintext;
       setFormData((current) => ({ ...current, value: plaintext }));
+      setInitialData((current) => ({ ...current, value: plaintext }));
       setRevealed(true);
     } catch {
       setSecretLoadWarning('Could not reveal the secret value. Leave value blank to keep the current secret.');
@@ -387,10 +395,12 @@ export function VariableDialog({
   };
 
   const currentType = VARIABLE_TYPES[isFileType ? "file" : isSecretType ? "secret" : "variable"];
+  const changed = open && (selectedFile !== null || JSON.stringify(formData) !== JSON.stringify(initialData));
+  const { close, dialog } = useDiscardDialog(changed, "This variable", () => onOpenChange(false));
   const typeIcon = <currentType.icon className={`h-5 w-5 ${TYPE_TEXT[currentType.tone]}`} />;
 
   return (
-    <FormSheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onOpenChange={(next) => !next && close()}>
       <FormSheetContent>
         <FormSheetForm onSubmit={handleSubmit}>
           <FormSheetHeader>
@@ -454,9 +464,11 @@ export function VariableDialog({
                 onChange={handleKeyChange}
                 disabled={loading || fetchingData}
                 className={errors.key ? "border-destructive" : ""}
+                aria-invalid={Boolean(errors.key)}
+                aria-describedby={errors.key ? "key-error" : undefined}
               />
               {errors.key && (
-                <p className="text-sm text-destructive">{errors.key}</p>
+                <p id="key-error" className="text-sm text-destructive">{errors.key}</p>
               )}
               <p className="text-xs text-muted-foreground">
                 {formData.key.length}/20 characters (4-20 required, uppercase letters, numbers, and underscores only)
@@ -478,7 +490,7 @@ export function VariableDialog({
                   </div>
                 )}
                 <div
-                  className={`relative flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 transition-colors cursor-pointer ${
+                  className={`relative flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 transition-colors cursor-pointer has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50 ${
                     dragActive
                       ? 'border-primary bg-primary/5'
                       : errors.file
@@ -493,7 +505,12 @@ export function VariableDialog({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    className="hidden"
+                    className="sr-only"
+                    aria-label="Choose a file"
+                    aria-invalid={Boolean(errors.file)}
+                    aria-describedby={errors.file ? "file-error" : undefined}
+                    // The area around it opens the picker on click; a click on the input already does.
+                    onClick={(e) => e.stopPropagation()}
                     accept=".csv,.json,.txt,.tsv,.xml,.yaml,.yml"
                     onChange={handleFileSelect}
                     disabled={loading || fetchingData}
@@ -533,7 +550,7 @@ export function VariableDialog({
                   )}
                 </div>
                 {errors.file && (
-                  <p className="text-sm text-destructive">{errors.file}</p>
+                  <p id="file-error" className="text-sm text-destructive">{errors.file}</p>
                 )}
               </div>
             ) : (
@@ -547,9 +564,11 @@ export function VariableDialog({
                   onChange={(e) => setFormData({ ...formData, value: e.target.value })}
                   disabled={loading || fetchingData}
                   className={errors.value ? "border-destructive" : ""}
+                  aria-invalid={Boolean(errors.value)}
+                  aria-describedby={errors.value ? "value-error" : undefined}
                 />
                 {errors.value && (
-                  <p className="text-sm text-destructive">{errors.value}</p>
+                  <p id="value-error" className="text-sm text-destructive">{errors.value}</p>
                 )}
                 {isEditing && isSecretType && (
                   <p className="text-xs text-muted-foreground">
@@ -575,9 +594,11 @@ export function VariableDialog({
                 rows={3}
                 disabled={loading || fetchingData}
                 className={errors.description ? "border-destructive" : ""}
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={errors.description ? "description-error" : undefined}
               />
               {errors.description && (
-                <p className="text-sm text-destructive">{errors.description}</p>
+                <p id="description-error" className="text-sm text-destructive">{errors.description}</p>
               )}
               <p className="text-xs text-muted-foreground">
                 {formData.description.length}/300 characters
@@ -621,6 +642,7 @@ export function VariableDialog({
             </Button>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );
