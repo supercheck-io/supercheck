@@ -133,7 +133,10 @@ export async function saveNotificationPolicy(
   const omitted = (["renotifyRepeatMinutes", "renotifyMax", "escalateAfterMinutes", "escalateChannelId", "escalateUserId"] as const).filter(
     (key) => !(key in provided),
   );
+  const conflict: SaveResult = { success: false, conflict: true, error: "The incident policy changed after it was read. Try again." };
   const stored = await getNotificationPolicy(projectId);
+  // Before the checks below, which compare with a policy this client has not seen. The save itself checks again.
+  if (expectedUpdatedAt !== undefined && (stored.updatedAt?.getTime() ?? null) !== (expectedUpdatedAt && Date.parse(expectedUpdatedAt))) return conflict;
   const data = { ...parsed.data };
   for (const key of omitted) Object.assign(data, { [key]: stored[key] });
   // Turning reminders off in an older tab also turns off the stored repeat it does not know about.
@@ -228,7 +231,7 @@ export async function saveNotificationPolicy(
     return saved.length > 0 ? "saved" : "conflict";
   });
   if (outcome === "unknown channel") return { success: false, error: "Some channels do not belong to this project" };
-  if (outcome === "conflict") return { success: false, conflict: true, error: "The incident policy changed after it was read. Try again." };
+  if (outcome === "conflict") return conflict;
   await logAuditEvent({
     userId: scope.userId,
     organizationId,

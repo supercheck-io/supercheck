@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { NextRequest } from "next/server";
 import postgres from "postgres";
@@ -75,4 +76,14 @@ it("saves without a version, as older CLIs send it, over a newer policy", async 
   expect(await save({ ...loaded.policy, renotifyUnackedMinutes: 10 })).toBe(200);
   expect(await save({ ...loaded.policy, renotifyUnackedMinutes: 20 })).toBe(200);
   expect((await read()).policy).toMatchObject({ renotifyUnackedMinutes: 20 });
+});
+
+it("says that the policy changed, not that the old escalation channel is off", async () => {
+  const { organizationId, project } = mockContext;
+  const [a, b] = await mockDatabase.insert(schema.notificationProviders).values(["A", "B"].map((name) => ({ organizationId, projectId: project.id, name, type: "email" as const, config: {} }))).returning();
+  expect(await save({ ...(await read()).policy, escalateAfterMinutes: 15, escalateChannelId: a.id })).toBe(200);
+  const loaded = await read();
+  expect(await save({ ...loaded.policy, escalateChannelId: b.id })).toBe(200);
+  await mockDatabase.update(schema.notificationProviders).set({ isEnabled: false }).where(eq(schema.notificationProviders.id, a.id));
+  expect(await save({ ...loaded.policy, renotifyUnackedMinutes: 15, expectedUpdatedAt: loaded.updatedAt })).toBe(409);
 });

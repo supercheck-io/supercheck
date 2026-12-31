@@ -20,10 +20,10 @@ function maskUrl(raw: string): string {
     return changed ? url.toString() : raw
   } catch { return raw }
 }
-/** Free text (messages, captured output): mask CLI tokens and credentials in any embedded URL. */
+/** Free text (messages, captured output): mask CLI tokens and credentials in any embedded URL, also one without its slashes (https:user:pass@host is valid). */
 export function redactText(text: string): string {
   if (reveal) return text
-  return maskUserinfo(cliTokens(text)).replace(/https?:\/\/[^\s"'<>]+/gi, maskUrl)
+  return maskUserinfo(cliTokens(text)).replace(/https?:[^\s"'<>]+/gi, maskUrl)
 }
 // Credentials embedded as scheme://user:pass@host are masked in every string, including script bodies.
 const maskUserinfo = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]*@/gi, '$1REDACTED@')

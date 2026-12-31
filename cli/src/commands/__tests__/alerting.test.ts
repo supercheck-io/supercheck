@@ -141,7 +141,7 @@ describe('incident policy', () => {
     void _omit
     expect(mockPut).toHaveBeenCalledWith('/api/notification-policy', {
       ...rest, renotifyRepeatMinutes: 60, renotifyMax: 4, escalateAfterMinutes: 30, escalateUserId: MEMBER, escalateChannelId: null,
-    })
+    }, { retries: 0 })
   })
 
   it.each(['2026-12-30T10:00:00.000Z', null])('set sends the version it read (%s), so a newer change is not undone', async (updatedAt) => {

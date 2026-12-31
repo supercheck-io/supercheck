@@ -139,7 +139,8 @@ policyCommand.command('set')
 
     // The server refuses the save when someone else changed the policy since. An older one returns no updatedAt and refuses the field.
     const expected = current.updatedAt === undefined ? {} : { expectedUpdatedAt: current.updatedAt }
-    const { data } = await withSpinner('Saving incident policy', () => client.put<{ policy: IncidentPolicy }>('/api/notification-policy', { ...next, ...expected }))
+    const { data } = await withSpinner('Saving incident policy', () => // Not sent again after a lost answer: the first try may have been saved, and the second would then be refused.
+      client.put<{ policy: IncidentPolicy }>('/api/notification-policy', { ...next, ...expected }, { retries: 0 }))
     logger.success('Incident policy saved')
     outputDetail(data.policy)
   })
