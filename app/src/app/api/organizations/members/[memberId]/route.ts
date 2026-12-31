@@ -211,17 +211,16 @@ export async function PUT(
       // Only org admins can invite, so a demoted admin's pending invitations must not stay usable.
       if (role !== 'org_admin') await cancelPendingInvitesByInviter(tx, resolvedParams.memberId, organizationId);
 
-      // Always reset organization-scoped project assignments for this member first.
-      // This keeps role/project state deterministic across all transitions.
       const organizationProjects = await tx
         .select({ id: projects.id, status: projects.status })
         .from(projects)
         .where(eq(projects.organizationId, organizationId));
 
-      // A deleted project can still be restored but can't be selected here, so its assignment is kept and follows the
-      // new role, unless it was set lower for that project. Other roles reach every project without assignments.
+      // Assignments to the selected projects, and to deleted ones (they can be restored but not selected here), are kept
+      // and follow the new role, unless it was set lower for that project. Every other assignment is removed. Other roles
+      // reach every project without assignments.
       const keptProjectIds = requiresProjectAssignments
-        ? organizationProjects.filter((project) => project.status === 'deleted').map((project) => project.id)
+        ? organizationProjects.filter((project) => project.status === 'deleted' || selectedProjectIds.includes(project.id)).map((project) => project.id)
         : [];
       const resetProjectIds = organizationProjects.map((project) => project.id).filter((id) => !keptProjectIds.includes(id));
 
@@ -248,7 +247,7 @@ export async function PUT(
           );
       }
 
-      // For project-scoped roles, validate exact project ownership/status and re-insert assignments.
+      // For project-scoped roles, validate exact project ownership/status and add the missing assignments.
       if (requiresProjectAssignments) {
         const validSelectedProjects = await tx
           .select({ id: projects.id })
@@ -272,8 +271,8 @@ export async function PUT(
               projectId: project.id,
               role,
             }))
-          // A project restored since it was read above still has its kept assignment.
-          ).onConflictDoUpdate({ target: [projectMembers.userId, projectMembers.projectId], set: { role } });
+          // A kept assignment already has its role.
+          ).onConflictDoNothing({ target: [projectMembers.userId, projectMembers.projectId] });
         }
       }
 

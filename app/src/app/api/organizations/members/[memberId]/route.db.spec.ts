@@ -93,6 +93,18 @@ it("keeps a lower role set for the deleted project", async () => {
   expect(await assignments()).toEqual({ [second]: "project_editor", [deleted]: "project_viewer" });
 });
 
+it("keeps a lower role set for a project when an admin only adds another project", async () => {
+  // Set through the public API: PUT /api/projects/{id}/members. The member dialog then sends the unchanged organization role.
+  const lowered = await setProjectRole(
+    new NextRequest(`http://localhost/api/projects/${first}/members`, { method: "PUT", body: JSON.stringify({ userId: memberId, role: "project_viewer" }) }),
+    { params: Promise.resolve({ id: first }) },
+  );
+  expect(lowered.status).toBe(200);
+  expect((await assignments())[first]).toBe("project_viewer");
+  expect(await change("project_admin", [first, second])).toBe(200);
+  expect(await assignments()).toMatchObject({ [first]: "project_viewer", [second]: "project_admin" });
+});
+
 it("saves when a selected project is restored while the change runs", async () => {
   // Restores the project right after the kept assignment is updated, before the selected projects are read.
   await client.unsafe(`
