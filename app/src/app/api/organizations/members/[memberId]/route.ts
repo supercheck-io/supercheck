@@ -218,7 +218,7 @@ export async function PUT(
 
       // Assignments to the selected projects, and to deleted ones (they can be restored but not selected here), are kept
       // and follow the new role, unless it was set lower for that project. An organization admin's assignments never
-      // counted, so those all follow. Every other assignment is removed. Other roles reach every project without assignments.
+      // counted, so those to the selected projects all follow. Every other assignment is removed. Other roles reach every project without assignments.
       const keptProjectIds = requiresProjectAssignments
         ? organizationProjects.filter((project) => project.status === 'deleted' || selectedProjectIds.includes(project.id)).map((project) => project.id)
         : [];
@@ -242,7 +242,7 @@ export async function PUT(
             and(
               eq(projectMembers.userId, resolvedParams.memberId),
               inArray(projectMembers.projectId, keptProjectIds),
-              lockedMember.role === 'org_admin' ? undefined : eq(projectMembers.role, lockedMember.role)
+              lockedMember.role === 'org_admin' ? inArray(projectMembers.projectId, selectedProjectIds) : eq(projectMembers.role, lockedMember.role)
             )
           );
       }

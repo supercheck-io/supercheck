@@ -116,7 +116,7 @@ it("gives a demoted organization admin the chosen role in projects they created"
   await mockDatabase.update(schema.member).set({ role: "org_admin" }).where(eq(schema.member.userId, memberId));
   await mockDatabase.update(schema.projectMembers).set({ role: "project_editor" }).where(eq(schema.projectMembers.userId, memberId));
   expect(await change("project_admin", [first])).toBe(200);
-  expect(await assignments()).toEqual({ [first]: "project_admin", [deleted]: "project_admin" });
+  expect(await assignments()).toEqual({ [first]: "project_admin", [deleted]: "project_editor" });
 });
 
 it("saves when a selected project is restored while the change runs", async () => {
