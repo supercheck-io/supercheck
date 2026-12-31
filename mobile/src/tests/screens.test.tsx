@@ -23,6 +23,7 @@ import { stepTime } from "@/components/quiet-hours-sheet";
 import { pagingText } from "@/components/report-incident";
 import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
+import { api } from "@/lib/api";
 import { takeLink } from "@/lib/links";
 import { alertHealth } from "@/lib/phone";
 import { createQueryClient } from "@/lib/query-client";
@@ -2727,6 +2728,53 @@ describe("A change without an answer", () => {
     expect([toggle("Break through silent mode").props.value, toggle("When a job fails").props.value]).toEqual([true, true]);
   });
 
+  it("says that the first of two quick changes failed", async () => {
+    serve(ALL, {});
+    const me = answers["/api/mobile/me"] as { device: object };
+    const read = fetchMock.getMockImplementation()!;
+    let saves = 0;
+    fetchMock.mockImplementation(async (url: string, options: { method: string }) => {
+      if (options.method !== "PATCH") return read(url, options);
+      saves += 1;
+      return saves === 1 ? { ok: false, status: 500, text: async () => JSON.stringify({ error: "Could not save your settings" }) } : { ok: true, status: 200, text: async () => JSON.stringify({ device: { ...me.device, jobFailures: true } }) };
+    });
+    await show(<SettingsScreen />);
+    await screen.findByRole("switch", { name: "Break through silent mode" });
+    await act(async () => {
+      void fireEvent(screen.getByRole("switch", { name: "Break through silent mode" }), "valueChange", false);
+      void fireEvent(screen.getByRole("switch", { name: "When a job fails" }), "valueChange", true);
+    });
+    expect(await screen.findAllByText(UNSURE)).not.toHaveLength(0);
+    expect(saves).toBe(2);
+  });
+
+  it("keeps a project's level that is still being saved when the account is read meanwhile", async () => {
+    serve(ALL, {});
+    const me = answers["/api/mobile/me"] as { projects: object[] };
+    me.projects = ["Storefront", "Warehouse"].map((name, index) => ({ ...me.projects[0], id: `p${index + 1}`, name }));
+    const read = fetchMock.getMockImplementation()!;
+    const bodies: object[] = [];
+    fetchMock.mockImplementation((url: string, options: { method: string; body?: string }) => {
+      if (options.method !== "PATCH") return read(url, options);
+      bodies.push(JSON.parse(options.body!));
+      return new Promise((resolve) => (bodies.length === 1 ? (answerFirst = () => resolve({ ok: true, status: 200, text: async () => JSON.stringify({ device: { ...(answers["/api/mobile/me"] as { device: object }).device, ...bodies[0] } }) })) : undefined));
+    });
+    let answerFirst = () => undefined as void;
+    const turnOff = async (name: string) => {
+      await fireEvent.press(await screen.findByRole("button", { name: new RegExp(`^${name}, (All incidents|Off)$`) }));
+      await fireEvent.press(await screen.findByRole("button", { name: /^Off/ }));
+    };
+    await show(<SettingsScreen />);
+    await turnOff("Storefront");
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    // An alert arrives, and the account is read before the change is saved.
+    await act(async () => client.refetchQueries({ queryKey: ["me"] }));
+    await turnOff("Warehouse");
+    await act(async () => answerFirst());
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ projectLevels: { p1: "off", p2: "off" } });
+  });
+
   it("does not read the settings again while a newer change waits", async () => {
     serve(ALL, {});
     await show(<SettingsScreen />);
@@ -2754,6 +2802,19 @@ it.each([["/api/mobile/home", HomeScreen], ["/api/sre/incidents?status=open", In
   await waitFor(() => expect(asked("/api/mobile/me")).toBe(2));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
   expect([asked("/api/mobile/me"), asked(path)]).toEqual([2, 1]);
+});
+
+it("reads the account again when a change is refused, as the role may be lower now", async () => {
+  serve(ALL, {});
+  await show(<SettingsScreen />);
+  await screen.findByRole("switch", { name: "Break through silent mode" });
+  const answer = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, options: { method: string }) => (options.method === "GET" ? answer(url, options) : { ok: false, status: 403, text: async () => JSON.stringify({ error: "Access denied" }) }));
+  const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/mobile/me")).length;
+  const before = asked();
+  // Any change does; this one is not about the account.
+  await act(async () => { await client.getMutationCache().build(client, { mutationFn: () => api("/api/sre/incidents/i1/acknowledge", { method: "POST" }) }).execute(undefined).catch(() => undefined); });
+  await waitFor(() => expect(asked()).toBe(before + 1));
 });
 
 it("Home leaves a project the person was removed from when it is pulled down", async () => {
