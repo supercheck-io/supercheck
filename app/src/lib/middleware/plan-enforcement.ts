@@ -230,12 +230,12 @@ export async function withResumeWithinPlan<T>(
       const value = await write(tx);
       // Its last result is from before the pause, so whatever status the caller sent, it waits for a first check.
       // A heartbeat counts its deadline from now, not from its last ping before the pause.
-      // Still waiting (the resume is retried after a scheduling error): it keeps waiting, and keeps its deadline.
+      // Still waiting and set to "up" (the resume is retried after a scheduling error): it keeps waiting, and keeps its deadline.
       if (resource === "monitor" && (current?.status === "paused" || current?.status === "pending")) {
         const [resumed] = await tx
           .update(monitors)
           .set({ status: "pending", ...(current.status === "paused" && { heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME }) })
-          .where(and(eq(monitors.id, targetId), ne(monitors.status, "paused")))
+          .where(and(eq(monitors.id, targetId), current.status === "paused" ? ne(monitors.status, "paused") : eq(monitors.status, "up")))
           .returning({ status: monitors.status, heartbeatState: monitors.heartbeatState });
         // The written row (one object, or the rows array) was read before this; refresh it for the response.
         const row = Array.isArray(value) ? value[0] : value;

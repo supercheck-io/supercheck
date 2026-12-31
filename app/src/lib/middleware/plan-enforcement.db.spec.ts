@@ -160,7 +160,7 @@ describe("withResumeWithinPlan", () => {
   it("waits for a first check after a resume, whatever status the caller sent, and never undoes a pause", async () => {
     const { organization, project } = await seedOrg();
     const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "paused")).returning();
-    const write = (status: "up" | "paused") => withResumeWithinPlan(organization.id, "monitor", row.id, (tx) =>
+    const write = (status: "up" | "down" | "paused") => withResumeWithinPlan(organization.id, "monitor", row.id, (tx) =>
       tx.update(schema.monitors).set({ status }).where(eq(schema.monitors.id, row.id)).returning());
     const stored = async () => (await mockDatabase.select({ status: schema.monitors.status }).from(schema.monitors).where(eq(schema.monitors.id, row.id)))[0].status;
     await expect(write("paused")).resolves.toMatchObject({ value: [{ status: "paused" }] });
@@ -170,6 +170,9 @@ describe("withResumeWithinPlan", () => {
     // The same request again, after its schedule could not be updated: still no check.
     await expect(write("up")).resolves.toMatchObject({ value: [{ status: "pending" }] });
     expect(await stored()).toBe("pending");
+    // A status set by hand before the first check is not a resume.
+    await expect(write("down")).resolves.toMatchObject({ value: [{ status: "down" }] });
+    expect(await stored()).toBe("down");
     // Already running: its result stays.
     await mockDatabase.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id));
     await write("up");
