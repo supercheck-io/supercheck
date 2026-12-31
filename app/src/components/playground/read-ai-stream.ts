@@ -1,3 +1,5 @@
+import { AI_TOO_LONG_MESSAGE } from "@/lib/ai/too-long-message";
+
 /**
  * Reads an AI SSE response and returns the full generated text. Throws unless the
  * server sent a `done` event, so a truncated script is never treated as a success.
@@ -30,6 +32,7 @@ export async function readAiStream(
       finished = true;
     } else if (data.type === "error") {
       if (data.code === "rate_limit") throw new Error("AI rate limit reached. Please wait a moment and try again.");
+      if (data.code === "too_long") throw new Error(AI_TOO_LONG_MESSAGE);
       throw new Error("AI generation failed. Please try again.");
     }
   };

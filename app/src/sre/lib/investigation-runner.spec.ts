@@ -639,6 +639,13 @@ describe("executeSreIncidentInvestigation native evidence collection", () => {
     expect(persistNativeEvidenceWithin).toHaveBeenCalledTimes(1);
   });
 
+  it("collects again when the incident was reopened after the latest native evidence", async () => {
+    latestRows(new Date(Date.now() - 5 * 60_000));
+    await executeSreIncidentInvestigation("run-1", { ...incident, reopenedAt: new Date(Date.now() - 60_000) }, input);
+    expect(runSreAgent).toHaveBeenCalledTimes(1);
+    expect(persistNativeEvidenceWithin).toHaveBeenCalledTimes(1);
+  });
+
   it("still investigates when collection fails", async () => {
     (persistNativeEvidenceWithin as jest.Mock).mockRejectedValue(new Error("native evidence collection timed out"));
     await run();

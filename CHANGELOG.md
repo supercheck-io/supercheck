@@ -66,6 +66,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Suspended people and incidents.** Someone whose account is suspended can no longer be given an incident, and gets no incident emails. An escalation to them shows on the timeline as not sent.
 - **Recurring maintenance on status pages.** Later dates of a recurring maintenance window are now always posted to its status pages, even if creating the window was interrupted.
 - **Switching escalation on.** Open incidents that are already past the time you set are no longer all escalated at once. Newer ones follow the setting.
+- **Evidence for AI investigations.** AI triage, investigations and evidence briefs now start from the failed check or run that raised the alert. When the check had already recovered, they could see only the later passes.
+- **AI triage after a reopen.** Triage of a reopened incident now looks at the checks and runs of the new outage. It could work from those of the earlier one.
+- **Long AI answers.** When an AI Fix or AI Create answer is too long and gets cut, you now see that reason. A cut AI analysis keeps its text and ends with a note.
+- **Google Cloud latency metrics.** Metrics such as request latency now show their mean values in evidence. They used to show only how many points there were. Update the Private Agent to get this fix.
+- **New Relic connector.** An answer from New Relic without a result is now shown as an error, not as "nothing found". Update the Private Agent to get this fix.
 - **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
 - **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
 - **Request body.** A monitor now sends the body exactly as you typed it.

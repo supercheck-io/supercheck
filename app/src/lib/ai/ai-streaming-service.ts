@@ -4,6 +4,7 @@ import { aiCodeValidator } from "./ai-code-validator";
 import { getRedisConnection } from "@/lib/queue";
 import { isSelfHosted } from "@/lib/feature-flags";
 import { safeErrorFields } from "@/lib/log-safe-error";
+import { AI_TOO_LONG_MESSAGE } from "./too-long-message";
 import {
   getActualModelName,
   getProviderGenerationOptions,
@@ -13,6 +14,8 @@ import {
 
 // Idempotency key configuration
 const IDEMPOTENCY_KEY_PREFIX = "supercheck:ai:idempotency";
+
+const REPORT_CUT_NOTE = "\n\n_This report was cut because it reached the length limit._";
 
 interface AIStreamRequest {
   prompt: string;
@@ -28,6 +31,8 @@ interface AIStreamRequest {
   signal?: AbortSignal;
   // Called exactly once if the stream ends or errors without any content (credit refund hook).
   onNoContent?: () => Promise<void>;
+  // A report is still useful when it hits the length limit: it ends with a note. Anything else, a script, ends with an error.
+  isReport?: boolean;
 }
 
 interface AIStreamResponse {
@@ -149,6 +154,7 @@ export class AIStreamingService {
     idempotencyKey,
     signal,
     onNoContent,
+    isReport,
   }: AIStreamRequest): Promise<AIStreamResponse> {
     const startTime = Date.now();
 
@@ -261,6 +267,7 @@ export class AIStreamingService {
       };
       const stream = new ReadableStream({
         async start(controller) {
+          let tooLong = false;
           try {
             let totalTokens = 0;
             let chunkCount = 0;
@@ -311,6 +318,10 @@ export class AIStreamingService {
               `[AI Streaming Service] Stream complete. Total chunks: ${chunkCount}, Total content: ${totalContentLength} characters`
             );
 
+            // Checked before the content: the limit can be used up before any text.
+            tooLong = (await result.finishReason) === "length";
+            if (tooLong && !isReport) throw new Error("AI answer was cut at its length limit");
+
             // Check if we got any content
             if (chunkCount === 0 || totalContentLength === 0) {
               console.error(
@@ -319,6 +330,11 @@ export class AIStreamingService {
               throw new Error(
                 "AI model generated no content. This may indicate an issue with the prompt or API configuration."
               );
+            }
+
+            if (tooLong) {
+              const note = JSON.stringify({ type: "content", content: REPORT_CUT_NOTE });
+              controller.enqueue(new TextEncoder().encode(`data: ${note}\n\n`));
             }
 
             // Get usage information after streaming completes
@@ -365,8 +381,8 @@ export class AIStreamingService {
               testType,
             });
 
-            // Store in idempotency cache if key was provided
-            if (cacheIdempotencyKey && collectedContent.length > 0) {
+            // Store in idempotency cache if key was provided; a cut answer is not complete
+            if (cacheIdempotencyKey && collectedContent.length > 0 && !tooLong) {
               try {
                 const redis = await getRedisConnection();
                 const cacheKey = `${IDEMPOTENCY_KEY_PREFIX}:${cacheIdempotencyKey}`;
@@ -404,6 +420,7 @@ export class AIStreamingService {
             const errorData = JSON.stringify({
               type: "error",
               error: "AI generation failed. Try again.",
+              ...(tooLong && !isReport && { error: AI_TOO_LONG_MESSAGE, code: "too_long" }),
               ...(/\b429\b|rate limit/i.test(errorMessage) && { code: "rate_limit" }),
             });
             controller.enqueue(
