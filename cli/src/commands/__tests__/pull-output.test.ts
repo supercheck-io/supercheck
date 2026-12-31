@@ -143,6 +143,7 @@ describe('pull output and local file effects', () => {
     ['_supercheck_/playwright/**/*.pw.ts', '_supercheck_/playwright'],
     ['./e2e/**/*.pw.ts', 'e2e'],
     ['e2e/**/*.{pw,spec}.ts', 'e2e'],
+    ['e2e/{smoke}/**/*.pw.ts', 'e2e/{smoke}'], // literal braces
     ['{e2e,web}/*.pw.ts', undefined],
   ])('restores an empty or missing test file with testMatch %s', async (testMatch, folder) => {
     resources['/api/tests'] = [{ ...remoteTest, script: Buffer.from('export {}\n').toString('base64') }]

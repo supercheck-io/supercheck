@@ -440,3 +440,18 @@ describe("a member on call", () => {
     expect((await ask()).status).toBe(403);
   });
 });
+
+it.each([["change", () => change("project_editor", [first])], ["removal", () => remove()]])(
+  "refuses a %s by an admin who is demoted while it runs", async (_name, act) => {
+    const [admin] = await mockDatabase.insert(schema.user).values({ name: "Admin", email: "admin@example.com" }).returning();
+    await mockDatabase.insert(schema.member).values({ userId: admin.id, organizationId, role: "org_admin", createdAt: new Date() });
+    jest.mocked(requireUserAuthContext).mockResolvedValue({ userId: admin.id, organizationId, projectId: null, isCliAuth: false });
+    let running: Promise<number> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.update(schema.member).set({ role: "project_viewer" }).where(eq(schema.member.userId, admin.id));
+      running = act();
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(await running).toBe(403);
+    expect(await mockDatabase.select({ role: schema.member.role }).from(schema.member).where(eq(schema.member.userId, memberId))).toEqual([{ role: "project_admin" }]);
+  });

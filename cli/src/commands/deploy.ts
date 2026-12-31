@@ -671,10 +671,10 @@ export const deployCommand = new Command('deploy')
 
         // Up to its result line: a stopped deploy that lost an ID or a one-time ping URL could not be repeated.
         const stop = await finishWrite(async () => {
-          // Checked again before anything is deleted: files can come back while the prompt waits or the other changes are applied.
-          const kept = change === firstDelete ? keptTestProblems(ordered, state, config, cwd) : []
+          // Checked again before anything is deleted, and before each test: files can come back while the prompt waits or the other changes are applied.
+          const kept = change === firstDelete ? keptTestProblems(ordered, state, config, cwd) : keptTestProblems([change], state, config, cwd)
           const { schedulePermissionDenied, ...result }: Awaited<ReturnType<typeof applyChange>> = kept.length > 0
-            ? { success: false, error: `Nothing was deleted. ${kept.join(' ')}` }
+            ? { success: false, error: `${change === firstDelete ? 'Nothing was deleted. ' : ''}${kept.join(' ')}` }
             : await applyChange(client, change, { state, deleteMissing: options.delete === true })
           // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
           const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }

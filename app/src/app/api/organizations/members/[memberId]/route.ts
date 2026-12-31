@@ -16,6 +16,14 @@ import { unassignableProjectIds, unassignRevokedUser } from '@/lib/sre/incident-
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+
+/** The caller's own role was read before the lock: hold it now, so an admin who was just demoted or removed changes nobody. */
+async function stillHasRole(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], userId: string, organizationId: string, role: Role | null): Promise<boolean> {
+  const [actor] = await tx.select({ role: member.role }).from(member)
+    .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))).for("share");
+  return actor?.role === role;
+}
+
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ memberId: string }> }
@@ -197,6 +205,7 @@ export async function PUT(
       if (lockedMember.role === 'org_admin' && orgRole !== Role.ORG_OWNER) {
         throw new Error('MEMBER_ADMIN_PROTECTED');
       }
+      if (!(await stillHasRole(tx, userId, organizationId, orgRole))) throw new Error('ACTOR_ROLE_CHANGED');
       // Update member role only after locking and revalidating its current role.
       const updatedMembers = await tx
         .update(member)
@@ -366,6 +375,7 @@ export async function PUT(
     if (error instanceof Error) {
       if (error.message === 'MEMBER_NOT_FOUND') return NextResponse.json({ error: 'Member not found' }, { status: 404 });
       if (error.message === 'MEMBER_OWNER_PROTECTED') return NextResponse.json({ error: 'Cannot change owner role' }, { status: 403 });
+      if (error.message === 'ACTOR_ROLE_CHANGED') return NextResponse.json({ error: 'Insufficient permissions to update member roles' }, { status: 403 });
       if (error.message === 'MEMBER_ADMIN_PROTECTED') return NextResponse.json({ error: 'Only organization owners can modify org admin members' }, { status: 403 });
     }
     if (error instanceof Error && error.message === 'MEMBER_PROJECT_SCOPE_MISMATCH') {
@@ -482,6 +492,7 @@ export async function DELETE(
       // Role may have changed while waiting for the lock; repeat the protections.
       if (locked.role === 'org_owner') return 'forbidden' as const;
       if (locked.role === 'org_admin' && delOrgRole !== Role.ORG_OWNER) return 'forbidden' as const;
+      if (!(await stillHasRole(tx, currentUserId, delOrgId, delOrgRole))) return 'forbidden' as const;
 
       // Clean up project member assignments for this org's projects
       const orgProjectIds = await tx

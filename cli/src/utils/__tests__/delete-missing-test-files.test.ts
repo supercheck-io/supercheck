@@ -54,6 +54,9 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true })
 })
 
+// Windows and root can read a file without permissions.
+const itUnprivileged = process.platform !== 'win32' && process.getuid?.() !== 0 ? it : it.skip
+
 describe('deploy --delete and a test whose file is still there', () => {
   it('keeps a test with a normal file', async () => {
     put(`_supercheck_/playwright/${FILE}`)
@@ -71,13 +74,13 @@ describe('deploy --delete and a test whose file is still there', () => {
     expect(warn).toHaveBeenCalledWith(`Skipped empty test file: _supercheck_/playwright/${FILE}`)
   })
 
-  it('refuses when the file cannot be read', async () => {
+  itUnprivileged('refuses when the file cannot be read', async () => {
     put(`_supercheck_/playwright/${FILE}`)
     chmodSync(join(folder, FILE), 0o000)
     expect(await refusal()).toContain(FILE)
   })
 
-  it('refuses when the folder cannot be read', async () => {
+  itUnprivileged('refuses when the folder cannot be read', async () => {
     put(`_supercheck_/playwright/${FILE}`)
     chmodSync(folder, 0o000)
     expect(await refusal()).toContain(`Cannot read folder ${folder} (EACCES)`)
@@ -99,11 +102,37 @@ describe('deploy --delete and a test whose file is still there', () => {
     expect(await refusal()).toContain(`e2e/${FILE}`)
   })
 
-  it('ignores copies in node_modules and in hidden folders of the project', async () => {
+  it.each([undefined, '*.pw.ts', 'e2e/**/*.pw.ts'])('ignores copies in node_modules and in another checkout (testMatch %s)', async (testMatch) => {
+    if (testMatch) match(testMatch)
     put(`node_modules/x/${FILE}`)
+    put('.worktrees/other/.git', 'gitdir: ../../.git/worktrees/other')
     put(`.worktrees/other/_supercheck_/playwright/${FILE}`)
     await deployCommand.parseAsync(['node', 'deploy', '--delete', '--force'])
     expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses when the file moved to a hidden folder outside the test folders', async () => {
+    put(`e2e/.archive/${FILE}`)
+    expect(await refusal()).toContain(`e2e/.archive/${FILE}`)
+  })
+
+  itUnprivileged('still deletes when a hidden folder outside the test folders cannot be read', async () => {
+    mkdirSync(join(cwd, '.data'), { mode: 0o000 })
+    try {
+      await deployCommand.parseAsync(['node', 'deploy', '--delete', '--force'])
+      expect(remove).toHaveBeenCalledTimes(1)
+    } finally { chmodSync(join(cwd, '.data'), 0o755) }
+  })
+
+  it('checks each test again right before it is deleted', async () => {
+    const second = '019a0000-0000-7000-8000-000000000002'
+    remote.push({ ...remote[0]!, id: second, name: 'second' })
+    // Whichever goes first, the other one's file comes back while it is deleted.
+    remove.mockImplementationOnce(async (path) => { put(`_supercheck_/playwright/back.${path.endsWith(ID) ? second : ID}.pw.ts`) })
+    try {
+      await expect(deployCommand.parseAsync(['node', 'deploy', '--delete', '--force'])).rejects.toThrow('1 succeeded, 1 failed')
+      expect(remove).toHaveBeenCalledTimes(1)
+    } finally { remote.pop() }
   })
 
   it.each([undefined, 'e2e/**/*.pw.ts'])('refuses when the file is in a hidden folder of a test folder (testMatch %s)', async (testMatch) => {
@@ -112,7 +141,7 @@ describe('deploy --delete and a test whose file is still there', () => {
     expect(await refusal()).toContain(`.archive/${FILE}`)
   })
 
-  it('refuses to delete while a folder cannot be read, and still deploys without --delete', async () => {
+  itUnprivileged('refuses to delete while a folder cannot be read, and still deploys without --delete', async () => {
     put(`data/${FILE}`)
     chmodSync(join(cwd, 'data'), 0o000)
     try {
