@@ -2,7 +2,6 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   canToggleMonitors,
   formatUptime,
-  getResumeStatus,
   invalidateDeletedMonitorCaches,
   invalidateMonitorCaches,
   mergeEditConfig,
@@ -89,11 +88,6 @@ describe("formatUptime", () => {
 });
 
 describe("pause/resume helpers", () => {
-  it("resumes to last known result, else pending", () => {
-    expect(getResumeStatus(true)).toBe("up");
-    expect(getResumeStatus(false)).toBe("down");
-    expect(getResumeStatus(undefined)).toBe("pending");
-  });
   it("viewers cannot toggle, editors can", () => {
     expect(canToggleMonitors(Role.PROJECT_VIEWER)).toBe(false);
     expect(canToggleMonitors(Role.PROJECT_EDITOR)).toBe(true);

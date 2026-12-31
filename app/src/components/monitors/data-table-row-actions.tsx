@@ -34,7 +34,7 @@ import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { canEditMonitors, canDeleteMonitors } from "@/lib/rbac/client-permissions";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { canToggleMonitors, getResumeStatus, invalidateDeletedMonitorCaches, invalidateMonitorCaches } from "./monitor-actions";
+import { canToggleMonitors, invalidateDeletedMonitorCaches, invalidateMonitorCaches } from "./monitor-actions";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DataTableRowActionsProps<TData> {
@@ -78,7 +78,7 @@ export function DataTableRowActions<TData>({
     if (!monitor.id) return;
 
     setIsPauseResumeLoading(true);
-    const newStatus = monitor.status === 'paused' ? getResumeStatus() : 'paused';
+    const newStatus = monitor.status === 'paused' ? 'pending' : 'paused';
     const action = monitor.status === 'paused' ? 'resume' : 'pause';
 
     try {

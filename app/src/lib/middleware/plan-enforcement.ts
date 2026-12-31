@@ -221,18 +221,17 @@ export async function withResumeWithinPlan<T>(
         if (!cap.allowed) return { ok: false as const, denied: cap };
       }
       const value = await write(tx);
-      // A heartbeat resumed here counts its deadline from now, not from its last ping before the pause.
+      // Its last result is from before the pause, so whatever status the caller sent, it waits for a first check.
+      // A heartbeat counts its deadline from now, not from its last ping before the pause.
       if (resource === "monitor" && current?.status === "paused") {
-        const [anchored] = await tx
+        const [resumed] = await tx
           .update(monitors)
-          .set({ heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME })
-          .where(and(eq(monitors.id, targetId), eq(monitors.type, "heartbeat"), ne(monitors.status, "paused")))
-          .returning({ heartbeatState: monitors.heartbeatState });
-        // The written row (one object, or the rows array) was read before the anchor; refresh it for the response.
+          .set({ status: "pending", heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME })
+          .where(and(eq(monitors.id, targetId), ne(monitors.status, "paused")))
+          .returning({ status: monitors.status, heartbeatState: monitors.heartbeatState });
+        // The written row (one object, or the rows array) was read before this; refresh it for the response.
         const row = Array.isArray(value) ? value[0] : value;
-        if (anchored && row && typeof row === "object" && "heartbeatState" in row) {
-          (row as { heartbeatState: unknown }).heartbeatState = anchored.heartbeatState;
-        }
+        if (resumed && row && typeof row === "object" && "heartbeatState" in row) Object.assign(row, resumed);
       }
       return { ok: true as const, value };
     });

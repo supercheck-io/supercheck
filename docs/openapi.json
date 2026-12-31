@@ -11071,7 +11071,7 @@
       "patch": {
         "operationId": "updateMonitorStatus",
         "summary": "Update monitor status",
-        "description": "Pause, resume, or otherwise set a monitor's status (`up`, `down`, `paused` or `pending`; `maintenance` and `error` are not accepted). Requires monitor manage or update permission. Automated status changes from checks are handled separately. Read current monitor status with `GET /api/monitors/{id}`; this route does not support GET.",
+        "description": "Pause, resume, or otherwise set a monitor's status (`up`, `down`, `paused` or `pending`; `maintenance` and `error` are not accepted). Requires monitor manage or update permission. A paused monitor that you set to any other status is `pending` until its first check. Automated status changes from checks are handled separately. Read current monitor status with `GET /api/monitors/{id}`; this route does not support GET.",
         "tags": [
           "Monitors"
         ],

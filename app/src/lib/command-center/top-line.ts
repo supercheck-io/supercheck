@@ -83,6 +83,8 @@ export type TopLineInput = {
   /** The worst open incident, with its paging and the state of its monitors. */
   incident: Part<{ worst: OpenIncident; paging: Part<Paging>; cause: string | null; monitors: { up: number; total: number; /** Names of those that are down now. */ down: string[]; closesItself: boolean; /** Its monitor alerts opened it and have all recovered. */ alertsRecovered?: boolean } } | null>;
   failedJobs: Part<Array<{ jobId: string; jobName: string; runId: string; at: string }>>;
+  /** How the jobs of a project without monitors did: how many there are, and how many passed their last run. */
+  jobResults: Part<{ total: number; passed: number }>;
   /** Services that do not work well by their own page's count. */
   services: Part<Array<{ id: string; name: string; state: "failing" | "degraded" }>>;
   /** Published status pages that show visitors an open problem. */
@@ -199,7 +201,7 @@ function serviceLine(input: TopLineInput, bad: Array<{ id: string; name: string;
   };
 }
 
-/** In this order: checks stopped, the worst incident, down without an incident, an incident whose fix is being watched, a service that fails, nothing watched, planned work, nobody on call, a failed job, one check overdue, an update left open, all clear. */
+/** In this order: checks stopped, the worst incident, down without an incident, an incident whose fix is being watched, a service that fails, nobody on call, a failed job, nothing watched, planned work, no result yet, one check overdue, an update left open, all clear. */
 export function topLine(input: TopLineInput): TopLine {
   const monitors = input.monitors && input.monitors !== "failed" ? input.monitors.data : null;
   const incident = input.incident && input.incident !== "failed" ? input.incident.data : null;
@@ -230,32 +232,10 @@ export function topLine(input: TopLineInput): TopLine {
   if (input.services && input.services !== "failed" && input.services.data.length) return serviceLine(input, input.services.data);
 
   const counts = monitors?.counts;
-  if (counts && !counts.up && !counts.planned && !counts.pending) {
-    if (counts.paused) {
-      return { key: "nothing_watched:paused", kind: "nothing_watched", tone: "neutral", state: ["Nothing is watched"], title: ["All monitors are paused"], text: ["Resume one to see if it works."], actions: [{ type: "open_monitors" }] };
-    }
-    return {
-      key: "nothing_watched", kind: "nothing_watched", tone: "neutral", state: ["Nothing is watched yet"], title: ["Add the first thing to watch"],
-      text: ["A website, an API or a nightly script. The first result takes a few seconds."],
-      actions: input.can.createMonitor ? [{ type: "add_website" }, { type: "add_other" }] : [],
-    };
-  }
-
   const unchecked = monitors?.unchecked ?? [];
   // A service can fail while its monitors are up.
-  const allUp = Boolean(counts && !counts.pending && !unchecked.length && input.services !== "failed");
-  if (counts?.planned) {
-    const { names, until } = monitors!.planned;
-    const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
-    return {
-      key: "planned", kind: "planned", tone: "planned", state: ["Planned work"],
-      title: until ? [`${subject} in planned work until `, { at: until, as: "clock" }] : [`${subject} in planned work`],
-      text: [`${counts.up && allUp ? "Everything else is working. " : ""}Nobody is paged for this work.`], actions: [{ type: "open_maintenance" }],
-    };
-  }
-  if (counts && !counts.up) {
-    return { key: "pending", kind: "pending", tone: "neutral", state: ["Waiting for checks"], title: ["No results yet"], text: ["The first result takes a few seconds."], actions: [{ type: "open_monitors" }] };
-  }
+  const working = Boolean(counts?.up && !counts.pending && !unchecked.length && input.services !== "failed");
+  const allUp = working && !counts!.planned;
 
   const jobs = input.failedJobs && input.failedJobs !== "failed" ? input.failedJobs.data : [];
   const but = allUp ? "Everything is up, but " : "";
@@ -269,13 +249,40 @@ export function topLine(input: TopLineInput): TopLine {
   }
   if (jobs.length) {
     const [job] = jobs as [(typeof jobs)[number]];
-    const working = allUp ? " Everything we watch is working." : "";
+    const rest = allUp ? " Everything we watch is working." : "";
     return {
       key: `job_failed:${jobs.map((failed) => failed.runId).join()}`, kind: "job_failed", tone: "warning", state: [`${plural(jobs.length, "thing")} to look at`],
       title: [but + (jobs.length === 1 ? `${job.jobName} failed` : `${jobs.length} jobs failed`)],
-      text: jobs.length === 1 ? ["The last run failed ", { at: job.at, as: "ago" }, `.${working}`] : [`The last run of each one failed.${working}`],
+      text: jobs.length === 1 ? ["The last run failed ", { at: job.at, as: "ago" }, `.${rest}`] : [`The last run of each one failed.${rest}`],
       actions: jobs.length === 1 ? [{ type: "open_run", runId: job.runId }, ...(input.can.runJobs ? [{ type: "run_again", jobId: job.jobId, jobName: job.jobName } as const] : [])] : [],
     };
+  }
+
+  // A project can have only jobs: then those say how it does.
+  const jobsOnly = counts && !counts.up && !counts.planned && !counts.pending && !counts.paused && (input.jobResults === "failed" || input.jobResults?.data.total) ? input.jobResults : null;
+  if (counts && !counts.up && !counts.planned && !counts.pending && !jobsOnly) {
+    if (counts.paused) {
+      return { key: "nothing_watched:paused", kind: "nothing_watched", tone: "neutral", state: ["Paused"], title: ["All monitors are paused"], text: ["Resume one to see if it works."], actions: [{ type: "open_monitors" }] };
+    }
+    return {
+      key: "nothing_watched", kind: "nothing_watched", tone: "neutral", state: ["Nothing is watched yet"], title: ["Add the first thing to watch"],
+      text: ["A website, an API or a nightly script. The first result takes a few seconds."],
+      actions: input.can.createMonitor ? [{ type: "add_website" }, { type: "add_other" }] : [],
+    };
+  }
+
+  if (counts?.planned) {
+    const { names, until } = monitors!.planned;
+    const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
+    const restWorks = working && input.failedJobs !== "failed" && input.nobodyOnCall !== "failed";
+    return {
+      key: "planned", kind: "planned", tone: "planned", state: ["Planned work"],
+      title: until ? [`${subject} in planned work until `, { at: until, as: "clock" }] : [`${subject} in planned work`],
+      text: [`${restWorks ? "Everything else is working. " : ""}Nobody is paged for this work.`], actions: [{ type: "open_maintenance" }],
+    };
+  }
+  if (counts?.pending && !counts.up) {
+    return { key: "pending", kind: "pending", tone: "neutral", state: ["Waiting for checks"], title: ["No results yet"], text: ["The first result takes a few seconds."], actions: [{ type: "open_monitors" }] };
   }
 
   if (unchecked.length) {
@@ -302,17 +309,26 @@ export function topLine(input: TopLineInput): TopLine {
   const waitingFirst = counts!.pending ? `${plural(counts!.pending, "monitor")} still ${counts!.pending === 1 ? "waits" : "wait"} for a first check.` : null;
   // What is up may be said; that nothing else needs you may not.
   const lost = [
-    ...(input.failedJobs === "failed" ? ["failed jobs"] : []), ...(input.services === "failed" ? ["services"] : []), ...(input.openUpdates === "failed" ? ["status pages"] : []),
+    ...(jobsOnly === "failed" ? ["jobs"] : input.failedJobs === "failed" ? ["failed jobs"] : []), ...(input.services === "failed" ? ["services"] : []), ...(input.openUpdates === "failed" ? ["status pages"] : []),
     ...(input.nobodyOnCall === "failed" || input.waiting === "failed" ? ["on-call"] : []),
   ];
   if (lost.length) {
     return {
-      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: [input.services === "failed" ? "No monitor is down" : "Everything we watch is working"],
+      key: `clear:lost:${lost.join()}`, kind: "clear", tone: "neutral", state: ["No problem found so far"], title: [input.services === "failed" || !counts!.up ? "No monitor is down" : "Everything we watch is working"],
       text: [`${upper([lost.slice(0, -1).join(", "), lost.at(-1)].filter(Boolean).join(" and "))} could not be loaded. We keep trying.`], actions: [],
     };
   }
   if (elsewhere) {
     return { key: "clear:elsewhere", kind: "clear", tone: "success", state: ["Nothing wrong here"], title: [`${input.project.name} is working`], text: ["The incident above is in another project."], actions: [] };
+  }
+  if (jobsOnly && jobsOnly !== "failed") {
+    const { total, passed } = jobsOnly.data;
+    const all = passed === total;
+    return {
+      key: "clear:jobs", kind: "clear", tone: all ? "success" : "neutral", state: [all ? "All clear" : "No problem found so far"],
+      title: [!passed ? "No job has a recent result" : !all ? `${passed} of ${total} jobs passed their last run` : total === 1 ? "Your job passed its last run" : `All ${total} jobs passed their last run`],
+      text: [`${passed && !all ? "The others have no recent result. " : ""}This project has no monitors.`], actions: [],
+    };
   }
   return {
     // Only the plain one makes room for a new project's own words.

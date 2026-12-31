@@ -157,6 +157,22 @@ describe("withResumeWithinPlan", () => {
     expect(await read(http.id)).toEqual({ anchorAt: old });
   });
 
+  it("waits for a first check after a resume, whatever status the caller sent, and never undoes a pause", async () => {
+    const { organization, project } = await seedOrg();
+    const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "paused")).returning();
+    const write = (status: "up" | "paused") => withResumeWithinPlan(organization.id, "monitor", row.id, (tx) =>
+      tx.update(schema.monitors).set({ status }).where(eq(schema.monitors.id, row.id)).returning());
+    const stored = async () => (await mockDatabase.select({ status: schema.monitors.status }).from(schema.monitors).where(eq(schema.monitors.id, row.id)))[0].status;
+    await expect(write("paused")).resolves.toMatchObject({ value: [{ status: "paused" }] });
+    expect(await stored()).toBe("paused");
+    await expect(write("up")).resolves.toMatchObject({ value: [{ status: "pending" }] });
+    expect(await stored()).toBe("pending");
+    // Already running: its result stays.
+    await mockDatabase.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id));
+    await write("up");
+    expect(await stored()).toBe("up");
+  });
+
   it("lets only one of several simultaneous publishes take the last status page slot", async () => {
     const { organization, project } = await seedOrg();
     const rows = await mockDatabase.insert(schema.statusPages).values([

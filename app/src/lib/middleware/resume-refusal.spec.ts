@@ -50,17 +50,17 @@ describe("withResumeWithinPlan", () => {
     mockStatus.mockResolvedValue([{ status: "paused" }]);
     mockCount.mockResolvedValue([{ count: 1 }]);
     await expect(withResumeWithinPlan("org", "monitor", "m1", async () => "done")).resolves.toEqual({ ok: true, value: "done" });
-    // A resumed heartbeat re-anchors its deadline (the UPDATE is scoped to heartbeat rows that are no longer paused).
-    expect(mockAnchor).toHaveBeenCalledWith({ heartbeatState: expect.anything() });
+    // A resumed monitor waits for its first check, whatever status the caller sent, and a heartbeat re-anchors its deadline.
+    expect(mockAnchor).toHaveBeenCalledWith({ status: "pending", heartbeatState: expect.anything() });
   });
 
-  it("returns the re-anchored heartbeat state in the written row", async () => {
+  it("returns what the resume stored in the written row", async () => {
     mockStatus.mockResolvedValue([{ status: "paused" }]);
     mockCount.mockResolvedValue([{ count: 1 }]);
-    mockReturning = [{ heartbeatState: { anchorAt: "2026-11-15T00:00:00Z" } }];
-    const row = { id: "m1", heartbeatState: { lastPingAt: "2026-11-01T00:00:00Z" } };
+    mockReturning = [{ status: "pending", heartbeatState: { anchorAt: "2026-11-15T00:00:00Z" } }];
+    const row = { id: "m1", status: "up", heartbeatState: { lastPingAt: "2026-11-01T00:00:00Z" } };
     const out = await withResumeWithinPlan("org", "monitor", "m1", async () => [row]);
-    expect(out).toEqual({ ok: true, value: [{ id: "m1", heartbeatState: { anchorAt: "2026-11-15T00:00:00Z" } }] });
+    expect(out).toEqual({ ok: true, value: [{ id: "m1", status: "pending", heartbeatState: { anchorAt: "2026-11-15T00:00:00Z" } }] });
     mockReturning = [];
   });
 

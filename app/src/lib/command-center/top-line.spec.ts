@@ -19,7 +19,7 @@ const incident = (over: Partial<OpenIncident> = {}, rest: { paging?: Paging | "f
 });
 const base: TopLineInput = {
   userId: ME, project: { id: "p1", name: "Storefront" }, isCloud: true, can: everything, monitors: watched(), incident: { data: null },
-  failedJobs: { data: [] }, services: { data: [] }, openUpdates: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
+  failedJobs: { data: [] }, jobResults: null, services: { data: [] }, openUpdates: { data: [] }, nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
 };
 // The reader's language decides between "PM", "pm" and the space before it.
 const sentence = (words: Words, now: number) => format(words, now).replace(/\s([ap]m)/gi, (_, half: string) => ` ${half.toUpperCase()}`);
@@ -27,6 +27,9 @@ const say = (line: TopLine) => [line.tone, sentence(line.state, NOW), sentence(l
 const actions = (line: TopLine) => line.actions.map((action) => action.type);
 const paged = (who: { id: string | null; name: string }): Paging => ({ runId: "r1", status: "paging", now: { ...who, at: at(-4), sent: true, channel: who.id === null }, next: { name: "Sam Ortiz", at: at(1) } });
 const down = { id: "m1", name: "Nightly backup", since: at(-300), opensIncidents: false };
+const nobody = { scheduleId: "s1", canCover: true, nextAt: null };
+const inPlannedWork = watched({ counts: { ...counts, up: 4, planned: 1 }, planned: { names: ["Website"], until: null } });
+const noMonitors = watched({ counts: { ...counts, up: 0 } });
 const job = { jobId: "j1", jobName: "Sign-in tests", runId: "r1", at: at(-22) };
 
 describe("the sentence of each version of the page", () => {
@@ -75,6 +78,28 @@ describe("the sentence of each version of the page", () => {
     ["services and status pages could not be loaded", { services: "failed", openUpdates: "failed", waiting: "failed" }, ["neutral", "No problem found so far", "No monitor is down", "Services, status pages and on-call could not be loaded. We keep trying."], []],
     ["nothing watched", { monitors: watched({ counts: { ...counts, up: 0 } }) },
       ["neutral", "Nothing is watched yet", "Add the first thing to watch", "A website, an API or a nightly script. The first result takes a few seconds."], ["add_website", "add_other"]],
+    ["every monitor is paused", { monitors: watched({ counts: { ...counts, up: 0, paused: 3 } }) },
+      ["neutral", "Paused", "All monitors are paused", "Resume one to see if it works."], ["open_monitors"]],
+    ["jobs only, all fine", { monitors: noMonitors, jobResults: { data: { total: 6, passed: 6 } } },
+      ["success", "All clear", "All 6 jobs passed their last run", "This project has no monitors."], []],
+    ["one job only", { monitors: noMonitors, jobResults: { data: { total: 1, passed: 1 } } },
+      ["success", "All clear", "Your job passed its last run", "This project has no monitors."], []],
+    ["jobs only, some without a result", { monitors: noMonitors, jobResults: { data: { total: 6, passed: 4 } } },
+      ["neutral", "No problem found so far", "4 of 6 jobs passed their last run", "The others have no recent result. This project has no monitors."], []],
+    ["jobs only, none has run", { monitors: noMonitors, jobResults: { data: { total: 2, passed: 0 } } },
+      ["neutral", "No problem found so far", "No job has a recent result", "This project has no monitors."], []],
+    ["jobs only, and how they did could not be read", { monitors: noMonitors, jobResults: "failed" },
+      ["neutral", "No problem found so far", "No monitor is down", "Jobs could not be loaded. We keep trying."], []],
+    ["no monitors and a failed job", { monitors: noMonitors, jobResults: { data: { total: 2, passed: 1 } }, failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Sign-in tests failed", "The last run failed 22 minutes ago."], ["open_run", "run_again"]],
+    ["no monitors and nobody on call", { monitors: noMonitors, nobodyOnCall: nobody },
+      ["warning", "1 thing to look at", "Nobody is on call", "No turn is planned in the next 30 days."], ["add_cover", "open_schedule"]],
+    ["every monitor is paused and a job failed", { monitors: watched({ counts: { ...counts, up: 0, paused: 3 } }), failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Sign-in tests failed", "The last run failed 22 minutes ago."], ["open_run", "run_again"]],
+    ["planned work and a failed job", { monitors: inPlannedWork, failedJobs: { data: [job] } },
+      ["warning", "1 thing to look at", "Sign-in tests failed", "The last run failed 22 minutes ago."], ["open_run", "run_again"]],
+    ["planned work and nobody on call", { monitors: inPlannedWork, nobodyOnCall: nobody },
+      ["warning", "1 thing to look at", "Nobody is on call", "No turn is planned in the next 30 days."], ["add_cover", "open_schedule"]],
     ["a viewer sees an incident", { can: viewer, incident: incident({}, { paging: paged(PRIYA) }) },
       ["failure", "SEV1, open for 4 minutes", "Checkout is failing", "Priya Nair was paged. Nobody has acknowledged it yet."], ["open_incident"]],
     ["nobody on shift", { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: new Date(2026, 11, 7, 9).toISOString() } },
@@ -120,14 +145,14 @@ it("follows one order: each step taken away shows the next", () => {
     { monitors: watched({ counts: { ...counts, planned: 1 }, planned: { names: ["Website"], until: null } }) },
     { incident: { data: null } },
     { services: { data: [] } },
-    { monitors: watched() },
     { nobodyOnCall: null },
     { failedJobs: { data: [] } },
+    { monitors: watched() },
     { openUpdates: { data: [] } },
   ];
   let now = all;
   for (const step of steps) kinds.push(topLine((now = { ...now, ...step })).kind);
-  expect(kinds).toEqual(["checks_stopped", "incident", "down", "watching", "service", "planned", "nobody_on_call", "job_failed", "open_update", "clear"]);
+  expect(kinds).toEqual(["checks_stopped", "incident", "down", "watching", "service", "nobody_on_call", "job_failed", "planned", "open_update", "clear"]);
 });
 
 describe("never says more than is known", () => {
@@ -156,6 +181,13 @@ describe("never says more than is known", () => {
     const lines = [{ failedJobs: { data: [job] } }, { nobodyOnCall: { scheduleId: "s1", canCover: true, nextAt: null } }, { openUpdates: { data: [{ id: "sp1", name: "Acme status" }] } }, { monitors: watched({ counts: { ...counts, planned: 1 } }) }, {}]
       .map((over) => topLine({ ...base, services: "failed", ...over }));
     expect(lines.map((line) => `${sentence(line.title, NOW)} ${sentence(line.text, NOW)}`).join(" ")).not.toMatch(/everything/i);
+  });
+  it.each(["failedJobs", "nobodyOnCall", "services"] as const)("does not say that everything else works during planned work while %s could not be read", (name) => {
+    expect(sentence(topLine({ ...base, monitors: inPlannedWork, [name]: "failed" }).text, NOW)).toBe("Nobody is paged for this work.");
+  });
+  it("keeps what jobs did when a new project has steps left", () => {
+    const line = topLine({ ...base, monitors: noMonitors, jobResults: { data: { total: 6, passed: 6 } } });
+    expect(withFirstSteps(line, { done: 0, total: 4, site: null })).toBe(line);
   });
   it("keeps what is still unknown when a new project has steps left, and does not call that news", () => {
     const steps = { done: 0, total: 4, site: "example.com" };
