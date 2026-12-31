@@ -113,7 +113,11 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
     // Then what the alert was about: isNotable in SQL.
     const notable = or(ne(sreEvidenceItems.severity, "sev4"), gte(sreEvidenceItems.confidence, String(NOTABLE_CONFIDENCE)));
     const alertAt = sql`(select greatest(max(alert.observed_at), max(incident.reopened_at)) from sre_incidents incident left join sre_evidence_items alert on alert.incident_id = incident.id and alert.source_type = 'native' and alert.citation_query like 'sre_alert_events.id%' where incident.id = ${input.incidentId})`;
-    const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, nearAlertFirst(notable, sreEvidenceItems.observedAt, alertAt));
+    const [first, ...nearest] = nearAlertFirst(notable, sreEvidenceItems.observedAt, alertAt);
+    // One of each monitor or job at a time, so many failures of one do not push out another.
+    const source = sql`coalesce(${sreEvidenceItems.metadata}->>'sourceId', ${sreEvidenceItems.metadata}->>'monitorId', ${sreEvidenceItems.metadata}->>'jobId')`;
+    const turn = sql`row_number() over (partition by ${source} order by ${first}, ${sql.join(nearest, sql`, `)})`;
+    const rest = await select(ne(sreEvidenceItems.evidenceType, "deployment"), limit - deploys.length, [first, turn, ...nearest]);
     // Little telemetry: the remaining deploys fill the room.
     rest.push(...unique.slice(deploys.length, deploys.length + limit - deploys.length - rest.length));
     rows = [...deploys, ...rest];

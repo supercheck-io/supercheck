@@ -55,7 +55,7 @@ export type NativeEvidenceCandidate = {
   citationResultHash: string;
   tags: Record<string, unknown>;
   metadata: Record<string, unknown>;
-  /** Place within its own monitor or job: 0 is the most telling item. */
+  /** Place within its own monitor or job: 0 is the most telling item. Halves put its alert after the first failure and its configuration after the second. */
   rank: number;
 };
 
@@ -317,8 +317,9 @@ export async function collectNativeEvidence(input: {
           scope,
           gte(runs.createdAt, new Date(window.since.getTime() - MAX_RUN_HOURS * 3_600_000)),
           lte(runs.createdAt, window.until),
-          // The run that raised the alert can have started before the window, but it ended in it.
-          or(gte(runs.createdAt, window.since), and(gte(endedAt, window.since.toISOString()), lte(endedAt, window.until.toISOString())))
+          // By its end: the run that raised the alert can have started before the window, and one that started in it can have failed long after.
+          gte(endedAt, window.since.toISOString()),
+          lte(endedAt, window.until.toISOString())
         )
       )
       .orderBy(...nearAlertFirst(inArray(runs.status, ["failed", "error"]), endedAt, alertAtSql(jobId)))
@@ -377,7 +378,7 @@ export async function collectNativeEvidence(input: {
     const alertRank = alertsBySource.get(alert.sourceId) ?? 0;
     alertsBySource.set(alert.sourceId, alertRank + 1);
     addEvidence(evidence, {
-      rank: alertRank,
+      rank: alertRank + 0.5,
       // Stored URI kept stable so evidence dedupe still matches older rows; /alerts redirects to Notifications delivery history.
       sourceUri: `/alerts?tab=sre-alerts&fingerprint=${encodeURIComponent(alert.fingerprintHash)}`,
       title: `Alert event: ${alert.title}`,
@@ -403,7 +404,7 @@ export async function collectNativeEvidence(input: {
 
       if (monitor) {
         addEvidence(evidence, {
-          rank: 0,
+          rank: 1.5,
           sourceUri: `/monitors/${monitor.id}`,
           title: `Monitor configuration: ${monitor.name}`,
           summary: monitor.type === "heartbeat"
@@ -468,7 +469,7 @@ export async function collectNativeEvidence(input: {
 
       if (job) {
         addEvidence(evidence, {
-          rank: 0,
+          rank: 1.5,
           sourceUri: `/jobs/${job.id}`,
           title: `Job configuration: ${job.name}`,
           summary: `${job.jobType} job is currently ${job.status}.`,
