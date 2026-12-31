@@ -26,7 +26,8 @@ export const deviceUpdateSchema = z
   .object({
     appVersion: z.string().trim().max(32),
     pushToken: z.string().regex(PUSH_TOKEN).nullable(),
-    timezone: z.string().max(64).refine(isTimeZone, "Unknown time zone"),
+    // Sent with the push token: a name this server does not know is left out, so the last one stays and the phone still gets connected. "GMT+05:30" is "+05:30" here.
+    timezone: z.string().max(64).transform((zone) => zone.replace(/^GMT(?=[+-]\d{2}:\d{2}$)/, "")).refine(isTimeZone).optional().catch(undefined),
     breakThrough: z.boolean(),
     criticalAllowed: z.boolean(),
     jobFailures: z.boolean(),

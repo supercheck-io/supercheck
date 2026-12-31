@@ -147,10 +147,8 @@ export async function GET(request: Request) {
         { status: authErrorStatus(error) }
       );
     }
-    return NextResponse.json(
-      { error: "Authentication required" },
-      { status: 401 }
-    );
+    // Not a 401: the phone app signs out on it, and this person may well be signed in.
+    return NextResponse.json({ error: "Could not check your session. Try again." }, { status: 500 });
   }
 
   // Extract path parameters from the URL

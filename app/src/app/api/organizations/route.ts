@@ -5,6 +5,7 @@ import { getSelectableOrganizations } from '@/lib/session';
 import { requireSameOriginRequest } from '@/lib/security/same-origin';
 import { createOrganization, OrganizationManagementError } from '@/lib/services/organization-management';
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { safeErrorFields } from "@/lib/log-safe-error";
 
 /**
  * GET /api/organizations
@@ -29,7 +30,7 @@ export async function GET() {
         { status: authErrorStatus(error) }
       );
     }
-    console.error('Failed to get organizations:', error);
+    console.error('Failed to get organizations:', safeErrorFields(error));
     return NextResponse.json(
       { error: 'Failed to fetch organizations' },
       { status: 500 }

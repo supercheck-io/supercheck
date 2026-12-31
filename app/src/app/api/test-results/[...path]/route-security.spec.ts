@@ -7,6 +7,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ hasPermissionForUser: jest.fn() }));
 jest.mock("@/lib/auth-context", () => ({
   requireUserAuthContext: jest.fn(),
   isAuthError: jest.fn(),
+  authErrorStatus: jest.fn(),
 }));
 jest.mock("@/lib/report-results-utils", () => ({}));
 jest.mock("@/lib/test-results-access", () => ({
@@ -19,7 +20,7 @@ jest.mock("@/lib/test-results-access", () => ({
 import { db } from "@/utils/db";
 import { fetchFromS3 } from "@/lib/s3-proxy";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
-import { requireUserAuthContext } from "@/lib/auth-context";
+import { authErrorStatus, isAuthError, requireUserAuthContext } from "@/lib/auth-context";
 import { resolveAccessContext } from "@/lib/test-results-access";
 import { GET } from "./route";
 
@@ -282,7 +283,9 @@ describe("report artifact response security", () => {
   it("rejects unauthenticated requests before reading report metadata", async () => {
     jest
       .mocked(requireUserAuthContext)
-      .mockRejectedValue(new Error("No session"));
+      .mockRejectedValue(new Error("Authentication required"));
+    jest.mocked(isAuthError).mockReturnValueOnce(true);
+    jest.mocked(authErrorStatus).mockReturnValueOnce(401);
     const response = await GET(request("data/evidence.html"));
     expect(response.status).toBe(401);
     expect(db.select).not.toHaveBeenCalled();
