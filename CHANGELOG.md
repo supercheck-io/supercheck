@@ -133,10 +133,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Status page and dashboard loading.** Public status pages and the dashboard load up to a second faster, and a status page stays responsive when many people open it at once.
 - **Subscriber notifications.** Subscribers of a status page no longer wait for a larger page's notifications to finish sending. Incidents posted at the same time take turns.
 - **Status page updates.** Components and automatic incidents follow your monitors sooner when many status pages are in use. Editing a component waits less for the background update.
-- **"Down" after "Recovered".** A failure alert that could not be sent at first is no longer sent once the site is up again. A late "Recovered" is no longer sent while the site is down again.
+- **"Down" after "Recovered".** A failure alert that could not be sent at first is no longer sent once the site is up again. A late "Recovered" is no longer sent while the site is down again, and one failed check during a recovery no longer cancels it.
 - **Alerts after a resume.** A monitor that is still down after you resume it now alerts again. When the site came back while the monitor was paused, you now get the recovery alert. A check or heartbeat ping from before the pause no longer sets the status.
 - **"Recovered" without "Down".** When only the first check of a new or resumed monitor fails, you no longer get a recovery alert for a failure you were never told about.
-- **Checks that could not start.** A monitor now skips a check that Supercheck could not start because of a short problem with its own database. It was shown as down before.
+- **Checks that could not start.** A monitor now skips a check that Supercheck could not start because of a short problem on Supercheck's side. It was shown as down before.
 - **Timeouts of requests with a secret.** An HTTP monitor whose login uses a variable now reports a slow site as a timeout, not as a system error.
 - **Uptime.** A check that ended without a result no longer counts as downtime because some of its locations did not answer.
 - **Location switched off.** When Supercheck turns off the location a monitor runs in, the checks that could not run no longer count as downtime. The message on the monitor now says what to do.
