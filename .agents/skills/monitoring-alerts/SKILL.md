@@ -86,11 +86,11 @@ flowchart LR
 - Deduplicate repeated failing observations while preserving meaningful reminders/escalations configured by the product.
 - Recovery closes the active condition once (one recovery alert per outage). There is no mute feature.
 - A failure alert is dropped, not sent or retried, when its outage is over by then (`MonitorEvaluator.endedOutage`: the monitor is not `down`, or is down in an outage with another key). The incident is still recorded (`signalEndedOutage`). Heartbeats are exempt: their sweep orders its own alerts.
+- A recovery alert is dropped the same way when the monitor is `down` again by then in an outage that gets a recovery of its own (`inNextOutage`, heartbeats too); failed checks that alert nobody do not hold it back. Its incident signal went out before that check, and only a lost signal is retried.
 - Pause and resume (`worker/src/monitor-control/sequence-counters.ts`):
   - **Status:** a resumed monitor is `pending`. A cycle or group that began before `updated_at` (`beganBeforeResume`), and a heartbeat ping before the anchor, does not set its status.
   - **First check down:** starts a new outage (new key, zeroed counters). It sends no alert; the next failure does. It is marked `maintenanceOnly`, so its recovery sends none either, unless the outage before the pause was announced.
   - **First check up:** ends the outage from before the pause under its old key, and sends its recovery.
-  - **`down` stored on a resume** (older app servers): `statusBeforeFailure` starts a new outage when `updated_at` is newer than the last check and more than two intervals passed since it.
 - Monitor failure alerts are capped at 3 per sequence:
   - **Timing:** the first is sent at the threshold, then reminders once `N * (2^k - 1)` more failures have passed (k = alerts already sent, N = `max(5, 2 x threshold)`), so the gap doubles.
   - **Windows:** each alert has a window of N checks from that point, but never earlier than `lastAlertCount - threshold + N * 2^(k-1)`, so a late alert keeps the full gap. An undelivered alert stays due and retries on each check until its window closes; it may then use later windows. `alertsSentForFailure` stores the windows used.

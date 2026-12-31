@@ -20,7 +20,6 @@ import {
   failureStart,
   nextOutageKey,
   nextSequenceCounters,
-  statusBeforeFailure,
 } from './sequence-counters';
 import { lastResultsOf } from '../monitor/skipped-location';
 import { markSuperseded, notSuperseded } from '../monitor/superseded-result';
@@ -268,11 +267,7 @@ export class MonitorCycleService {
           )
           .orderBy(desc(schema.monitorResults.checkedAt))
           .limit(1);
-        const { last: previous, flag } = failureStart(
-          monitor,
-          stored,
-          cycle.scheduledFor,
-        );
+        const { last: previous, flag } = failureStart(monitor, stored);
         const counters = nextSequenceCounters(previous, false, inMaintenance);
         await tx.insert(schema.monitorResults).values({
           monitorId: cycle.monitorId,
@@ -360,9 +355,7 @@ export class MonitorCycleService {
           ...this.evaluator.advanceAggregatedAlertState(
             tracksAlertState(monitor.alertConfig),
             monitor.config,
-            decision.status === 'down'
-              ? statusBeforeFailure(monitor, checkedAt)
-              : previousStatus,
+            previousStatus,
             decision.status,
             evaluatedInMaintenance,
           ),

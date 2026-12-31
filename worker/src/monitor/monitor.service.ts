@@ -3372,7 +3372,6 @@ export class MonitorService {
           : failureStart(
               await this.getMonitorById(resultData.monitorId),
               previousResult,
-              resultData.checkedAt,
             );
 
       let consecutiveFailureCount = 0;

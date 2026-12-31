@@ -13,7 +13,6 @@ type ResumableMonitor = {
   status: string;
   lastCheckAt: Date | null;
   updatedAt: Date | null;
-  frequencyMinutes: number;
 };
 
 /**
@@ -34,52 +33,30 @@ export function beganBeforeResume(
 }
 
 /**
- * The status a failed check continues from. An app server of an older version stores `down` on a resume instead of
- * `pending`: written after the last check, with a gap in the checks that only a pause explains. That outage starts
- * anew (`resumed`), or its alerts would count as already sent.
- */
-export function statusBeforeFailure(
-  monitor: ResumableMonitor,
-  checkedAt: Date,
-): string {
-  const { status, lastCheckAt, updatedAt, frequencyMinutes } = monitor;
-  return status === 'down' &&
-    lastCheckAt &&
-    updatedAt &&
-    updatedAt > lastCheckAt &&
-    checkedAt.getTime() - lastCheckAt.getTime() >
-      2 * 60_000 * Math.max(frequencyMinutes, 1)
-    ? 'resumed'
-    : status;
-}
-
-/**
  * How a failed check of a monitor with one location starts: `last` is the result it continues, if any, and `flag`
  * goes into the details of the new row. The first failure of a `pending` monitor sends no alert, so its recovery
  * must not either (`maintenanceOnly`). But an outage announced before a pause is still open for the people alerted:
  * its recovery is due however few checks fail after the resume (`failureCountUnknown`).
  */
 export function failureStart<T extends LastResult>(
-  monitor: ResumableMonitor | undefined,
+  monitor: { status: string } | undefined,
   last: T | undefined,
-  checkedAt: Date,
 ): {
   last: T | undefined;
   flag?: 'maintenanceOnly' | 'failureCountUnknown';
 } {
-  const status = monitor && statusBeforeFailure(monitor, checkedAt);
-  const resumed = status === 'pending' || status === 'resumed';
+  const pending = monitor?.status === 'pending';
   const marked =
     (last?.details as { failureCountUnknown?: boolean } | null | undefined)
       ?.failureCountUnknown === true;
   const announced =
     last?.isUp === false &&
-    (marked || (resumed && (last.alertsSentForFailure ?? 0) > 0));
+    (marked || (pending && (last.alertsSentForFailure ?? 0) > 0));
   return {
-    last: resumed ? undefined : last,
+    last: pending ? undefined : last,
     flag: announced
       ? 'failureCountUnknown'
-      : status === 'pending'
+      : pending
         ? 'maintenanceOnly'
         : undefined,
   };

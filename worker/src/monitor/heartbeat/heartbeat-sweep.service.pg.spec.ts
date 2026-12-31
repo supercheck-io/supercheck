@@ -361,6 +361,31 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     expect(monitor.heartbeatState).not.toHaveProperty('lastMissedAt');
   });
 
+  it('sends no "Recovered" when another worker has set the heartbeat down again by then', async () => {
+    const id = await seedHeartbeat({ pingAgoMin: 80 });
+    await newSweep().sweep();
+    sent.length = 0;
+    await ping(id);
+    triage.enqueueSourceRecovery.mockImplementationOnce(async () => {
+      await client`UPDATE monitors SET status = 'down' WHERE id = ${id}`;
+      await db.insert(schema.monitorResults).values({
+        monitorId: id,
+        location: 'local',
+        checkedAt: new Date(Date.now() + 1000),
+        status: 'down',
+        isUp: false,
+        consecutiveFailureCount: 1,
+      });
+      return true;
+    });
+    await newSweep().sweep();
+    expect(triage.enqueueSourceRecovery).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+    expect((await monitorRow(id)).heartbeatState).not.toHaveProperty(
+      'alertRetry',
+    );
+  });
+
   describe('when no channel accepts the alert', () => {
     const leaseRunsOut = (id: string) =>
       setState(id, { leaseUntil: new Date(Date.now() - 1000).toISOString() });

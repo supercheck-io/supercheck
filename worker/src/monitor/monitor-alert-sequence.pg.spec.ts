@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import postgres = require('postgres');
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schema from '../db/schema';
 import type { DbService } from '../db/db.service';
@@ -185,15 +185,6 @@ suite('alert sequences without a persisted cycle (PostgreSQL)', () => {
       expect(sent).toContain('monitor_failure');
     });
 
-    it('alerts when an older app server stored "down" on the resume', async () => {
-      await longOutage();
-      await pause();
-      await resume();
-      await setMonitor({ status: 'down', updatedAt: new Date(clock) });
-      for (let i = 0; i < 3; i++) await check(false);
-      expect(sent).toEqual(['monitor_failure']);
-    });
-
     it('sends the recovery when the site is up after the resume, once', async () => {
       await longOutage();
       await pause();
@@ -236,16 +227,6 @@ suite('alert sequences without a persisted cycle (PostgreSQL)', () => {
         await check(true);
         expect(sent).toEqual(['monitor_recovery']);
       });
-
-      it('still sends it when an older app server stored "down" on the resume', async () => {
-        await longOutage();
-        await pause();
-        await resume();
-        await setMonitor({ status: 'down', updatedAt: new Date(clock) });
-        await check(false);
-        await check(true);
-        expect(sent.at(-1)).toBe('monitor_recovery');
-      });
     });
   });
 
@@ -254,6 +235,28 @@ suite('alert sequences without a persisted cycle (PostgreSQL)', () => {
     await check(false);
     await setMonitor({ updatedAt: new Date(clock + 1000) });
     await check(false);
+    expect(sent).toEqual(['monitor_failure']);
+  });
+
+  it('goes on with the same outage when checks are missed after such an edit', async () => {
+    await check(true);
+    await check(false);
+    await setMonitor({ updatedAt: new Date(clock + 1000) });
+    clock += 2 * 3_600_000;
+    await check(false);
+    const failures = await db
+      .select()
+      .from(schema.monitorResults)
+      .where(
+        and(
+          eq(schema.monitorResults.monitorId, monitorId),
+          eq(schema.monitorResults.isUp, false),
+        ),
+      )
+      .orderBy(schema.monitorResults.checkedAt);
+    expect(failures.map((row) => row.consecutiveFailureCount)).toEqual([1, 2]);
+    expect(failures[0].details?.outageKey).toBeDefined();
+    expect(failures[1].details?.outageKey).toBe(failures[0].details?.outageKey);
     expect(sent).toEqual(['monitor_failure']);
   });
 

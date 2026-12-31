@@ -4,10 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql, inArray } from 'drizzle-orm';
 import { liveMonitor } from '../db/deletion-visibility';
 import type { z } from 'zod';
-import {
-  beganBeforeResume,
-  statusBeforeFailure,
-} from '../monitor-control/sequence-counters';
+import { beganBeforeResume } from '../monitor-control/sequence-counters';
 import { markSuperseded, notSuperseded } from './superseded-result';
 import { DbService } from '../db/db.service';
 import * as schema from '../db/schema';
@@ -255,7 +252,7 @@ export class MonitorEvaluator {
     // People were alerted before a pause and still wait for the recovery. Without a key (alerts were off since)
     // the counts are stale.
     const announcedBeforePause =
-      (previousStatus === 'pending' || previousStatus === 'resumed') &&
+      previousStatus === 'pending' &&
       Boolean(previousState.outageKey) &&
       (previousState.alertsSentForFailure > 0 ||
         previousState.failureCountUnknown === true);
@@ -886,6 +883,20 @@ export class MonitorEvaluator {
       }
     }
 
+    // Its incident signal is out already (above); only a lost signal is worth another try.
+    if (
+      alertType === 'recovery' &&
+      (await this.inNextOutage(monitorId, isMultiLocationEvaluation))
+    ) {
+      this.logger.log(
+        `Dropping the recovery alert for monitor ${monitorId}: it is down again`,
+      );
+      return {
+        alertSent: false,
+        ...(recoverySignalLost ? { deliveryFailed: true } : {}),
+      };
+    }
+
     // Set once the provider accepted the alert: later persistence errors are not delivery failures.
     let delivered = false;
     try {
@@ -1073,17 +1084,8 @@ export class MonitorEvaluator {
       if (!monitor || monitor.type === 'heartbeat') return undefined;
       if (monitor.status !== 'down') return monitor;
       if (!outageKey) return undefined;
-      const current = multiLocation
-        ? this.readAggregatedAlertState(monitor.config).outageKey
-        : (
-            await this.dbService.db.query.monitorResults.findFirst({
-              where: and(
-                eq(schema.monitorResults.monitorId, monitorId),
-                notSuperseded,
-              ),
-              orderBy: [desc(schema.monitorResults.checkedAt)],
-            })
-          )?.details?.outageKey;
+      const current = (await this.currentSequence(monitor, multiLocation))
+        ?.outageKey;
       return current && current !== outageKey ? monitor : undefined;
     } catch (error) {
       this.logger.warn(
@@ -1091,6 +1093,59 @@ export class MonitorEvaluator {
       );
       return undefined;
     }
+  }
+
+  /**
+   * True when the monitor is down again in an outage that people hear about: a late or retried "Recovered" would
+   * read as the end of that one, which gets its own. Failed checks that send no alert (below the threshold, in
+   * maintenance, the first after a resume) get none either, so "Recovered" must still go out then.
+   * False when that cannot be read.
+   */
+  private async inNextOutage(
+    monitorId: string,
+    multiLocation: boolean,
+  ): Promise<boolean> {
+    try {
+      const monitor = await this.getMonitorById(monitorId);
+      if (monitor?.status !== 'down') return false;
+      const current = await this.currentSequence(monitor, multiLocation);
+      if (!current) return false;
+      return (
+        (current.alertsSentForFailure ?? 0) > 0 ||
+        current.failureCountUnknown === true ||
+        (current.maintenanceOnly !== true &&
+          (current.consecutiveFailureCount ?? 0) >=
+            (monitor.alertConfig?.failureThreshold || 1))
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Could not check whether monitor ${monitorId} is down again: ${getErrorMessage(error)}`,
+      );
+      return false;
+    }
+  }
+
+  /** The stored counters and outage key: the aggregated state, or the newest row of a single location. */
+  private async currentSequence(
+    monitor: Monitor,
+    multiLocation: boolean,
+  ): Promise<
+    | (Pick<MonitorResult, 'consecutiveFailureCount' | 'alertsSentForFailure'> &
+        Pick<
+          AggregatedAlertState,
+          'outageKey' | 'maintenanceOnly' | 'failureCountUnknown'
+        >)
+    | undefined
+  > {
+    if (multiLocation) return this.readAggregatedAlertState(monitor.config);
+    const row = await this.dbService.db.query.monitorResults.findFirst({
+      where: and(
+        eq(schema.monitorResults.monitorId, monitor.id),
+        notSuperseded,
+      ),
+      orderBy: [desc(schema.monitorResults.checkedAt)],
+    });
+    return row && { ...(row.details as Partial<AggregatedAlertState>), ...row };
   }
 
   isMultiLocationEvaluation(
@@ -1326,9 +1381,7 @@ export class MonitorEvaluator {
           ...this.advanceAggregatedAlertState(
             tracksAlertState(monitor.alertConfig),
             monitor.config,
-            currentStatus === 'down'
-              ? statusBeforeFailure(monitor, checkedAt)
-              : previousStatus,
+            previousStatus,
             currentStatus,
             currentStatus === 'down' &&
               (await isMonitorInMaintenance(tx, monitorId, checkedAt)),
