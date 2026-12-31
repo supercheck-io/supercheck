@@ -182,7 +182,7 @@ describe("never says more than is known", () => {
       .map((over) => topLine({ ...base, services: "failed", ...over }));
     expect(lines.map((line) => `${sentence(line.title, NOW)} ${sentence(line.text, NOW)}`).join(" ")).not.toMatch(/everything/i);
   });
-  it.each(["failedJobs", "nobodyOnCall", "services"] as const)("does not say that everything else works during planned work while %s could not be read", (name) => {
+  it.each(["failedJobs", "nobodyOnCall", "waiting", "services"] as const)("does not say that everything else works during planned work while %s could not be read", (name) => {
     expect(sentence(topLine({ ...base, monitors: inPlannedWork, [name]: "failed" }).text, NOW)).toBe("Nobody is paged for this work.");
   });
   it("keeps what jobs did when a new project has steps left", () => {

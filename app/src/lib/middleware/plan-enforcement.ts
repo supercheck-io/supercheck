@@ -212,7 +212,8 @@ export async function withResumeWithinPlan<T>(
   try {
     return await withPlanLimitLock(organizationId, resource === "monitor" ? "monitors" : "status_pages", async (tx) => {
       const [current] = resource === "monitor"
-        ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId))
+        // Locked: a pause that lands between this read and the write must count as paused.
+        ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId)).for("update")
         : await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, targetId));
       const alreadyOn = resource === "monitor" ? current?.status !== "paused" : current?.status === "published";
       if (resource === "monitor" && current?.status === "paused") await whenPaused?.();

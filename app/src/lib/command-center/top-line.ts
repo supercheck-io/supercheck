@@ -274,7 +274,7 @@ export function topLine(input: TopLineInput): TopLine {
   if (counts?.planned) {
     const { names, until } = monitors!.planned;
     const subject = names.length === 1 ? `${names[0]} is` : `${plural(counts.planned, "monitor")} ${counts.planned === 1 ? "is" : "are"}`;
-    const restWorks = working && input.failedJobs !== "failed" && input.nobodyOnCall !== "failed";
+    const restWorks = working && ![input.failedJobs, input.nobodyOnCall, input.waiting].includes("failed");
     return {
       key: "planned", kind: "planned", tone: "planned", state: ["Planned work"],
       title: until ? [`${subject} in planned work until `, { at: until, as: "clock" }] : [`${subject} in planned work`],

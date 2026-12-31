@@ -132,14 +132,14 @@ function asIncidents(rows: Awaited<ReturnType<typeof loadIncidents>>) {
   return { open, rows, outage: rows[0]?.outage, cause: cause && !isNoEvidenceBrief(cause) ? storedRootCause(cause, 300) : null };
 }
 
-/** Which of these pages show one of the monitors or services, or a service that watches one of the monitors. */
+/** Which of these pages show visitors one of the monitors or services, or a service that watches one of the monitors. */
 async function pagesShowing(pageIds: string[], monitorIds: string[], incidentIds: string[]) {
   const affected = db.select({ id: sreIncidentResources.resourceId }).from(sreIncidentResources).where(and(inArray(sreIncidentResources.incidentId, incidentIds), eq(sreIncidentResources.resourceType, "service")));
   const primary = db.select({ id: sreIncidents.primaryServiceId }).from(sreIncidents).where(inArray(sreIncidents.id, incidentIds));
   const rows = await db.selectDistinct({ id: statusPageComponents.statusPageId }).from(statusPageComponents)
     .leftJoin(statusPageComponentMonitors, eq(statusPageComponentMonitors.componentId, statusPageComponents.id))
     .leftJoin(sreServiceResources, and(eq(sreServiceResources.serviceId, statusPageComponents.serviceId), eq(sreServiceResources.resourceType, "monitor")))
-    .where(and(inArray(statusPageComponents.statusPageId, pageIds), or(
+    .where(and(inArray(statusPageComponents.statusPageId, pageIds), eq(statusPageComponents.showcase, true), or(
       inArray(statusPageComponentMonitors.monitorId, monitorIds), inArray(sreServiceResources.resourceId, monitorIds),
       inArray(statusPageComponents.serviceId, affected), inArray(statusPageComponents.serviceId, primary),
     )));

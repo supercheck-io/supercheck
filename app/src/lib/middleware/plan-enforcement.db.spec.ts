@@ -173,6 +173,20 @@ describe("withResumeWithinPlan", () => {
     expect(await stored()).toBe("up");
   });
 
+  it("still waits for a first check when a pause lands while the resume reads the monitor", async () => {
+    const { organization, project } = await seedOrg();
+    const [row] = await mockDatabase.insert(schema.monitors).values(monitor(organization.id, project.id, "up")).returning();
+    let resume: Promise<unknown> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      await tx.update(schema.monitors).set({ status: "paused" }).where(eq(schema.monitors.id, row.id));
+      resume = withResumeWithinPlan(organization.id, "monitor", row.id, (inner) =>
+        inner.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id)).returning());
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    await resume;
+    expect((await mockDatabase.select({ status: schema.monitors.status }).from(schema.monitors).where(eq(schema.monitors.id, row.id)))[0].status).toBe("pending");
+  });
+
   it("lets only one of several simultaneous publishes take the last status page slot", async () => {
     const { organization, project } = await seedOrg();
     const rows = await mockDatabase.insert(schema.statusPages).values([

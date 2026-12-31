@@ -15,7 +15,7 @@ jest.mock("@/lib/middleware/plan-limit-lock", () => {
       if (lockBusy) throw new PlanLimitBusyError();
       let first = true;
       const tx = {
-        select: () => ({ from: () => ({ where: async () => { if (first) { first = false; return mockStatus(); } return mockCount(); } }) }),
+        select: () => ({ from: () => ({ where: () => { const rows = first ? mockStatus() : mockCount(); first = false; return Object.assign(rows, { for: () => rows }); } }) }),
         update: () => ({ set: (values: unknown) => ({ where: () => ({ returning: async () => { mockAnchor(values); return mockReturning; } }) }) }),
       };
       return fn(tx);

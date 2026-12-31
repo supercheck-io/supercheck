@@ -115,8 +115,8 @@ async function addStatusPage(name = "Acme status", update?: string) {
   if (update) await mockDatabase.insert(schema.incidents).values({ statusPageId: row!.id, name: "Down", status: update as "investigating" });
   return row!.id;
 }
-async function addComponent(statusPageId: string, { monitorId, serviceId }: { monitorId?: string; serviceId?: string }) {
-  const [row] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId, name: "Part", serviceId }).returning();
+async function addComponent(statusPageId: string, { monitorId, serviceId, showcase = true }: { monitorId?: string; serviceId?: string; showcase?: boolean }) {
+  const [row] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId, name: "Part", serviceId, showcase }).returning();
   if (monitorId) await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: row!.id, monitorId });
 }
 async function addJob(name: string, status?: "passed" | "failed", minutes = 5) {
@@ -590,6 +590,7 @@ describe("a status page without an update", () => {
     const service = await addService("Checkout", [down]);
     await addComponent(await addStatusPage("Other"), { monitorId: other });
     await addStatusPage("Empty");
+    await addComponent(await addStatusPage("Hidden from visitors"), { monitorId: down, showcase: false });
     expect(await untold()).toEqual([]);
     await addComponent(await addStatusPage("Shows the monitor"), { monitorId: down });
     await addComponent(await addStatusPage("Shows the service"), { serviceId: service });
