@@ -60,17 +60,24 @@ const timeoutOf = (def: Definition | undefined): number => (isRecord(def?.config
 /** Seconds by which a check may outlast its interval. */
 const timeoutExcess = (def: Definition | undefined): number => (typeof def?.frequencyMinutes === 'number' ? timeoutOf(def) - def.frequencyMinutes * 60 : 0)
 
+// As in app/src/lib/monitor-validation.ts.
+const FORBIDDEN_KEY_HEADERS = new Set(['host', 'content-length', 'content-type', 'accept', 'transfer-encoding', 'connection', 'cookie', 'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name'])
+
 /** What an MCP monitor cannot do without. The API checks the optional settings of `config.mcp`. */
 function mcpProblem(mcp: unknown): string | undefined {
   if (mcp === undefined || mcp === null) return 'config.mcp is required for an MCP monitor, at least { auth: { type: "none" } }'
   if (!isRecord(mcp)) return 'config.mcp must be an object'
   if (!isRecord(mcp.auth)) return 'config.mcp.auth is required, for example { type: "none" }'
-  const { type, secretKey, headerName } = mcp.auth
+  const { type, secretKey, headerName, ...unknown } = mcp.auth
+  if (Object.keys(unknown).length > 0) return `config.mcp.auth has unknown keys: ${Object.keys(unknown).join(', ')}`
   if (type === 'none') return secretKey === undefined && headerName === undefined ? undefined : 'config.mcp.auth.type must be bearer or header when secretKey or headerName is set'
   if (type !== 'bearer' && type !== 'header') return 'config.mcp.auth.type must be none, bearer or header'
   if (typeof secretKey !== 'string' || !secretKey.trim()) return `config.mcp.auth.secretKey is required for the login type ${type}: the name of a project secret`
+  if (secretKey.trim().length > 255) return 'config.mcp.auth.secretKey must be at most 255 characters'
   if (type === 'bearer') return headerName === undefined ? undefined : 'config.mcp.auth.headerName is only used with the login type header'
-  return typeof headerName === 'string' && headerName ? undefined : 'config.mcp.auth.headerName is required for the login type header'
+  if (typeof headerName !== 'string' || !headerName) return 'config.mcp.auth.headerName is required for the login type header'
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(headerName)) return 'config.mcp.auth.headerName must be a valid header name'
+  return FORBIDDEN_KEY_HEADERS.has(headerName.toLowerCase()) ? `config.mcp.auth.headerName must not be ${headerName}` : undefined
 }
 
 /**

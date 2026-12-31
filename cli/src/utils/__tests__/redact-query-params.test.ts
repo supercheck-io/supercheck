@@ -17,3 +17,14 @@ it('masks a login in a URL without its slashes, which is still a valid URL', () 
   }
   expect(redactText('Unsupported protocol http: use https:')).toBe('Unsupported protocol http: use https:')
 })
+
+it('masks a whole URL whose password holds a quote, and a link after text that only looks like one', () => {
+  expect(redactText("https:alice:pa'ss@example.com/health")).toBe('https://REDACTED@example.com/health')
+  expect(redactText('see [https:](https://example.com/?api_key=hunter2)')).not.toContain('hunter2')
+  expect(redactText('[https://a.example](https://b.example/?api_key=hunter2)')).not.toContain('hunter2')
+})
+
+it('leaves an author or authority parameter readable', () => {
+  for (const key of ['author', 'authors', 'authority']) expect(redactText(`https://example.com/books?${key}=Alice`)).toContain('Alice')
+  for (const key of ['auth', 'authorization', 'x_auth_sec']) expect(redactText(`https://example.com/books?${key}=Alice`)).not.toContain('Alice')
+})
