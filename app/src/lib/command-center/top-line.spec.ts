@@ -261,4 +261,8 @@ it("keeps the key phones know when a page waits in another project, also with on
   const jobs = { monitors: noMonitors, jobResults: { data: { total: 2, passed: 2 } } };
   expect(topLine({ ...base, ...jobs, waiting: { data: { here: [], elsewhere: true } } })).toMatchObject({ key: "clear:elsewhere", tone: "success" });
   expect(topLine({ ...base, ...jobs })).toMatchObject({ key: "clear:jobs" });
+  // A page here whose incident is not in this snapshot yet: phones show a neutral line, never a green one.
+  for (const part of [{}, jobs]) {
+    expect(topLine({ ...base, ...part, waiting: { data: { here: [{ id: "new", sent: true }], elsewhere: true } } })).toMatchObject({ kind: "clear", tone: "neutral" });
+  }
 });

@@ -382,9 +382,12 @@ describe("resuming under the plan limit", () => {
     withResumeWithinPlan.mockRejectedValue(Object.assign(new Error("Trial ended"), { denied: true }));
     const response = await patch("up");
     expect(response.status).toBe(402);
-    const guard = withResumeWithinPlan.mock.calls[0][4] as () => Promise<void>;
-    await guard();
-    expect(ensureSubscribedForResume).toHaveBeenCalledWith("org");
+    const guard = withResumeWithinPlan.mock.calls[0][4] as (tx: unknown) => Promise<void>;
+    // On the connection that holds the locks.
+    const tx = {};
+    await guard(tx);
+    expect(ensureSubscribedForResume).toHaveBeenCalledWith("org", tx);
+    expect(ensureSubscribedForResume.mock.calls[0][1]).toBe(tx);
   });
 
   it("answers 503 when the plan-limit lock is busy", async () => {

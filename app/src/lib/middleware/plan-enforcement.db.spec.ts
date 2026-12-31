@@ -167,6 +167,9 @@ describe("withResumeWithinPlan", () => {
     expect(await stored()).toBe("paused");
     await expect(write("up")).resolves.toMatchObject({ value: [{ status: "pending" }] });
     expect(await stored()).toBe("pending");
+    // The same request again, after its schedule could not be updated: still no check.
+    await expect(write("up")).resolves.toMatchObject({ value: [{ status: "pending" }] });
+    expect(await stored()).toBe("pending");
     // Already running: its result stays.
     await mockDatabase.update(schema.monitors).set({ status: "up" }).where(eq(schema.monitors.id, row.id));
     await write("up");

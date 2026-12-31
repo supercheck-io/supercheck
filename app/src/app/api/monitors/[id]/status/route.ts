@@ -143,7 +143,7 @@ export async function PATCH(
       let resumed;
       try {
         // A concurrent trial-end pause can make the pre-lock status stale: re-check subscription access under the lock.
-        resumed = await withResumeWithinPlan(monitorOrgId, 'monitor', id, write, () => ensureSubscribedForResume(monitorOrgId));
+        resumed = await withResumeWithinPlan(monitorOrgId, 'monitor', id, write, (tx) => ensureSubscribedForResume(monitorOrgId, tx));
       } catch (error) {
         const denied = subscriptionDeniedResponse(error);
         if (denied) return denied;

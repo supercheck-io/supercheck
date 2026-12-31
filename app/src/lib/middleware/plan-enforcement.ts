@@ -205,7 +205,7 @@ export async function withResumeWithinPlan<T>(
   targetId: string,
   write: (tx: PlanLimitTransaction) => Promise<T>,
   /** Runs under the lock when the target is paused (a pre-lock read may have missed a concurrent pause); a throw aborts the resume. */
-  whenPaused?: () => Promise<void>,
+  whenPaused?: (tx: PlanLimitTransaction) => Promise<void>,
 ): Promise<ResumeOutcome<T>> {
   // Resolve the plan before taking the lock: it needs its own pool connection.
   const plan = isPolarEnabled() ? await subscriptionService.getOrganizationPlan(organizationId) : undefined;
@@ -222,7 +222,7 @@ export async function withResumeWithinPlan<T>(
         ? await tx.select({ status: monitors.status }).from(monitors).where(eq(monitors.id, targetId)).for("update")
         : await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, targetId));
       const alreadyOn = resource === "monitor" ? current?.status !== "paused" : current?.status === "published";
-      if (resource === "monitor" && current?.status === "paused") await whenPaused?.();
+      if (resource === "monitor" && current?.status === "paused") await whenPaused?.(tx);
       if (current && !alreadyOn) {
         const cap = await checkResumeWithinPlan(organizationId, resource, { executor: tx, plan });
         if (!cap.allowed) return { ok: false as const, denied: cap };
@@ -230,10 +230,11 @@ export async function withResumeWithinPlan<T>(
       const value = await write(tx);
       // Its last result is from before the pause, so whatever status the caller sent, it waits for a first check.
       // A heartbeat counts its deadline from now, not from its last ping before the pause.
-      if (resource === "monitor" && current?.status === "paused") {
+      // Still waiting (the resume is retried after a scheduling error): it keeps waiting, and keeps its deadline.
+      if (resource === "monitor" && (current?.status === "paused" || current?.status === "pending")) {
         const [resumed] = await tx
           .update(monitors)
-          .set({ status: "pending", heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME })
+          .set({ status: "pending", ...(current.status === "paused" && { heartbeatState: HEARTBEAT_ANCHOR_ON_RESUME }) })
           .where(and(eq(monitors.id, targetId), ne(monitors.status, "paused")))
           .returning({ status: monitors.status, heartbeatState: monitors.heartbeatState });
         // The written row (one object, or the rows array) was read before this; refresh it for the response.

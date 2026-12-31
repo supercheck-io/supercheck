@@ -306,6 +306,10 @@ export function topLine(input: TopLineInput): TopLine {
   if (!monitors) {
     return { key: "clear:no_monitors", kind: "clear", tone: "neutral", state: ["No open incidents"], title: ["Nobody has reported a problem"], text: ["You do not have access to this project's monitors."], actions: [] };
   }
+  // A page here without its incident: it opened between the two reads, so this is not an all clear.
+  if (input.waiting && input.waiting !== "failed" && input.waiting.data.here.length) {
+    return { key: "clear:changing", kind: "clear", tone: "neutral", state: ["Something just changed"], title: ["A new incident is waiting for you"], text: ["It shows here in a moment."], actions: [] };
+  }
   const waitingFirst = counts!.pending ? `${plural(counts!.pending, "monitor")} still ${counts!.pending === 1 ? "waits" : "wait"} for a first check.` : null;
   // What is up may be said; that nothing else needs you may not.
   const lost = [

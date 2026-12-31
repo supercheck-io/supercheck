@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
 import {
   SubscriptionAccessDeniedError,
   subscriptionService,
@@ -51,8 +52,8 @@ export async function monitorResumeBlockedResponse(
 }
 
 /** Re-checks subscription access for a resume; used under the plan lock, where the paused status is certain. */
-export async function ensureSubscribedForResume(organizationId: string): Promise<void> {
-  await subscriptionService.blockUntilSubscribed(organizationId);
+export async function ensureSubscribedForResume(organizationId: string, tx: PlanLimitTransaction): Promise<void> {
+  await subscriptionService.blockUntilSubscribed(organizationId, { database: tx });
 }
 
 /** The 402 for a denied subscription check; null for any other error. */
