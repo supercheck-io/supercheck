@@ -1361,6 +1361,15 @@ describe("shift notices", () => {
     }
     expect(told()).toEqual([...Array(3).fill("shift:priya"), ...Array(3).fill("shift:sam")]);
   });
+
+  it.each([["cancelled", 1], ["sent", 2]])("tells the person again only when they really heard the shift was gone (%s)", async (status, times) => {
+    const id = await schedule([people.sam]);
+    await onCallTick();
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, schedule_id, user_id, kind, method, status) SELECT gen_random_uuid(), organization_id, project_id, schedule_id, user_id, 'removed', method, ${status} FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' LIMIT 1`;
+    await client`UPDATE on_call_schedules SET announced_user_id = NULL WHERE id = ${id}`;
+    await again();
+    expect(told()).toEqual(Array(times).fill("shift:sam"));
+  });
 });
 
 // Last: nothing in this file runs again once the app is stopping.

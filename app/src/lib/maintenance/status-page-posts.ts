@@ -16,7 +16,7 @@ import { MAINTENANCE_REMINDER_HOURS, maintenanceReminderFields } from "@/lib/sta
 import { formatSystemMessage, getSystemMessages } from "@/lib/status-page-system-messages";
 import { getLocaleForLanguage } from "@/lib/status-page-translations";
 import { db } from "@/utils/db";
-import { nextVersion } from "./windows";
+import { nextVersion } from "./predicate";
 
 const logger = createLogger({ module: "maintenance-status-page-posts" }) as { error: (data: unknown, message?: string) => void };
 
