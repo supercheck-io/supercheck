@@ -7,7 +7,7 @@ import { incidentTriggers, PoliciesLink } from "@/components/alerts/paging-line"
 import { IconFact } from "@/components/shared/icon-fact";
 import type { AlertConfig } from "@/db/schema";
 import { useWhoIsPaged } from "@/hooks/use-on-call";
-import { incidentsEnabled } from "@/lib/incident-settings";
+import { incidentsEnabled, jobIncidentsEnabled } from "@/lib/incident-settings";
 import { alertSeverity } from "@/lib/sre/alert-severity";
 import { cn } from "@/lib/utils";
 
@@ -18,8 +18,8 @@ function names(all: string[]) {
   return all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ");
 }
 
-/** What a failure of this monitor does with the settings as they are: who is told, the incident, and who is paged. */
-export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, canConfigureOnCall = false, sourceId, action }: {
+/** What a failure of this monitor or job does with the settings as they are: who is told, the incident, and who is paged. */
+export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, canConfigureOnCall = false, context = "monitor", sourceId, action }: {
   config: Partial<AlertConfig>;
   /** All channels of the project. */
   channels: AlertChannel[];
@@ -28,23 +28,26 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
   newEmail?: string;
   mayNotAddChannel?: boolean;
   canConfigureOnCall?: boolean;
+  context?: "monitor" | "job";
   sourceId?: string;
   action?: ReactNode;
 }) {
   const chosen = channels.filter(({ id }) => config.notificationProviders?.includes(id));
-  const failure = incidentTriggers(config, "monitor", false, chosen)[0];
+  const failure = incidentTriggers(config, context, false, chosen).find(({ type }) => type !== "job_timeout");
+  const autoSeverity = alertSeverity(context === "job" ? "job_failed" : "monitor_failure");
   // Which channels can be read decides whether an incident opens, so nothing is claimed before they are known.
   const known = state === "ready" || !config.enabled;
-  const severity = known && incidentsEnabled(config) && failure && !failure.blocked
-    ? (config.incidentSeverity ?? alertSeverity("monitor_failure"))
+  const severity = known && (context === "job" ? jobIncidentsEnabled(config) : incidentsEnabled(config)) && failure && !failure.blocked
+    ? (config.incidentSeverity ?? autoSeverity)
     : undefined;
   const loading = !known && state === "loading";
   // Asked while the channels still load, so the line fills in once instead of growing twice.
-  const paged = useWhoIsPaged(severity ?? (loading ? (config.incidentSeverity ?? alertSeverity("monitor_failure")) : undefined), { monitorId: sourceId });
+  const paged = useWhoIsPaged(severity ?? (loading ? (config.incidentSeverity ?? autoSeverity) : undefined), context === "job" ? { jobId: sourceId } : { monitorId: sourceId });
   const who = paged.data?.who;
 
   const alerting = Boolean(config.enabled && config.alertOnFailure !== false);
-  const told = alerting ? [...chosen.filter((channel) => channel.isEnabled && !channel.configUnavailable).map(({ name }) => name || "Unnamed channel"), ...(newEmail ? [newEmail] : [])] : [];
+  // One unreadable channel fails the whole alert of a job.
+  const told = alerting && !(context === "job" && failure?.blocked) ? [...chosen.filter((channel) => channel.isEnabled && !channel.configUnavailable).map(({ name }) => name || "Unnamed channel"), ...(newEmail ? [newEmail] : [])] : [];
   const silent = known && !told.length && !severity;
 
   const noAlerts = !alerting
@@ -73,7 +76,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
       <p className="text-sm font-semibold">When it fails</p>
       <dl className="flex min-w-0 flex-1 flex-col gap-3 sm:min-h-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7">
         {silent ? (
-          <IconFact icon={BellOff} tone="text-warning" label="Nobody is told">{alerting ? "No working channel, and no incident opens" : "Failure alerts are off for this monitor"}</IconFact>
+          <IconFact icon={BellOff} tone="text-warning" label="Nobody is told">{alerting ? "No working channel, and no incident opens" : `Failure alerts are off for this ${context}`}</IconFact>
         ) : (
           <>
             <IconFact icon={told.length || !known ? Mail : BellOff} tone={told.length || !known ? "text-communicate" : "text-warning"} label="Tells">

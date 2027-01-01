@@ -118,7 +118,7 @@ function MonitorCreationWizardContent() {
       if (saved) {
         try {
           // An explicit hand-off ("Monitor this") wins over an older draft for another target.
-          const handoff = draftForHandoff(JSON.parse(saved), searchParams?.get("url"));
+          const handoff = draftForHandoff(JSON.parse(saved), searchParams?.get("url"), searchParams?.get("fromTest"));
           const draft = draftForUiType(handoff, searchParams?.get("type") || "http_request");
           if (!draft) sessionStorage.removeItem(STORAGE_KEYS.MONITOR_DATA);
           return draft;

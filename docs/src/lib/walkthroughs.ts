@@ -286,9 +286,9 @@ export const variablesWalkthrough: WalkthroughContent = single("Use a secret in 
 
 export const scheduledJobWalkthrough: WalkthroughContent = single("A scheduled job", [you, app, team], [
   { from: "you", to: "app", text: "Select Create job and pick your tests." },
-  { from: "you", to: "app", text: "Set a schedule in UTC and your alerts." },
+  { from: "you", to: "app", text: "Set a schedule, and check who is told." },
   { from: "app", text: "On schedule, Supercheck runs the tests." },
-  { from: "app", to: "team", text: "A failed run sends the alert you turned on." },
+  { from: "app", to: "team", text: "A failed run alerts the channels you chose." },
   { from: "you", to: "app", text: "Open the report to see what failed." },
 ]);
 
