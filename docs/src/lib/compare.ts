@@ -152,7 +152,7 @@ export const comparisons: Comparison[] = [
       {
         question: "Does Supercheck replace Datadog?",
         answer:
-          "Not as a whole. Supercheck covers testing, synthetic and uptime monitoring, incidents and status pages. It does not collect APM traces, logs or infrastructure metrics. During an investigation its AI SRE can read from connectors, including Datadog events, Prometheus, Grafana, Loki, Tempo and Kubernetes.",
+          "Not as a whole. Supercheck covers testing, synthetic and uptime monitoring, incidents and status pages. It does not collect APM traces, logs or infrastructure metrics. During an investigation its AI SRE can read from integrations, including Datadog events, Prometheus, Grafana, Loki, Tempo and Kubernetes.",
       },
     ],
   },

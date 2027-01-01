@@ -262,7 +262,7 @@ export default async function HomePage() {
                 items={[
                   "One incident per failing source, resolved on recovery unless acknowledged",
                   "Rates its confidence and says when the evidence is not enough",
-                  "Read-only connectors: GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more",
+                  "Read-only integrations: GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more",
                   "Private Agent for systems inside your network",
                   "Copilot chat for follow-up questions on paid plans",
                 ]}

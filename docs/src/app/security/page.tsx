@@ -34,7 +34,7 @@ export default function SecurityPage() {
                         <ul className="mb-4 list-disc space-y-2 pl-6">
                             <li>
                                 <strong>Secrets:</strong> secret project variables, notification provider settings, AI SRE
-                                connector credentials, and heartbeat monitor tokens are encrypted with AES-GCM authenticated
+                                integration credentials, and heartbeat monitor tokens are encrypted with AES-GCM authenticated
                                 encryption before they are written to the database.
                             </li>
                             <li>
