@@ -375,6 +375,13 @@ function MonitorCreationWizardContent() {
     setCurrentStep("alerts");
   };
 
+  /** A reload of the first step. The payload of an earlier, valid version goes, as in handleChangeAlerts. */
+  const keepTyped = (formData: FormValues) => {
+    if (isCreatedRef.current) return;
+    sessionStorage.setItem(STORAGE_KEYS.MONITOR_DATA, JSON.stringify({ ...formData, fromTest: searchParams?.get("fromTest") ?? undefined }));
+    sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
+  };
+
   const handleCreateNow = (data: Record<string, unknown>) => {
     const { formData, apiData: payload } = data as { formData: FormValues; apiData: Record<string, unknown> };
     setMonitorData(formData);
@@ -581,6 +588,7 @@ function MonitorCreationWizardContent() {
           onSave={handleMonitorNext}
           onCreate={handleCreateNow}
           onChangeAlerts={handleChangeAlerts}
+          onKeep={keepTyped}
           wizardLocations={locationsToSave()}
           creating={isCreating}
           createDisabled={channelsUnknown || (locationsLoading && !isHeartbeat)}

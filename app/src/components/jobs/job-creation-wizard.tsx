@@ -261,6 +261,7 @@ function JobCreationSteps({ offered }: { offered: OfferedTest }) {
         onSave={handleJobNext}
         onCreate={(data) => void handleCreateJob(keepDetails(data))}
         onChangeAlerts={handleChangeAlerts}
+        onKeep={(typed) => sessionStorage.setItem(draftKey('playwright-job-draft'), JSON.stringify({ ...formData, ...typed }))}
         whenItFails={alerts.line}
         creating={isSubmitting}
         createDisabled={!canCreateJob || alerts.unknown}

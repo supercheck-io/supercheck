@@ -51,6 +51,8 @@ interface CreateJobProps {
   onCreate?: (data: Record<string, unknown>) => void;
   /** Wizard: opens the alert step, also when the form is not finished. */
   onChangeAlerts?: (data: Record<string, unknown>) => void;
+  /** Wizard: what is typed so far, when the page is left or reloaded. */
+  onKeep?: (data: FormData) => void;
   /** Wizard: the "When it fails" line, with the button that opens the alert step. */
   whenItFails?: (change: React.ReactNode) => React.ReactNode;
   creating?: boolean;
@@ -72,6 +74,7 @@ export function CreateJob({
   onSave,
   onCreate,
   onChangeAlerts,
+  onKeep,
   whenItFails,
   creating = false,
   createDisabled = false,
@@ -106,6 +109,13 @@ export function CreateJob({
       cronSchedule: initialValues.cronSchedule || "",
     });
   }, [initialValues.name, initialValues.description, initialValues.cronSchedule, form]);
+
+  useEffect(() => {
+    if (!onKeep) return;
+    const keep = () => onKeep(form.getValues());
+    window.addEventListener("pagehide", keep);
+    return () => window.removeEventListener("pagehide", keep);
+  }, [onKeep, form]);
 
   const createNow = () => {
     setTriedToGoOn(true);
