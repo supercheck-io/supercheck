@@ -59,6 +59,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Status pages from the app.** `validate`, `diff` and `deploy` accept a pulled page with two components of the same name, which the app allows. Spaces around its texts no longer show as a change.
 - **Reasons in `destroy`.** A resource that the server refuses to delete is listed with the reason, for example a test that a job still uses.
 - **`run stream` without a server.** It fails after a few tries when the server cannot be reached. Before, it kept trying for 30 minutes without a message.
+- **Sign-in pages in `requirement export`.** When a proxy answers with a web page, the command fails instead of saving that page as the CSV.
 - **Empty `@title` lines.** A test file with an empty `// @title` is named after the file. Before, it took the next line of the script as its title and ignored the annotations below.
 - **Unknown IDs in `analytics`.** `--job`, `--left-run` and `--right-run` report a job or run that does not exist as not found and exit with code `4`, instead of showing zeros. A job of the other type points to the right command.
 - **Warnings in `pull --json`.** The result and the `--dry-run` preview have a `warnings` list, for example for a monitor whose credentials were redacted and must be restored before you deploy. Only the text output showed them.
