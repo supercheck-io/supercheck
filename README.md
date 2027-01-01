@@ -18,7 +18,7 @@ Supercheck brings Playwright test automation, k6 performance testing, uptime and
 
 - **Test automation:** browser, API, database, custom, agent (test your own AI agent), and k6 performance tests, with AI-assisted creation and failure analysis.
 - **Monitoring:** HTTP, website and SSL, ping, port, MCP and heartbeat monitors, AI endpoint checks, scheduled synthetic browser checks, and maintenance windows.
-- **On-call:** rotating schedules shared by every project, cover for time off, and escalation policies that page the next person when nobody acknowledges an incident. Works from the web app, the CLI and MCP.
+- **On-call** (self-hosted: Supercheck 1.9.0 or later): rotating schedules shared by every project, cover for time off, and escalation policies that page the next person when nobody acknowledges an incident. Works from the web app, the CLI and MCP.
 - **Investigation:** run logs, screenshots, traces, linked artifacts, and a read-only AI SRE Copilot and investigations over Supercheck evidence and the integrations you connect.
 - **Communication:** alerts through email, Slack, Discord, Telegram, Microsoft Teams, webhooks and paging service presets, plus public status pages and subscriber notifications.
 - **AI tools (MCP):** a remote MCP server with OAuth that lets Claude, Cursor, VS Code and other clients read a project, work incidents and maintenance windows, and start AI SRE analysis, with permissions you grant per project.
@@ -174,7 +174,7 @@ supercheck incident list
 supercheck sre triage <incident-number-or-uuid>
 supercheck sre investigate <incident-number-or-uuid> --live-connectors
 supercheck sre ask "Summarize the strongest evidence" --incident <incident-number-or-uuid>
-supercheck on-call now
+supercheck on-call now    # needs a CLI newer than 0.9.0
 ```
 
 See the [CLI guide](cli/) and [command reference](https://supercheck.io/docs/cli/commands) for resource management, local execution, and CI/CD usage.

@@ -58,11 +58,14 @@ export class ContextRecorder extends EventEmitter {
   private _listeners: RegisteredListener[] = [];
   // stopped with an empty script, which gets its start when recording is turned on
   private _needsStart = false;
+  // the options the recording started with; an edited test can replace them until the script is cleared
+  private _initialOptions: Pick<channels.BrowserContextEnableRecorderParams, 'contextOptions' | 'device'>;
 
   constructor(context: BrowserContext, params: channels.BrowserContextEnableRecorderParams, delegate: ContextRecorderDelegate) {
     super();
     this._context = context;
     this._params = params;
+    this._initialOptions = { contextOptions: params.contextOptions, device: params.device };
     this._delegate = delegate;
     this._recorderSources = [];
     const language = params.language || context.attribution.playwright.options.sdkLanguage;
@@ -157,7 +160,7 @@ export class ContextRecorder extends EventEmitter {
   setEnabled(enabled: boolean) {
     this._collection.setEnabled(enabled);
     if (enabled && this._needsStart)
-      this.clearScript();
+      this._restartScript();
   }
 
   dispose() {
@@ -206,6 +209,11 @@ export class ContextRecorder extends EventEmitter {
   }
 
   clearScript(): void {
+    Object.assign(this._params, this._initialOptions);
+    this._restartScript();
+  }
+
+  private _restartScript() {
     this._collection.restart();
     this._needsStart = !this._collection.isEnabled();
     if (this._needsStart)

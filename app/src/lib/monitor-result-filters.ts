@@ -74,5 +74,14 @@ export const excludeMaintenanceResults = sql`(${monitorResults.inMaintenance} IS
   )
 ))`;
 
-/** Uptime counts: one row per check (superseded synthetic rows dropped) and nothing checked during maintenance. */
-export const uptimeResults = sql`(${excludeSupersededSyntheticResults} AND ${excludeMaintenanceResults})`;
+/**
+ * For uptime: a row that only says why a check could not run (`details.notChecked`, see recordSchedulingFailure) is
+ * neither up nor down. Always failed and unmeasured, so the cheap columns go first, as in isSynthetic.
+ */
+export const excludeUncheckedResults = sql`NOT (
+  ${monitorResults.isUp} IS NOT TRUE AND ${monitorResults.responseTimeMs} IS NULL
+  AND COALESCE(${monitorResults.details}->>'notChecked', '') = 'true'
+)`;
+
+/** Uptime counts: one row per check (superseded synthetic rows dropped), really checked, and not during maintenance. */
+export const uptimeResults = sql`(${excludeSupersededSyntheticResults} AND ${excludeUncheckedResults} AND ${excludeMaintenanceResults})`;

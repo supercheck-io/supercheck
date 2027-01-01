@@ -367,7 +367,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     const agent = sanitizeAgentSummary({ agent: agentMetadata }, (value, max) => safeText(value, max) ?? "");
     return { run: { ...runDto(rest), error: safeText(publicRunFailureReason(rest.status, errorDetails, hasReport)),
       // A path on this app (project members only), not the storage URL.
-      logsUrl: hasLogs && hasReport ? `/api/test-results/${encodeURIComponent(rest.id)}/console.log` : null, ...(agent ? { agent } : {}) } };
+      logsUrl: hasLogs ? `/api/test-results/${encodeURIComponent(rest.id)}/console.log` : null, ...(agent ? { agent } : {}) } };
   });
 
   // Heartbeat state for heartbeat monitors (never the ping URL or token); undefined, so omitted, for other types.
@@ -513,7 +513,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
 
   tool("get_incident_policy", "Get the project's incident policy: which channels hear about incidents, unacknowledged reminders (first after N minutes, then every M, at most K) and the one escalation step. Channel and member ids only." + UNTRUSTED, "project", {}, async () => {
     // ctx.projectId is the connection's project, already bound to ctx.organizationId.
-    const { autoInvestigateEnabledAt, ...policy } = await getNotificationPolicy(ctx.projectId);
+    const { autoInvestigateEnabledAt, updatedAt: _updatedAt, ...policy } = await getNotificationPolicy(ctx.projectId);
     return { policy: { ...policy, autoInvestigateEnabledAt: iso(autoInvestigateEnabledAt) } };
   });
 

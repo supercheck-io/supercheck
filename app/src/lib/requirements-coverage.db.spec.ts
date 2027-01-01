@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 
 jest.mock("@/utils/db", () => ({ db: {} }));
 import { updateCoverageSnapshot, updateCoverageSnapshotsForJob } from "./requirements-internal";
-import { RUN_CANCELLATION_MARKER } from "./run-cancellation-marker";
+import { RUN_CANCELLATION_MARKER, WORKER_INTERRUPTED_ERROR } from "./run-cancellation-marker";
 
 const databaseName = `requirements_coverage_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -41,7 +41,7 @@ afterAll(async () => {
   }
 });
 
-async function scenario(runs: { status: string; at: string; cancelled?: boolean; testStatuses?: Record<string, string> }[], deletingJob = false) {
+async function scenario(runs: { status: string; at: string; cancelled?: boolean; errorDetails?: string; testStatuses?: Record<string, string> }[], deletingJob = false) {
   const [requirement, job, a, b] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   await client`INSERT INTO requirement_coverage_snapshots (requirement_id, status) VALUES (${requirement}, 'missing')`;
   if (deletingJob) await client`INSERT INTO jobs (id, deleting_at) VALUES (${job}, now())`;
@@ -55,7 +55,7 @@ async function scenario(runs: { status: string; at: string; cancelled?: boolean;
       : null;
     await client`INSERT INTO runs (job_id, status, completed_at, metadata, error_details)
       VALUES (${job}, ${run.status}, ${run.at}, ${JSON.stringify(statuses ? { testStatuses: statuses } : {})}::text::jsonb,
-        ${run.cancelled ? RUN_CANCELLATION_MARKER : null})`;
+        ${run.cancelled ? RUN_CANCELLATION_MARKER : (run.errorDetails ?? null)})`;
   }
   await updateCoverageSnapshot(requirement, drizzle(client) as never);
   const [snapshot] = await client`SELECT status, linked_test_count AS linked, passed_test_count AS passed,
@@ -129,6 +129,14 @@ it("ignores a cancelled run: the latest non-cancelled run decides coverage", asy
   const snapshot = await scenario([
     { status: "passed", at: "2026-01-01" },
     { status: "error", at: "2026-01-02", cancelled: true },
+  ]);
+  expect(snapshot).toMatchObject({ status: "covered", linked: 2, passed: 2, failed: 0 });
+});
+
+it.each(["failed", "error"])("ignores a run (stored as %s) that a worker restart cut off", async (status) => {
+  const snapshot = await scenario([
+    { status: "passed", at: "2026-01-01" },
+    { status, at: "2026-01-02", errorDetails: WORKER_INTERRUPTED_ERROR },
   ]);
   expect(snapshot).toMatchObject({ status: "covered", linked: 2, passed: 2, failed: 0 });
 });

@@ -84,7 +84,7 @@ export async function GET(request: NextRequest) {
           eq(statusPages.projectId, targetProjectId)
         )
       )
-      .orderBy(desc(statusPages.createdAt))
+      .orderBy(desc(statusPages.createdAt), desc(statusPages.id))
       .limit(limit)
       .offset(offset);
 

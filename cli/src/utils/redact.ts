@@ -16,17 +16,25 @@ function maskUrl(raw: string): string {
     if (url.username || url.password) { url.username = 'REDACTED'; url.password = ''; changed = true }
     // A number under a measurement or limit name ("first_token_ms=800", "max_tokens=64") is not a credential; masking it would block a pulled config from deploying.
     const measurement = (key: string) => /(?:^|[-_.])(?:ms|seconds|count|limit|max|min|timeout|len|length|size)$|^max[-_]?tokens?$/i.test(key) && url.searchParams.getAll(key).every((value) => /^\d+(?:\.\d+)?$/.test(value))
-    for (const key of [...url.searchParams.keys()]) if (/token|secret|passw|key|sig|credential|auth|code|hash|session/i.test(key) && !measurement(key)) { url.searchParams.set(key, 'REDACTED'); changed = true }
+    for (const key of [...url.searchParams.keys()]) if (/token|secret|passw|key|sig|credential|auth(?!or(?:s|ity)?$)|code|hash|session/i.test(key) && !measurement(key)) { url.searchParams.set(key, 'REDACTED'); changed = true }
     return changed ? url.toString() : raw
-  } catch { return raw }
+  } catch {
+    // Text before a link can look like the start of one ("[https:](https://..."): go on with the next.
+    const next = raw.slice(1).search(/https?:/i) + 1
+    return next > 0 ? raw.slice(0, next) + maskUrl(raw.slice(next)) : raw
+  }
 }
-/** Free text (messages, captured output): mask CLI tokens and credentials in any embedded URL. */
+/** Free text (messages, captured output): mask CLI tokens and credentials in any embedded URL, also one without its slashes (https:user:pass@host is valid). */
 export function redactText(text: string): string {
   if (reveal) return text
-  return maskUserinfo(cliTokens(text)).replace(/https?:\/\/[^\s"'<>]+/gi, maskUrl)
+  // Without the slashes a login is masked here, not in maskUserinfo: in source code `https:` is often just a string.
+  const masked = maskUserinfo(cliTokens(text)).replace(/(\bhttps?:)[^\s/@:?#"'<>]+:(?!\d{1,5}[?#])[^\s/@]*@/gi, '$1REDACTED@')
+  // A value that is one URL can hold a quote in its password, where the search in free text would stop.
+  return /^https?:\S+$/i.test(masked) ? maskUrl(masked) : masked.replace(/https?:[^\s"'<>]+/gi, maskUrl)
 }
-// Credentials embedded as scheme://user:pass@host are masked in every string, including script bodies.
-const maskUserinfo = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]*@/gi, '$1REDACTED@')
+// Credentials embedded as scheme://user:pass@host are masked in every string, including script bodies. A port before `?` is not a
+// password, even when an address with @ follows in the query.
+const maskUserinfo = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:?#]+:(?!\d{1,5}[?#])[^\s/@]*@/gi, '$1REDACTED@')
 // Query-parameter masking rewrites URLs, so it is skipped for fields that carry source code.
 const codeKeys = new Set(['script', 'body', 'code', 'content', 'source'])
 // A webhook body template carries literal credentials (the PagerDuty routing_key); `{{placeholders}}` stay readable.

@@ -77,6 +77,16 @@ it("commits the real audit row and clears all affected sessions while preserving
   expect(sessions.find(s => s.token === "other")?.activeOrganizationId).toBe(otherOrganizationId);
   expect(await mockDatabase.select().from(schema.auditLogs)).toEqual(expect.arrayContaining([expect.objectContaining({ action: "member_left", userId, organizationId })]));
 });
+it("deletes the leaver's CLI tokens of this organization and keeps those of their other organizations", async () => {
+  const [personal] = await mockDatabase.insert(schema.projects).values({ organizationId: otherOrganizationId, name: "Personal" }).returning();
+  const dates = { createdAt: new Date(), updatedAt: new Date() };
+  await mockDatabase.insert(schema.apikey).values([
+    { name: "team", key: "team", referenceId: userId, projectId, ...dates },
+    { name: "personal", key: "personal", referenceId: userId, projectId: personal.id, ...dates },
+  ]);
+  await leaveOrganization(organizationId);
+  expect(await mockDatabase.select({ name: schema.apikey.name, enabled: schema.apikey.enabled }).from(schema.apikey)).toEqual([{ name: "personal", enabled: true }]);
+});
 it("tells whoever takes over their shift for a project, and not the person who leaves", async () => {
   const [stays, takes] = await mockDatabase.insert(schema.user).values(["Stays", "Takes"].map((name) => ({ name, email: `${randomUUID()}@example.com` }))).returning();
   const [second] = await mockDatabase.insert(schema.projects).values({ organizationId, name: "Second" }).returning();

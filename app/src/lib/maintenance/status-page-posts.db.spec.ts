@@ -18,11 +18,11 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 jest.mock("@/lib/status-page-incident-core", () => {
   const actual = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
-  return { ...actual, createStatusPageIncident: jest.fn(actual.createStatusPageIncident) };
+  return { ...actual, insertStatusPageIncident: jest.fn(actual.insertStatusPageIncident) };
 });
 
-import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "./status-page-posts";
-import { createStatusPageIncident } from "@/lib/status-page-incident-core";
+import { publishMaintenanceOccurrences, publishSeries, sendMaintenanceReminders } from "./status-page-posts";
+import { createStatusPageIncident, insertStatusPageIncident } from "@/lib/status-page-incident-core";
 import { reconcileStatusPages } from "@/lib/status-page-reconciliation";
 import { advanceMaintenanceWindows, cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow } from "./windows";
 
@@ -106,6 +106,45 @@ describe("publishing a recurring window to a status page", () => {
     expect(new Date(post!.scheduled_for).getTime()).toBe(window.occurrenceStartsAt!.getTime());
     const [config] = await client`SELECT status_page_id, component_ids, notify_subscribers FROM maintenance_window_status_pages WHERE window_id = ${window.id}`;
     expect(config).toMatchObject({ status_page_id: pageId, component_ids: [componentId], notify_subscribers: true });
+  });
+
+  it("follows a notify change made while the pages of a new series are being posted", async () => {
+    const [{ id: secondPage }] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S4', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id` as unknown as [{ id: string }];
+    try {
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${secondPage}, 'C') RETURNING id`;
+      const { insertStatusPageIncident: insert } = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
+      jest.mocked(insertStatusPageIncident).mockImplementationOnce(async (...args) => {
+        const [, , , input] = args;
+        await client`UPDATE maintenance_window_status_pages SET notify_subscribers = false WHERE status_page_id <> ${input.statusPageId}`;
+        return insert(...args);
+      });
+      const window = await seriesOn(180, { notifySubscribers: true, statusPages: [...pages(), { statusPageId: secondPage, componentIds: [component!.id] }] });
+      expect((await posts(window.id)).map((post) => post.deliver_notifications).sort()).toEqual([false, true]);
+    } finally {
+      await client`DELETE FROM status_pages WHERE id = ${secondPage}`;
+    }
+  });
+
+  it("posts nothing for an occurrence that ended before it could be posted", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    await client`DELETE FROM incidents`;
+    await client`UPDATE maintenance_window_status_pages SET posted_occurrence_starts_at = NULL WHERE window_id = ${window.id}`;
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = date_trunc('second', now()) - interval '61 minutes', occurrence_ends_at = date_trunc('second', now()) - interval '1 minute' WHERE id = ${window.id}`;
+    expect(await publishSeries(window.id)).toBe(false);
+    expect(await posts(window.id)).toHaveLength(0);
+  });
+
+  it("lets a series move to the time of another one that lacks one of its pages, also when no post is open there", async () => {
+    const [second] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S5', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    try {
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${second!.id}, 'C') RETURNING id`;
+      const first = await seriesOn(180);
+      const wider = await seriesOn(600, { statusPages: [...pages(), { statusPageId: second!.id, componentIds: [component!.id] }] });
+      await client`UPDATE incidents SET status = 'resolved' WHERE maintenance_window_id = ${first.id} OR status_page_id = ${second!.id}`;
+      expect(await updateMaintenanceWindow(admin, wider.id, { startsOn: ymd(first.occurrenceStartsAt!), localStartTime: hm(first.occurrenceStartsAt!) })).toMatchObject({ ok: true });
+    } finally {
+      await client`DELETE FROM status_pages WHERE id = ${second!.id}`;
+    }
   });
 
   it("rejects the same status page listed twice instead of failing after the window is created", async () => {
@@ -219,34 +258,51 @@ describe("an upcoming post that someone deleted or changed", () => {
     expect(await posts(window.id)).toHaveLength(0);
   });
 
-  it("is not posted again when the window moved while it was still being created", async () => {
-    const [{ id: secondPage }] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S2', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
-    const [{ id: secondComponent }] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${secondPage}, 'C') RETURNING id`;
-    const { createStatusPageIncident: create } = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
-    // The first page's post is linked by the time the second page is posted to; someone moves the window right then.
-    jest.mocked(createStatusPageIncident).mockImplementationOnce(create).mockImplementationOnce(async (...args) => {
-      const [row] = await client`SELECT id, occurrence_starts_at FROM maintenance_windows`;
-      expect(await updateMaintenanceWindow(admin, row!.id, { localStartTime: hm(new Date(new Date(row!.occurrence_starts_at).getTime() + 10 * MIN)) }, "api")).toMatchObject({ ok: true });
-      return create(...args);
-    });
-    try {
-      const window = await seriesOn(180, { statusPages: [...pages(), { statusPageId: secondPage, componentIds: [secondComponent] }] });
-      await client`DELETE FROM incidents WHERE status_page_id = ${pageId}`;
-      // Only the second page, whose post was taken down as stale, is still to be posted to.
-      expect(await publishMaintenanceOccurrences()).toBe(1);
-      expect(await client`SELECT id FROM incidents WHERE maintenance_window_id = ${window.id} AND status_page_id = ${pageId}`).toHaveLength(0);
-    } finally {
-      await client`DELETE FROM status_pages WHERE id = ${secondPage}`;
-    }
-  });
+  describe.each([["before the first post", 0], ["after the first post", 1]])("when a new series stops %s", (_name, linked) => {
+    let secondPage: string;
+    let input: ReturnType<typeof daily>;
+    let window: { id: string; occurrenceStartsAt: Date | null; occurrenceEndsAt: Date | null };
+    const stop = async (): Promise<never> => { throw new Error("stopped"); };
+    const perPage = async () => (await client`SELECT status_page_id, scheduled_for FROM incidents WHERE maintenance_window_id = ${window.id} ORDER BY scheduled_for`)
+      .map((post) => `${post.status_page_id === pageId ? "first" : "second"} ${new Date(post.scheduled_for).toISOString()}`).sort();
 
-  it("is still posted by the tick when posting it at create failed", async () => {
-    jest.mocked(createStatusPageIncident).mockResolvedValueOnce({ success: false, message: "failed" });
-    const window = await seriesOn(180);
-    expect(await posts(window.id)).toHaveLength(0);
-    expect(await publishMaintenanceOccurrences()).toBe(1);
-    expect(await publishMaintenanceOccurrences()).toBe(0);
-    expect(await posts(window.id)).toHaveLength(1);
+    beforeEach(async () => {
+      [{ id: secondPage }] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S3', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id` as unknown as [{ id: string }];
+      const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${secondPage}, 'C') RETURNING id`;
+      input = daily(180, { statusPages: [...pages(), { statusPageId: secondPage, componentIds: [component!.id] }] });
+      const { insertStatusPageIncident: insert } = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
+      jest.mocked(insertStatusPageIncident).mockImplementationOnce(linked ? insert : stop).mockImplementationOnce(stop);
+      const created = await createMaintenanceWindow(admin, input, "api");
+      if (!created.ok) throw new Error(created.error);
+      expect(created.warning).toBe("status_page_failed");
+      window = created.window;
+      expect(await posts(window.id)).toHaveLength(linked);
+    });
+    afterEach(async () => { await client`DELETE FROM status_pages WHERE id = ${secondPage}`; });
+
+    it("posts the missing pages at the next ticks, and then the later occurrences to every page", async () => {
+      // A post is a change to the window, so its next page waits for the next tick.
+      for (const posted of linked ? [1, 0] : [1, 1, 0]) expect(await publishMaintenanceOccurrences()).toBe(posted);
+      const first = window.occurrenceStartsAt!.toISOString();
+      expect(await perPage()).toEqual([`first ${first}`, `second ${first}`]);
+      const later = new Date(window.occurrenceEndsAt!.getTime() + 11 * MIN);
+      expect(await advanceMaintenanceWindows(later)).toBe(1);
+      for (const posted of [1, 1, 0]) expect(await publishMaintenanceOccurrences(later)).toBe(posted);
+      const next = new Date(window.occurrenceStartsAt!.getTime() + 24 * HOUR).toISOString();
+      expect(await perPage()).toEqual([`first ${first}`, `first ${next}`, `second ${first}`, `second ${next}`]);
+    });
+
+    it("posts at the new time when someone moves or shortens the window first, and does not repeat a deleted post", async () => {
+      const moved = new Date(window.occurrenceStartsAt!.getTime() + 10 * MIN);
+      expect(await updateMaintenanceWindow(admin, window.id, { localStartTime: hm(moved), durationMinutes: 30 }, "api")).toMatchObject({ ok: true });
+      await client`DELETE FROM incidents WHERE status_page_id = ${pageId}`;
+      for (const posted of linked ? [1, 0] : [1, 1, 0]) expect(await publishMaintenanceOccurrences()).toBe(posted);
+      expect(await perPage()).toEqual([...(linked ? [] : [`first ${moved.toISOString()}`]), `second ${moved.toISOString()}`]);
+    });
+
+    it("refuses the same series again, which would post everything twice", async () => {
+      expect(await createMaintenanceWindow(admin, input, "api")).toMatchObject({ ok: false, code: "conflict" });
+    });
   });
 
   it("stays deleted when the window then moves that occurrence, and moves with it when it is still there", async () => {

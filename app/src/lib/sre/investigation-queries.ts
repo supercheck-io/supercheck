@@ -1,4 +1,4 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   sreEvidenceItems,
@@ -12,7 +12,18 @@ import {
   buildSreInvestigationReportExport,
 } from "@/lib/sre/investigation-report-export";
 import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
+import { readStoredHypotheses } from "@/sre/lib/investigation-output";
+import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
+
+/** Evidence ids a finished run cites: an investigation in its hypotheses, a brief in its snapshot. */
+function citedEvidenceIds(run: { hypotheses: unknown; agentStateSnapshot: Record<string, unknown> | null }) {
+  const brief = run.agentStateSnapshot?.citedEvidenceIds;
+  return [
+    ...readStoredHypotheses(run.hypotheses).flatMap((hypothesis) => hypothesis.evidenceIds),
+    ...(Array.isArray(brief) ? brief : []),
+  ].filter((id) => isUuid(id));
+}
 
 export async function getSreInvestigationReportExportForRun(input: {
   organizationId: string;
@@ -37,6 +48,8 @@ export async function getSreInvestigationReportExportForRun(input: {
       durationMs: sreInvestigationRuns.durationMs,
       createdAt: sreInvestigationRuns.createdAt,
       completedAt: sreInvestigationRuns.completedAt,
+      hypotheses: sreInvestigationRuns.hypotheses,
+      agentStateSnapshot: sreInvestigationRuns.agentStateSnapshot,
     })
     .from(sreInvestigationRuns)
     .leftJoin(sreIncidents, eq(sreInvestigationRuns.incidentId, sreIncidents.id))
@@ -50,10 +63,26 @@ export async function getSreInvestigationReportExportForRun(input: {
     )
     .limit(1);
 
-  const row = rows[0];
-  if (!row) {
+  if (!rows[0]) {
     return null;
   }
+  const { hypotheses, agentStateSnapshot, ...row } = rows[0];
+
+  // An evidence row names only the run that stored it first. A later run of the incident reuses it, so the report also
+  // takes what this run cites and what its searches returned.
+  const cited = citedEvidenceIds({ hypotheses, agentStateSnapshot });
+  const usedByRun = or(
+    cited.length > 0 ? inArray(sreEvidenceItems.id, cited) : undefined,
+    sql`${sreEvidenceItems.id} in (select ${sreInvestigationToolCalls.evidenceItemId} from ${sreInvestigationToolCalls} where ${sreInvestigationToolCalls.investigationRunId} = ${input.investigationRunId})`,
+  );
+  const reportEvidence = and(
+    eq(sreEvidenceItems.organizationId, input.organizationId),
+    eq(sreEvidenceItems.projectId, input.projectId),
+    or(
+      eq(sreEvidenceItems.investigationRunId, input.investigationRunId),
+      row.incidentId ? and(eq(sreEvidenceItems.incidentId, row.incidentId), usedByRun) : undefined,
+    ),
+  );
 
   const [storedEvidence, toolCalls, recommendations, evidenceTotal, toolCallTotal, recommendationTotal] = await Promise.all([
     db
@@ -70,14 +99,9 @@ export async function getSreInvestigationReportExportForRun(input: {
         createdAt: sreEvidenceItems.createdAt,
       })
       .from(sreEvidenceItems)
-      .where(
-        and(
-          eq(sreEvidenceItems.organizationId, input.organizationId),
-          eq(sreEvidenceItems.projectId, input.projectId),
-          eq(sreEvidenceItems.investigationRunId, input.investigationRunId)
-        )
-      )
-      .orderBy(desc(sreEvidenceItems.createdAt))
+      .where(reportEvidence)
+      // Cited evidence first: the cap must not leave out what the conclusion rests on.
+      .orderBy(...(cited.length > 0 ? [sql`${inArray(sreEvidenceItems.id, cited)} desc`] : []), desc(sreEvidenceItems.createdAt))
       .limit(50),
     db
       .select({
@@ -120,13 +144,7 @@ export async function getSreInvestigationReportExportForRun(input: {
     db
       .select({ total: count() })
       .from(sreEvidenceItems)
-      .where(
-        and(
-          eq(sreEvidenceItems.organizationId, input.organizationId),
-          eq(sreEvidenceItems.projectId, input.projectId),
-          eq(sreEvidenceItems.investigationRunId, input.investigationRunId),
-        ),
-      ),
+      .where(reportEvidence),
     db
       .select({ total: count() })
       .from(sreInvestigationToolCalls)

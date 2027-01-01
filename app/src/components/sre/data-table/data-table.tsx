@@ -116,6 +116,29 @@ function genericGlobalFilterFn(
     return false;
   });
 }
+
+const isInteractiveTarget = (target: HTMLElement) =>
+  !!(
+    target.closest("button") ||
+    target.closest("a") ||
+    target.closest("input") ||
+    target.closest("select") ||
+    target.closest("textarea") ||
+    target.closest('[role="button"]') ||
+    target.closest('[role="menu"]') ||
+    target.closest('[role="menuitem"]')
+  );
+
+/** Enter or Space on a focused row opens it. Keys from a control in the row, or from a menu or dialog it opened, do not. */
+export function openRowOnKey(event: React.KeyboardEvent, open: () => void) {
+  const target = event.target as HTMLElement;
+  if (isInteractiveTarget(target) || !event.currentTarget.contains(target)) return;
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    open();
+  }
+}
+
 export function DataTable<TData, TValue>({
   columns,
   data,
@@ -294,35 +317,12 @@ export function DataTable<TData, TValue>({
     return <DataTableSkeleton columns={skeletonColumns} rows={3} />;
   }
 
-  const isInteractiveTarget = (target: HTMLElement) =>
-    !!(
-      target.closest("button") ||
-      target.closest("a") ||
-      target.closest("input") ||
-      target.closest("select") ||
-      target.closest("textarea") ||
-      target.closest('[role="button"]') ||
-      target.closest('[role="menu"]') ||
-      target.closest('[role="menuitem"]')
-    );
-
   const handleRowClick = (event: React.MouseEvent, row: Row<TData>) => {
     const target = event.target as HTMLElement;
     if (isInteractiveTarget(target)) {
       return;
     }
     onRowClick?.(row);
-  };
-
-  const handleRowKeyDown = (event: React.KeyboardEvent, row: Row<TData>) => {
-    const target = event.target as HTMLElement;
-    if (isInteractiveTarget(target)) {
-      return;
-    }
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onRowClick?.(row);
-    }
   };
 
   return (
@@ -382,7 +382,7 @@ export function DataTable<TData, TValue>({
                     )}
                     tabIndex={onRowClick ? 0 : undefined}
                     onClick={(event) => handleRowClick(event, row)}
-                    onKeyDown={(event) => handleRowKeyDown(event, row)}
+                    onKeyDown={(event) => openRowOnKey(event, () => onRowClick?.(row))}
                     onMouseEnter={() => {
                       if (rowId && onRowClick) {
                         // Clear any existing timer for this row

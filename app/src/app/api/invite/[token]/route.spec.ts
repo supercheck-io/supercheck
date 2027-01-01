@@ -215,7 +215,7 @@ describe("invitation privacy and acceptance", () => {
       .mockReturnValueOnce(selectRows([]));
     const claimWhere = jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue(claimRows) });
     const sessionSet = jest.fn().mockReturnValue({ where: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue(sessionRows) }) });
-    const insert = jest.fn().mockReturnValue({ values: jest.fn().mockReturnValue({ onConflictDoNothing: jest.fn().mockResolvedValue([]) }) });
+    const insert = jest.fn().mockReturnValue({ values: jest.fn().mockReturnValue({ onConflictDoNothing: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([]) }) }) });
     const tx = {
       select: jest.fn().mockReturnValueOnce(selectRows([{ id: "user-1" }])).mockReturnValueOnce(selectRows([{ role: "org_admin" }])).mockReturnValue(selectRows(projectRows)), insert,
       execute: jest.fn().mockResolvedValue([{ value: "0" }]),

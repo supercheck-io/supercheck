@@ -236,8 +236,8 @@ export function SignupForm({
                 <FormItem>
                   <Field>
                     <FieldLabel htmlFor="password">Create password</FieldLabel>
-                    <FormControl>
-                      <div className="relative">
+                    <div className="relative">
+                      <FormControl>
                         <Input
                           id="password"
                           type={showPassword ? "text" : "password"}
@@ -245,9 +245,9 @@ export function SignupForm({
                           className={passwordValue ? "pr-10" : ""}
                           {...field}
                         />
-                        {passwordValue && <PasswordToggle shown={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
-                      </div>
-                    </FormControl>
+                      </FormControl>
+                      {passwordValue && <PasswordToggle shown={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       Min 8 characters with uppercase, lowercase, and number.
                     </p>

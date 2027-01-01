@@ -6,6 +6,7 @@ jest.mock("./subscription-reconciliation", () => ({ reconcilePolarSubscriptions:
 jest.mock("@/lib/billing/reconciliation-status", () => ({ CLOSED_USAGE_PERIOD_ERROR: "Billing period closed; manual reconciliation required", REJECTED_USAGE_EVENT_ERROR: "Rejected by Polar; manual reconciliation required", RENEWAL_PENDING_USAGE_ERROR: "Billing renewal not received yet; retrying", isNewReconciliationProblem: () => false, getBillingReconciliationStatus: jest.fn().mockResolvedValue({ requiresAttention: false }) }));
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
 import { sql } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { withUsageSyncLease } from "@/lib/billing/usage-sync-lease";
 import { reconcilePolarSubscriptions } from "./subscription-reconciliation";
 import { failStuckSreInvestigationRuns, reconcileUnbilledSreInvestigations } from "@/lib/sre/investigation-billing";
@@ -458,6 +459,19 @@ describe("PolarUsageService retry idempotency", () => {
       succeeded ? { syncedToPolar: true } : { syncError: "Polar did not acknowledge the usage event" },
     ));
     if (!succeeded) expect(updateSet).not.toHaveBeenCalledWith(expect.objectContaining({ syncedToPolar: true }));
+  });
+
+  it("records that the database failed, not its error text", async () => {
+    const event = { id: "event", organizationId: "org-1", eventType: "ai_credits", eventName: "ai_credits", units: "1", syncedToPolar: false, syncAttempts: 0, createdAt: new Date() };
+    mockDb.query.usageEvents.findMany.mockResolvedValue([event]);
+    mockDb.query.usageEvents.findFirst.mockResolvedValue(event);
+    mockDb.query.organization.findFirst.mockRejectedValueOnce(new DrizzleQueryError("select secret_column", []));
+    const updateSet = jest.fn(() => ({ where: jest.fn().mockResolvedValue([]) }));
+    mockDb.update.mockReturnValue({ set: updateSet });
+    mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where: jest.fn().mockResolvedValue([]) }) }) });
+    mockPostgresClient.begin.mockImplementation(async (callback) => callback(jest.fn().mockResolvedValue([{ locked: true }])));
+    await polarUsageService.syncPendingEvents();
+    expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ syncError: "Database error while syncing usage" }));
   });
 
   it("quarantines a closed period instead of charging the next invoice", async () => {

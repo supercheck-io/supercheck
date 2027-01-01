@@ -14,6 +14,10 @@ jest.mock("@/utils/db", () => ({
     return mockDatabase;
   },
 }));
+jest.mock("@/lib/queue", () => ({ queueLogger: { warn: jest.fn(), error: jest.fn() } }));
+import { invalidateLocationCache } from "@/lib/location-registry";
+import { resolveMonitorLocations } from "@/lib/monitor-location-routing";
+import { recordSchedulingFailure } from "@/lib/monitor-scheduling-failure";
 import { monitorAggregationService } from "./monitor-aggregation-service";
 const execFileAsync = promisify(execFile);
 const name = `monitor_aggregates_${randomUUID().replaceAll("-", "")}`;
@@ -172,6 +176,85 @@ it.each(["hourly", "daily"] as const)("keeps entirely skipped cycles neutral in 
 });
 
 const at = (minutes: number) => new Date(day.getTime() + minutes * 60_000);
+
+it.each([
+  // Two regions were expected and only one, which was up, reported before the check ended without a verdict.
+  ["judges it by the regions that reported", "a", { totalChecks: 2, successfulChecks: 2 }],
+  // Only a region that had already left the check reported.
+  ["leaves it out when no expected region reported", "gone", { totalChecks: 1, successfulChecks: 1 }],
+])("a check that ended without a verdict is not downtime: %s", async (_name, location, expected) => {
+  await mockDatabase
+    .update(schema.monitors)
+    .set({ config: { locationConfig: { enabled: true, locations: ["a", "b"], strategy: "all", threshold: 100 } } })
+    .where(eq(schema.monitors.id, monitorId));
+  await mockDatabase.insert(schema.monitorCycles).values(["closed", "aborted"].map((status, i) => ({
+    id: status, monitorId, scheduledFor: at(i * 10), deadlineAt: at(i * 10 + 5), expectedLocations: ["a", "b"],
+    strategy: "all" as const, threshold: 100, status: status as "closed" | "aborted", closedAt: at(i * 10 + 5),
+  })));
+  await mockDatabase.insert(schema.monitorResults).values(
+    [["closed", "a", 0], ["closed", "b", 0], ["aborted", location, 10]].map(([executionGroupId, where, minute]) => ({
+      monitorId, executionGroupId: executionGroupId as string, location: where as string, checkedAt: at(minute as number),
+      status: "up" as const, isUp: true, responseTimeMs: 100,
+    })),
+  );
+  const end = new Date(day.getTime() + 86_400_000);
+  const window = () => monitorAggregationService.getWindowMetrics(monitorId, "daily", day, end, null);
+  expect(await window()).toMatchObject(expected);
+  expect((await monitorAggregationService.getCheckCountsForMonitors([monitorId], day, new Date(), end)).get(monitorId)).toEqual(expected);
+  const rawDay = await monitorAggregationService.getRawCycleCountsForDays([{ monitorId, day: day.toISOString().slice(0, 10) }], new Date());
+  expect([...rawDay.values()]).toMatchObject([{ total: expected.totalChecks, up: expected.successfulChecks }]);
+  // The stored daily numbers follow the same rule.
+  expect((await monitorAggregationService.runDailyAggregation()).errors).toEqual([]);
+  expect(await window()).toMatchObject(expected);
+});
+
+it.each([
+  ["no location runs browser checks", "synthetic_test" as const, null, { isEnabled: true, supportsBrowser: false }],
+  ["its only location is switched off", "http_request" as const, { enabled: true, locations: ["eu-test"], strategy: "all" as const, threshold: 100 }, { isEnabled: false, supportsBrowser: true }],
+])("shows a check that could not run because %s, but keeps it out of uptime", async (_why, type, locationConfig, setup) => {
+  await client`UPDATE locations SET is_enabled = false`;
+  await mockDatabase.insert(schema.locations).values({ code: "eu-test", name: "EU", ...setup })
+    .onConflictDoUpdate({ target: schema.locations.code, set: setup });
+  invalidateLocationCache();
+  const [{ projectId }] = await mockDatabase.update(schema.monitors)
+    .set({ type, config: locationConfig ? { locationConfig } : null }).where(eq(schema.monitors.id, monitorId)).returning();
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  await mockDatabase.insert(schema.monitorResults).values({
+    monitorId, checkedAt: new Date(hour - 100 * 60_000), location: "eu-test", status: "up", isUp: true, responseTimeMs: 100,
+  });
+
+  // As the scheduler does it.
+  const reason: string = await resolveMonitorLocations(locationConfig, projectId!, { monitorType: type }).then(String, (error: Error) => error.message);
+  await recordSchedulingFailure(monitorId, reason);
+  const unchecked = and(eq(schema.monitorResults.monitorId, monitorId), eq(schema.monitorResults.isUp, false));
+
+  const expectOnlyTheRealCheck = async () => {
+    const now = new Date();
+    const dayAgo = new Date(now.getTime() - 86_400_000);
+    for (const location of [null, "eu-test"]) {
+      expect(await monitorAggregationService.getWindowMetrics(monitorId, "hourly", dayAgo, now, location)).toMatchObject({ totalChecks: 1, uptimePercentage: 100 });
+      for (const range of ["24h", "7d"] as const) {
+        const { buckets } = await monitorAggregationService.getHistory(monitorId, range, now, { location });
+        // A bar with only the check that did not run has no data.
+        expect(buckets.filter((b) => b.total > 0)).toMatchObject([{ total: 1, up: 1 }]);
+      }
+    }
+    expect((await monitorAggregationService.getCheckCountsForMonitors([monitorId], dayAgo, now)).get(monitorId)).toEqual({ totalChecks: 1, successfulChecks: 1 });
+  };
+  await expectOnlyTheRealCheck();
+  // The same once its hour has been aggregated.
+  await mockDatabase.update(schema.monitorResults).set({ checkedAt: new Date(hour - 30 * 60_000) }).where(unchecked);
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  await expectOnlyTheRealCheck();
+
+  // The customer still sees the check, and what to do.
+  expect(reason).toContain("Choose another location");
+  expect(reason).not.toContain("Super Admin");
+  expect(await mockDatabase.select().from(schema.monitorResults).where(unchecked)).toMatchObject([
+    { status: "error", location: "eu-test", alertsSentForFailure: 0, details: { errorMessage: `Scheduling failure: ${reason}`, notChecked: true } },
+  ]);
+  expect((await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId)))[0].status).toBe("down");
+});
 
 it("counts a 3-region majority monitor with one region always down as 100% up, per-region rows stay per region", async () => {
   await mockDatabase
@@ -375,6 +458,37 @@ it("never shrinks the aggregate of the period holding the oldest raw row (partly
   );
   expect((await monitorAggregationService.runDailyAggregation()).errors).toEqual([]);
   expect(await read()).toEqual([110, 110]);
+});
+
+it("rewrites only the aggregates whose numbers changed, also to and from no value", async () => {
+  const result = (minute: number, set: Partial<typeof schema.monitorResults.$inferInsert> = {}) =>
+    mockDatabase.insert(schema.monitorResults).values({ monitorId, checkedAt: at(minute), location: "local", status: "up", isUp: true, ...set }).returning();
+  // ctid moves whenever PostgreSQL writes a new version of the row.
+  const rows = () => client`SELECT ctid::text AS version, location, total_checks, avg_response_ms, response_histogram FROM monitor_aggregates WHERE monitor_id = ${monitorId} ORDER BY location`;
+  const run = async () => {
+    const { errors, aggregatesCreated, aggregatesUpdated } = await monitorAggregationService.runDailyAggregation();
+    expect(errors).toEqual([]);
+    return [aggregatesCreated, aggregatesUpdated];
+  };
+  const [first] = await result(1); // no response time: the aggregate has NULLs
+  expect(await run()).toEqual([2, 0]);
+  const initial = await rows();
+  expect(initial.map((row) => row.avg_response_ms)).toEqual([null, null]);
+  expect(await run()).toEqual([0, 0]);
+  expect(await rows()).toEqual(initial);
+
+  await mockDatabase.update(schema.monitorResults).set({ responseTimeMs: 100 }).where(eq(schema.monitorResults.id, first.id));
+  expect(await run()).toEqual([0, 2]);
+  expect((await rows()).map((row) => row.avg_response_ms)).toEqual([100, 100]);
+  await mockDatabase.update(schema.monitorResults).set({ responseTimeMs: null }).where(eq(schema.monitorResults.id, first.id));
+  expect(await run()).toEqual([0, 2]);
+  expect((await rows()).map((row) => row.avg_response_ms)).toEqual([null, null]);
+
+  // Another region: its row is new, the combined row changes, the first region's stays as it is.
+  const local = (await rows())[0];
+  await result(2, { location: "eu", status: "down", isUp: false });
+  expect(await run()).toEqual([1, 1]);
+  expect((await rows()).find((row) => row.location === "local")).toEqual(local);
 });
 
 describe("raw purge watermark (monitors.raw_purged_before)", () => {

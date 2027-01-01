@@ -18,8 +18,8 @@ export function resolveMonitorDetailStatus(
   recentResults: MonitorDetailResult[] | null | undefined,
   selectedLocation: "all" | string
 ): MonitorStatus {
-  // Paused is the monitor's own state; a location's last result must not hide it.
-  if (monitorStatus === "paused" || selectedLocation === "all" || !recentResults || recentResults.length === 0) {
+  // Paused, and waiting for a check after a resume, are the monitor's own state; a location's last result must not hide them.
+  if (monitorStatus === "paused" || monitorStatus === "pending" || selectedLocation === "all" || !recentResults || recentResults.length === 0) {
     return monitorStatus;
   }
 

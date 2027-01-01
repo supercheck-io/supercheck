@@ -427,33 +427,55 @@ export class MonitorDynamicWorkerService
       }
       // Also on a first start: a redelivered job (lock lost or crash before the ack) whose check already saved
       // its row must not probe the target again, bill a synthetic check twice or insert a second row.
-      const saved = job.data.executionGroupId
-        ? await this.dbService.db.query.monitorResults.findFirst({
-            where: and(
-              eq(schema.monitorResults.monitorId, job.data.monitorId),
-              eq(
-                schema.monitorResults.executionGroupId,
-                job.data.executionGroupId,
+      const findSaved = async () =>
+        job.data.executionGroupId
+          ? await this.dbService.db.query.monitorResults.findFirst({
+              where: and(
+                eq(schema.monitorResults.monitorId, job.data.monitorId),
+                eq(
+                  schema.monitorResults.executionGroupId,
+                  job.data.executionGroupId,
+                ),
+                eq(schema.monitorResults.location, jobLocation),
+                realResultOnly,
               ),
-              eq(schema.monitorResults.location, jobLocation),
-              realResultOnly,
-            ),
-            orderBy: [desc(schema.monitorResults.checkedAt)],
-          })
-        : undefined;
+              orderBy: [desc(schema.monitorResults.checkedAt)],
+            })
+          : undefined;
       // A completed check whose result row failed to save is retried from the stored result, never re-run:
       // re-running would bill a synthetic check twice and could replace the failure that was observed.
-      const pending =
-        !saved && job.data.aggregationOnly ? pendingResultOf(job) : undefined;
-      if (job.data.aggregationOnly && !saved && !pending)
-        throw new Error(
-          'Persisted monitor result unavailable for aggregation retry',
+      let saved: Awaited<ReturnType<typeof findSaved>>;
+      let pending: MonitorExecutionResult | undefined;
+      try {
+        saved = await findSaved();
+        pending =
+          !saved && job.data.aggregationOnly ? pendingResultOf(job) : undefined;
+        if (job.data.aggregationOnly && !saved && !pending)
+          throw new Error(
+            'Persisted monitor result unavailable for aggregation retry',
+          );
+        // Backstop for stale/misrouted jobs. Only on the execute path: a saved
+        // result (aggregation retry) must always be allowed to finish, so revoking
+        // a capability never discards results already produced.
+        if (!saved && !pending)
+          await this.assertBrowserCapability(job.data, jobLocation);
+      } catch (error) {
+        // A lookup that still fails on the last attempt means the check never ran: skip it like the ones below, so
+        // an outage of our database is not recorded as downtime. A missing capability is a real answer, and a
+        // finished check waiting to be saved is never dropped here.
+        if (
+          job.data.aggregationOnly ||
+          error instanceof UnrecoverableError ||
+          job.attemptsMade + 1 < (job.opts?.attempts ?? 1)
+        )
+          throw error;
+        this.logger.warn(
+          `Monitor ${job.data.monitorId} check skipped: ${getErrorMessage(error)}`,
         );
-      // Backstop for stale/misrouted jobs. Only on the execute path: a saved
-      // result (aggregation retry) must always be allowed to finish, so revoking
-      // a capability never discards results already produced.
-      if (!saved && !pending)
-        await this.assertBrowserCapability(job.data, jobLocation);
+        await this.releaseLateRun(job);
+        await this.closeSkippedGroup(job);
+        return [];
+      }
       const result = pending
         ? pending
         : saved

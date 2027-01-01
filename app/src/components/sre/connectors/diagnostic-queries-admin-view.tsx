@@ -345,7 +345,7 @@ export function DiagnosticQueriesAdminView({
                     setForm((current) => ({ ...current, connectorId: value }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Integration">
                     <SelectValue placeholder="Choose integration" />
                   </SelectTrigger>
                   <SelectContent>
@@ -359,7 +359,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2 lg:col-span-6">
                 <Label>Title</Label>
-                <Input
+                <Input aria-label="Title"
                   value={form.name}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -410,7 +410,7 @@ export function DiagnosticQueriesAdminView({
                     setForm((current) => ({ ...current, queryType: value }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="Type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -424,7 +424,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Rows</Label>
-                <Input
+                <Input aria-label="Rows"
                   type="number"
                   min={1}
                   max={DIAGNOSTIC_QUERY_LIMITS.maxRows}
@@ -439,7 +439,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Bytes</Label>
-                <Input
+                <Input aria-label="Bytes"
                   type="number"
                   min={1024}
                   max={DIAGNOSTIC_QUERY_LIMITS.maxBytes}
@@ -454,7 +454,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Seconds</Label>
-                <Input
+                <Input aria-label="Seconds"
                   type="number"
                   min={1}
                   max={DIAGNOSTIC_QUERY_LIMITS.maxSeconds}
@@ -470,7 +470,7 @@ export function DiagnosticQueriesAdminView({
             </div>
             <div className="grid gap-2">
               <Label>Template</Label>
-              <Textarea
+              <Textarea aria-label="Template"
                 value={form.template}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -485,7 +485,7 @@ export function DiagnosticQueriesAdminView({
             <div className="grid gap-3 md:grid-cols-2">
               <div className="grid gap-2">
                 <Label>Parameter schema JSON</Label>
-                <Textarea
+                <Textarea aria-label="Parameter schema JSON"
                   value={form.parameterSchema}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -499,7 +499,7 @@ export function DiagnosticQueriesAdminView({
               </div>
               <div className="grid gap-2">
                 <Label>Allowlist JSON</Label>
-                <Textarea
+                <Textarea aria-label="Allowlist JSON"
                   value={form.allowlist}
                   onChange={(event) =>
                     setForm((current) => ({

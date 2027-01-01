@@ -122,7 +122,8 @@ export async function watchAccess(tx: Tx, who: Who, actorUserId: string) {
         await tx.insert(onCallDeliveries).values(await messagesTo([next.userId], { ...notice, projectId: use.id, kind: "shift", shiftEndsAt: next.endsAt }, tx));
       }
     }
-    if (affected.length) await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(inArray(onCallSchedules.id, affected.map(({ view }) => view.id)));
+    // Access they get back changes who is on call too, and `affected` holds only what they lost.
+    await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(schedulesOf(who));
     return affected.map(({ view }) => view);
   };
 }

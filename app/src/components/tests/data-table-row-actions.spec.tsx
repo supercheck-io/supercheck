@@ -33,5 +33,5 @@ it.each([
 ])("names the test in the delete dialog (%o)", async (original, name) => {
   render(<DataTableRowActions row={{ original } as never} />);
   fireEvent.click(screen.getByRole("menuitem", { name: /delete/i }));
-  expect(await screen.findByText(new RegExp(name))).toBeInTheDocument();
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent(name);
 });

@@ -10,6 +10,10 @@ On-call pages people one step at a time, until someone acknowledges the incident
 
 When something breaks, one named person is paged. If they don't answer, the next person is. It goes on until someone says "I have it".
 
+<Callout>
+On a self-hosted install, on-call needs Supercheck 1.9.0 or later. The `supercheck on-call` commands need a CLI newer than 0.9.0.
+</Callout>
+
 <Explainer {...onCallExplainer} />
 
 For example, with waits of 5 and 10 minutes:
@@ -79,7 +83,7 @@ This creates a schedule and an escalation policy for the whole project. It pages
 <Step>
 ### Send a test page
 
-Select **Send test page**. It goes to the person on call now. Nothing is broken; there is nothing to acknowledge.
+Select **Send test page**. It goes to the person on call now and should arrive within a minute. Nothing is broken; there is nothing to acknowledge. If it does not arrive, **Page log** shows whether it was sent and why not.
 </Step>
 </Steps>
 
@@ -206,7 +210,7 @@ The incident's **Paging** card shows who was paged, who is next and when. If you
 
 ## Pages on your phone
 
-The mobile app works with Supercheck Cloud. It is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
+The mobile app works with Supercheck Cloud. It is not in the app stores yet. Until you are signed in to it, and always on a self-hosted server, pages reach you by email only, and **On-call** says so on your schedule. Set your phone to play a loud sound for emails from Supercheck. A self-hosted server can also [call people](#phone-calls) who do not answer. When you are signed in to the app, a page also goes to your phone:
 
 - It rings like an alarm, also in quiet hours and for projects you turned off.
 - It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.
@@ -237,7 +241,7 @@ The **Alert Settings** of a monitor or job say who its incidents page, under **W
 | **On-call is not in your plan** | Move to a plan that includes on-call |
 | **No escalation policy covers this monitor** | Create a policy, or add the project or the monitor's service to **Used for** |
 | **SEV3 incidents don't page anyone** | Pick another **Severity**, or add this one to **Page for** |
-| **No step of the policy reaches anyone** | Replace people who left and channels that are switched off |
+| **No step of Production reaches anyone** | No step of that policy works. Replace people who left and channels that are switched off |
 | **Nobody is paged without an incident** | Turn on **Open an incident?** |
 | **Nobody is paged: failure alerts are off** | Turn on **Alert on failure** |
 | **An SSL certificate alert opens no incident without a channel** | Select a notification channel that is switched on |
@@ -252,7 +256,7 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 - No escalation policy covers the service or the project.
 - The incident opened before the policy was set up.
 - No step of the policy reaches anyone. Replace people who left and channels that are switched off.
-- The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
+- Every failing check behind the incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. A check you paused, disabled or deleted does not count. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
 - Someone resolved the incident, or acknowledged it and is [still working on it](#still-working-on-this).
 - Someone lowered its severity. Raising it again does not restart paging.
 - The incident is more than 2 days old, and nobody raised its severity in the last 2 days.
@@ -263,7 +267,7 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 
 ## Who can do what
 
-On Supercheck Cloud, on-call needs a paid plan or an active trial. The trial and Plus include 1 schedule and 1 escalation policy for the whole organization. Pro includes up to 50 schedules, and up to 50 escalation policies per project.
+On Supercheck Cloud, on-call needs a paid plan or an active trial. The trial and Plus include 1 schedule and 1 escalation policy for the whole organization. Pro includes up to 50 schedules, and up to 50 escalation policies per project. Self-hosted installs have the same limits as Pro, and [phone calls](#phone-calls) need your own [Twilio account](/docs/app/deployment/self-hosted#optional-configuration).
 
 | Who | Can |
 |---|---|

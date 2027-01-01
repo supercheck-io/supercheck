@@ -920,6 +920,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
         sourceId,
         targetName,
         fingerprintHash,
+        // Removed by announceNewIncident; what a restart leaves behind is sent by the incident sweep.
+        announcePending: true,
       },
       actorType: "system",
       createdAt: new Date(),
@@ -937,16 +939,9 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
   });
 
   const report: { fallback?: IncidentFallback } = {};
+  let announced = false;
   if (!result.skipped && "createdAssigneeUserId" in result) {
-    await notifyIncidentEvent({
-      organizationId,
-      projectId,
-      incidentId: result.incidentId,
-      event: "created",
-      assigneeUserId: result.createdAssigneeUserId,
-      triggerAlertHistoryId: alert.id ?? undefined,
-      report,
-    });
+    announced = await announceNewIncident({ organizationId, projectId, incidentId: result.incidentId, assigneeUserId: result.createdAssigneeUserId ?? null }, alert);
   }
   if (!result.skipped && "reopenedAssigneeUserId" in result) {
     // Carries the alert's row and type, so a reopen whose page reached nobody still falls back to the policy channels.
@@ -959,7 +954,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     });
   }
   // After the opening or reopening message, so the entry records where that message went instead.
-  if (!result.skipped) await recordPageFailed(result.incidentId, alert, report.fallback ?? "none");
+  if (!result.skipped && !announced) await recordPageFailed(result.incidentId, alert, report.fallback ?? "none");
 
   if ("correlation" in result && result.correlation) {
     await logAuditEvent({
@@ -999,6 +994,34 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
   }
 
   return result;
+}
+
+/**
+ * Sends an incident's first message, once: whoever removes the pending mark sends it (the alert job, or the incident sweep
+ * after a restart). The mark goes first, so a stop while sending can lose the message but never sends it twice.
+ */
+export async function announceNewIncident(
+  incident: { organizationId: string; projectId: string; incidentId: string; assigneeUserId: string | null },
+  alert: Parameters<typeof recordPageFailed>[1],
+): Promise<boolean> {
+  const [claimed] = await db
+    .update(sreIncidentTimelineEvents)
+    .set({ eventData: sql`${sreIncidentTimelineEvents.eventData} - 'announcePending'` })
+    .where(
+      and(
+        eq(sreIncidentTimelineEvents.incidentId, incident.incidentId),
+        sql`${sreIncidentTimelineEvents.eventData} ? 'announcePending'`,
+        // Checked again here: someone may have taken it while the sweep was sending another one.
+        sql`EXISTS (SELECT 1 FROM sre_incidents i WHERE i.id = ${incident.incidentId}::uuid AND i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.reopened_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = i.project_id AND p.status = 'deleted'))`,
+      ),
+    )
+    .returning({ id: sreIncidentTimelineEvents.id });
+  if (!claimed) return false;
+  const report: { fallback?: IncidentFallback } = {};
+  await notifyIncidentEvent({ ...incident, event: "created", triggerAlertHistoryId: alert.id ?? undefined, report });
+  await recordPageFailed(incident.incidentId, alert, report.fallback ?? "none");
+  return true;
 }
 
 /**
@@ -1208,7 +1231,16 @@ async function recordPageFailed(
         ),
       )
       .limit(1);
-    if (existing) return;
+    if (existing) {
+      // Written by a retry of the alert job before the incident's first message went out: say where that message went.
+      if (fallback !== "none") {
+        await db
+          .update(sreIncidentTimelineEvents)
+          .set({ eventData: sql`${sreIncidentTimelineEvents.eventData} || ${JSON.stringify({ fallback })}::jsonb` })
+          .where(and(eq(sreIncidentTimelineEvents.id, existing.id), sql`${sreIncidentTimelineEvents.eventData}->>'fallback' = 'none'`));
+      }
+      return;
+    }
     await db.insert(sreIncidentTimelineEvents).values({
       incidentId,
       eventType: "notification",

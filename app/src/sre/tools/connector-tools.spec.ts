@@ -136,6 +136,21 @@ describe("MCP connectors in the AI tool layer", () => {
     ).rejects.toThrow("use callMcpTool");
   });
 
+  it("still lets the model call an MCP tool after it tried to search the connector", async () => {
+    const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "run-1" });
+    db.select.mockReset();
+    for (let call = 0; call < 2; call += 1)
+      db.select.mockReturnValueOnce(selectRows([{ connector: mcpRow }])).mockReturnValueOnce(selectRows([]));
+    const searched = await tools.searchLiveConnectorEvidence.execute!({ ...search, serviceId }, { toolCallId: "s", messages: [] });
+    expect(searched).toMatchObject({ error: true, retryable: true, message: expect.stringContaining("use callMcpTool") });
+    const called = await tools.callMcpTool.execute!(
+      { connectorId, serviceId, tool: "not_listed", arguments: {}, maxSeconds: 5 },
+      { toolCallId: "m", messages: [] },
+    );
+    expect(called).not.toHaveProperty("retrySuppressed");
+    expect(called).toMatchObject({ error: true, retryable: true });
+  });
+
   it("returns valid connector ids for an unknown id and never marks a connector failed", async () => {
     const tools = createSreConnectorTools({ ...scope, serviceId, investigationRunId: "run-1" });
     const call = () =>
@@ -537,6 +552,54 @@ describe("MCP connectors in the AI tool layer", () => {
       { toolCallId: "mcp", messages: [] },
     );
     expect(result).toMatchObject({ error: true, retryable: true, message: expect.stringContaining("allowlist") });
+  });
+});
+
+describe("query mistakes the model can correct", () => {
+  const row = (type: string) => ({
+    id: connectorId, name: "Source", type, status: "configured", config: { endpointUrl: "https://source.example" },
+    permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+    outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+  });
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    jest.mocked(sanitizeConnectorEvidence).mockReturnValue({
+      items: [], truncated: false, resultHash: "hash", rawCount: 0,
+    } as unknown as ReturnType<typeof sanitizeConnectorEvidence>);
+    db.insert.mockReturnValue({ values: jest.fn(() => ({ returning: async () => [] })) });
+  });
+
+  it.each([
+    ["kubernetes", { query: "*" }, { query: "*", namespace: "checkout" }, "explicit namespace"],
+    ["kubernetes", { query: "pods of checkout", namespace: "checkout" }, { query: "*", namespace: "checkout" }, "label selector"],
+    ["gitlab", { query: "deploy" }, { query: "project:acme/checkout deploy" }, "project:<project-id-or-path>"],
+    ["github", { query: "checkout deploy" }, { query: "repo:acme/checkout deploy" }, "repo:<owner>/<name>"],
+  ])("keeps a %s connector usable after %j", async (type, wrong, right, hint) => {
+    for (let call = 0; call < 2; call += 1)
+      db.select.mockReturnValueOnce(selectRows([{ connector: row(type) }])).mockReturnValueOnce(selectRows([]));
+    const execute = jest.fn().mockResolvedValue([]);
+    jest.mocked(createDirectConnector).mockImplementation((definition) => ({
+      ...definition, search: execute, validate: jest.fn(), metadata: jest.fn(),
+    }));
+    const tools = createSreConnectorTools(scope);
+    const call = (query: object) => tools.searchLiveConnectorEvidence.execute!({ ...search, ...query }, { toolCallId: "q", messages: [] });
+
+    expect(await call(wrong)).toMatchObject({ error: true, retryable: true, message: expect.stringContaining(hint) });
+    expect(execute).not.toHaveBeenCalled();
+    expect(await call(right)).toMatchObject({ executionMode: "direct" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the service's repository to an incident run", async () => {
+    db.query.sreIncidents.findFirst.mockResolvedValue({ primaryServiceId: serviceId });
+    db.query.sreServices.findFirst.mockResolvedValue({ name: "Checkout", otelServiceName: null, repoUrl: "https://github.com/acme/checkout" });
+    db.select.mockReturnValueOnce(selectRows([{ connector: row("github") }])).mockReturnValueOnce(selectRows([]));
+    const { connectors, primaryService } = await listIncidentLiveConnectors({ ...scope, incidentId: "incident" });
+    expect(connectors[0].queryGuidance).toContain("repo:acme/checkout");
+    expect(primaryService).toEqual({ name: "Checkout", otelServiceName: null });
   });
 });
 

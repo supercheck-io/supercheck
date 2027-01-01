@@ -439,7 +439,10 @@ describe('ExecutionService variable and secret transport', () => {
           process,
           console: { log: () => undefined, error: () => undefined },
           Buffer,
-          require: () => ({ readFileSync: () => 'file-contents' }),
+          require: () => ({
+            readFileSync: (_path: string, encoding: unknown) =>
+              encoding === 'utf-8' ? 'file-contents' : undefined,
+          }),
         };
         runInNewContext(service['prependVariableRuntimeHelpers'](''), context);
         return runInNewContext(body, context);
@@ -507,6 +510,9 @@ describe('ExecutionService variable and secret transport', () => {
         '/tmp/supercheck-run/files/upload-1.json',
       );
       expect(evaluateScript('readFile("UPLOAD")')).toBe('file-contents');
+      expect(evaluateScript('["UPLOAD", "UPLOAD"].map(readFile).join()')).toBe(
+        'file-contents,file-contents',
+      );
       expect(() => evaluateScript('getFile("MISSING")')).toThrow(
         "File variable 'MISSING' is not defined",
       );

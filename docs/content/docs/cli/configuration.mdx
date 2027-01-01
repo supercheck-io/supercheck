@@ -23,6 +23,8 @@ Unknown keys in typed sections fail `config validate` and sync, except in `alert
 <Accordions>
 <Accordion title="supercheck.config.ts with every section" id="full-example">
 
+On-call has [its own example](#oncall).
+
 ```ts title="supercheck.config.ts"
 import { defineConfig } from '@supercheck/cli'
 
@@ -80,30 +82,6 @@ export default defineConfig({
       externalId: 'PROJ-123',
       externalUrl: 'https://tracker.example.com/PROJ-123',
       tests: ['_supercheck_/playwright/homepage-check.019a1234-abcd-7000-8000-000000000001.pw.ts'],
-    },
-  ],
-  onCallSchedules: [
-    {
-      name: 'Primary',
-      timezone: 'Europe/Berlin',
-      rotation: 'weekly',
-      handoffTime: '09:00',
-      handoffWeekday: 1,
-      memberIds: ['019c22b5-6df9-79b7-b415-db8317b1bd0b', '019c22b5-6df9-79b7-b415-db8317b1bd0c'],
-    },
-  ],
-  escalationPolicies: [
-    {
-      name: 'Production',
-      steps: [
-        { targetType: 'schedule', targetId: 'Primary', waitMinutes: 5 },
-        { targetType: 'user', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0d', waitMinutes: 10 },
-        { targetType: 'channel', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0e', waitMinutes: 15 },
-      ],
-      repeatCount: 1,
-      askAgainMinutes: 60,
-      callUnanswered: true,
-      wholeProject: true,
     },
   ],
   statusPages: [
@@ -240,6 +218,8 @@ The whole section is optional. Anything you leave out uses the default. CLI 0.9.
 | `tests.playwright.browser` | `string` | `chromium` | Browser for local execution (`chromium`, `firefox`, or `webkit`) |
 | `tests.k6.testMatch` | `string` | `_supercheck_/k6/**/*.k6.ts` | Glob pattern for k6 test files |
 
+A pattern is a path relative to the project. It can use `*`, `**` (any folders), `?` (one character) and `{pw,spec}` (either one). Folders such as `build`, `dist`, `vendor` and `node_modules` are not searched, unless the pattern starts with that folder.
+
 </Accordion>
 <Accordion title="jobs[]" id="jobs">
 
@@ -363,6 +343,35 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 
 </Accordion>
 <Accordion title="onCallSchedules[] and escalationPolicies[]" id="oncall">
+
+Needs a CLI newer than 0.9.0 and Supercheck 1.9.0 or later. CLI 0.9.0 rejects a config with these keys.
+
+```ts
+onCallSchedules: [
+  {
+    name: 'Primary',
+    timezone: 'Europe/Berlin',
+    rotation: 'weekly',
+    handoffTime: '09:00',
+    handoffWeekday: 1,
+    memberIds: ['019c22b5-6df9-79b7-b415-db8317b1bd0b', '019c22b5-6df9-79b7-b415-db8317b1bd0c'],
+  },
+],
+escalationPolicies: [
+  {
+    name: 'Production',
+    steps: [
+      { targetType: 'schedule', targetId: 'Primary', waitMinutes: 5 },
+      { targetType: 'user', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0d', waitMinutes: 10 },
+      { targetType: 'channel', targetId: '019c22b5-6df9-79b7-b415-db8317b1bd0e', waitMinutes: 15 },
+    ],
+    repeatCount: 1,
+    askAgainMinutes: 60,
+    callUnanswered: true,
+    wholeProject: true,
+  },
+],
+```
 
 Schedules belong to the organization and every project can use them. Escalation policies belong to the project. `pull` writes the schedules this project's escalation policies use; `deploy --delete` and `destroy` never delete a schedule.
 

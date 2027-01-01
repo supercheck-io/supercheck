@@ -93,10 +93,12 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           id="name"
           placeholder="My Service Status"
           {...register("name")}
+          aria-invalid={Boolean(errors.name)}
+          aria-describedby={errors.name ? "name-error" : undefined}
           disabled={isCreating}
         />
         {errors.name && (
-          <p className="text-sm text-destructive">{errors.name.message}</p>
+          <p id="name-error" className="text-sm text-destructive">{errors.name.message}</p>
         )}
       </div>
 
@@ -114,10 +116,12 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           id="headline"
           placeholder="Service Status Dashboard"
           {...register("headline")}
+          aria-invalid={Boolean(errors.headline)}
+          aria-describedby={errors.headline ? "headline-error" : undefined}
           disabled={isCreating}
         />
         {errors.headline && (
-          <p className="text-sm text-destructive">{errors.headline.message}</p>
+          <p id="headline-error" className="text-sm text-destructive">{errors.headline.message}</p>
         )}
       </div>
 
@@ -134,12 +138,14 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           id="description"
           placeholder="Stay updated on the status of our services"
           {...register("pageDescription")}
+          aria-invalid={Boolean(errors.pageDescription)}
+          aria-describedby={errors.pageDescription ? "description-error" : undefined}
           rows={3}
           disabled={isCreating}
           className="resize-none"
         />
         {errors.pageDescription && (
-          <p className="text-sm text-destructive">{errors.pageDescription.message}</p>
+          <p id="description-error" className="text-sm text-destructive">{errors.pageDescription.message}</p>
         )}
       </div>
 

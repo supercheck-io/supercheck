@@ -126,6 +126,20 @@ describe("accepting an invitation to several projects", () => {
     expect(await assigned()).toEqual([]);
   });
 
+  it("ends what is left of an earlier membership", async () => {
+    const { ids, inviteId } = await seed((all) => all);
+    const dates = { createdAt: new Date(), updatedAt: new Date() };
+    await mockDatabase.insert(schema.apikey).values({ name: "old", key: randomUUID(), prefix: "cli", referenceId: mockInvitee.id, projectId: ids[0], ...dates });
+    const clientId = randomUUID();
+    await mockDatabase.insert(schema.oauthClient).values({ clientId, name: "App", redirectUris: [], ...dates } as never);
+    await mockDatabase.insert(schema.oauthConsent).values({ userId: mockInvitee.id, clientId, referenceId: ids[0], scopes: ["mcp:read"], ...dates } as never);
+
+    expect((await accept(inviteId)).status).toBe(200);
+
+    expect(await mockDatabase.select().from(schema.apikey).where(eq(schema.apikey.referenceId, mockInvitee.id))).toHaveLength(0);
+    expect(await mockDatabase.select().from(schema.oauthConsent).where(eq(schema.oauthConsent.userId, mockInvitee.id))).toHaveLength(0);
+  });
+
   it("still lets a viewer in, whose role needs no project", async () => {
     const { ids, inviteId } = await seed(([a]) => [a], "project_viewer");
     await softDelete(client, ids[0]);

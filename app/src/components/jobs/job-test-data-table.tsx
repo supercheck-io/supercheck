@@ -30,7 +30,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import { openRowOnKey } from "@/components/sre/data-table/data-table"
 import { Test } from "./schema"
+
+const openTest = (row: Row<Test>) => window.open(`/playground/${row.getValue("id") as string}`, "_blank")
 
 interface JobTestDataTableProps {
   columns: ColumnDef<Test>[]
@@ -190,11 +193,9 @@ export function JobTestDataTable({
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
                   className="hover:bg-muted/50 cursor-pointer"
-                  onClick={() => {
-                    // Navigate to test details
-                    const testId = row.getValue("id") as string
-                    window.open(`/playground/${testId}`, '_blank')
-                  }}
+                  tabIndex={0}
+                  onClick={() => openTest(row)}
+                  onKeyDown={(event) => openRowOnKey(event, () => openTest(row))}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id} className="py-3">
@@ -222,6 +223,7 @@ export function JobTestDataTable({
             <div className="flex items-center space-x-2">
               <p className="text-sm font-medium">Rows per page</p>
               <select
+                aria-label="Rows per page"
                 value={table.getState().pagination.pageSize}
                 onChange={(e) => {
                   table.setPageSize(Number(e.target.value))

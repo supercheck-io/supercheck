@@ -1,14 +1,14 @@
 import "server-only";
 
 import { alias } from "drizzle-orm/pg-core";
-import { and, desc, eq, exists, gte, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 
-import { maintenanceWindows, member, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreServices, user } from "@/db/schema";
+import { maintenanceWindows, member, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidentResources, sreIncidents, sreServiceResources, sreServices, statusPageComponentMonitors, statusPageComponents, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { isCloudHosted } from "@/lib/feature-flags";
 import { channelsOptional } from "@/lib/incident-settings";
-import { failedJobs, monitorState, statusPageSummary } from "@/lib/mobile/home";
+import { failedJobs, jobResults, monitorState, statusPageSummary } from "@/lib/mobile/home";
 import { getWaitingIncidents } from "@/lib/mobile/on-call";
 import { getDailyCycleCounts } from "@/lib/monitor-availability";
 import { incidentPaging } from "@/lib/on-call/manage";
@@ -18,7 +18,7 @@ import { recoveredByMonitors, resolvesWithItsMonitors } from "@/lib/sre/incident
 import { findOpenIncidentsByMonitor } from "@/lib/sre/incident-resources";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { getServiceStates } from "@/lib/sre/service-health";
-import { staleComponentIds } from "@/lib/status-pages/stale-components";
+import { checkedSince, staleComponentIds } from "@/lib/status-pages/stale-components";
 import { withDeadline } from "@/lib/with-deadline";
 import { db } from "@/utils/db";
 
@@ -58,7 +58,7 @@ async function loadMonitors(context: AuthContext, now: Date) {
   const rows = await db
     .select({
       id: monitors.id, name: monitors.name, type: monitors.type, status: monitors.status, enabled: monitors.enabled, frequencyMinutes: monitors.frequencyMinutes,
-      lastCheckAt: monitors.lastCheckAt, createdAt: monitors.createdAt, since: monitors.lastStatusChangeAt, alertConfig: monitors.alertConfig, state: monitorState(now),
+      lastCheckAt: monitors.lastCheckAt, createdAt: monitors.createdAt, updatedAt: monitors.updatedAt, since: monitors.lastStatusChangeAt, alertConfig: monitors.alertConfig, state: monitorState(now),
     })
     .from(monitors)
     .where(and(eq(monitors.projectId, context.project.id), eq(monitors.organizationId, context.organizationId), liveMonitor()))
@@ -78,11 +78,15 @@ async function loadMonitors(context: AuthContext, now: Date) {
   const staleIds = staleComponentIds(links((row) => row.id), now.getTime());
   const stopped = staleComponentIds(links(() => "project"), now.getTime()).size > 0;
   const lastCheckAt = checked.reduce<Date | null>((last, row) => (row.lastCheckAt && (!last || row.lastCheckAt > last) ? row.lastCheckAt : last), null);
-  const firstCreatedAt = checked.reduce<Date | null>((first, row) => (row.createdAt && (!first || row.createdAt < first) ? row.createdAt : first), null);
+  // After a pause no check was missed until the resume.
+  const stoppedAt = checked.filter((row) => row.state !== "paused").reduce<Date | null>((last, row) => {
+    const since = checkedSince(row);
+    return since && (!last || since > last) ? since : last;
+  }, null);
 
   const counts = { up: 0, down: 0, planned: 0, paused: 0, pending: 0 };
   for (const row of rows) counts[row.state] += 1;
-  return { rows, counts, staleIds, lastCheckAt, stoppedSince: stopped ? (lastCheckAt ?? firstCreatedAt) : null, plannedUntil: windows.length === 1 ? windows[0]!.endsAt : null };
+  return { rows, counts, staleIds, lastCheckAt, stoppedSince: stopped ? stoppedAt : null, plannedUntil: windows.length === 1 ? windows[0]!.endsAt : null };
 }
 type Monitors = Awaited<ReturnType<typeof loadMonitors>>;
 /** An old result does not say that a monitor is up now. */
@@ -126,6 +130,20 @@ function asIncidents(rows: Awaited<ReturnType<typeof loadIncidents>>) {
   // An investigation that found no cause is stored with a confidence of 0: its text says so, and is no likely cause.
   const cause = rows[0]?.confidence != null && Number(rows[0].confidence) === 0 ? null : rows[0]?.rootCause ?? null;
   return { open, rows, outage: rows[0]?.outage, cause: cause && !isNoEvidenceBrief(cause) ? storedRootCause(cause, 300) : null };
+}
+
+/** Which of these pages show visitors one of the monitors or services, or a service that watches one of the monitors. */
+async function pagesShowing(pageIds: string[], monitorIds: string[], incidentIds: string[]) {
+  const affected = db.select({ id: sreIncidentResources.resourceId }).from(sreIncidentResources).where(and(inArray(sreIncidentResources.incidentId, incidentIds), eq(sreIncidentResources.resourceType, "service")));
+  const primary = db.select({ id: sreIncidents.primaryServiceId }).from(sreIncidents).where(inArray(sreIncidents.id, incidentIds));
+  const rows = await db.selectDistinct({ id: statusPageComponents.statusPageId }).from(statusPageComponents)
+    .leftJoin(statusPageComponentMonitors, eq(statusPageComponentMonitors.componentId, statusPageComponents.id))
+    .leftJoin(sreServiceResources, and(eq(sreServiceResources.serviceId, statusPageComponents.serviceId), eq(sreServiceResources.resourceType, "monitor")))
+    .where(and(inArray(statusPageComponents.statusPageId, pageIds), eq(statusPageComponents.showcase, true), or(
+      inArray(statusPageComponentMonitors.monitorId, monitorIds), inArray(sreServiceResources.resourceId, monitorIds),
+      inArray(statusPageComponents.serviceId, affected), inArray(statusPageComponents.serviceId, primary),
+    )));
+  return new Set(rows.map((row) => row.id));
 }
 
 async function loadFixed(context: AuthContext, now: Date) {
@@ -260,7 +278,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     const worst = read(found)?.open[0];
     return part("automatic resolve", worst?.displayStatus === "monitoring" && !worst.acknowledgedAt, () => resolvesWithItsMonitors(worst!.id), SECOND_DEADLINE_MS);
   });
-  const [monitorPart, incidentPart, pagingPart, closesPart, linksPart, jobPart, pagePart, onCallPart, waitingPart, servicePart, fixedPart, incidentJobsPart] = await Promise.all([
+  const [monitorPart, incidentPart, pagingPart, closesPart, linksPart, jobPart, pagePart, onCallPart, waitingPart, servicePart, fixedPart, incidentJobsPart, jobResultsPart] = await Promise.all([
     monitorsRead,
     incidentsRead,
     pagingRead,
@@ -276,6 +294,8 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       const open = read(found)?.open.map((incident) => incident.id) ?? [];
       return part("incident jobs", open.length > 0, () => loadIncidentJobs(open), SECOND_DEADLINE_MS);
     }),
+    // With monitors, the line is about those.
+    monitorsRead.then((found) => part("job results", can("job") && read(found)?.rows.length === 0, () => jobResults(context), SECOND_DEADLINE_MS)),
   ]);
 
   const watched = read(monitorPart);
@@ -317,6 +337,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
       monitors: { up: behind.filter((row) => isUp(watched!, row)).length, total: behind.length, down: behind.filter((row) => row.state === "down").map((row) => row.name), closesItself: read(closesPart) ?? false, alertsRecovered: incidents.recovered.has(worst.id) },
     } : null } : incidentPart === "failed" ? "failed" : null,
     failedJobs: jobPart === "failed" ? "failed" : jobPart && { data: jobs },
+    jobResults: jobResultsPart,
     services: servicePart === "failed" ? "failed" : servicePart && { data: unwell },
     openUpdates: pagePart === "failed" ? "failed" : pagePart && { data: pages.filter((page) => page.incident).map(({ id, name }) => ({ id, name })) },
     nobodyOnCall: onCallPart === "failed" ? "failed" : nobody && { scheduleId: nobody.scheduleId, canCover: can("sre_incident", "update"), nextAt: onCall!.nextAt },
@@ -337,6 +358,12 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
   const otherJobs = line.kind === "job_failed" && jobs.length === 1 ? [] : jobs.filter((job) => !inIncidents.has(job.jobId));
   // Every monitor has a fresh result and is up, so a status page that still shows a problem is behind.
   const works = Boolean(watched?.counts.up && incidents) && servicePart !== "failed" && !hurts && !worst && !unwell.length && !stopped && !unchecked.length && !watched!.counts.planned && !watched!.counts.pending;
+  // An open problem that visitors of a page would notice there, and that the page says nothing about.
+  const silent = hurts && !stopped ? pages.filter((page) => !page.incident).map((page) => page.id) : [];
+  const hurting = silent.length ? incidents?.open.filter((incident) => incident.displayStatus !== "monitoring" && !incidents.recovered.has(incident.id)).map((incident) => incident.id) ?? [] : [];
+  const broken = silent.length ? watched?.rows.filter((row) => row.state === "down" || byMonitor?.get(row.id)?.some((incident) => hurting.includes(incident.id))).map((row) => row.id) ?? [] : [];
+  const untoldPart = await part("status pages without an update", silent.length > 0, () => pagesShowing(silent, broken, hurting), SECOND_DEADLINE_MS);
+  const untold = read(untoldPart);
   const list = (watched?.rows ?? []).map((row) => ({ id: row.id, name: row.name, type: row.type, state: row.state !== "paused" && watched!.staleIds.has(row.id) ? "unchecked" as const : row.state, lastCheckAt: iso(row.lastCheckAt) }));
 
   const center: CommandCenter = {
@@ -356,8 +383,8 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     monitors: watched ? { data: { counts: watched.counts, lastCheckAt: iso(watched.lastCheckAt), stopped: watched.stoppedSince !== null, list: worstFirst(list, MONITOR_ORDER).slice(0, MAX_WATCHED) } } : monitorPart === "failed" ? "failed" : null,
     services: servicePart === "failed" ? "failed" : servicePart && { data: { total: services.length, list: worstFirst(services, HEALTH_ORDER).slice(0, MAX_WATCHED) } },
     onCall: onCallPart === "failed" ? "failed" : onCallPart && { data: onCallPart.data.part },
-    statusPages: pagePart === "failed" ? "failed" : pagePart && { data: pages.flatMap(({ id, name, incident }) => {
-      const problem = hurts && !stopped && !incident ? "no_update" as const : works && incident ? "still_open" as const : null;
+    statusPages: pagePart === "failed" || untoldPart === "failed" ? "failed" : pagePart && { data: pages.flatMap(({ id, name, incident }) => {
+      const problem = untold?.has(id) ? "no_update" as const : works && incident ? "still_open" as const : null;
       return problem ? [{ id, name, problem, canPost: can("status_page", "update") }] : [];
     }).slice(0, MAX_PAGES) },
     fixed: fixedPart,

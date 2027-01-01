@@ -45,7 +45,7 @@ test.describe('Tests UI lifecycle @tests', () => {
     await page.goto('/tests');
     const row = page.getByRole('row').filter({ hasText: created.title });
     await expect(row).toHaveCount(1);
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: /delete/i }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();

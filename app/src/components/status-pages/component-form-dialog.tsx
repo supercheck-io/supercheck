@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +49,8 @@ import {
   updateComponent,
   type UpdateComponentData,
 } from "@/actions/update-component";
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { toast } from "sonner";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -201,7 +203,7 @@ export function ComponentFormDialog({
     watch,
     reset,
     setValue,
-    formState: { errors, defaultValues: loaded },
+    formState: { errors, isDirty, defaultValues: loaded },
   } = useForm<ComponentFormData>({
     resolver: zodResolver(componentFormSchema),
     defaultValues: {
@@ -220,22 +222,15 @@ export function ComponentFormDialog({
       serviceId: "",
     },
   });
+  const { close, dialog } = useDiscardDialog(open && isDirty, "This component", () => onOpenChange(false));
 
   const monitorIds = watch("monitorIds");
   const monitorWeights = watch("monitorWeights");
   const aggregationMethod = watch("aggregationMethod");
   const showcase = watch("showcase");
 
-  const [services, setServices] = useState<Array<{ id: string; name: string }>>(
-    [],
-  );
-  useEffect(() => {
-    if (open) {
-      void getSreServices().then((result) => {
-        if (result.success) setServices(result.services);
-      });
-    }
-  }, [open]);
+  const servicesQuery = useSreServicePicker(open);
+  const services = servicesQuery.data?.services ?? [];
 
   // Reset form when dialog opens with new component data
   useEffect(() => {
@@ -271,11 +266,13 @@ export function ComponentFormDialog({
         monitorIds.filter((id) => id !== monitorId),
         { shouldDirty: true },
       );
+      // A weight left behind would count as a change.
+      setValue("monitorWeights", Object.fromEntries(Object.entries(monitorWeights ?? {}).filter(([id]) => id !== monitorId)), { shouldDirty: true });
       return;
     }
 
     setValue("monitorIds", [...monitorIds, monitorId], { shouldDirty: true });
-    setValue(`monitorWeights.${monitorId}`, monitorWeights?.[monitorId] ?? 1, {
+    setValue(`monitorWeights.${monitorId}`, component?.monitors?.find((monitor) => monitor.id === monitorId)?.weight ?? 1, {
       shouldDirty: true,
     });
   };
@@ -392,7 +389,7 @@ export function ComponentFormDialog({
   );
 
   return (
-    <FormSheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onOpenChange={(next) => !next && close()}>
       <FormSheetContent size="xl">
         <FormSheetHeader>
           <FormSheetTitle>
@@ -424,10 +421,12 @@ export function ComponentFormDialog({
                   id="name"
                   placeholder="API Server"
                   {...register("name")}
+                  aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? "name-error" : undefined}
                   disabled={isSubmitting}
                 />
                 {errors.name && (
-                  <p className="text-xs text-destructive">{errors.name.message}</p>
+                  <p id="name-error" className="text-xs text-destructive">{errors.name.message}</p>
                 )}
               </div>
 
@@ -437,12 +436,14 @@ export function ComponentFormDialog({
                   id="description"
                   placeholder="RESTful API for client applications"
                   {...register("description")}
+                  aria-invalid={Boolean(errors.description)}
+                  aria-describedby={errors.description ? "description-error" : undefined}
                   rows={2}
                   disabled={isSubmitting}
                   className="resize-none"
                 />
                 {errors.description && (
-                  <p className="text-xs text-destructive">
+                  <p id="description-error" className="text-xs text-destructive">
                     {errors.description.message}
                   </p>
                 )}
@@ -593,6 +594,7 @@ export function ComponentFormDialog({
                     </Select>
                   )}
                 />
+                {servicesQuery.error && !servicesQuery.data && <InlineErrorState message="Services could not be loaded." onRetry={() => void servicesQuery.refetch()} />}
                 {linkedService && (
                   <p className="text-xs text-muted-foreground">
                     Linked to {linkedService.name}. Internal only.
@@ -938,6 +940,7 @@ export function ComponentFormDialog({
             </Button>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );

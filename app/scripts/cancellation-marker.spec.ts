@@ -21,6 +21,13 @@ describe("run cancellation marker", () => {
     expect(app?.[2]).toBe(worker?.[2]);
   });
 
+  it("has a sibling for a run cut off by a worker restart, also with one value", () => {
+    const interrupted = /export const WORKER_INTERRUPTED_ERROR = (["'])(.+?)\1;/;
+    const app = interrupted.exec(appSource)?.[2];
+    expect(app).toBeTruthy();
+    expect(interrupted.exec(read("worker/src/common/security/container-executor.service.ts"))?.[2]).toBe(app);
+  });
+
   it("is the only place the worker spells out the marker in non-test code", () => {
     const literal = declaration.exec(workerSource)?.[2] as string;
     const files = [

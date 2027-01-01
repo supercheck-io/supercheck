@@ -46,7 +46,10 @@ jest.mock("@/utils/db", () => ({
 }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
-jest.mock("./incident-watchers", () => ({ watchIncident: jest.fn().mockResolvedValue(undefined) }));
+jest.mock("./incident-watchers", () => ({
+  notSuspended: jest.requireActual("./incident-watchers").notSuspended,
+  watchIncident: jest.fn().mockResolvedValue(undefined),
+}));
 
 import { PgDialect } from "drizzle-orm/pg-core";
 

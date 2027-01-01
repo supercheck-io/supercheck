@@ -8,7 +8,9 @@ import { getFirstVisibleProjectRestrictionCode } from "@/lib/location-registry";
 import { isMonitorLocationResolutionError, resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
 
 /**
- * Mark a monitor as DOWN when its location setup leaves nowhere to run it, which the customer has to fix.
+ * Mark a monitor as DOWN when its location setup leaves nowhere to run it: an operator switched a location off or
+ * limited what it runs. Nothing was checked, so the row is marked `notChecked`: it tells the customer why, and
+ * uptime leaves it out (monitor-result-filters.ts).
  * Any other failure to enqueue (Redis, database) is ours: the target was not checked, so nothing is recorded.
  *
  * In addition to updating the monitor status, we insert a monitor_results row
@@ -128,6 +130,7 @@ export async function recordSchedulingFailure(
       alertsSentForRecovery: 0,
       details: {
         errorMessage: `Scheduling failure: ${errorMessage}`,
+        notChecked: true,
       },
     });
 

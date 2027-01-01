@@ -146,13 +146,13 @@ export function decideHeartbeat(
       newPing: true,
       ...(state.failSeq !== undefined ? { evaluatedFailSeq: failSeq } : {}),
     };
-    // A /fail from before the monitor was paused and resumed no longer counts. Cancelling an organization's deletion
+    // A ping or /fail from before the monitor was paused and resumed no longer counts. Cancelling an organization's deletion
     // moves the anchor too, but keeps the status.
     const anchorAt =
       (monitor.status === 'pending' ? toMs(state.anchorAt) : null) ??
       Number.NEGATIVE_INFINITY;
+    if (lastPingAt < anchorAt) return { finish };
     if (state.lastPingKind === 'fail') {
-      if (lastPingAt < anchorAt) return { finish };
       return {
         result: {
           kind: 'fail',
@@ -489,13 +489,17 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
         };
         // A miss or late warning is stale if a ping landed after the snapshot, or the monitor was paused or
         // resumed (new anchor) meanwhile; the next sweep judges the current state.
+        const anchorMoved =
+          (renewed.anchorAt ?? null) !==
+          (monitor.heartbeatState?.anchorAt ?? null);
         if (
-          !decision.result?.isUp &&
-          decision.result?.kind !== 'fail' &&
-          (renewed.pingSeq > (monitor.heartbeatState?.pingSeq ?? 0) ||
-            renewed.status === 'paused' ||
-            (renewed.anchorAt ?? null) !==
-              (monitor.heartbeatState?.anchorAt ?? null))
+          // Resumed meanwhile: a ping or /fail from before that no longer counts either.
+          (renewed.status === 'pending' && anchorMoved) ||
+          (!decision.result?.isUp &&
+            decision.result?.kind !== 'fail' &&
+            (renewed.pingSeq > (monitor.heartbeatState?.pingSeq ?? 0) ||
+              renewed.status === 'paused' ||
+              anchorMoved))
         ) {
           await this.finish(monitor, {});
           return;

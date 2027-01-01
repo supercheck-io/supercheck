@@ -2586,7 +2586,8 @@ function __scInstallHelpers() {
 
     const fullPath = __scTmpDir + '/' + filePath;
     const fs = require('fs');
-    return fs.readFileSync(fullPath, encoding || 'utf-8');
+    // A number is the index that keys.map(readFile) adds.
+    return fs.readFileSync(fullPath, (typeof encoding !== 'number' && encoding) || 'utf-8');
   };
 }
 `;

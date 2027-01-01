@@ -166,6 +166,9 @@ export async function POST(request: NextRequest) {
       parentKeyId: context.isCliAuth ? context.cliTokenId : null,
     });
 
+    if (!issued.ok && issued.reason === "access_ended") {
+      return NextResponse.json({ error: "You no longer have access to this project" }, { status: 403 });
+    }
     if (!issued.ok && issued.reason === "parent_expired") {
       return NextResponse.json({ error: "The CLI token has expired" }, { status: 401 });
     }

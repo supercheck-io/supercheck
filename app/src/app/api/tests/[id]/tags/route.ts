@@ -6,6 +6,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { MAX_TAGS_PER_ENTITY, TagLimitError, tagPatchSchema } from '@/lib/tag-patch';
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
+import { getAuditActor } from '@/lib/audit-actor';
 import { logAuditEvent } from '@/lib/audit-logger';
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -162,6 +163,8 @@ export async function POST(
     }
 
     // Replace in one transaction under the same row lock as PATCH, so a concurrent PATCH cannot push past the cap.
+    // Looked up before the lock: it may need its own pool connection.
+    const actor = await getAuditActor(context.userId);
     await db.transaction(async (tx) => {
       await tx
         .select({ id: tests.id })
@@ -183,7 +186,7 @@ export async function POST(
           success: true,
         },
         tx,
-        { strict: true },
+        { strict: true, actor },
       );
     });
 
@@ -264,6 +267,8 @@ export async function PATCH(
     }
 
     try {
+      // Looked up before the lock: it may need its own pool connection.
+      const actor = await getAuditActor(context.userId);
       await db.transaction(async (tx) => {
         // Row lock serializes concurrent patches of one test so the cap check below cannot be raced.
         const locked = await tx.select({ id: tests.id }).from(tests).where(testScope).for('update');
@@ -290,7 +295,7 @@ export async function PATCH(
             success: true,
           },
           tx,
-          { strict: true },
+          { strict: true, actor },
         );
       });
     } catch (error) {
@@ -366,6 +371,8 @@ export async function DELETE(
     }
 
     // Remove specific tag from test; the audit record commits with the change or not at all.
+    // Looked up before the lock: it may need its own pool connection.
+    const actor = await getAuditActor(context.userId);
     await db.transaction(async (tx) => {
       const removed = await tx
         .delete(testTags)
@@ -383,7 +390,7 @@ export async function DELETE(
           success: true,
         },
         tx,
-        { strict: true },
+        { strict: true, actor },
       );
     });
 

@@ -209,7 +209,7 @@ export async function getRequirements(options?: {
       eq(requirements.id, requirementCoverageSnapshots.requirementId)
     )
     .where(and(...conditions))
-    .orderBy(desc(requirements.createdAt))
+    .orderBy(desc(requirements.createdAt), desc(requirements.id))
     .offset(offset)
     .limit(pageSize);
 

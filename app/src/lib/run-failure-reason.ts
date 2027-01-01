@@ -1,5 +1,5 @@
 import { isSelfHosted } from "@/lib/feature-flags";
-import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { RUN_CANCELLATION_MARKER, WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 import {
   ExecutionQueueError,
   getExecutionQueueRunError,
@@ -22,6 +22,7 @@ export const CLOUD_RUN_FAILURE_REASON =
 // Matched exactly, never by substring: infrastructure text can contain words like "cancel".
 const APP_FAILURE_MESSAGES = new Set([
   RUN_CANCELLATION_MARKER,
+  WORKER_INTERRUPTED_ERROR,
   "Execution cancelled by user",
   "Execution cancelled (exit code 137)",
   "Timed out waiting for the test report",
@@ -44,7 +45,6 @@ const APP_FAILURE_MESSAGES = new Set([
   "The execution cluster stopped answering while the test was running", // CLUSTER_LOST_ERROR, worker/src/common/security/container-executor.service.ts
   "The files this run produced are larger than 100 MB, so its report could not be saved", // EXECUTION_OUTPUT_TOO_LARGE_ERROR, worker/src/common/security/container-executor.service.ts
   "k6 execution timed out before completion.", // worker/src/k6/processors/k6-execution.processor.ts
-  "Interrupted by worker restart", // WORKER_INTERRUPTED_ERROR, worker/src/common/security/container-executor.service.ts
   "Execution capacity stayed full for 30 minutes; the run was not started", // worker/src/common/capacity-deferral.ts
   "Organization execution capacity stayed occupied; the run was not started", // worker/src/common/capacity-deferral.ts
   "Invalid k6 script detected for job execution",

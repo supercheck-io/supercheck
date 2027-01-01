@@ -33,6 +33,7 @@ import {
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
 import { DataTableToolbar } from "./data-table-toolbar";
+import { openRowOnKey } from "@/components/sre/data-table/data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
 import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
@@ -226,7 +227,9 @@ export function DataTable<TData, TValue>({
                     key={row.id}
                     data-state={row.getIsSelected() && "selected"}
                     className={cn("h-[53px]", onRowClick && "cursor-pointer")}
+                    tabIndex={onRowClick ? 0 : undefined}
                     onClick={() => onRowClick?.(row)}
+                    onKeyDown={(event) => onRowClick && openRowOnKey(event, () => onRowClick(row))}
                     onMouseEnter={() => {
                       if (rowId && onRowClick) {
                         const existingTimer = hoverTimersRef.current.get(rowId);
