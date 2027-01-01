@@ -22,7 +22,10 @@ const mockRows = ["Checkout page", "Login page"].map((name, index) => ({
   createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", tags: [], alertCount: 1, tests: [],
 }));
 const mockLoaded = { isLoading: false, isRestoring: false, error: null, refetch: jest.fn(), invalidate: jest.fn() };
-jest.mock("@/hooks/use-monitors", () => ({ useMonitors: () => ({ ...mockLoaded, monitors: mockRows }) }));
+jest.mock("@/hooks/use-monitors", () => ({
+  useMonitors: () => ({ ...mockLoaded, monitors: mockRows }),
+  useMonitorsLast24h: () => ({ byId: new Map(), failed: false }),
+}));
 jest.mock("@/hooks/use-tests", () => ({ useTests: () => ({ ...mockLoaded, tests: mockRows }) }));
 jest.mock("@/hooks/use-jobs", () => ({
   useJobs: () => ({ ...mockLoaded, jobs: mockRows }),
