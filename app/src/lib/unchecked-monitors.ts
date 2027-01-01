@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import type { MonitorStatus } from "@/db/schema";
+import { liveMonitor } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 
 /**
@@ -14,7 +15,7 @@ export async function checkedStatuses(monitorIds: string[], executor: Pick<typeo
     FROM monitors m
     CROSS JOIN LATERAL (SELECT r.details FROM monitor_results r WHERE r.monitor_id = m.id ORDER BY r.checked_at DESC LIMIT 1) last
     WHERE m.id IN (${sql.join(monitorIds.map((id) => sql`${id}::uuid`), sql`, `)})
-      AND m.status = 'down' AND last.details->>'notChecked' = 'true'
+      AND ${liveMonitor("m")} AND m.status = 'down' AND last.details->>'notChecked' = 'true'
   `);
   return new Map([...rows].map((row) => [row.id, row.status ?? "pending"]));
 }
