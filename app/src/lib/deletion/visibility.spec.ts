@@ -54,6 +54,7 @@ const UNFILTERED_OK: Record<string, string> = {
   "app/api/notification-providers/route.ts": "last-used date of a channel from alert_history; reads no monitor or job",
   "lib/notification-providers/channel-health.ts": "delivery health of a channel from alert_history; reads no monitor or job",
   "lib/job-execution-utils.ts": "loads the tests of a job its caller already resolved through the helper",
+  "lib/monitor-when-it-fails.ts": "channel links of a monitor its caller already resolved through the helper",
   "lib/monitor-cycles.ts": "cycle bookkeeping by cycle id; reads no monitor",
   "lib/monitor-result-filters.ts": "SQL predicate over monitor_results columns; runs no query",
   "lib/sre/incident-lifecycle.ts": "alert_history lookup by an open incident's own source id",

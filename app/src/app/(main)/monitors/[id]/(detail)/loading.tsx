@@ -4,7 +4,7 @@ import { MonitorDetailSkeleton } from "@/components/monitors/monitor-detail-skel
 // Same frame as page.tsx, so the page fills in place when the monitor arrives.
 export default function Loading() {
   return (
-    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[600px]">
+    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[692px]">
       <PageBreadcrumbs items={[{ label: "Home", href: "/" }, { label: "Monitors", href: "/monitors" }]} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <MonitorDetailSkeleton />

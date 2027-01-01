@@ -706,7 +706,7 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
   return { ok: true, people: [...people.values()] };
 }
 
-const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional(), serviceId: uuid.optional() })
+const whoIsPagedSchema = z.strictObject({ severity: z.enum(["sev1", "sev2", "sev3", "sev4"]), monitorId: uuid.optional(), jobId: uuid.optional(), serviceId: uuid.optional(), next: z.literal("true").optional() })
   .refine(({ monitorId, jobId, serviceId }) => [monitorId, jobId, serviceId].filter(Boolean).length <= 1, "Send only one of a monitor, a job or a service");
 
 /** Who a new incident of this severity would page. The own policy of the service counts too: the one given, or that of a saved monitor or job. */
@@ -715,14 +715,14 @@ export async function whoIsPagedFor(actor: OnCallActor, query: unknown): Promise
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  const { severity, monitorId, jobId, serviceId } = parsed.data;
+  const { severity, monitorId, jobId, serviceId, next } = parsed.data;
   if (serviceId) {
     if (!(await resolveIncidentResources(db, scopeOf(actor), { serviceIds: [serviceId], monitorIds: [] }))) return fail("not_found", "Service not found in this project");
-    return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, serviceId) };
+    return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, serviceId, Boolean(next)) };
   }
   const sourceId = monitorId ?? jobId;
   const service = sourceId ? await findServiceForSource(db, { ...scopeOf(actor), sourceType: monitorId ? "monitor" : "job", sourceId }) : undefined;
-  return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, service?.id) };
+  return { ok: true, who: await whoIsPaged(scopeOf(actor), severity, service?.id, Boolean(next)) };
 }
 
 /** People who can be paged. Owners and admins, who build the schedules, also see people of other projects (`inProject` false). */

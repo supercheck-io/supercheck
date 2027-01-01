@@ -690,7 +690,8 @@ export function MonitorForm({
 
   const [alertConfig, setAlertConfig] = useState(initialAlertConfigValue);
 
-  const [showAlerts, setShowAlerts] = useState(false);
+  // "Change" on the monitor page opens a saved monitor here.
+  const [showAlerts, setShowAlerts] = useState(editMode && searchParams.get("tab") === "alerts");
   const [showLocationSettings, setShowLocationSettings] = useState(false);
 
   // Store initial configs for change detection

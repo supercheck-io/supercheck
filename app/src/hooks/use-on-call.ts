@@ -93,8 +93,8 @@ export function useIncidentPaging(incidentId: string, { live, open }: { live: bo
   return query;
 }
 
-/** Who an incident of this severity would page first. Off without a severity. Refused when another project was opened since: its answer would name the wrong person. */
-export function useWhoIsPaged(severity: SreSeverity | undefined, source: { monitorId?: string; jobId?: string }) {
+/** Who an incident of this severity would page first, and with `next` also who comes after them. Off without a severity. Refused when another project was opened since: its answer would name the wrong person. */
+export function useWhoIsPaged(severity: SreSeverity | undefined, source: { monitorId?: string; jobId?: string; next?: "true" }) {
   const openedProjectId = useOpenedProjectId();
   const query = new URLSearchParams(Object.entries({ severity, ...source }).filter((entry): entry is [string, string] => Boolean(entry[1])));
   return useOnCallQuery<{ who: WhoIsPaged }>(`/api/on-call/who-is-paged?${query}`, {
