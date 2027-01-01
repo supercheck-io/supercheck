@@ -133,6 +133,28 @@ describe("for any schedule", () => {
     }), { numRuns: 400 });
   });
 
+  it("changes person when the clock on the wall there shows the handover time, in every zone and all year", () => {
+    // Zones that change their clock at midnight, by two hours, or across the date line too.
+    for (const timezone of [...zones, "America/Santiago", "Asia/Beirut", "Antarctica/Troll", "Pacific/Chatham", "Pacific/Pago_Pago", "Africa/Casablanca", "America/Havana"]) {
+      const wall = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, dateStyle: "short", timeStyle: "short" });
+      const local = (at: number) => Date.parse(`${wall.format(at).replace(" ", "T")}Z`);
+      const offset = (at: number) => local(at) - at;
+      for (const handoffTime of ["00:00", "02:30", "23:45"]) {
+        const [h, m] = handoffTime.split(":").map(Number);
+        for (const [rotation, days] of [["daily", 1], ["weekly", 7]] as const) {
+          const plan: Rotation = { timezone, rotation, handoffTime, anchorDate: "2026-01-05", memberIds: ["a", "b", "c"], overrides: [] };
+          for (let at = START; at < START + 400 * 24 * HOUR; at += 53 * HOUR + 900_000) {
+            // Around a clock change a time can come twice or not at all: covered above.
+            if (offset(at - 4 * HOUR) !== offset(at + 4 * HOUR)) continue;
+            const turn = Math.floor((local(at) - (h! * HOUR + m! * 60_000) - Date.UTC(2026, 0, 5)) / (days * 24 * HOUR));
+            const expected = "abc"[((turn % 3) + 3) % 3];
+            if (onCallAt(plan, new Date(at))!.userId !== expected) throw new Error(`${timezone} ${rotation} ${handoffTime} ${new Date(at).toISOString()}: expected ${expected}`);
+          }
+        }
+      }
+    }
+  });
+
   it("leaves no gap or overlap between shifts", () => {
     fc.assert(fc.property(plan, overrides, instant, (p, covers, from) => {
       const rotation: Rotation = { ...p, anchorDate: anchorFor(p, null, at("2026-06-15T00:00:00Z")), overrides: covers };
