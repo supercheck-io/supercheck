@@ -11,6 +11,7 @@ import * as schema from "@/db/schema";
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("server-only", () => ({}));
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/lib/session-security", () => ({ checkStatusPageAddressChangeRateLimit: async () => ({ allowed: true }) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const mockLimit = jest.fn();
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkStatusPageLimit: () => mockLimit() }));

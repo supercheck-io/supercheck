@@ -34,7 +34,8 @@ function Host({ projectId = "p1" }: { projectId?: string }) {
 }
 const renderPanel = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<Host />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  const view = render(<Host />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+  return { ...view, client };
 };
 const step = (name: string) => screen.findByRole("button", { name: new RegExp(name) });
 const open = async (name: string) => {
@@ -180,6 +181,26 @@ describe("the steps", () => {
     fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
     expect(firstStatusPage).toHaveBeenLastCalledWith("m1", "p1", "shop");
+  });
+
+  it("keeps an address typed after the page was made but could not be published", async () => {
+    steps.statusPage = { done: false, newAddress: "shop-example-status" };
+    publishStatusPage.mockResolvedValueOnce({ success: false, message: "No access" });
+    const { client } = renderPanel();
+    const body = await open("Publish a status page");
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    await within(body).findByText("No access");
+    fireEvent.change(within(body).getByLabelText("Address"), { target: { value: "shop" } });
+    // The page exists by now, so the server offers no address for a new one.
+    steps = { ...steps, statusPage: { done: false }, team: { done: true, used: 2, limit: 5 } };
+    void client.refetchQueries();
+    await screen.findByText("1 of 4 done");
+    expect(within(body).getByLabelText("Address")).toHaveValue("shop");
+    firstStatusPage.mockResolvedValue({ success: true, id: "sp1", review: true });
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    expect(await within(body).findByRole("link", { name: "Review the page" })).toBeInTheDocument();
+    expect(firstStatusPage).toHaveBeenLastCalledWith("m1", "p1", "shop");
+    expect(publishStatusPage).toHaveBeenCalledTimes(1);
   });
 
   it("previews without publishing", async () => {

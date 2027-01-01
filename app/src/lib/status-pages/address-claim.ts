@@ -48,7 +48,8 @@ export async function confirmAddressClaim(tx: Tx, name: string, organizationId: 
 
 /**
  * Whether the organization keeps too many names without showing a page at them, which would block others. Taking back
- * `name` from its own hold adds none. shortcut: two claims at once can pass it by one; count under a lock if that matters.
+ * `name` from its own hold adds none. shortcut: claims at the same moment are not counted for each
+ * other, so they can pass it; count under a lock if that matters.
  */
 export async function keepsTooManyAddresses(organizationId: string, name: string): Promise<boolean> {
   const [row] = await db.execute<{ unused: number }>(sql`

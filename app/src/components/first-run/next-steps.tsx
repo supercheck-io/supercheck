@@ -123,12 +123,14 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   const { busy, run, error } = useAction();
   const [review, setReview] = useState<string | null>(null);
   const { statusPageDomain } = useAppConfig();
+  /** Kept once shown: when the page exists but could not be published, `newAddress` is gone and the typed address still counts. */
+  const [offered] = useState(step.newAddress !== undefined);
   const [address, setAddress] = useState(step.newAddress ?? "");
   const [addressError, setAddressError] = useState<string>();
   /** The page, made now if there is none. Words about the address go to its field. */
   const prepare = async () => {
     setAddressError(undefined);
-    const page = await firstStatusPage(monitor!.id, projectId, step.newAddress === undefined ? undefined : address);
+    const page = await firstStatusPage(monitor!.id, projectId, offered ? address : undefined);
     if (!page.success && page.field) setAddressError(page.message);
     return page;
   };
@@ -181,7 +183,7 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   return (
     <>
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
-      {step.newAddress !== undefined && !review ? (
+      {offered && !review ? (
         <div className="max-w-md text-foreground">
           <AddressField
             id="first-page-address"
