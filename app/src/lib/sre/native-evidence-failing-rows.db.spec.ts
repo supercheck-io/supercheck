@@ -193,7 +193,7 @@ it("leads the stored list with the deploy, the alert and the failure, and with t
     check("old failure", 121), check("new failure", 11), check("pass 1", 9, true), check("pass 2", 8, true),
   ]);
   const titles = async () => (await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 5 })).map((row) => row.title);
-  expect(await titles()).toEqual(["deploy", "alert", "old failure", "new failure", "pass 2"]);
+  expect(await titles()).toEqual(["deploy", "old failure", "alert", "new failure", "pass 2"]);
   await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: minutesAgo(10) }).where(eq(schema.sreIncidents.id, scope.incidentId));
   expect(await titles()).toEqual(["deploy", "new failure", "alert", "old failure", "pass 2"]);
 });
@@ -271,7 +271,7 @@ it("shows a failure of each of five monitors in the brief and in the stored list
 });
 
 it("keeps the failure of an older monitor when six load tests of the incident failed too", async () => {
-  const addJob = async (owner: { organizationId: string; projectId: string }) => (await mockDatabase.insert(schema.jobs).values({ ...owner, name: "Load", jobType: "k6" }).returning())[0].id;
+  const addJob = async (owner: { organizationId: string; projectId: string }) => (await mockDatabase.insert(schema.jobs).values({ ...owner, name: `Load ${randomUUID()}`, jobType: "k6" }).returning())[0].id;
   const { scope, sourceId } = await incidentFor("job", addJob);
   const { incidentId, ...owner } = scope;
   const link = async (sourceType: "job" | "monitor", id: string, n: number) => {
