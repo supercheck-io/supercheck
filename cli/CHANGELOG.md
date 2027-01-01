@@ -43,6 +43,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Testing a channel before saving it.** `notification test --type <type> --payload <json>` no longer fails with an invalid ID error.
 - **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
+- **Logins in URLs.** Output masks a username and password in more forms of a URL, such as one without `//`.
+- **`var set` and secrets.** An update without `--secret` no longer turns a variable that someone else made secret back into plain text.
 - **Color-only tag updates.** `tag update --color` no longer undoes a rename made at the same time. Servers up to 1.8 still need the name, so the CLI sends the current one there, as before.
 - **Monitor locations after `pull`.** `deploy` no longer switches off a monitor's selected locations when the config came from `pull`, and `diff` no longer lists them as changed when the config sets the defaults. If a deploy has already switched them off, deploy again with a config that still lists the locations.
 - **Synthetic monitors after `pull`.** `deploy` can link a pulled synthetic monitor to another test. Before, `diff` kept listing its `target` as changed after every deploy.

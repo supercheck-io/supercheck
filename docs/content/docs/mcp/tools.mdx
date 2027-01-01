@@ -10,7 +10,7 @@ Every connection lists every tool. Read tools always work. Incident, maintenance
 |---|---|
 | `readOnlyHint: true` | All read tools |
 | `destructiveHint: true` | Every optional tool, because it changes data, mutes alerts or sends notifications. AI apps can ask you to confirm first |
-| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live integrations |
+| `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, paging, on-call cover, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live integrations |
 
 An argument a tool does not know is refused with an error that names it.
 
@@ -143,8 +143,8 @@ List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deploym
 | `scope_required` | The connection lacks the permission for this tool. `requiredScope` names it and `howToEnable` says how to grant it |
 | `not_found` | No such item in the connected project |
 | `internal_error` | The request failed; try again |
-| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
-| `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): `triage_incident`, `investigate_incident`, `create_incident`, `create_maintenance_window`, `update_maintenance_window` and `extend_maintenance_window`. `generate_incident_brief` needs a paid plan; a trial is not enough. Ending and cancelling windows, acknowledging and resolving incidents still work |
+| `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as in the app. Incident, maintenance and on-call writes can also return `rate_limited`. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |
+| `subscription_required` | Needs a paid plan or an active trial (Supercheck Cloud): `triage_incident`, `investigate_incident`, `create_incident`, `create_maintenance_window`, `update_maintenance_window`, `extend_maintenance_window` and `add_on_call_cover`. `generate_incident_brief` needs a paid plan; a trial is not enough. Ending and cancelling windows, acknowledging and resolving incidents still work |
 | `invalid`, `conflict` | An incident or maintenance write was refused (for example an assignee who cannot act on incidents, or a window on a status page) |
 | `org_pending_deletion` | The organization is scheduled for deletion and is read-only. Read tools keep working; the owner can cancel the deletion in the app. `get_context` reports it as `organization.pendingDeletion` |
 

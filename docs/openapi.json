@@ -3792,7 +3792,7 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           },
           "400": {
-            "description": "The body is not a JSON object, or fails validation"
+            "description": "The body is not a JSON object, or fails validation, or the project has 20 CLI tokens"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -3982,6 +3982,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -4853,7 +4856,8 @@
                   "name": {
                     "type": "string",
                     "description": "Human-readable name for the trigger key",
-                    "example": "GitHub Actions"
+                    "example": "GitHub Actions",
+                    "maxLength": 100
                   },
                   "expiresIn": {
                     "type": "integer",
@@ -4930,7 +4934,7 @@
             "$ref": "#/components/responses/PayloadTooLarge"
           },
           "400": {
-            "description": "The body is not a JSON object, or fails validation"
+            "description": "The body is not a JSON object, or fails validation, or the job has 10 trigger keys"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -5062,6 +5066,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -6151,6 +6158,24 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "The run is still active. Cancel it first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -6833,12 +6858,9 @@
             "name": "include",
             "in": "query",
             "schema": {
-              "type": "string",
-              "enum": [
-                "flaky"
-              ]
+              "type": "string"
             },
-            "description": "Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to each test."
+            "description": "Comma-separated extras for each test: `flaky` adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`), `lastResult` adds its last result."
           }
         ],
         "responses": {
@@ -6888,7 +6910,7 @@
       "post": {
         "operationId": "createTest",
         "summary": "Create a test",
-        "description": "Create a new test with a script. Supported types: `browser` (Playwright), `api`, `performance` (k6), `database`, `custom`.",
+        "description": "Create a new test with a script. Supported types: `browser` (Playwright), `api`, `performance` (k6), `database`, `custom`, `agent`.",
         "tags": [
           "Tests"
         ],
@@ -6981,6 +7003,9 @@
           },
           "409": {
             "description": "A test with this title already exists in this project."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -7117,6 +7142,9 @@
           },
           "409": {
             "description": "A test with this title already exists in this project."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -7244,6 +7272,9 @@
           },
           "409": {
             "description": "A test with this title already exists in this project."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -8660,7 +8691,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Rename or secret-to-plain change refused: a live monitor references the secret. The error names up to five monitors."
+            "description": "The key already exists, or the rename or secret-to-plain change was refused: a live monitor references the secret. The error names up to five monitors."
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -8670,6 +8701,9 @@
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -8692,6 +8726,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -9821,6 +9858,9 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -9961,6 +10001,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -10133,6 +10176,36 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "description": "Too many connection tests. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The limit for connection tests could not be checked. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -10608,7 +10681,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Status page subdomain"
+            "description": "Status page subdomain or chosen address"
           }
         ],
         "responses": {
@@ -11501,18 +11574,6 @@
             "format": "uuid"
           },
           "description": "Monitor ID"
-        },
-        {
-          "name": "days",
-          "in": "query",
-          "required": false,
-          "schema": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 90,
-            "default": 7
-          },
-          "description": "Number of days to look back (1-90)"
         }
       ],
       "get": {
@@ -16223,6 +16284,21 @@
           },
           "429": {
             "description": "Too many tests"
+          },
+          "503": {
+            "description": "The limit for connection tests could not be checked. Try again later.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -21839,6 +21915,62 @@
               "null"
             ],
             "description": "Present only with `include=flaky`; null when the counts could not be loaded."
+          },
+          "lastResult": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Present only with `include=lastResult`; null when it could not be loaded.",
+            "properties": {
+              "jobs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of the jobs that use the test."
+              },
+              "monitors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of the synthetic monitors that use the test."
+              },
+              "used": {
+                "type": "boolean",
+                "description": "False when no job and no monitor uses the test."
+              },
+              "latest": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Latest finished job run or monitor check that used the test. Null when there is none.",
+                "properties": {
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "passed",
+                      "failed",
+                      "unknown"
+                    ],
+                    "description": "`unknown`: no result was recorded for this test."
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "href": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Path of that run or monitor in the app."
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -22619,7 +22751,8 @@
             "maximum": 100
           },
           "customMessage": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000
           },
           "incidentEnabled": {
             "type": "boolean",
@@ -22718,10 +22851,12 @@
         "properties": {
           "name": {
             "type": "string",
-            "example": "Nightly E2E Suite"
+            "example": "Nightly E2E Suite",
+            "maxLength": 255
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000
           },
           "cronSchedule": {
             "type": "string",
@@ -22734,7 +22869,8 @@
               "$ref": "#/components/schemas/JobTestRef"
             },
             "minItems": 1,
-            "description": "Array of test references to include in this job"
+            "description": "Array of test references to include in this job",
+            "maxItems": 50
           },
           "jobType": {
             "type": "string",
@@ -22809,11 +22945,13 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 255
           },
           "description": {
             "type": "string",
-            "description": "An empty string clears it."
+            "description": "An empty string clears it.",
+            "maxLength": 2000
           },
           "cronSchedule": {
             "type": "string",
@@ -22824,7 +22962,8 @@
             "items": {
               "$ref": "#/components/schemas/JobTestRef"
             },
-            "minItems": 1
+            "minItems": 1,
+            "maxItems": 50
           },
           "alertConfig": {
             "$ref": "#/components/schemas/JobAlertConfig"

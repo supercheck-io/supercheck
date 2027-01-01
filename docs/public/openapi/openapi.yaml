@@ -2685,7 +2685,8 @@ paths:
                         type: string
                         format: date-time
         "400":
-          description: The body is not a JSON object, or fails validation
+          description: The body is not a JSON object, or fails validation, or the project
+            has 20 CLI tokens
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -2817,6 +2818,8 @@ paths:
                     type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/context:
@@ -3434,6 +3437,7 @@ paths:
                   type: string
                   description: Human-readable name for the trigger key
                   example: GitHub Actions
+                  maxLength: 100
                 expiresIn:
                   type: integer
                   description: Optional expiration duration in seconds
@@ -3478,7 +3482,8 @@ paths:
                         type: string
                         format: date-time
         "400":
-          description: The body is not a JSON object, or fails validation
+          description: The body is not a JSON object, or fails validation, or the job has
+            10 trigger keys
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3569,6 +3574,8 @@ paths:
                     type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/runs:
@@ -4310,8 +4317,19 @@ paths:
                     type: boolean
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The run is still active. Cancel it first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/runs/{runId}/permissions:
     parameters:
       - name: runId
@@ -4781,10 +4799,9 @@ paths:
           in: query
           schema:
             type: string
-            enum:
-              - flaky
-          description: Adds 30-day flaky-run counts (`flakyRuns`, `flakyWindowRuns`) to
-            each test.
+          description: "Comma-separated extras for each test: `flaky` adds 30-day
+            flaky-run counts (`flakyRuns`, `flakyWindowRuns`), `lastResult` adds
+            its last result."
       responses:
         "200":
           description: Paginated list of tests
@@ -4813,7 +4830,7 @@ paths:
       operationId: createTest
       summary: Create a test
       description: "Create a new test with a script. Supported types: `browser`
-        (Playwright), `api`, `performance` (k6), `database`, `custom`."
+        (Playwright), `api`, `performance` (k6), `database`, `custom`, `agent`."
       tags:
         - Tests
       requestBody:
@@ -4876,6 +4893,8 @@ paths:
         "402":
           description: "Cloud only: the organization needs an active subscription. Body is
             `{ error, code }`"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: A test with this title already exists in this project.
         "413":
@@ -4969,6 +4988,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -5059,6 +5080,8 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -6087,11 +6110,14 @@ paths:
           description: The body is not a JSON object, or fails validation
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Rename or secret-to-plain change refused: a live monitor
-            references the secret. The error names up to five monitors."
+          description: "The key already exists, or the rename or secret-to-plain change
+            was refused: a live monitor references the secret. The error names
+            up to five monitors."
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     delete:
@@ -6105,6 +6131,8 @@ paths:
           description: Variable deleted
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -6875,6 +6903,8 @@ paths:
             invalid provider configuration
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /api/notification-providers/{id}:
@@ -6978,6 +7008,8 @@ paths:
             or an on-call policy.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/notification-providers/{id}/usage:
@@ -7095,6 +7127,24 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many connection tests. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "503":
+          description: The limit for connection tests could not be checked. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/alerts/history:
     get:
       operationId: getAlertHistory
@@ -7425,7 +7475,7 @@ paths:
           required: true
           schema:
             type: string
-          description: Status page subdomain
+          description: Status page subdomain or chosen address
       responses:
         "200":
           description: Status page lookup
@@ -8054,15 +8104,6 @@ paths:
           type: string
           format: uuid
         description: Monitor ID
-      - name: days
-        in: query
-        required: false
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 90
-          default: 7
-        description: Number of days to look back (1-90)
     get:
       operationId: getMonitorLocationStats
       summary: Get monitor location stats
@@ -11325,6 +11366,15 @@ paths:
           description: Body too large
         "429":
           description: Too many tests
+        "503":
+          description: The limit for connection tests could not be checked. Try again later.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
   /api/notification-policy:
     get:
       operationId: getIncidentPolicy
@@ -15425,6 +15475,48 @@ components:
             - "null"
           description: Present only with `include=flaky`; null when the counts could not
             be loaded.
+        lastResult:
+          type:
+            - object
+            - "null"
+          description: Present only with `include=lastResult`; null when it could not be
+            loaded.
+          properties:
+            jobs:
+              type: array
+              items:
+                type: string
+              description: Names of the jobs that use the test.
+            monitors:
+              type: array
+              items:
+                type: string
+              description: Names of the synthetic monitors that use the test.
+            used:
+              type: boolean
+              description: False when no job and no monitor uses the test.
+            latest:
+              type:
+                - object
+                - "null"
+              description: Latest finished job run or monitor check that used the test. Null
+                when there is none.
+              properties:
+                outcome:
+                  type: string
+                  enum:
+                    - passed
+                    - failed
+                    - unknown
+                  description: "`unknown`: no result was recorded for this test."
+                at:
+                  type: string
+                  format: date-time
+                href:
+                  type:
+                    - string
+                    - "null"
+                  description: Path of that run or monitor in the app.
     Monitor:
       type: object
       properties:
@@ -15978,6 +16070,7 @@ components:
           maximum: 100
         customMessage:
           type: string
+          maxLength: 1000
         incidentEnabled:
           type: boolean
           default: true
@@ -16053,8 +16146,10 @@ components:
         name:
           type: string
           example: Nightly E2E Suite
+          maxLength: 255
         description:
           type: string
+          maxLength: 2000
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
@@ -16066,6 +16161,7 @@ components:
             $ref: "#/components/schemas/JobTestRef"
           minItems: 1
           description: Array of test references to include in this job
+          maxItems: 50
         jobType:
           type: string
           enum:
@@ -16117,9 +16213,11 @@ components:
       properties:
         name:
           type: string
+          maxLength: 255
         description:
           type: string
           description: An empty string clears it.
+          maxLength: 2000
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
@@ -16130,6 +16228,7 @@ components:
           items:
             $ref: "#/components/schemas/JobTestRef"
           minItems: 1
+          maxItems: 50
         alertConfig:
           $ref: "#/components/schemas/JobAlertConfig"
     JobUpdateResponse:
