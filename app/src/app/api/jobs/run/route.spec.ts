@@ -159,7 +159,7 @@ describe("POST /api/jobs/run", () => {
     );
   });
 
-  it("settles the job's own status when its run never reaches a worker, and leaves an admitted run to the worker", async () => {
+  it("settles the job's own status when its run never reaches a worker, and as soon as the run exists", async () => {
     const run = () =>
       POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "x" }] }) }));
     const order: string[] = [];
@@ -173,12 +173,12 @@ describe("POST /api/jobs/run", () => {
     expect((await run()).status).toBe(500);
     tables.tests = [];
     expect((await run()).status).toBe(400);
-    expect(order).toEqual(["run failed", "job settled", "run failed", "job settled"]);
+    expect(order).toEqual(["job settled", "run failed", "job settled", "job settled", "run failed", "job settled"]);
     expect(syncJobStatusFromRuns).toHaveBeenLastCalledWith(db, JOB_ID);
 
     tables.tests = [{ id: "saved-test", title: "Saved", script: "s", type: "browser" }];
     expect((await run()).status).toBe(200);
-    expect(syncJobStatusFromRuns).toHaveBeenCalledTimes(2);
+    expect(syncJobStatusFromRuns).toHaveBeenCalledTimes(5);
     mockSet.mockReset();
   });
 

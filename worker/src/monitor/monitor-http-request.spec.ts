@@ -71,6 +71,10 @@ const pages: Record<string, [contentType: string, body: Buffer]> = {
       'latin1',
     ),
   ],
+  '/utf8-bom-over-meta': [
+    'text/html',
+    Buffer.from('\ufeff<meta charset="windows-1252">Verfügbar'),
+  ],
   '/meta-utf16': ['text/html', Buffer.from('<meta charset=utf-16>Verfügbar')],
   '/utf16le': ['text/html', Buffer.from('\ufeffVerfügbar', 'utf16le')],
   '/utf16be-over-header': [
@@ -296,6 +300,7 @@ describe('response body charset', () => {
     ['/meta', 'Verfügbar', 36],
     ['/meta-http-equiv', 'Verfügbar', 83],
     ['/meta-utf16', 'Verfügbar', 31],
+    ['/utf8-bom-over-meta', 'Verfügbar', 42],
     ['/utf16le', 'Verfügbar', 20],
     ['/utf16be-over-header', 'Verfügbar', 20],
     ['/meta-after-header', 'Verfügbar', 37],

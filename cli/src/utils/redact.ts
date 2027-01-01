@@ -57,12 +57,13 @@ const CREDENTIAL_COMPOUNDS = /(?:apikey|accesskey|appkey|authkey|routingkey|secr
 const isCredentialField = (name: string): boolean =>
   name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_-]/).some((word) => CREDENTIAL_WORDS.has(word)) ||
   CREDENTIAL_COMPOUNDS.test(name.replace(/[_-]/g, '').toLowerCase())
-const TEMPLATE_STRING_FIELD = /("([^"\\]+)"\s*:\s*")((?:[^"{}\\]|\\.)+)"/g
+const TEMPLATE_STRING_FIELD = /("([^"\\]+)"\s*:\s*")((?:[^"\\]|\\.)+)"/g
+const holdsLiteral = (name: string, value: string): boolean => isCredentialField(name) && !/\{\{[^{}]+\}\}/.test(value)
 const maskTemplateSecrets = (text: string): string =>
-  text.replace(TEMPLATE_STRING_FIELD, (whole, prefix: string, name: string) => (isCredentialField(name) ? `${prefix}[REDACTED]"` : whole))
+  text.replace(TEMPLATE_STRING_FIELD, (whole, prefix: string, name: string, value: string) => (holdsLiteral(name, value) ? `${prefix}[REDACTED]"` : whole))
 /** True when a webhook body template holds a literal credential (not a `{{placeholder}}` or the preset stand-in). */
 export const templateHoldsCredential = (text: string): boolean =>
-  [...text.matchAll(TEMPLATE_STRING_FIELD)].some((m) => isCredentialField(m[2]) && !m[3].startsWith('REPLACE_WITH_'))
+  [...text.matchAll(TEMPLATE_STRING_FIELD)].some((m) => holdsLiteral(m[2], m[3]) && !m[3].startsWith('REPLACE_WITH_'))
 export function redact<T>(value: T, inConfig = false, code = false): T {
   if (reveal) return value
   if (typeof value === 'string') return (code ? maskUserinfo(cliTokens(value)) : redactText(maskUserinfo(value))) as T

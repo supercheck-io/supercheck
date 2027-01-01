@@ -171,7 +171,7 @@ export interface ComponentPair {
   remote?: StatusPageComponent
 }
 
-/** Match local components to remote ones by id first, then by exact name. */
+/** Match local components to remote ones by id first, then by exact name unless a name used twice makes that a guess. */
 export function matchComponents(
   local: StatusPageComponent[],
   remote: StatusPageComponent[],
@@ -183,7 +183,7 @@ export function matchComponents(
     if (byId) { used.add(byId); matched.set(item, byId) }
   }
   for (const item of local) {
-    if (matched.has(item)) continue
+    if (matched.has(item) || (item.id && local.some((other) => other !== item && other.name === item.name))) continue
     const byName = remote.find((r) => r.name === item.name && !used.has(r))
     if (byName) { used.add(byName); matched.set(item, byName) }
   }

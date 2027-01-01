@@ -209,6 +209,21 @@ describe('deploy requirements and status pages', () => {
     expect(calls.find((c) => c.path === '/api/tests')?.body).toMatchObject({ type: 'agent' })
   })
 
+  it('leaves an unchanged test title out of an update, since its stored line breaks cannot be in the file', async () => {
+    const item = (title: string, script: string) => ({ title, testType: 'playwright', script })
+    remote = [{ id: T1, type: 'test', name: 'Home', raw: item('Home page', 'old') }]
+    local = [{ id: T1, type: 'test', name: 'playwright/home.pw.ts', definition: item('Home page', 'new') }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    const sent = calls.find((c) => c.method === 'PUT' && c.path === `/api/tests/${T1}`)?.body
+    expect(sent).toMatchObject({ script: expect.any(String) })
+    expect(sent).not.toHaveProperty('title')
+
+    calls.length = 0
+    local = [{ id: T1, type: 'test', name: 'playwright/home.pw.ts', definition: item('Start page', 'old') }]
+    await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ title: 'Start page' })
+  })
+
   it('sends a requirement priority of "" as null so the server clears it', async () => {
     local = [{ type: 'requirement', name: 'Login', definition: { title: 'Login', priority: '' } }]
     await deployCommand.parseAsync(['node', 'deploy', '--force'])

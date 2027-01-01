@@ -310,6 +310,15 @@ describe('stable diffs', () => {
     expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/c1'))?.body).toEqual({ description: '' })
   })
 
+  it('does not take over a new component that has the same name as a deleted one', async () => {
+    const api = (id: string, monitorIds: string[] = []) => ({ id, name: 'API', description: null, position: 0, monitorIds })
+    const { client, calls } = fakeClient({ remoteComponents: [api('a1'), api('a3', [M1])] })
+    const definition = local([{ id: 'a1', name: 'API', position: 0 }, { id: 'a2', name: 'API', position: 0, monitors: [] }]).definition
+    await applyStatusPage(client, { action: 'update', id: PAGE, name: 'Acme', definition, remote: { name: 'Acme' }, deleteMissing: false, resolveMonitor })
+    expect(calls.filter((c) => c.path.endsWith('/a3') && c.method !== 'GET')).toEqual([])
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  })
+
   it('remote-only components are a note without --delete and a change with it', () => {
     const [plain] = reconcile([local([{ name: 'Web' }, ])], [remoteResource])
     expect(plain.action).toBe('no-change')

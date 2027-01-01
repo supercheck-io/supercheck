@@ -58,7 +58,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
 - **Unusual test titles after `pull`.** A test whose title starts with `{`, contains `*/` or has a line break is no longer listed as changed after every `pull`, and its title line is no longer stored in the script again on each deploy. `@tags` and `@type` lines in a script edited in the app, which the test itself does not have, are left out of the pulled file, so the next deploy does not apply them.
 - **Empty and padded texts.** `diff` no longer keeps listing a variable or monitor with an empty `description`, or an alert message that ends with a line break.
-- **Status pages from the app.** `validate`, `diff` and `deploy` accept a pulled page with two components of the same name, which the app allows. Spaces around its texts no longer show as a change.
+- **Status pages from the app.** `validate`, `diff` and `deploy` accept a pulled page with two components of the same name, which the app allows. Spaces around its texts no longer show as a change. When one of the two was deleted and made again in the app, `deploy` no longer writes over the new one.
 - **Reasons in `destroy`.** A resource that the server refuses to delete is listed with the reason, for example a test that a job still uses.
 - **`run stream` without a server.** It fails after a few tries when the server cannot be reached. Before, it kept trying for 30 minutes without a message.
 - **Sign-in pages in `requirement export`.** When a proxy answers with a web page, the command fails instead of saving that page as the CSV.

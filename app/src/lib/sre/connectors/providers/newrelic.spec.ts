@@ -127,6 +127,8 @@ describe("new relic time series", () => {
     expect(latency).toHaveLength(1);
     expect(latency[0]).toMatchObject({ evidenceType: "metric", summary: expect.stringContaining("max=900") });
     expect((await spans("SELECT * FROM Span", [{ name: "GET /cart", "duration.ms": 20 }]))[0].evidenceType).toBe("trace");
+    for (const quoted of ["name = 'facet'", 'name = "count(x)"', String.raw`name = 'it\'s a timeseries'`])
+      expect((await spans(`SELECT * FROM Span WHERE ${quoted}`, [{ name: "GET /cart", "duration.ms": 20 }]))[0].evidenceType).toBe("trace");
   });
 
   it("summarizes all buckets, so a spike at the end is not cut off", async () => {

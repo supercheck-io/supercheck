@@ -257,7 +257,14 @@ async function getTrace(ctx: ProviderContext, request: ProviderHttpRequest) {
   const response = await ctx.http(request);
   if (response.status === 404) {
     try {
-      if (jaegerErrors(JSON.parse(response.text)).length > 0) return [];
+      const payload: unknown = JSON.parse(response.text);
+      // Its answers always have `data`; a gateway's own "route not found" does not.
+      if (
+        isRecord(payload) &&
+        'data' in payload &&
+        jaegerErrors(payload).length > 0
+      )
+        return [];
     } catch {
       // Not Jaeger's own answer.
     }
@@ -311,6 +318,7 @@ export async function searchJaeger(
   const startMs = params.timeWindow.start.getTime();
   const endMs = params.timeWindow.end.getTime();
   let traces: unknown[];
+  let partial = false;
   if (query.traceId) {
     traces = await getTrace(
       ctx,
@@ -331,7 +339,9 @@ export async function searchJaeger(
       url.searchParams.set('maxDuration', query.maxDuration);
     if (Object.keys(query.tags).length)
       url.searchParams.set('tags', JSON.stringify(query.tags));
-    traces = jaegerData(await get(url.toString()));
+    const payload = await get(url.toString());
+    traces = jaegerData(payload);
+    partial = jaegerErrors(payload).length > 0;
   }
 
   // A trace fetched by ID is not time scoped by the API, so enforce the window here.
@@ -360,6 +370,6 @@ export async function searchJaeger(
     .sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   return {
     records: records.slice(0, limit),
-    truncated: records.length > limit,
+    truncated: partial || records.length > limit,
   };
 }

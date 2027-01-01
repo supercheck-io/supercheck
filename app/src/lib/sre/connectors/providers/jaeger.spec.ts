@@ -56,6 +56,14 @@ describe("jaeger provider", () => {
     await expect(search({ status: 404, json: { data: null, errors: [{ code: 404, msg: "trace not found" }] } })).resolves.toEqual({ records: [], truncated: false });
     await expect(search({ status: 404, text: "<html>404 page not found</html>" })).rejects.toThrow("HTTP 404");
     await expect(search({ status: 404, json: { message: "no route" } })).rejects.toThrow("HTTP 404");
+    await expect(search({ status: 404, json: { errors: [{ message: "route not found" }] } })).rejects.toThrow("HTTP 404");
+  });
+
+  it("marks a search as incomplete when Jaeger could not read every trace", async () => {
+    const search = (json: object) => searchJaeger(makeContext(mockHttp([{ json }]).http, {}, endpoint), params("service:checkout"));
+    const data = [trace("abc123", IN_WINDOW)];
+    expect(await search({ data, errors: [{ code: 500, msg: "storage timeout" }] })).toMatchObject({ records: [expect.anything()], truncated: true });
+    expect((await search({ data, errors: null })).truncated).toBe(false);
   });
 
   it("does not read a denial or a failed storage read as nothing found", async () => {

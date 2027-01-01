@@ -227,6 +227,8 @@ export async function POST(request: NextRequest) {
       throw insertError;
     }
 
+    // Also while it waits for a free slot. Before it is queued: a fast worker may set the final status.
+    await syncJobStatusFromRuns(db, jobId).catch((error) => console.error("Failed to mark the job as running:", { jobId, error }));
     console.log(`[${jobId}/${runId}] Created queued run record: ${runId}`);
 
     // Notify listeners that this job is running
