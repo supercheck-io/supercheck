@@ -33,7 +33,7 @@ export function RunFailureLineSkeleton({ actions = true }: { actions?: boolean }
       facts={
         <>
           <IconFact icon={CircleX} tone="text-failure" label="What broke" className="md:w-1/4"><Skeleton className="my-0.5 h-4 w-full max-w-48" /></IconFact>
-          <IconFact icon={FileWarning} tone="text-warning" label="Why" className="flex-1"><span className="sr-only">Reading the report</span><Skeleton className="my-0.5 h-4 w-full max-w-80" /></IconFact>
+          <IconFact icon={FileWarning} tone="text-warning" label="Why" className="md:flex-1"><span className="sr-only">Reading the report</span><Skeleton className="my-0.5 h-4 w-full max-w-80" /></IconFact>
         </>
       }
       actions={actions && <><Skeleton className="h-8 md:w-24" /><Skeleton className="h-8 md:w-24" /></>}
@@ -60,7 +60,7 @@ export async function RunFailureLine({ runId, actions = true }: { runId: string;
           <IconFact icon={CircleX} tone="text-failure" label={<>What broke{count && <>, {count.failed} of {count.total}<span className="sr-only"> tests failed</span></>}</>} className="md:max-w-1/4">
             <span className="line-clamp-2 font-medium" title={what}>{what}</span>
           </IconFact>
-          <IconFact icon={FileWarning} tone="text-warning" label={<span className="line-clamp-2 md:line-clamp-1" title={details || undefined}>Why{details && `: ${details}`}</span>} className="flex-1">
+          <IconFact icon={FileWarning} tone="text-warning" label={<span className="line-clamp-2 md:line-clamp-1" title={details || undefined}>Why{details && `: ${details}`}</span>} className="md:flex-1">
             <span className="line-clamp-3 md:line-clamp-2" title={why}>{why}</span>
           </IconFact>
           {incident && (
