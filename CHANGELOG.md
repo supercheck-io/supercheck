@@ -74,6 +74,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
 - **Heartbeat pings.** During a short problem on our side a ping is now answered within seconds. It could wait until your job gave up.
 - **Secrets in AI answers.** More kinds of keys, tokens and private links are removed before incident data reaches the AI or is shown.
+- **Overage cap notice after a plan ended.** An organization whose subscription has ended no longer sees **Overage cap reached** for usage of the old plan.
 - **AI confidence.** An investigation shows a confidence rating only when the AI gave a complete answer.
 - **Reopened incidents.** An investigation started before an incident was reopened no longer sets its cause.
 - **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
