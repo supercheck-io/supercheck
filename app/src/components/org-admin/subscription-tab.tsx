@@ -305,8 +305,10 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
     ? Math.max(0, Math.ceil((periodEnd.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
     : null;
   // Exact end in the viewer's own time zone, named, so "days left" never reads as a different calendar day.
+  // An overdue plan can be cancelled as well, so it promises no renewal.
+  const periodEndVerb = data.subscription.status === "canceled" ? "Ends" : data.subscription.status === "past_due" ? "Period ends" : "Renews";
   const periodEndLabel = daysRemaining
-    ? `${data.subscription.status === "canceled" ? "Ends" : "Renews"} ${periodEnd!.toLocaleString("en-US", {
+    ? `${periodEndVerb} ${periodEnd!.toLocaleString("en-US", {
         day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
       })}.`
     : "";
