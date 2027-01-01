@@ -78,7 +78,8 @@ describe("removing a project member", () => {
   const userId = "6f0c2b1e-1b7d-4c3a-9d2e-5a4b3c2d1e0f";
   const projectId = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
   const remove = () => DELETE(new NextRequest(`http://localhost/api/projects/${projectId}/members?userId=${userId}`, { method: "DELETE" }), { params: Promise.resolve({ id: projectId }) });
-  const removeTx = (removed: unknown[]) => ({ delete: () => ({ where: () => ({ returning: async () => removed }) }) });
+  // Whoever removes the member is read again under the locks: here an organization owner.
+  const removeTx = (removed: unknown[]) => ({ select: () => ({ from: () => ({ where: () => ({ for: async () => [{ role: "org_owner" }] }) }) }), delete: () => ({ where: () => ({ returning: async () => removed }) }) });
   beforeEach(() => (db.select as jest.Mock).mockReset().mockReturnValueOnce(rows([{ organizationId: "org-1" }])));
 
   it("unassigns the member from open incidents of that project in the same transaction", async () => {
