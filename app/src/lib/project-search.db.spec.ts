@@ -205,23 +205,43 @@ it("does not take the test id of a synthetic monitor for an address", async () =
   expect(await search(testId.slice(0, 8))).toEqual([]);
 });
 
-it("never lets someone who cannot edit monitors find or read the hidden part of an address", async () => {
+it("never finds or shows the hidden part of an address", async () => {
   await addMonitor("API", { target: "https://robot:hunter2@api.example.com/health?token=s3cr3t&page=1" });
-  for (const hidden of ["hunter2", "robot", "s3cr3t", "token=s3"]) {
-    expect(await search(hidden, "project_viewer")).toEqual([]);
-    expect(await names("monitors", hidden)).toEqual(["API"]);
-  }
+  for (const hidden of ["hunter2", "robot", "s3cr3t", "token=s3"]) expect(await search(hidden, "project_viewer")).toEqual([]);
   const [monitors] = await search("api.example", "project_viewer");
   expect(monitors!.items[0]!.address).toContain("api.example.com/health");
   expect(JSON.stringify(monitors)).not.toMatch(/hunter2|robot|s3cr3t/);
 });
 
+it("hides the password from someone who can edit monitors too, as the monitors table does", async () => {
+  await addMonitor("API", { target: "https://robot:hunter2@api.example.com/health?page=1" });
+  expect(await search("hunter2")).toEqual([]);
+  expect((await search("robot"))[0]!.items[0]!.address).toBe("https://robot:•••@api.example.com/health?page=1");
+});
+
 it("does not let the mask itself confirm a guess", async () => {
   await addMonitor("API", { target: "https://robot:hunted@api.example.com/health?token=red4ct" });
-  for (const guess of ["token=r", "token=red", "ed@api", "red"]) {
-    expect(await names("monitors", guess)).toEqual(["API"]);
-    expect(await search(guess, "project_viewer")).toEqual([]);
-  }
+  for (const guess of ["token=r", "token=red", "ed@api", "red"]) expect(await search(guess, "project_viewer")).toEqual([]);
+});
+
+it.each([["jobs", 100], ["statusPages", 100], ["monitors", 200], ["tests", 200], ["incidents", 500], ["requirements", 500]] as const)("says when the %s page does not load the whole project (over %i)", async (type, limit) => {
+  const add = (name: string, count: number) => {
+    const rows = <T,>(row: (name: string) => T) => Array.from({ length: count }, (_, index) => row(`${name} ${index}`));
+    return {
+      jobs: () => mockDatabase.insert(schema.jobs).values(rows((name) => ({ ...here, name }))),
+      statusPages: () => mockDatabase.insert(schema.statusPages).values(rows((name) => ({ ...here, name, subdomain: randomUUID() })) as Array<typeof schema.statusPages.$inferInsert>),
+      monitors: () => mockDatabase.insert(schema.monitors).values(rows((name) => ({ ...here, name, type: "http_request" as const, target: "https://example.com", frequencyMinutes: 1 }))),
+      tests: () => mockDatabase.insert(schema.tests).values(rows((title) => ({ ...here, title, script: "" })) as Array<typeof schema.tests.$inferInsert>),
+      incidents: () => mockDatabase.insert(schema.sreIncidents).values(rows((title) => ({ ...here, title, incidentNumber: ++number }))),
+      requirements: () => mockDatabase.insert(schema.requirements).values(rows((title) => ({ ...here, title, createdBy: "user" })) as Array<typeof schema.requirements.$inferInsert>),
+    }[type]();
+  };
+  await add("Checkout", 6);
+  await add("Other", limit - 6);
+  expect((await search("checkout"))[0]).toMatchObject({ type, more: true });
+  expect((await search("checkout"))[0]).not.toHaveProperty("overList");
+  await add("One more", 1);
+  expect((await search("checkout"))[0]).toMatchObject({ type, more: true, overList: true });
 });
 
 it("does not hint at hidden matches through the five-item limit", async () => {

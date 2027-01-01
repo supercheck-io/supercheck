@@ -176,13 +176,13 @@ export function CommandPalette({ go, children }: { go: (url: string) => void; ch
           }}
         />
         <CommandList onPointerMove={() => { moved.current = true; }}>
-          <CommandEmpty>{pending ? "Searching..." : "No results found."}</CommandEmpty>
-          {groups.map(({ type, items, more: hasMore }) => {
+          {!failed && <CommandEmpty>{pending ? "Searching..." : "No results found."}</CommandEmpty>}
+          {groups.map(({ type, items, more: hasMore, overList }) => {
             const { heading, all, url, badge } = TYPES[type];
             const { icon: Icon, tone } = NAV[type];
             const list = all(text);
             return (
-              <CommandGroup key={type} heading={heading}>
+              <CommandGroup key={type} heading={overList ? `${heading}, first ${items.length}. Type more to narrow it down` : heading}>
                 {items.map((item) => {
                   const state = item.state ? badge?.(item.state) : undefined;
                   return (
@@ -194,7 +194,7 @@ export function CommandPalette({ go, children }: { go: (url: string) => void; ch
                     </CommandItem>
                   );
                 })}
-                {hasMore && (
+                {hasMore && !overList && (
                   <CommandItem value={`${FOUND}${type}:all`} className="text-muted-foreground" onSelect={() => go(list.url)}>
                     <ArrowRight aria-hidden="true" className="mr-2 h-4 w-4" />
                     <span className="min-w-0 truncate">{list.label}</span>

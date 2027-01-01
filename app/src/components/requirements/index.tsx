@@ -274,7 +274,7 @@ export default function RequirementsPage() {
     return (
         <div className="w-full max-w-full space-y-4 overflow-x-hidden">
             {/* Tabs sit beside the title, as on Runs, so the table keeps the page height. */}
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <Tabs value={activeTab} onValueChange={(tab) => { linkedSearch.done(); setActiveTab(tab); }} className="w-full">
                 <PageHeader
                     title="Requirements"
                     icon={NAV.requirements.icon}

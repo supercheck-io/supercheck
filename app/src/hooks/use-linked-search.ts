@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
-/** The text a link asks a list to start with (`?q=`), and a key that changes with every such link. */
-export function useLinkedSearch(): { text: string; key: number } {
+/**
+ * The text a link asks a list to start with (`?q=`), and a key that changes with every such link.
+ * Call `done` before the list is shown anew for another reason, so a search the person cleared does not come back.
+ */
+export function useLinkedSearch(): { text: string; key: number; done: () => void } {
   const asked = useSearchParams().get("q");
   const [seen, setSeen] = useState(asked);
   const [linked, setLinked] = useState({ text: asked ?? "", key: 0 });
@@ -19,5 +22,6 @@ export function useLinkedSearch(): { text: string; key: number } {
     url.searchParams.delete("q");
     window.history.replaceState(null, "", url);
   }, [asked]);
-  return linked;
+  const done = useCallback(() => setLinked(({ key }) => ({ text: "", key })), []);
+  return { ...linked, done };
 }

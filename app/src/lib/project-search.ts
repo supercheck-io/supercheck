@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, ilike, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import {
   jobs,
@@ -16,6 +16,7 @@ import {
 import type { AuthContext } from "@/lib/auth-context";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { heartbeatDisplayState } from "@/lib/heartbeat/state";
+import { maskUrlPassword } from "@/lib/mask-url-password";
 import { monitorTargetForRead } from "@/lib/monitor-read-config";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { containsPattern } from "@/lib/requirements/like";
@@ -26,7 +27,7 @@ export const SEARCH_MAX_LENGTH = 100;
 const PER_TYPE = 5;
 /** One more than is shown tells whether the full list has more. */
 const ROWS = PER_TYPE + 1;
-// shortcut: for people who cannot edit monitors, the first 500 matches are checked against the masked address; page through them if a project outgrows it.
+// shortcut: the first 500 monitor matches are checked against the masked address, so more than 500 that match only in a hidden part can crowd out a real one; page through them if a project outgrows it.
 const MASKED_ROWS = 500;
 
 /** In the order the palette shows them; each name is also the page's key in NAV. */
@@ -39,7 +40,10 @@ export type SearchItem = {
   /** Monitor address, sent only when the address matched and the name did not. */
   address?: string;
 };
-export type SearchGroup = { type: SearchType; items: SearchItem[]; more: boolean };
+/** `overList`: the project holds more than the list page loads, so filtering that page could miss matches. */
+export type SearchGroup = { type: SearchType; items: SearchItem[]; more: boolean; overList?: true };
+/** What a list page loads, and its newest-rows limit (the same numbers as in each list's own request). */
+type ListPage = { table: PgTable; where: SQL | undefined; limit: number };
 
 /** Names in the person's current project that contain `text`, only of the types they may see. Same filters as each list. */
 export async function searchProject(text: string, context: AuthContext): Promise<SearchGroup[]> {
@@ -48,24 +52,32 @@ export async function searchProject(text: string, context: AuthContext): Promise
   const here = (table: { projectId: PgColumn; organizationId: PgColumn }) =>
     and(eq(table.projectId, context.project.id), eq(table.organizationId, context.organizationId));
 
-  const searches: Array<{ type: SearchType; resource: Parameters<typeof checkPermissionWithContext>[0]; run: () => Promise<SearchItem[]> }> = [
+  const searches: Array<{ type: SearchType; resource: Parameters<typeof checkPermissionWithContext>[0]; run: () => Promise<SearchItem[]>; list?: ListPage }> = [
     {
       type: "incidents",
       resource: "sre_incident",
+      list: { table: sreIncidents, where: and(here(sreIncidents), ne(sreIncidents.status, "resolved")), limit: 500 },
       run: () => db.select({ id: sreIncidents.id, name: sreIncidents.title, state: sreIncidents.severity }).from(sreIncidents)
         .where(and(here(sreIncidents), ne(sreIncidents.status, "resolved"), ilike(sreIncidents.title, pattern)))
         .orderBy(asc(sreIncidents.severity), desc(sreIncidents.createdAt)).limit(ROWS),
     },
-    { type: "monitors", resource: "monitor", run: () => searchMonitors(text, pattern, context) },
+    {
+      type: "monitors",
+      resource: "monitor",
+      list: { table: monitors, where: and(eq(monitors.projectId, context.project.id), eq(monitors.organizationId, context.organizationId), liveMonitor()), limit: 200 },
+      run: () => searchMonitors(text, pattern, context),
+    },
     {
       type: "tests",
       resource: "test",
+      list: { table: tests, where: here(tests), limit: 200 },
       run: () => db.select({ id: tests.id, name: tests.title }).from(tests)
         .where(and(here(tests), ilike(tests.title, pattern))).orderBy(...startsFirst(tests.title)).limit(ROWS),
     },
     {
       type: "jobs",
       resource: "job",
+      list: { table: jobs, where: and(here(jobs), liveJob()), limit: 100 },
       run: () => db.select({
         id: jobs.id,
         name: jobs.name,
@@ -84,12 +96,14 @@ export async function searchProject(text: string, context: AuthContext): Promise
     {
       type: "statusPages",
       resource: "status_page",
+      list: { table: statusPages, where: here(statusPages), limit: 100 },
       run: () => db.select({ id: statusPages.id, name: statusPages.name, state: statusPages.status }).from(statusPages)
         .where(and(here(statusPages), ilike(statusPages.name, pattern))).orderBy(...startsFirst(statusPages.name)).limit(ROWS),
     },
     {
       type: "requirements",
       resource: "requirement",
+      list: { table: requirements, where: here(requirements), limit: 500 },
       run: () => db.select({ id: requirements.id, name: requirements.title, state: sql<string>`coalesce(${requirementCoverageSnapshots.status}, 'missing')` })
         .from(requirements)
         .leftJoin(requirementCoverageSnapshots, eq(requirements.id, requirementCoverageSnapshots.requirementId))
@@ -108,9 +122,11 @@ export async function searchProject(text: string, context: AuthContext): Promise
   const groups = await Promise.all(
     searches
       .filter(({ resource }) => checkPermissionWithContext(resource, "view", context))
-      .map(async ({ type, run }) => {
+      .map(async ({ type, run, list }): Promise<SearchGroup> => {
         const rows = await run();
-        return { type, items: rows.slice(0, PER_TYPE), more: rows.length > PER_TYPE };
+        const more = rows.length > PER_TYPE;
+        const overList = more && list && (await db.select({ one: sql`1` }).from(list.table).where(list.where).offset(list.limit).limit(1)).length > 0;
+        return { type, items: rows.slice(0, PER_TYPE), more, ...(overList && { overList }) };
       }),
   );
   return groups.filter(({ items }) => items.length > 0);
@@ -140,12 +156,12 @@ async function searchMonitors(text: string, pattern: string, context: AuthContex
       or(named, and(notInArray(monitors.type, ["heartbeat", "synthetic_test"]), ilike(monitors.target, pattern))),
     ))
     .orderBy(desc(named), desc(ilike(monitors.name, pattern.slice(1))), asc(monitors.name))
-    .limit(canUpdate ? ROWS : MASKED_ROWS);
+    .limit(MASKED_ROWS);
 
   return rows
-    .map((row) => ({ ...row, address: monitorTargetForRead(row.target, canUpdate) }))
+    .map((row) => ({ ...row, address: maskUrlPassword(monitorTargetForRead(row.target, canUpdate)) }))
     // A match that touches the part this person sees masked must not show, or the secret could be guessed letter by letter.
-    .filter((row) => row.named || canUpdate || row.address.replaceAll("REDACTED", "\0").toLowerCase().includes(text.toLowerCase()))
+    .filter((row) => row.named || row.address.replace(/REDACTED|•••/g, "\0").toLowerCase().includes(text.toLowerCase()))
     .slice(0, ROWS)
     .map((row) => ({
       id: row.id,

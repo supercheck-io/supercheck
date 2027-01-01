@@ -83,6 +83,7 @@ export function ServiceCatalog({
   // The view lives in the URL (`?view=map`) so it survives a reload and the back button.
   const view = searchParams.get("view") === "map" ? "map" : "list";
   const handleViewChange = (value: string) => {
+    linkedSearch.done();
     const params = new URLSearchParams(searchParams.toString());
     if (value === "map") params.set("view", "map");
     else params.delete("view");

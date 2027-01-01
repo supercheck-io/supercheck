@@ -200,6 +200,22 @@ it("links to the filtered list when there are more than five", async () => {
   expect(mockPush).toHaveBeenCalledWith("/jobs?q=50%25%20%26%20up");
 });
 
+it("offers no list that could miss the matches, and says how to see more", async () => {
+  open();
+  await type("check");
+  await requests[0]!.answer([{ ...group("tests", "Check 1", "Check 2"), more: true, overList: true }]);
+  expect(headings()[0]).toBe("Tests, first 2. Type more to narrow it down");
+  expect(screen.queryByText(/^All tests/)).not.toBeInTheDocument();
+});
+
+it("shows only the failure when no page matches either", async () => {
+  open();
+  await type("zzqx");
+  await requests[0]!.answer([], 500);
+  expect(screen.getByRole("status")).toHaveTextContent("could not be searched");
+  expect(screen.queryByText("No results found.")).not.toBeInTheDocument();
+});
+
 it("shows the address of a monitor that was found by it", async () => {
   open();
   await type("example");

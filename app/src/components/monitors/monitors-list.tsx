@@ -35,6 +35,7 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   const canCreate = !accessPaused && canCreateRole;
   const [tableKey, setTableKey] = useState(0);
   const linkedSearch = useLinkedSearch();
+  const { done: linkedSearchDone } = linkedSearch;
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -57,8 +58,9 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
     if (!isMounted) return;
     
     // The row action already invalidated the list; a second invalidate would restart the request.
+    linkedSearchDone();
     setTableKey(prev => prev + 1);
-  }, [isMounted]);
+  }, [isMounted, linkedSearchDone]);
 
   const loading = !isMounted || isRestoring;
   const isEmpty = !loading && !error && !isLoading && monitors.length === 0;

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -9,6 +9,7 @@ import Requirements from "@/components/requirements";
 import { SreIncidentsPageClient } from "@/components/sre/incidents/sre-incidents-page-client";
 import { ServiceCatalog } from "@/components/sre/services/service-catalog";
 import Tests from "@/components/tests";
+import { useLinkedSearch } from "./use-linked-search";
 
 let mockSearch = "";
 jest.mock("next/navigation", () => ({
@@ -53,10 +54,20 @@ jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ cu
 jest.mock("@/hooks/use-rbac-permissions", () => ({
   useTestPermissions: () => ({}), useJobPermissions: () => ({}), useRequirementPermissions: () => ({}),
 }));
+let deleted: (() => void) | undefined;
+const mockDeleted = (callback: () => void) => { deleted = callback; };
 function mockText(key: string) {
   return [{ accessorKey: key, cell: ({ getValue }: { getValue: () => unknown }) => String(getValue()) }];
 }
-jest.mock("@/components/monitors/columns", () => ({ columns: mockText("name") }));
+jest.mock("@/components/monitors/columns", () => ({
+  columns: [{
+    accessorKey: "name",
+    cell: ({ getValue, table }: { getValue: () => unknown; table: { options: { meta: { onDeleteMonitor: () => void } } } }) => {
+      mockDeleted(table.options.meta.onDeleteMonitor);
+      return String(getValue());
+    },
+  }],
+}));
 jest.mock("@/components/tests/columns", () => ({ columns: mockText("title") }));
 jest.mock("@/components/jobs/columns", () => ({ columns: mockText("name") }));
 jest.mock("@/components/monitors/data-table-toolbar", () => ({ DataTableToolbar: () => null }));
@@ -128,4 +139,34 @@ it("brings a requirement search back from the Documents tab", async () => {
   mockSearch = "q=checkout";
   view.rerender(page(<Requirements />));
   await waitFor(() => expect(shown("Checkout page")).toBe(true));
+});
+
+it("is used once: a monitor deleted later does not bring the search back", async () => {
+  mockSearch = "q=checkout";
+  const view = render(page(<MonitorsList />));
+  await waitFor(() => expect(shown("Checkout page")).toBe(true));
+  mockSearch = "";
+  view.rerender(page(<MonitorsList />));
+  await act(async () => deleted!());
+  await waitFor(() => expect(shown("Login page")).toBe(true));
+});
+
+it("does not bring the search back after the Documents tab", async () => {
+  mockSearch = "q=checkout";
+  const view = render(page(<Requirements />));
+  await waitFor(() => expect(shown("Checkout page")).toBe(true));
+  mockSearch = "";
+  view.rerender(page(<Requirements />));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Documents" }), { button: 0 });
+  await screen.findByText("documents");
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Requirements" }), { button: 0 });
+  await waitFor(() => expect(shown("Login page")).toBe(true));
+});
+
+it("keeps its key when it is done, so the open list is not reset", () => {
+  mockSearch = "q=checkout";
+  const { result } = renderHook(() => useLinkedSearch());
+  const { key } = result.current;
+  act(() => result.current.done());
+  expect(result.current).toMatchObject({ text: "", key });
 });
