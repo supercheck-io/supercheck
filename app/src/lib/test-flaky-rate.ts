@@ -20,15 +20,19 @@ export async function loadTestFlakyStats(
   testIds: string[],
 ): Promise<Map<string, TestFlakyStats>> {
   if (testIds.length === 0) return new Map();
-  // Reads the retries once per run: the metadata is large and packed, so reading it again for every test is slow.
+  // Reads the metadata once per run, which is large and packed: OFFSET 0 keeps the type check from unpacking it a second
+  // time, and `materialized` from unpacking it for every test.
   const rows = await db.execute<{ test_id: string; runs: number; flaky_runs: number }>(sql`
     with recent as materialized (
-      select runs.metadata->'testRetries' as retries
-      from runs
-      where runs.project_id = ${projectId}
-        and runs.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
-        and ${liveRunOfLiveJob(runs.jobId)}
-        and jsonb_typeof(runs.metadata->'testRetries') = 'object'
+      select retries from (
+        select runs.metadata->'testRetries' as retries
+        from runs
+        where runs.project_id = ${projectId}
+          and runs.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
+          and ${liveRunOfLiveJob(runs.jobId)}
+        offset 0
+      ) unpacked
+      where jsonb_typeof(retries) = 'object'
     )
     select entry.key as test_id,
            count(*)::int as runs,
