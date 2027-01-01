@@ -9,6 +9,7 @@ import {
   generateEncryptionKey,
   validateEncryptionKey,
 } from './encryption';
+import { encryptSecret } from './security/secret-crypto';
 
 describe('Encryption', () => {
   const testKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -81,6 +82,21 @@ describe('Encryption', () => {
       expect(() => {
         decryptValue(encrypted, 'project-B');
       }).toThrow();
+    });
+
+    it('reads a value written with the project id in another case, as the database treats both as one project', () => {
+      const projectId = '93ce4a2e-7846-5b60-b753-1ab3563f0fce';
+
+      expect(decryptValue(encryptValue('secret', projectId.toUpperCase()), projectId)).toBe('secret');
+      expect(decryptValue(encryptValue('secret', projectId), projectId.toUpperCase())).toBe('secret');
+    });
+
+    it('still reads a value saved under the capital spelling before the id was lowered', () => {
+      const capitals = '93CE4A2E-7846-5B60-B753-1AB3563F0FCE';
+      const envelope = encryptSecret('secret', { context: capitals });
+      const old = `enc:v1:${Buffer.from(JSON.stringify(envelope), 'utf8').toString('base64')}`;
+
+      expect(decryptValue(old, capitals)).toBe('secret');
     });
 
     it('should throw for unsupported format', () => {

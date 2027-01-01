@@ -106,8 +106,8 @@ export async function PUT(
 
     // Verify variable exists and belongs to project
     if (!isUuid((await params).id)) return NextResponse.json({ error: "Variable not found" }, { status: 404 });
-    const [existing] = await db
-      .select()
+    const [found] = await db
+      .select({ id: projectVariables.id })
       .from(projectVariables)
       .where(
         and(
@@ -117,7 +117,7 @@ export async function PUT(
       )
       .limit(1);
 
-    if (!existing) {
+    if (!found) {
       return NextResponse.json(
         { error: "Variable not found" },
         { status: 404 }
@@ -138,85 +138,99 @@ export async function PUT(
 
     const { key, value, isSecret, description } = validation.data;
 
-    // File-type variables require multipart/form-data (available in project UI)
-    if (existing.type === "file") {
-      return NextResponse.json(
-        { error: "File-type variables must be updated using multipart/form-data" },
-        { status: 400 }
-      );
-    }
-
-    const effectiveIsSecret = isSecret ?? existing.isSecret;
-
-    const breaking = breaksSecretRefs(existing, { key, isSecret });
-    if (breaking) {
-      const inUse = await secretInUseMessage(context.project.id, existing.key, breaking);
-      if (inUse) return NextResponse.json({ error: inUse }, { status: 409 });
-    }
-
-    // Check for duplicate key if renaming
-    if (key !== undefined && key !== existing.key) {
-      const [duplicate] = await db
-        .select({ id: projectVariables.id })
+    // Read and write under one row lock. Two edits at once would otherwise both decide from the same old row, and a new
+    // value could be stored as plain text in a variable that the other edit just made secret.
+    const updated = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
         .from(projectVariables)
         .where(
           and(
-            eq(projectVariables.projectId, context.project.id),
-            eq(projectVariables.key, key)
+            eq(projectVariables.id, variableId),
+            eq(projectVariables.projectId, context.project.id)
           )
         )
-        .limit(1);
+        .for("update");
+      if (!existing) return null; // Deleted since it was read above.
 
-      if (duplicate) {
+      // File-type variables require multipart/form-data (available in project UI)
+      if (existing.type === "file") {
         return NextResponse.json(
-          { error: `A variable with key '${key}' already exists in this project` },
-          { status: 409 }
+          { error: "File-type variables must be updated using multipart/form-data" },
+          { status: 400 }
         );
       }
-    }
 
-    const updateData: Record<string, unknown> = {
-      updatedAt: new Date(),
-    };
+      const effectiveIsSecret = isSecret ?? existing.isSecret;
 
-    if (key !== undefined) updateData.key = key;
-    if (description !== undefined) updateData.description = description;
-    if (isSecret !== undefined) {
-      updateData.isSecret = isSecret;
-      // Keep type column in sync with isSecret flag
-      updateData.type = isSecret ? "secret" : "variable";
-    }
-
-    // Only update value/encryptedValue when a new value is provided
-    if (value !== undefined) {
-      if (effectiveIsSecret) {
-        updateData.encryptedValue = encryptValue(value, context.project.id);
-        updateData.value = "[ENCRYPTED]";
-      } else {
-        updateData.value = value;
-        updateData.encryptedValue = null;
+      const breaking = breaksSecretRefs(existing, { key, isSecret });
+      if (breaking) {
+        const inUse = await secretInUseMessage(context.project.id, existing.key, breaking, tx);
+        if (inUse) return NextResponse.json({ error: inUse }, { status: 409 });
       }
-    } else if (isSecret !== undefined && isSecret !== existing.isSecret) {
-      // isSecret flag changed but no new value — re-encrypt/decrypt existing value
-      if (isSecret) {
-        // Switching to secret: encrypt the existing plaintext value
-        if (!existing.value || existing.value === "[ENCRYPTED]") {
+
+      // Check for duplicate key if renaming
+      if (key !== undefined && key !== existing.key) {
+        const [duplicate] = await tx
+          .select({ id: projectVariables.id })
+          .from(projectVariables)
+          .where(
+            and(
+              eq(projectVariables.projectId, context.project.id),
+              eq(projectVariables.key, key)
+            )
+          )
+          .limit(1);
+
+        if (duplicate) {
           return NextResponse.json(
-            { error: "Cannot mark as secret without providing a value. The existing plaintext is unavailable." },
-            { status: 400 }
+            { error: `A variable with key '${key}' already exists in this project` },
+            { status: 409 }
           );
         }
-        updateData.encryptedValue = encryptValue(existing.value, context.project.id);
-        updateData.value = "[ENCRYPTED]";
-      } else {
-        return NextResponse.json(
-          { error: "Provide a replacement value to convert a secret to plaintext. Use the audited decrypt action to reveal an existing secret." },
-          { status: 400 },
-        );
       }
-    }
 
-    const updated = await db.transaction(async (tx) => {
+      const updateData: Record<string, unknown> = {
+        updatedAt: new Date(),
+      };
+
+      if (key !== undefined) updateData.key = key;
+      if (description !== undefined) updateData.description = description;
+      if (isSecret !== undefined) {
+        updateData.isSecret = isSecret;
+        // Keep type column in sync with isSecret flag
+        updateData.type = isSecret ? "secret" : "variable";
+      }
+
+      // Only update value/encryptedValue when a new value is provided
+      if (value !== undefined) {
+        if (effectiveIsSecret) {
+          updateData.encryptedValue = encryptValue(value, context.project.id);
+          updateData.value = "[ENCRYPTED]";
+        } else {
+          updateData.value = value;
+          updateData.encryptedValue = null;
+        }
+      } else if (isSecret !== undefined && isSecret !== existing.isSecret) {
+        // isSecret flag changed but no new value — re-encrypt/decrypt existing value
+        if (isSecret) {
+          // Switching to secret: encrypt the existing plaintext value
+          if (!existing.value || existing.value === "[ENCRYPTED]") {
+            return NextResponse.json(
+              { error: "Cannot mark as secret without providing a value. The existing plaintext is unavailable." },
+              { status: 400 }
+            );
+          }
+          updateData.encryptedValue = encryptValue(existing.value, context.project.id);
+          updateData.value = "[ENCRYPTED]";
+        } else {
+          return NextResponse.json(
+            { error: "Provide a replacement value to convert a secret to plaintext. Use the audited decrypt action to reveal an existing secret." },
+            { status: 400 },
+          );
+        }
+      }
+
       const [row] = await tx
       .update(projectVariables)
       .set(updateData)
@@ -227,7 +241,6 @@ export async function PUT(
         )
       )
       .returning();
-      if (!row) return null; // Deleted since it was read above.
 
       await logAuditEvent({
       userId: context.userId,
@@ -247,10 +260,11 @@ export async function PUT(
       return row;
     });
     if (!updated) return NextResponse.json({ error: "Variable not found" }, { status: 404 });
+    if (updated instanceof NextResponse) return updated;
 
     return NextResponse.json({
       ...updated,
-      value: effectiveIsSecret ? "[ENCRYPTED]" : updated.value,
+      value: updated.isSecret ? "[ENCRYPTED]" : updated.value,
       encryptedValue: undefined,
       storagePath: undefined,
     });

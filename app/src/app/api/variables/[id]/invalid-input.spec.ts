@@ -22,9 +22,11 @@ it.each([
 it("PUT answers 404 when the variable is deleted while it is being saved", async () => {
   const select = { from: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn().mockResolvedValue([{ id, projectId: "p1", key: "BASE_URL", type: "variable", isSecret: false }]) };
   jest.mocked(db.select).mockReturnValue(select as never);
-  const tx = { update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }) };
+  const update = jest.fn();
+  const tx = { select: () => ({ from: () => ({ where: () => ({ for: async () => [] }) }) }), update };
   jest.mocked(db.transaction).mockImplementation(async (run) => run(tx as never));
   const response = await PUT(new NextRequest(`http://localhost/api/variables/${id}`, { method: "PUT", body: JSON.stringify({ value: "https://example.com" }) }), { params: Promise.resolve({ id }) });
   expect(response.status).toBe(404);
   await expect(response.json()).resolves.toEqual({ error: "Variable not found" });
+  expect(update).not.toHaveBeenCalled();
 });

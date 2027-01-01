@@ -1,4 +1,5 @@
 import { decryptSecret, encryptSecret, type SecretEnvelope } from "@/lib/security/secret-crypto";
+import { isUuid } from "@/lib/uuid";
 
 const ENCRYPTED_PREFIX = "enc:v1:";
 
@@ -15,8 +16,13 @@ function decodeEnvelope(serialized: string): SecretEnvelope {
   return JSON.parse(json) as SecretEnvelope;
 }
 
+// The id is part of the key. Postgres matches a uuid in any case, but runs always read it in lower case.
+function contextOf(projectId: string): string {
+  return isUuid(projectId) ? projectId.toLowerCase() : projectId;
+}
+
 export function encryptValue(value: string, projectId: string): string {
-  const envelope = encryptSecret(value, { context: projectId });
+  const envelope = encryptSecret(value, { context: contextOf(projectId) });
   return encodeEnvelope(envelope);
 }
 
@@ -26,7 +32,14 @@ export function decryptValue(encryptedValue: string, projectId: string): string 
   }
 
   const envelope = decodeEnvelope(encryptedValue);
-  return decryptSecret(envelope, { context: projectId });
+  const context = contextOf(projectId);
+  try {
+    return decryptSecret(envelope, { context });
+  } catch (error) {
+    // Secrets saved with the id in capitals before contextOf existed still open with that same spelling.
+    if (context === projectId) throw error;
+    return decryptSecret(envelope, { context: projectId });
+  }
 }
 
 export function generateEncryptionKey(): string {

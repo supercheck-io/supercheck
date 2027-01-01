@@ -389,6 +389,104 @@ suite('monitor alert claims (PostgreSQL)', () => {
     ]);
   });
 
+  describe('a paging service while recovery alerts are off', () => {
+    let page: string;
+    let chat: string;
+    const recovered = () =>
+      state({
+        consecutiveFailureCount: 0,
+        consecutiveSuccessCount: 1,
+        recoverySequence: true,
+      });
+
+    beforeEach(async () => {
+      [page, chat] = providerIds;
+      await db
+        .update(schema.notificationProviders)
+        .set({
+          config: {
+            url: 'https://events.pagerduty.com/v2/enqueue',
+            preset: 'pagerduty',
+          } as never,
+        })
+        .where(eq(schema.notificationProviders.id, page));
+      await client`UPDATE monitors SET alert_config = alert_config || '{"alertOnRecovery": false}'::jsonb WHERE id = ${monitorId}`;
+    });
+
+    async function failThenRecover() {
+      await commitState(state());
+      await evaluate(newEvaluator(), state());
+      sent.length = 0;
+      await commitState(recovered());
+      return evaluate(newEvaluator(), recovered(), 'up');
+    }
+
+    it('resolves the page the outage opened, once, and tells no other channel', async () => {
+      await failThenRecover();
+      expect(sent).toEqual([`monitor_recovery:${page}`]);
+      await evaluate(newEvaluator(), recovered(), 'up'); // a later passing check
+      expect(sent).toEqual([`monitor_recovery:${page}`]);
+      expect(
+        (await rows('monitor_recovery')).map((r) => [r.provider, r.status]),
+      ).toEqual([[page, 'sent']]);
+    });
+
+    it('tries a resolve that failed again on the next check', async () => {
+      failing.add(page);
+      expect(await failThenRecover()).toEqual({ alertSent: false });
+      expect(sent).toEqual([]);
+
+      // Now with a page that was opened.
+      failing.clear();
+      outageKey = randomUUID();
+      await commitState(state());
+      await evaluate(newEvaluator(), state());
+      failing.add(page);
+      sent.length = 0;
+      await commitState(recovered());
+      expect(await evaluate(newEvaluator(), recovered(), 'up')).toEqual({
+        alertSent: false,
+        deliveryFailed: true,
+      });
+      failing.clear();
+      await evaluate(newEvaluator(), recovered(), 'up');
+      expect(sent).toEqual([`monitor_recovery:${page}`]);
+    });
+
+    it('sends nothing when the outage opened no page', async () => {
+      await commitState(recovered());
+      expect(await evaluate(newEvaluator(), recovered(), 'up')).toEqual({
+        alertSent: false,
+      });
+      expect(sent).toEqual([]);
+      expect(await rows('monitor_recovery')).toEqual([]);
+    });
+
+    it('keeps a resolve due while the open pages cannot be read', async () => {
+      const unreadable = {
+        select: () => {
+          throw new Error('database away');
+        },
+      };
+      const alerts = new MonitorAlertService(
+        { db: unreadable } as unknown as DbService,
+        configService as never,
+        notificationService as never,
+        triage as never,
+      );
+      expect(await alerts.hasOpenPage(monitorId)).toBe(true);
+    });
+
+    it('sends nothing to a chat channel that got the failure alert', async () => {
+      await client`DELETE FROM monitor_notification_settings WHERE monitor_id = ${monitorId} AND notification_provider_id = ${page}`;
+      await failThenRecover();
+      expect(sent).toEqual([]);
+      expect((await rows('monitor_failure')).map((r) => r.provider)).toEqual([
+        chat,
+      ]);
+    });
+  });
+
   it('single location: the result row carries the outage key, and a newer row with a stale counter does not resend', async () => {
     await db
       .update(schema.monitors)

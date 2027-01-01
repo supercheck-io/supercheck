@@ -170,7 +170,7 @@ describe('var command', () => {
     )
   })
 
-  it('updates an existing variable and keeps its secret flag unless overridden', async () => {
+  it('updates an existing variable and leaves its secret flag to the server unless overridden', async () => {
     mockGet.mockResolvedValueOnce({ data: variables })
     mockPut.mockResolvedValueOnce({ data: { id: 'var-2' } })
 
@@ -179,7 +179,6 @@ describe('var command', () => {
     expect(mockPut).toHaveBeenCalledWith('/api/variables/var-2', {
       key: 'API_TOKEN',
       value: 'rotated',
-      isSecret: true,
     })
     expect(mockSuccess).toHaveBeenCalledWith('Variable "API_TOKEN" updated')
   })
@@ -193,7 +192,6 @@ describe('var command', () => {
     expect(mockPut).toHaveBeenCalledWith('/api/variables/var-1', {
       key: 'BASE_URL',
       value: 'https://new.test',
-      isSecret: false,
       description: 'primary url',
     })
   })
