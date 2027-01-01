@@ -266,11 +266,13 @@ export function ComponentFormDialog({
         monitorIds.filter((id) => id !== monitorId),
         { shouldDirty: true },
       );
+      // A weight left behind would count as a change.
+      setValue("monitorWeights", Object.fromEntries(Object.entries(monitorWeights ?? {}).filter(([id]) => id !== monitorId)), { shouldDirty: true });
       return;
     }
 
     setValue("monitorIds", [...monitorIds, monitorId], { shouldDirty: true });
-    setValue(`monitorWeights.${monitorId}`, monitorWeights?.[monitorId] ?? 1, {
+    setValue(`monitorWeights.${monitorId}`, component?.monitors?.find((monitor) => monitor.id === monitorId)?.weight ?? 1, {
       shouldDirty: true,
     });
   };

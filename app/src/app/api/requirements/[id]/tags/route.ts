@@ -7,6 +7,7 @@ import { MAX_TAGS_PER_ENTITY, TagLimitError, tagPatchSchema } from '@/lib/tag-pa
 import { z } from 'zod';
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
+import { getAuditActor } from '@/lib/audit-actor';
 import { logAuditEvent } from '@/lib/audit-logger';
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -155,13 +156,30 @@ export async function POST(
     }
 
     // Replace atomically so a failed insert cannot leave the requirement with no tags.
+    // Looked up before the lock: it may need its own pool connection.
+    const actor = await getAuditActor(context.userId);
     await db.transaction(async (tx) => {
+      // The same row lock as PATCH, so the two together cannot pass the limit.
+      await tx.select({ id: requirements.id }).from(requirements).where(eq(requirements.id, requirementId)).for('update');
       await tx.delete(requirementTags).where(eq(requirementTags.requirementId, requirementId));
       if (normalizedTagIds.length > 0) {
         await tx.insert(requirementTags).values(
           normalizedTagIds.map((tagId) => ({ requirementId, tagId, assignedAt: new Date() }))
         );
       }
+      await logAuditEvent(
+        {
+          userId: context.userId,
+          organizationId,
+          action: 'requirement_tags_updated',
+          resource: 'requirement',
+          resourceId: requirementId,
+          metadata: { tagIds: normalizedTagIds, projectId: project.id },
+          success: true,
+        },
+        tx,
+        { strict: true, actor },
+      );
     });
 
     // Return updated tags
@@ -240,6 +258,8 @@ export async function PATCH(
     }
 
     try {
+      // Looked up before the lock: it may need its own pool connection.
+      const actor = await getAuditActor(context.userId);
       await db.transaction(async (tx) => {
         // Row lock serializes concurrent patches of one requirement so the cap check below cannot be raced.
         const locked = await tx.select({ id: requirements.id }).from(requirements).where(requirementScope).for('update');
@@ -266,7 +286,7 @@ export async function PATCH(
             success: true,
           },
           tx,
-          { strict: true },
+          { strict: true, actor },
         );
       });
     } catch (error) {

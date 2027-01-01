@@ -157,7 +157,7 @@ const Playground: React.FC<PlaygroundProps> = ({
     : false;
   // Get user ID from session (Better Auth) instead of manual fetch
   // This leverages the existing session cache and avoids duplicate API calls
-  const { data: session } = useSession();
+  const { data: session, refetch: recheckSession } = useSession();
   const currentUserId = session?.user?.id;
   const searchParams = useSearchParams();
 
@@ -952,6 +952,7 @@ const Playground: React.FC<PlaygroundProps> = ({
 
         let reconnectNoticeShown = false;
         let reconnectDelay = 2000;
+        let refusals = 0;
         const connect = () => {
           const eventSource = new EventSource(
             `/api/test-status/events/${result.testId}`
@@ -964,6 +965,7 @@ const Playground: React.FC<PlaygroundProps> = ({
             try {
               reconnectNoticeShown = false;
               reconnectDelay = 2000;
+              refusals = 0;
               const data = JSON.parse(event.data);
               if (data?.status) {
                 const normalizedStatus =
@@ -1092,6 +1094,17 @@ const Playground: React.FC<PlaygroundProps> = ({
 
             // The browser gives up for good when a reconnect is refused (a 502 during a deploy), so open a new stream.
             if (eventSource.readyState === EventSource.CLOSED) {
+              // The browser hides why, so a stream refused for good (access lost, run deleted) is told by its number of
+              // refusals: give up after about four minutes. An expired session sends the person to sign in.
+              if (++refusals > 10) {
+                closeEventSource();
+                setIsRunning(false);
+                setIsReportLoading(false);
+                setTestExecutionStatus("none");
+                toast.error("Could not follow this run", { description: "It may still be running. Its result is on the Runs page." });
+                return;
+              }
+              if (refusals > 1) void recheckSession();
               clearTimeout(reconnectTimerRef.current);
               reconnectTimerRef.current = setTimeout(connect, reconnectDelay);
               reconnectDelay = Math.min(reconnectDelay * 2, 30000);

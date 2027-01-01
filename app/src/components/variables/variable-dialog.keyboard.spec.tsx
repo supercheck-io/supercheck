@@ -30,6 +30,7 @@ it("asks before Escape throws away a typed value", () => {
   fireEvent.change(name, { target: { value: "BASE_URL" } });
   fireEvent.keyDown(name, { key: "Escape" });
   expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  expect(screen.getByRole("alertdialog", { name: "Discard your changes?" })).toBeInTheDocument();
 });
 
 it("closes on Escape without asking when nothing was typed, or when it was typed back", () => {

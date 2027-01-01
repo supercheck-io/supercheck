@@ -19,6 +19,14 @@ jest.mock("./data-table", () => ({
   ),
 }));
 
+const mockReplace = jest.fn();
+let mockQuery = "";
+jest.mock("next/navigation", () => ({ useRouter: () => mockRouter, useSearchParams: () => mockParams() }));
+const mockRouter = { replace: (...a: unknown[]) => mockReplace(...a) };
+const mockCache = new Map<string, URLSearchParams>();
+const mockParams = () => mockCache.get(mockQuery) ?? mockCache.set(mockQuery, new URLSearchParams(mockQuery)).get(mockQuery);
+jest.mock("./variable-dialog", () => ({ VariableDialog: ({ open, defaultType, onOpenChange }: { open: boolean; defaultType?: string; onOpenChange: (open: boolean) => void }) => (open ? <button onClick={() => onOpenChange(false)}>{`form ${defaultType}`}</button> : null) }));
+
 const listOk = {
   ok: true,
   json: async () => ({ success: true, data: [{ id: "v1", key: "K", isSecret: true, type: "secret", createdAt: "2024-01-01", updatedAt: "2024-01-01" }] }),
@@ -97,4 +105,24 @@ it("tells a viewer who can add variables instead of offering the button", async 
   expect(await screen.findByText("No variables yet")).toBeInTheDocument();
   expect(screen.getByText(/Ask a project editor or administrator/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Add variable" })).not.toBeInTheDocument();
+});
+
+it("drops ?create=true as soon as the form opens, so Back after a save does not open it again", async () => {
+  (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ success: true, data: [], canManage: true }) });
+  mockQuery = "create=true&type=secret";
+  const view = render(<Variables />);
+  expect(await screen.findByText("form secret")).toBeInTheDocument();
+  expect(mockReplace).toHaveBeenLastCalledWith("/variables?type=secret", { scroll: false });
+  mockQuery = "type=secret";
+  view.rerender(<Variables />);
+  fireEvent.click(screen.getByText("form secret"));
+  expect(mockReplace).toHaveBeenLastCalledWith("/variables", { scroll: false });
+  mockQuery = "";
+  view.rerender(<Variables />);
+  await act(async () => {});
+  expect(screen.queryByText(/^form/)).not.toBeInTheDocument();
+  // The same link opens it again.
+  mockQuery = "create=true";
+  view.rerender(<Variables />);
+  expect(await screen.findByText("form undefined")).toBeInTheDocument();
 });

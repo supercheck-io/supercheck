@@ -54,7 +54,7 @@ it("sends the linked monitors with their weights", async () => {
     () => fireEvent.click(screen.getByRole("button", { name: /remove checkout/i })),
     { monitorIds: ["m1", "m2"], monitors: [{ id: "m1", weight: 3 }, { id: "m2", weight: 2 }] },
   );
-  expect(sent).toEqual({ id: "component", statusPageId: "page", monitorIds: ["m2"], monitorWeights: { m1: 3, m2: 2 } });
+  expect(sent).toEqual({ id: "component", statusPageId: "page", monitorIds: ["m2"], monitorWeights: { m2: 2 } });
 });
 
 // Nothing sets the status any more, so a Down from the removed monitor would stay.
@@ -63,7 +63,7 @@ it("saves the status shown when the last monitor is removed", async () => {
     fireEvent.click(screen.getByRole("button", { name: /remove checkout/i })),
   );
   expect(sent).toEqual({
-    id: "component", statusPageId: "page", monitorIds: [], monitorWeights: { m1: 3 }, status: "operational",
+    id: "component", statusPageId: "page", monitorIds: [], monitorWeights: {}, status: "operational",
   });
 });
 

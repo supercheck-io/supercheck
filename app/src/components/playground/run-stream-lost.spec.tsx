@@ -4,7 +4,7 @@ import Playground from "./index";
 
 const mockSearchParams = new URLSearchParams();
 const mockProjectContext = { currentProject: { userRole: "project_editor" } };
-const mockSession = { data: { user: { id: "u" } } };
+const mockSession = { data: { user: { id: "u" } }, refetch: jest.fn() };
 const mockLocations = { locations: [], hasRestrictions: false, isLoading: false };
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn(), warning: jest.fn() } }));
@@ -162,4 +162,17 @@ it("stops when the user cancels", async () => {
   expect(toast.success).toHaveBeenCalledWith("Run cancelled", expect.anything());
   await wait(120_000);
   expect(FakeEventSource.all).toHaveLength(1);
+});
+
+it("stops after ten refusals in a row, checks the session on the way, and lets you run again", async () => {
+  await run();
+  jest.useFakeTimers();
+  for (let i = 0; i < 11; i++) {
+    refuse();
+    await wait(30_000);
+  }
+  expect(FakeEventSource.all).toHaveLength(11);
+  expect(mockSession.refetch).toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledWith("Could not follow this run", expect.anything());
+  expect(screen.getByRole("button", { name: /^run$/i })).toBeEnabled();
 });

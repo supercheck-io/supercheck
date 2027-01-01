@@ -63,12 +63,13 @@ describe("POST /api/requirements/[id]/tags", () => {
   });
 
   it("replaces tags inside one transaction", async () => {
-    selectRows([{ id: REQ }], [{ id: TAG }], []);
+    selectRows([{ id: REQ }], [{ id: TAG }], [{ id: REQ }], []);
     const res = await post(JSON.stringify({ tagIds: [TAG] }));
     expect(res.status).toBe(200);
     expect(mockDb.transaction).toHaveBeenCalledTimes(1);
     expect(mockTx.delete).toHaveBeenCalledTimes(1);
     expect(mockTx.insert).toHaveBeenCalledTimes(1);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "requirement_tags_updated", metadata: { tagIds: [TAG], projectId: "p" } }), expect.anything(), { strict: true, actor: expect.anything() });
   });
 });
 
@@ -121,7 +122,7 @@ describe("PATCH /api/requirements/[id]/tags", () => {
     expect(mockAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "requirement_tags_updated", resource: "requirement", resourceId: REQ, metadata: { add: [TAG], remove: [TAG2], projectId: "p" } }),
       expect.anything(),
-      { strict: true },
+      { strict: true, actor: expect.anything() },
     );
   });
 });
