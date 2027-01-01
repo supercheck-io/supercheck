@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MonitorLast24h } from "@/hooks/use-monitors";
 import { parseRunbookUrl, RUNBOOK_URL_ERROR } from "@/lib/runbook-url";
 
 // Schema for monitors matching the database schema
@@ -74,4 +75,7 @@ export const monitorSchema = z.object({
   active: z.boolean().optional(),
 });
 
-export type Monitor = z.infer<typeof monitorSchema>; 
+export type Monitor = z.infer<typeof monitorSchema> & {
+  /** Added by the Monitors table: undefined while loading, null when it could not be loaded. */
+  last24h?: MonitorLast24h;
+};

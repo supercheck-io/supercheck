@@ -244,6 +244,7 @@ export function createDataHook<
       isRestoring,
       isRefetching: query.isRefetching,
       isFetching: query.isFetching,
+      isFetched: query.isFetched,
       hasData,
       error: (query.error as Error | null) ?? lookupError,
       refetch: waitsForProject ? refreshProjects : query.refetch,

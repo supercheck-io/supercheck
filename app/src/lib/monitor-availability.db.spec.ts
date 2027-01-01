@@ -283,6 +283,17 @@ describe("the last 24 hours of a list of monitors", () => {
     expect(await read()).toEqual(day);
   });
 
+  it("tells an hour that failed in part from one that failed in full for the web list, with the same counts", async () => {
+    const [partly, fully] = [now - 5 * H, now - 3 * H];
+    await seed([[partly, 3], [partly + 60_000, 1], [fully, 1], [fully + 60_000, 0], [now - 10 * 60_000, 2]]);
+    const phone = (await getMonitorDays(scope(), [monitorId], new Date(now)))[0]!;
+    const web = (await getMonitorDays(scope(), [monitorId], new Date(now), { partial: true }))[0]!;
+    expect(web.bars).toEqual([...none(18), "partial", "none", "down", "none", "none", "up"]);
+    expect(web).toEqual({ ...phone, bars: web.bars });
+    const page = await monitorAggregationService.getWindowMetrics(monitorId, "hourly", new Date(now - D), new Date(now));
+    expect([web.uptime, web.checks, web.failed, web.avgResponseMs]).toEqual([page.uptimePercentage, page.totalChecks, page.totalChecks - page.successfulChecks, page.avgResponseMs]);
+  });
+
   it("covers new, paused and heartbeat monitors in one call, and leaves out what is not in the project", async () => {
     const fresh = await addMonitor({ status: "pending" });
     const paused = await addMonitor({ status: "paused", enabled: false });

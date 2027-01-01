@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useCallback, useSyncExternalStore } from "react";
+import { useState, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { columns } from "./columns";
 import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { Monitor } from "./schema";
 import { Row } from "@tanstack/react-table";
-import { useMonitors } from "@/hooks/use-monitors";
+import { useMonitors, useMonitorsLast24h } from "@/hooks/use-monitors";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageHelp } from "@/components/shared/page-help";
@@ -42,6 +42,11 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   // Use React Query hook for monitors data (cached, handles loading/error)
   // No pagination params = API returns all monitors for client-side filtering
   const { monitors, isLoading, isRestoring, error, refetch } = useMonitors();
+  const last24h = useMonitorsLast24h(monitors.length > 0);
+  const rows = useMemo(
+    () => monitors.map((monitor) => ({ ...monitor, last24h: last24h.byId.has(monitor.id) ? last24h.byId.get(monitor.id) : last24h.failed ? null : undefined })),
+    [monitors, last24h.byId, last24h.failed],
+  );
   
 
   // Handle row click to navigate to monitor detail
@@ -114,7 +119,7 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
           <DataTable
             key={tableKey}
             columns={columns}
-            data={monitors as unknown as Monitor[]}
+            data={rows as unknown as Monitor[]}
             isLoading={isLoading}
             onRowClick={handleRowClick}
             meta={{

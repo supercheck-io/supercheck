@@ -3,12 +3,13 @@ import MonitorsList from "./monitors-list";
 import { AccessPausedProvider } from "@/components/subscription-guard";
 
 const useMonitorsMock = jest.fn();
-jest.mock("@/hooks/use-monitors", () => ({ useMonitors: () => useMonitorsMock() }));
+const mockLast24h = jest.fn((_enabled: boolean): { byId: Map<string, unknown>; failed: boolean } => ({ byId: new Map(), failed: false }));
+jest.mock("@/hooks/use-monitors", () => ({ useMonitors: () => useMonitorsMock(), useMonitorsLast24h: (enabled: boolean) => mockLast24h(enabled) }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 let mockRole = "project_editor";
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("./columns", () => ({ columns: [] }));
-jest.mock("./data-table", () => ({ DataTable: () => <div data-testid="table" /> }));
+jest.mock("./data-table", () => ({ DataTable: ({ data }: { data: { id: string; last24h?: unknown }[] }) => <div data-testid="table">{JSON.stringify(data.map((row) => [row.id, row.last24h === undefined ? "loading" : row.last24h]))}</div> }));
 
 const base = { monitors: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn(), invalidate: jest.fn() };
 afterEach(() => { mockRole = "project_editor"; });
@@ -62,4 +63,27 @@ it.each([[null, true], ["trial" as const, false], ["billing" as const, false]])(
   render(<AccessPausedProvider value={paused}><MonitorsList /></AccessPausedProvider>);
   const button = screen.getByRole("button", { name: "Create monitor" }) as HTMLButtonElement;
   expect(!button.disabled).toBe(enabled);
+});
+
+it("shows the monitors before their last 24 hours, and keeps them when those fail", () => {
+  useMonitorsMock.mockReturnValue({ ...base, monitors: [{ id: "m1" }, { id: "m2" }] });
+  const view = render(<MonitorsList />);
+  expect(mockLast24h).toHaveBeenLastCalledWith(true);
+  expect(screen.getByTestId("table")).toHaveTextContent('[["m1","loading"],["m2","loading"]]');
+  mockLast24h.mockReturnValueOnce({ byId: new Map([["m1", { uptime: 100 }], ["m2", null]]), failed: false });
+  view.rerender(<MonitorsList />);
+  expect(screen.getByTestId("table")).toHaveTextContent('[["m1",{"uptime":100}],["m2",null]]');
+  mockLast24h.mockReturnValueOnce({ byId: new Map(), failed: true });
+  view.rerender(<MonitorsList />);
+  expect(screen.getByTestId("table")).toHaveTextContent('[["m1",null],["m2",null]]');
+  // A later try failed: known bars stay, and a monitor that is new since then shows the dash, not loading.
+  mockLast24h.mockReturnValueOnce({ byId: new Map([["m1", { uptime: 100 }]]), failed: true });
+  view.rerender(<MonitorsList />);
+  expect(screen.getByTestId("table")).toHaveTextContent('[["m1",{"uptime":100}],["m2",null]]');
+});
+
+it("does not ask for the last 24 hours before there are monitors", () => {
+  useMonitorsMock.mockReturnValue({ ...base, isLoading: true });
+  render(<MonitorsList />);
+  expect(mockLast24h).toHaveBeenLastCalledWith(false);
 });
