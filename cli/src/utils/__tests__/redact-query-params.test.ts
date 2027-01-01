@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@jest/globals'
-import { redactText } from '../redact.js'
+import { redact, redactText } from '../redact.js'
 
 describe('redactText query parameters', () => {
   it('masks credential parameters but keeps measurements and limits that mention a token', () => {
@@ -45,7 +45,22 @@ it('masks a login behind any scheme, and stays fast on a long dotted or dashed t
   expect(performance.now() - start).toBeLessThan(1_000)
 })
 
-it('reads past thousands of broken links to the one that holds a credential', () => {
-  const broken = 'http://a:'.repeat(10_000)
+it('reads past broken links to the one that holds a credential, and hides the rest after hundreds', () => {
+  const broken = 'http://a:'.repeat(100)
   expect(redactText(`${broken}https://b.example/?api_key=hunter2`)).toBe(`${broken}https://b.example/?api_key=REDACTED`)
+  expect(redactText(`${'http://a:'.repeat(10_000)}https://b.example/?api_key=hunter2`)).not.toContain('hunter2')
+})
+
+it('hides a login that has only a password', () => {
+  expect(redactText('redis://:hunter2@cache:6379/0')).toBe('redis://REDACTED@cache:6379/0')
+  expect(redactText('https://:hunter2@host.example/x')).not.toContain('hunter2')
+  expect(redact({ script: "connect('redis://:hunter2@cache:6379/0')" }).script).not.toContain('hunter2')
+})
+
+it('stays fast on long text made of things that only look like links, and lets no credential through', () => {
+  const started = performance.now()
+  for (const part of ['[https:](', 'https:a:']) {
+    expect(redactText(`${part.repeat(20_000)}https://host.example/?token=hunter2`)).not.toContain('hunter2')
+  }
+  expect(performance.now() - started).toBeLessThan(3_000)
 })
