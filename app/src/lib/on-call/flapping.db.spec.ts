@@ -51,6 +51,7 @@ import { deliverIncidentPush } from "@/lib/mobile/push-deliver";
 
 import { onCallTick, passRun } from "./engine";
 import { quietUntil, unstableText } from "./flapping";
+import { ONE_PERSON_ROUNDS } from "./rotation";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncall_${randomUUID().replaceAll("-", "")}`;
@@ -307,6 +308,27 @@ describe("a check that keeps failing and passing", () => {
     expect(await web.fail()).toBe(id);
     await onCallTick();
     expect((await emails(id)).slice(3).sort()).toEqual(["fallback:null:priya:sent", "page:3:you:sent"]);
+  });
+
+  it.each([
+    ["the last step reaches nobody", async () => [user(people.you), user(people.outsider)], 0, 1],
+    ["a step finds no next person", async () => { const { onCall, next } = await turns(people.you, people.sam); return [onCall, next, next]; }, 1, 2],
+    ["the one person on call had the last round", async () => { const { onCall, next } = await turns(people.you); return [onCall, next]; }, 0, ONE_PERSON_ROUNDS],
+  ] as [string, () => Promise<Step[]>, number, number][])("tells the admins and starts again when %s and the last wait ended while the check passed", async (_, steps, repeats, pages) => {
+    await policy(await steps(), repeats);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    for (let i = 1; i < pages; i += 1) await after(5);
+    expect(await run(id)).toMatchObject({ status: "paging" });
+    await after(1);
+    await web.recover();
+    await after(6);
+    mockMail.mockClear();
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "paging", position: 1 });
+    expect(mockMail.mock.calls.map(([mail]) => mail.to).sort()).toEqual(["priya@example.test", "you@example.test"]);
   });
 
   it("keeps the deadline of the step, and says how often it failed", async () => {
