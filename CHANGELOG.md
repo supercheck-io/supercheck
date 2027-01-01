@@ -56,6 +56,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.
 - **Ports Supercheck Cloud cannot reach.** A new monitor on port 2379, 2380, 6443, 9100, 9345, 10250 or 10255 is now refused on Supercheck Cloud. It would always have been reported as down.
 - **Names and passwords.** The rules for a new password (8 to 128 characters with an uppercase letter, a lowercase letter and a number) now also apply when it is set through the API, and sign-up says at once what is missing. Names can use letters of any language, but no web addresses. Existing passwords and names keep working.
+- **Status pages load faster.** A public status page with many monitors and locations reads its 90 days of history with far less work.
 
 ### Fixed
 

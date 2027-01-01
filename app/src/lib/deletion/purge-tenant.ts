@@ -25,6 +25,16 @@ type Pass = { done: true } | { done: false; state: ProjectState; delayMs?: numbe
 
 const count = (state: ProjectState, key: string, add: number) => ({ ...state.counts, [key]: (state.counts?.[key] ?? 0) + add });
 
+/**
+ * Tables that grow with a project's history and would make the project row's cascade too long for one statement, cleared
+ * in batches first. Names are constants, each has an index on project_id. Evidence and deliveries go before the
+ * investigations and incidents they point at, which keeps those batches small.
+ */
+const PROJECT_CHILD_TABLES = [
+  "alert_history", "on_call_deliveries", "sre_evidence_items", "sre_investigation_runs", "sre_incidents",
+  "private_agent_jobs", "private_agent_heartbeats", "mobile_alerts",
+] as const;
+
 /** Run one child job/monitor purge step and fold its position back into the state. */
 async function stepChild(row: DeletionRow, ctx: StepContext, state: ProjectState, child: Child): Promise<Pass> {
   const synthetic = { ...row, scope: child.kind, targetId: child.id, phase: child.phase ?? (child.kind === "job" ? "drain" : "results"), cursor: child.cursor ?? {} } as DeletionRow;
@@ -89,10 +99,11 @@ async function purgeProjectContent(row: DeletionRow, ctx: StepContext, projectId
     return { done: false, state: { ...state, sub: "alerts" } };
   }
   if (sub === "alerts") {
-    // Alert history is owned by the project and survives its monitors and jobs, so it is cleared here in batches
-    // rather than in the project row's cascade.
-    const n = await deleteChildBatch(ctx, "alert_history", "project_id", projectId);
-    return { done: false, state: n === 0 ? { ...state, sub: "final" } : { ...state, counts: count(state, "alerts", n) } };
+    for (const table of PROJECT_CHILD_TABLES) {
+      const n = await deleteChildBatch(ctx, table, "project_id", projectId);
+      if (n > 0) return { done: false, state: { ...state, counts: count(state, table === "alert_history" ? "alerts" : table, n) } };
+    }
+    return { done: false, state: { ...state, sub: "final" } };
   }
   return { done: true };
 }

@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
         .select()
         .from(tests)
         .where(and(...whereConditions))
-        .orderBy(desc(tests.createdAt))
+        .orderBy(desc(tests.createdAt), desc(tests.id))
         .limit(limit)
         .offset(offset),
     ]);

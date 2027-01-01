@@ -460,6 +460,37 @@ it("never shrinks the aggregate of the period holding the oldest raw row (partly
   expect(await read()).toEqual([110, 110]);
 });
 
+it("rewrites only the aggregates whose numbers changed, also to and from no value", async () => {
+  const result = (minute: number, set: Partial<typeof schema.monitorResults.$inferInsert> = {}) =>
+    mockDatabase.insert(schema.monitorResults).values({ monitorId, checkedAt: at(minute), location: "local", status: "up", isUp: true, ...set }).returning();
+  // ctid moves whenever PostgreSQL writes a new version of the row.
+  const rows = () => client`SELECT ctid::text AS version, location, total_checks, avg_response_ms, response_histogram FROM monitor_aggregates WHERE monitor_id = ${monitorId} ORDER BY location`;
+  const run = async () => {
+    const { errors, aggregatesCreated, aggregatesUpdated } = await monitorAggregationService.runDailyAggregation();
+    expect(errors).toEqual([]);
+    return [aggregatesCreated, aggregatesUpdated];
+  };
+  const [first] = await result(1); // no response time: the aggregate has NULLs
+  expect(await run()).toEqual([2, 0]);
+  const initial = await rows();
+  expect(initial.map((row) => row.avg_response_ms)).toEqual([null, null]);
+  expect(await run()).toEqual([0, 0]);
+  expect(await rows()).toEqual(initial);
+
+  await mockDatabase.update(schema.monitorResults).set({ responseTimeMs: 100 }).where(eq(schema.monitorResults.id, first.id));
+  expect(await run()).toEqual([0, 2]);
+  expect((await rows()).map((row) => row.avg_response_ms)).toEqual([100, 100]);
+  await mockDatabase.update(schema.monitorResults).set({ responseTimeMs: null }).where(eq(schema.monitorResults.id, first.id));
+  expect(await run()).toEqual([0, 2]);
+  expect((await rows()).map((row) => row.avg_response_ms)).toEqual([null, null]);
+
+  // Another region: its row is new, the combined row changes, the first region's stays as it is.
+  const local = (await rows())[0];
+  await result(2, { location: "eu", status: "down", isUp: false });
+  expect(await run()).toEqual([1, 1]);
+  expect((await rows()).find((row) => row.location === "local")).toEqual(local);
+});
+
 describe("raw purge watermark (monitors.raw_purged_before)", () => {
   const older = (days: number, minutes = 0) => new Date(day.getTime() - days * 86_400_000 + minutes * 60_000);
   const dailyOf = async (id: string, periodStart: Date) =>
