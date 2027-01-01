@@ -3,6 +3,7 @@ import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@
 
 import type { CommandCenter as Data, Uptime } from "@/lib/command-center/types";
 import type { TopLine } from "@/lib/command-center/top-line";
+import { AVATAR_PRESETS, defaultAvatarFor } from "@/lib/avatar-presets";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { CommandCenter } from "./command-center";
 import { rowsFor } from "./paged-list";
@@ -119,6 +120,18 @@ it("says that the page could not be loaded, offers to try again, and recovers", 
 });
 
 describe("an incident", () => {
+  it("shows the own picture of who was paged and who is next", async () => {
+    // jsdom never loads images; this makes the avatar treat them as loaded.
+    jest.spyOn(window.HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    jest.spyOn(window.HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1);
+    current = answer({ broken: true, line: incidentLine, pagerPictures: [{ userId: "me", image: AVATAR_PRESETS[3]! }, { userId: "sam", image: null }] });
+    await show();
+    const pictures = [...screen.getByRole("list", { name: "Who has it" }).querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    // Without a picture, the same default as the member list: by id, not by name.
+    expect(pictures).toEqual([AVATAR_PRESETS[3], defaultAvatarFor("sam")]);
+    jest.restoreAllMocks();
+  });
+
   beforeEach(() => { current = answer({ line: incidentLine, broken: true }); });
 
   it("shows how long, who was paged, who is next and the likely cause", async () => {

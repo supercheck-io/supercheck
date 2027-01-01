@@ -17,6 +17,8 @@ import { ScheduleForm } from "./schedule-form";
 import { ShiftStrip } from "./shift-strip";
 import { SchedulesPanel } from "./schedules-panel";
 import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
+import { AVATAR_PRESETS } from "@/lib/avatar-presets";
+import { PICTURES_HEADER } from "@/lib/project-header";
 import type { NotPaged } from "@/lib/on-call/who-is-paged";
 
 let mockPathname = "/on-call";
@@ -60,11 +62,13 @@ const page = (over: Partial<Page> = {}): Page => ({ id: "d-1", kind: "page", met
 
 let replies: Record<string, unknown>;
 let calendar: CalendarShift[] | null = [];
+/** The server sends pictures only to a request that asks for them. */
+const asServed = (body: unknown, init?: RequestInit) => (new Headers(init?.headers).has(PICTURES_HEADER) ? body : JSON.parse(JSON.stringify(body, (key, value) => (key === "image" ? undefined : value))));
 const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-  if (url.includes("/calendar?")) return { ok: Boolean(calendar), status: calendar ? 200 : 500, json: async () => ({ shifts: calendar }) };
+  if (url.includes("/calendar?")) return { ok: Boolean(calendar), status: calendar ? 200 : 500, json: async () => asServed({ shifts: calendar }, init) };
   const body = replies[`${init?.method ?? "GET"} ${url}`] ?? replies[url] ?? { success: true };
   const failed = Boolean((body as { error?: string }).error);
-  return { ok: !failed, status: failed ? 409 : 200, json: async () => body };
+  return { ok: !failed, status: failed ? 409 : 200, json: async () => asServed(body, init) };
 });
 const sent = (method: string) => fetchMock.mock.calls.filter(([, init]) => init?.method === method).map(([url, init]) => ({ url, body: init?.body ? JSON.parse(init.body as string) : undefined }));
 
@@ -377,7 +381,7 @@ describe("cover", () => {
   it("marks who can only be paged by email in the cover dialog", async () => {
     replies["/api/on-call/people"] = { people: [{ ...me, inProject: true }, { ...sam, inProject: true, emailOnly: true }] };
     show(<CoverDialog schedule={schedule} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", { headers: { [PICTURES_HEADER]: "1" } }));
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Who covers" }), { key: "Enter" });
     expect(await screen.findByRole("option", { name: "Sam, email only" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Maya (you)" })).toBeInTheDocument();
@@ -479,7 +483,7 @@ describe("policy form", () => {
 
   it("offers the next person in turn only after a step that pages the schedule", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", { headers: { [PICTURES_HEADER]: "1" } }));
     await pick("Who step 2 pages", "Next person in Primary");
     save();
     await waitFor(() => expect(sent("PATCH")[0]?.body.steps[1]).toEqual({ targetType: "schedule", targetId: "sch-1", waitMinutes: 10, next: true }));
@@ -490,7 +494,7 @@ describe("policy form", () => {
 
   it("an added step must have a target before it can be saved", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/people", { headers: { [PICTURES_HEADER]: "1" } }));
     fireEvent.click(screen.getByRole("button", { name: "Step" }));
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     await pick("Who step 3 pages", "Ops chat");
@@ -1442,5 +1446,47 @@ describe("?new=1 on the schedules tab (Create menu, Cmd+K)", () => {
     panel(props);
     await screen.findByText("Primary");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("pictures", () => {
+  const mine = { ...me, image: AVATAR_PRESETS[3]! };
+  const sams = { ...sam, image: `/api/users/018f0000-0000-7000-8000-000000000001/avatar?v=${"a".repeat(32)}.png` };
+  const withPictures: Schedule = { ...schedule, members: [mine, sams], onCallNow: { ...schedule.onCallNow!, person: mine }, next: { ...schedule.next!, person: sams } };
+  const shown = () => [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+  beforeEach(() => {
+    // jsdom never loads images; this makes the avatar treat them as loaded.
+    jest.spyOn(window.HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    jest.spyOn(window.HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("are each person's own in the list of schedules", async () => {
+    replies["/api/on-call/schedules"] = { schedules: [withPictures] };
+    show(<SchedulesPanel paging canConfigure canManage header={() => null} />);
+    await screen.findByText("Primary");
+    expect(shown()).toEqual([mine.image, sams.image]);
+  });
+
+  it("are each person's own on the page of a schedule and in the order of its form", async () => {
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...withPictures, shifts: [withPictures.onCallNow, withPictures.next] } };
+    const { unmount } = show(<ScheduleDetail id="sch-1" canManage={false} />);
+    // Everybody else on this page is named without a picture.
+    await waitFor(() => expect(shown()).toEqual([mine.image]));
+    unmount();
+    show(<ScheduleForm schedule={withPictures} onClose={jest.fn()} />);
+    expect(shown()).toEqual([mine.image, sams.image]);
+  });
+
+  it("are each person's own on a picked day of the calendar", async () => {
+    calendar = [{ person: sams, startsAt: new Date(Date.now() - 86_400_000).toISOString(), endsAt: new Date(Date.now() + 86_400_000 * 3).toISOString(), coverId: null, coveringFor: [] }];
+    show(<ScheduleCalendar schedule={withPictures} canCover={false} currentUserId="me" />);
+    await waitFor(() => expect(shown()).toEqual([sams.image]));
+  });
+
+  it("are each person's own in the page log", async () => {
+    replies["/api/on-call/pages?limit=200"] = { pages: [page({ person: sams })], stats: { acknowledged: 0, medianAcknowledgeMinutes: null, people: [] } };
+    show(<PageLogPanel header={() => null} />);
+    await waitFor(() => expect(shown()).toEqual([sams.image]));
   });
 });

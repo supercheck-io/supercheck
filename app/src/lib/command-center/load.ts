@@ -11,7 +11,8 @@ import { channelsOptional } from "@/lib/incident-settings";
 import { failedJobs, jobResults, monitorState, statusPageSummary } from "@/lib/mobile/home";
 import { getWaitingIncidents } from "@/lib/mobile/on-call";
 import { getDailyCycleCounts } from "@/lib/monitor-availability";
-import { incidentPaging } from "@/lib/on-call/manage";
+import { incidentPagingWithNext } from "@/lib/on-call/manage";
+import { picturesOf } from "@/lib/on-call/pictures";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isNoEvidenceBrief, storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { recoveredByMonitors, resolvesWithItsMonitors } from "@/lib/sre/incident-lifecycle";
@@ -153,9 +154,9 @@ async function loadFixed(context: AuthContext, now: Date) {
   return rows.map((row) => ({ id: row.id, title: row.title, resolvedAt: row.resolvedAt!.toISOString(), openedAt: row.createdAt.toISOString() }));
 }
 
-async function loadPaging(context: AuthContext, incidentId: string, outage: string): Promise<Paging> {
+async function loadPaging(context: AuthContext, incidentId: string, outage: string): Promise<Paging & { nextUserId: string | null }> {
   const [result, [run]] = await Promise.all([
-    incidentPaging(context, incidentId),
+    incidentPagingWithNext(context, incidentId),
     db.select({ id: onCallRuns.id }).from(onCallRuns).where(and(eq(onCallRuns.incidentId, incidentId), eq(onCallRuns.projectId, context.project.id), sql`${onCallRuns.openedAt} = ${outage}::timestamptz`)),
   ]);
   if (!result.ok) throw new Error("Paging could not be read");
@@ -168,6 +169,7 @@ async function loadPaging(context: AuthContext, incidentId: string, outage: stri
     status: paging?.status ?? "none",
     now: now && (now.person ?? now.channel) ? { id: now.person?.id ?? null, name: (now.person ?? now.channel)!.name, at: (sentAt ?? now.at).toISOString(), sent: Boolean(sentAt), channel: !now.person, quiet: now.quiet } : null,
     next: paging?.next ? { name: paging.next.name ?? (paging.next.type === "admins" ? "Project admins" : "Next step"), at: paging.next.at.toISOString() } : null,
+    nextUserId: result.nextUserId,
   };
 }
 
@@ -201,7 +203,13 @@ async function loadServices(context: AuthContext, monitorPart: Promise<Part<Moni
 
 /** Everything the home page shows for one project, in one answer. */
 export async function getCommandCenter(context: AuthContext, now = new Date()): Promise<CommandCenter> {
-  return (await readCommandCenter(context, now)).center;
+  const { center, nextUserId } = await readCommandCenter(context, now);
+  const { pager } = center.line;
+  if (!pager) return center;
+  // The line is the phone's too, so what only this page shows stays beside it. The next person, when there is one, is the last.
+  const ids = pager.map((person, index) => person.id ?? (index === pager.length - 1 ? nextUserId : null));
+  const pictures = read(await part("pictures", true, () => picturesOf(context.organizationId, ids.filter((id) => id !== null)), SECOND_DEADLINE_MS));
+  return { ...center, pagerPictures: ids.map((userId) => ({ userId, image: (userId && pictures?.get(userId)) || null })) };
 }
 
 /**
@@ -389,7 +397,7 @@ export async function readCommandCenter(context: AuthContext, now: Date, { fixed
     }).slice(0, MAX_PAGES) },
     fixed: fixedPart,
   };
-  return { center, works, monitors: monitorPart, incidents: incidentPart, jobs: jobPart, statusPages: pagePart };
+  return { center, nextUserId: read(pagingPart)?.nextUserId ?? null, works, monitors: monitorPart, incidents: incidentPart, jobs: jobPart, statusPages: pagePart };
 }
 
 /** One figure and one bar per day for the whole project, counted like the monitor pages. Null when this person may not see monitors. */

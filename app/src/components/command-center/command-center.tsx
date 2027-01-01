@@ -168,7 +168,7 @@ function View({ seed }: { seed: CommandCenterSeed | null }) {
     >
       <Announcer line={line} now={now} />
       {data.elsewhere && data.elsewhere !== "failed" && data.elsewhere.data.length > 0 && <Elsewhere incidents={data.elsewhere.data} />}
-      <TopLineBanner line={line} now={now} userId={data.userId} setupHref={steps?.canStart ? "/setup" : undefined} retry={lost ? retry : undefined} />
+      <TopLineBanner line={line} pictures={data.pagerPictures} now={now} userId={data.userId} setupHref={steps?.canStart ? "/setup" : undefined} retry={lost ? retry : undefined} />
       <div className={cn("space-y-4", old && "opacity-60 grayscale")}>
         <Parts data={data} now={now} retry={retry.run} steps={progress && progress.done < progress.total ? steps! : null} progress={progress} small={small} projectId={projectId!} canCreate={canCreate} />
       </div>

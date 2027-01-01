@@ -14,7 +14,11 @@ jest.mock("@/lib/on-call/manage", () => Object.fromEntries(
   ["setUpOnCall", "createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "recentPages", "addCover", "escalateNow", "passTo", "incidentPaging", "whoIsPagedFor"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
 ));
 
+const mockAddPictures = jest.fn();
+jest.mock("@/lib/on-call/pictures", () => ({ addPictures: (...args: unknown[]) => mockAddPictures(...args) }));
+
 import * as manage from "@/lib/on-call/manage";
+import { PICTURES_HEADER } from "@/lib/project-header";
 
 import { POST as moveOn } from "../sre/incidents/[id]/paging/route";
 import { POST as cover } from "./schedules/[id]/covers/route";
@@ -99,4 +103,18 @@ it("gives the phone the recent pages of a project only to someone who may see it
 it("passes on the shift a cover form showed, apart from the cover itself", async () => {
   await cover(request("POST", { userId: "u" }, "http://localhost/x?shownUserId=&shownFrom=a"), params({ id: ID }));
   expect(manage.addCover).toHaveBeenCalledWith(context, ID.toLowerCase(), { userId: "u" }, { shownUserId: "", shownFrom: "a" });
+});
+
+it("adds pictures only when a web page asks, never for a CLI token, the phone or a refusal", async () => {
+  const asks = () => request("GET", undefined, undefined, { [PICTURES_HEADER]: "1" });
+  await GET(asks(), params({}));
+  expect(mockAddPictures).toHaveBeenCalledTimes(1);
+  expect(mockAddPictures).toHaveBeenCalledWith("o", expect.objectContaining({ from: "listSchedules" }));
+  // The phone signs in with a session too, and does not ask.
+  await GET(request("GET"), params({}));
+  jest.mocked(manage.listSchedules).mockResolvedValueOnce({ ok: false, code: "forbidden", error: "no" });
+  await GET(asks(), params({}));
+  mockAuth.mockResolvedValue({ success: true, context: { ...context, isCliAuth: true } });
+  await GET(asks(), params({}));
+  expect(mockAddPictures).toHaveBeenCalledTimes(1);
 });

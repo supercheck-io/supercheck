@@ -19,7 +19,10 @@ jest.mock("@/lib/services/subscription-service", () => {
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/rbac/middleware", () => {
   const { checkRolePermissions } = jest.requireActual("@/lib/rbac/permissions");
-  return { checkPermissionWithContext: (resource: string, action: string, actor: { project: { userRole: string } }) => checkRolePermissions(actor.project.userRole, { [resource]: [action] }) };
+  return {
+    checkPermissionWithContext: (resource: string, action: string, actor: { project: { userRole: string } }) => checkRolePermissions(actor.project.userRole, { [resource]: [action] }),
+    resolveProjectPermissionContext: async (_userId: string, projectId: string) => actor("org_admin", projectId),
+  };
 });
 const mockAllow = { allowed: true, remaining: 1 };
 const mockTestLimit = jest.fn();
@@ -33,13 +36,15 @@ import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-servi
 
 import { saveNotificationPolicy } from "@/lib/sre/notification-policy";
 
+import { getMobileOnCall } from "@/lib/mobile/on-call";
 import { onCallTick } from "./engine";
 import { watchAccess } from "./off-call";
 import { loadRotation } from "./load-rotation";
 import {
-  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
+  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, getSettings, incidentPaging, incidentPagingWithNext, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo, recentPages,
   removeCover, saveSettings, scheduleCalendar, sendTestPage, setUpOnCall, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
+import { addPictures, picturesOf } from "./pictures";
 import { onCallAt } from "./rotation";
 import { leaveSchedules } from "./shift-changes";
 
@@ -629,16 +634,20 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
 });
 
 it("names the next person in turn as next on the incident, and the admins when there is none", async () => {
+  let nextUserId: string | null = null;
   const setUp = async (memberIds: string[]) => {
     for (const table of ["on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules"]) await client.unsafe(`DELETE FROM ${table}`);
     ok(await setUpOnCall(actor(), { timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, memberIds, waitMinutes: 5 }));
     await client`UPDATE notification_policies SET escalation_policy_since = now() - interval '1 hour'`;
     const id = await incident();
     await onCallTick();
+    nextUserId = ok(await incidentPagingWithNext(actor(), id)).nextUserId;
     return ok(await incidentPaging(actor(), id)).paging;
   };
   expect(await setUp([people.you, people.sam])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "sam" } });
+  expect(nextUserId).toBe(people.sam);
   expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "admins", name: null } });
+  expect(nextUserId).toBeNull();
 
   // Steps that would repeat: with no next person the admins come instead, also after a later step paged someone.
   await client`UPDATE escalation_policies SET repeat_count = 1, steps = steps || ${JSON.stringify([toUser(people.sam)])}::text::jsonb`;
@@ -1171,4 +1180,58 @@ it("counts a channel as used when a policy stored its id in upper case", async (
   await client`INSERT INTO notification_policies (organization_id, project_id, channel_ids) VALUES (${org}, ${project}, ${JSON.stringify([id.toUpperCase()])}::text::jsonb) ON CONFLICT (project_id) DO UPDATE SET channel_ids = excluded.channel_ids`;
   expect(await createPolicy(actor(), { name: "Upper", steps: [{ targetType: "channel", targetId: id.toUpperCase(), waitMinutes: 5 }] })).toMatchObject({ ok: true });
   expect((await loadChannelUsage(project, [id])).get(id)).toMatchObject({ policy: true, onCall: true });
+});
+
+describe("pictures", () => {
+  const mine = "/avatars/notionists-03.svg";
+  const sams = `/api/users/${people.sam}/avatar?v=${"a".repeat(32)}.png`;
+  const setImage = (id: string, image: string | null) => client`UPDATE "user" SET image = ${image} WHERE id = ${id}`;
+  beforeEach(async () => { await setImage(people.you, mine); await setImage(people.sam, sams); await setImage(stranger, mine); });
+  afterEach(async () => { await client`UPDATE "user" SET image = NULL`; });
+
+  async function answers() {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you), toUser(people.sam), { targetType: "schedule", targetId: schedule.id, waitMinutes: 5 }], wholeProject: true }));
+    const id = await incident();
+    await onCallTick();
+    const range = { from: new Date().toISOString(), to: new Date(Date.now() + 20 * 86_400_000).toISOString() };
+    return {
+      list: ok(await listSchedules(actor(), { days: 15 })), one: ok(await getSchedule(actor(), schedule.id)), calendar: ok(await scheduleCalendar(actor(), schedule.id, range)),
+      log: ok(await pageLog(actor())), people: ok(await listOnCallPeople(actor())), paging: ok(await incidentPaging(actor(), id)), recent: ok(await recentPages(actor())),
+    };
+  }
+
+  it("are in no answer that the command line, MCP and the phone read", async () => {
+    const shared = JSON.stringify(await answers());
+    const phone = await getMobileOnCall(people.you);
+    expect(phone.schedules[0]!.members).toEqual([{ id: people.you, name: "you" }, { id: people.sam, name: "sam" }]);
+    expect(shared).toContain(people.sam);
+    for (const added of ['"image"', "/avatar", "nextUserId"]) expect(shared + JSON.stringify(phone)).not.toContain(added);
+  });
+
+  it("are added to everyone in an answer, as the member list has them", async () => {
+    const { list, one, calendar, log, people: roster } = await answers();
+    for (const answer of [list, one, calendar, log, roster]) await addPictures(org, answer);
+    const pictureOf = { [people.you]: mine, [people.sam]: sams } as Record<string, string>;
+    const shown = [...list.schedules, one.schedule].flatMap((schedule) => [...schedule.members, schedule.onCallNow!.person, schedule.next!.person, ...schedule.shifts!.map((shift) => shift.person)]);
+    shown.push(...calendar.shifts.map((shift) => shift.person!), ...log.pages.map((page) => page.person!));
+    for (const person of [...shown, ...roster.people.filter((one) => one.id !== otherOnly)]) expect(person.image).toBe(pictureOf[person.id]);
+    // Only people: a schedule and a project have an id and a name too. Who has no picture gets no field.
+    expect(list.schedules[0]).not.toHaveProperty("image");
+    expect(roster.people.find((person) => person.id === otherOnly)).not.toHaveProperty("image");
+  });
+
+  it("are never those of someone outside the organization", async () => {
+    expect(await picturesOf(org, [people.you, stranger])).toEqual(new Map([[people.you, mine]]));
+    expect(await picturesOf(otherOrg, [people.you, stranger])).toEqual(new Map([[stranger, mine]]));
+    expect(await addPictures(otherOrg, { person: { id: people.you, name: "you" } })).toEqual({ person: { id: people.you, name: "you" } });
+  });
+
+  it("leave the answer as it is when they cannot be read", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const answer = { person: { id: "not-an-id", name: "you" } };
+    expect(await addPictures(org, answer)).toEqual({ person: { id: "not-an-id", name: "you" } });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
 });

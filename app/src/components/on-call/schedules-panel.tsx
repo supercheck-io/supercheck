@@ -25,7 +25,7 @@ import { useSession } from "@/utils/auth-client";
 export function ShiftPerson({ shift, currentUserId }: { shift: Shift; currentUserId: string | undefined }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <UserCell name={personName(shift.person, currentUserId)} userId={shift.person.id} />
+      <UserCell name={personName(shift.person, currentUserId)} userId={shift.person.id} image={shift.person.image} />
       {shift.cover && <TableBadge tone="info" compact>Cover</TableBadge>}
     </span>
   );
