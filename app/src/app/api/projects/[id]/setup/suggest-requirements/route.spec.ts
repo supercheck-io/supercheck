@@ -284,6 +284,13 @@ describe("generation", () => {
     expect(body.requirements[0]).toEqual({ title: "Pay an invoice", description: "", priority: "medium" });
     expect(body.requirements[1].title).toBe("Page 0 loads");
   });
+  it("keeps a new suggestion that comes after ten the project already has", async () => {
+    const titles = Array.from({ length: 12 }, (_, i) => `Page ${i} loads`);
+    mockExisting.mockResolvedValue(titles.slice(0, 10).map((title) => ({ title })));
+    (generateText as jest.Mock).mockResolvedValue({ text: JSON.stringify({ requirements: titles.map((title) => ({ title })) }), usage: {} });
+    const body = await (await POST(req(), params)).json();
+    expect(body.requirements.map((r: { title: string }) => r.title)).toEqual(titles.slice(10));
+  });
   it("drops suggestions whose title is empty after sanitizing", async () => {
 (generateText as jest.Mock).mockResolvedValue({
 text: JSON.stringify({ requirements: [{ title: "   ", description: "x", priority: "low" }, { title: "Pay an invoice", description: "y", priority: "high" }] }),

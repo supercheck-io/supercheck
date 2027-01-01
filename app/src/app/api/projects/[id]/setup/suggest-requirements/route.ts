@@ -63,7 +63,7 @@ function parseModelOutput(text: string) {
     const parsed = outputSchema.safeParse(JSON.parse(match[0]));
     if (!parsed.success) return null;
     const usable = parsed.data.requirements.flatMap((item) => suggestionSchema.safeParse(item).data ?? []);
-    return usable.length || !parsed.data.requirements.length ? usable.slice(0, MAX_SUGGESTIONS) : null;
+    return usable.length || !parsed.data.requirements.length ? usable : null;
   } catch {
     return null;
   }
@@ -188,7 +188,8 @@ export async function POST(request: NextRequest, { params }: Params) {
           if (known.has(key)) return false;
           known.add(key);
           return true;
-        });
+        })
+        .slice(0, MAX_SUGGESTIONS);
       // The model answered and everything it proposed already exists: not a failure. Give back the credit but keep
       // the daily slot, so a client-chosen page list cannot buy repeated free model calls.
       // Titles that all sanitized to nothing are unusable output, not "nothing new".
