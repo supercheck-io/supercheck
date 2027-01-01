@@ -108,6 +108,7 @@ function makeAppConfig(overrides: Partial<ReturnType<typeof useAppConfig>> = {})
     isSelfHosted: false,
     isCloudHosted: true,
     isMcpEnabled: false,
+    isMobileAppEnabled: true,
     showCommunityLinks: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,

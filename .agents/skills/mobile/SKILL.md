@@ -9,7 +9,9 @@ Read `mobile/README.md` first: it says what is where and how to run it. Check th
 
 ## Scope
 
-Supercheck Cloud only. `isMobileAppEnabled()` guards sign-in and the push queue, so a self-hosted server has no phones and sends no push. `next dev` allows both. Do not document or offer the app for self-hosting, and do not add its settings to `deploy/`.
+`isMobileAppEnabled()` guards sign-in and the push queue. It is always on for Supercheck Cloud and `next dev`. A self-hosted server has it off until its owner sets `MOBILE_APP_ENABLED=true`, because alert text then passes through Expo, Apple and Google. Turned off again, `requireMobileDevice()` signs each phone out at its next call. Never hand `EXPO_ACCESS_TOKEN` to self-hosted users: it is the Expo project's, and push security on that project would stop their alerts.
+
+Before it signs in to a person's own server, the app reads `hosting` and `mobileApp.enabled` from `GET /api/config/app`. Installed apps depend on both names.
 
 The app is for the person who gets the alert. It reads, and it offers the few actions someone needs away from a desk: report an incident, acknowledge, assign, start an AI investigation, check now, post to a status page, resolve, pause, run again, cancel, hand over or take over a shift, pass on a page. Creating and editing monitors, tests, jobs, on-call schedules and settings stays on the web, and so do billing and administration.
 
@@ -33,6 +35,7 @@ The app is for the person who gets the alert. It reads, and it offers the few ac
 ## App side
 
 - `src/lib/api.ts` is the only place that calls the server. A 401 signs out; a lost connection never does.
+- The server's address belongs to the session (`serverOf` in `src/lib/session.ts`). Never combine the session with another address: `api(..., { server })` leaves the session out.
 - Say "all clear" only when data was loaded and says so. Offline and failed states show what is known and how old it is.
 - An action that failed must say so. This matters most for **Acknowledge** on a notification, where nobody is looking at the app.
 - Import each icon from its own file through `src/components/icons.ts`.

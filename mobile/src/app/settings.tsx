@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform } from "react-native";
 
-import { BellRing, Check, ChevronsUpDown, CircleHelp, LogOut, PhoneCall, UserX } from "@/components/icons";
+import { BellRing, Check, ChevronsUpDown, CircleHelp, Globe, LogOut, PhoneCall, UserX } from "@/components/icons";
 import { AlertHelpSheet } from "@/components/alert-help-sheet";
 import { ProjectSheet } from "@/components/project-sheet";
 import { QuietHoursSheet } from "@/components/quiet-hours-sheet";
@@ -14,7 +14,6 @@ import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, Dot, Heading, List, Row, SwitchRow, Txt } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import { SERVER_URL } from "@/lib/config";
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { minuteOfDay, shiftTime } from "@/lib/format";
 import { ALERT_LEVEL } from "@/lib/labels";
@@ -22,7 +21,8 @@ import { turns } from "@/lib/on-call";
 import { openAlertSettings, registerDevice, requestAlertPermission } from "@/lib/notifications";
 import { alertHealth, pageProblem, usePhone } from "@/lib/phone";
 import { useDeviceSettings, useOnCall, useProject } from "@/lib/queries";
-import { endSession, setPreferences, useSession } from "@/lib/session";
+import { serverName } from "@/lib/server";
+import { endSession, serverOf, setPreferences, useSession } from "@/lib/session";
 import { useColors } from "@/lib/theme";
 import type { AlertLevel, Project } from "@/lib/types";
 
@@ -31,7 +31,8 @@ export default function SettingsScreen() {
   const router = useRouter();
   const toast = useToast();
   const { me, project } = useProject();
-  const { preferences } = useSession();
+  const { preferences, session } = useSession();
+  const server = serverOf(session);
   const phone = usePhone();
   const settings = useDeviceSettings();
   const [sheet, setSheet] = useState<"project" | "delete" | "sign-out" | "help" | "quiet" | null>(null);
@@ -61,9 +62,17 @@ export default function SettingsScreen() {
       }
       await endSession();
     },
-    onError: toast.failed,
-    onSettled: () => setSheet(null),
+    onError: (error) => {
+      // Their own server may be gone for good, and only one can be signed in to: the sheet then offers to leave without it.
+      if (session?.server) return;
+      setSheet(null);
+      toast.failed(error);
+    },
   });
+  const askToSignOut = () => {
+    signOut.reset();
+    setSheet("sign-out");
+  };
   const fix = async () => {
     try {
       if (phone?.permission === "ask" && (await requestAlertPermission()) === "granted") {
@@ -77,8 +86,24 @@ export default function SettingsScreen() {
   const pagesHeld = Boolean(onCall && !onCall.off && phone && !phone.page);
   const fixable = phone !== null && (phone.permission !== "granted" || (Platform.OS === "android" && (pagesHeld || (device?.breakThrough && !phone.urgent))));
 
+  const serverRow = <Row title="Server" detail={`${serverName(server)}. Sign out to use another one`} left={<Globe size={20} color={colors.text} />} />;
+  const signOutRow = <Row title="Sign out" detail="This phone stops getting alerts" left={<LogOut size={20} color={colors.text} />} right={null} onPress={askToSignOut} />;
+  const signOutSheet =
+    sheet === "sign-out" && signOut.isError ? (
+      <Sheet title="Sign out without the server?" text={`${serverName(server)} could not sign this phone out, so it may keep sending alerts here. To stop them, sign this phone out on the web under Notifications, My phones.`} onClose={() => setSheet(null)}>
+        <Button danger label="Sign out anyway" onPress={() => void endSession()} />
+        <Button label="Stay signed in" onPress={() => setSheet(null)} />
+      </Sheet>
+    ) : sheet === "sign-out" ? (
+      <Sheet title={shift ? "Sign out while on call?" : "Sign out?"} text={shift ? `You are on call for ${shift.schedule.name}${shift.endsAt ? ` until ${shiftTime(shift.endsAt)}` : ""}. This phone will not ring until you sign in again.` : "This phone stops getting alerts until you sign in again."} onClose={() => setSheet(null)}>
+        {shift ? <Button primary label="Stay signed in" onPress={() => setSheet(null)} /> : null}
+        <Button primary={!shift} danger={Boolean(shift)} label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />
+        {shift ? null : <Button label="Stay signed in" onPress={() => setSheet(null)} />}
+      </Sheet>
+    ) : null;
+
   return (
-    <Screen query={me}>
+    <Screen query={me} whenFailed={<><List>{serverRow}{signOutRow}</List>{signOutSheet}</>}>
       {device && me.data ? (
         <>
           <List>
@@ -134,7 +159,8 @@ export default function SettingsScreen() {
                 }}
               />
             ) : null}
-            <Row title="Sign out" detail="This phone stops getting alerts" left={<LogOut size={20} color={colors.text} />} right={null} onPress={() => setSheet("sign-out")} />
+            {serverRow}
+            {signOutRow}
             <Row title="Delete account" danger left={<UserX size={20} color={colors.failureText} />} right={null} onPress={() => setSheet("delete")} />
           </List>
           <Heading>About</Heading>
@@ -149,22 +175,16 @@ export default function SettingsScreen() {
       {sheet === "project" ? <ProjectSheet onClose={() => setSheet(null)} /> : null}
       {sheet === "help" ? <AlertHelpSheet onClose={() => setSheet(null)} /> : null}
       {sheet === "quiet" && device ? <QuietHoursSheet start={device.quietStart} end={device.quietEnd} onSave={save} onClose={() => setSheet(null)} /> : null}
-      {sheet === "sign-out" ? (
-        <Sheet title={shift ? "Sign out while on call?" : "Sign out?"} text={shift ? `You are on call for ${shift.schedule.name}${shift.endsAt ? ` until ${shiftTime(shift.endsAt)}` : ""}. This phone will not ring until you sign in again.` : "This phone stops getting alerts until you sign in again."} onClose={() => setSheet(null)}>
-          {shift ? <Button primary label="Stay signed in" onPress={() => setSheet(null)} /> : null}
-          <Button primary={!shift} danger={Boolean(shift)} label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />
-          {shift ? null : <Button label="Stay signed in" onPress={() => setSheet(null)} />}
-        </Sheet>
-      ) : null}
+      {signOutSheet}
       {sheet === "delete" ? (
-        <Sheet title="Delete your account?" text="You lose access on the web too. You sign in and confirm it on the Supercheck website." onClose={() => setSheet(null)}>
+        <Sheet title="Delete your account?" text="You lose access on the web too. You sign in and confirm it on the web." onClose={() => setSheet(null)}>
           <Button
             danger
-            label="Continue on the website"
+            label="Continue on the web"
             onPress={() => {
               setSheet(null);
               // Reads the account again afterwards: a deleted one signs this phone out.
-              void openPage(`${SERVER_URL}/account/delete`).then(() => me.refetch());
+              void openPage(`${server}/account/delete`).then(() => me.refetch());
             }}
           />
           <Button label="Keep my account" onPress={() => setSheet(null)} />

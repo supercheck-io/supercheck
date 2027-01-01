@@ -17,7 +17,8 @@ jest.mock("@/utils/db", () => ({
 // The real better-auth instance eagerly binds the DB at import time.
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/session", () => ({}));
-jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
+let mockAppEnabled = true;
+jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => mockAppEnabled }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: async () => undefined }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: async () => undefined }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
@@ -228,6 +229,15 @@ describe("devices", () => {
     const phone = await addPhone(owner);
     mockSession.mockResolvedValue({ user: { id: owner, name: "Owner", email: "o@example.com" }, session: { token: phone.session.token } });
     expect(await requireMobileDevice()).toMatchObject({ device: { id: phone.device.id }, user: { id: owner } });
+
+    // Turned off on this server since: the phone is signed out, so it cannot look connected while nothing rings it.
+    mockAppEnabled = false;
+    try {
+      expect(await requireMobileDevice()).toMatchObject({ status: 401 });
+    } finally {
+      mockAppEnabled = true;
+    }
+    expect(await listDevices(owner)).toEqual([]);
   });
 
   it("moves a push token to the phone that registers it last and keeps that phone signed in", async () => {

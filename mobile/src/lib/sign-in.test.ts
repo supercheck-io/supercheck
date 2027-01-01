@@ -45,3 +45,14 @@ it("does not sign in with another attempt's answer or when the browser was close
   expect(fetchMock).not.toHaveBeenCalled();
   expect(readCode("supercheck://auth.evil?code=a&state=b", "b")).toBeNull();
 });
+
+it("sends the code to the person's own server and remembers that server with the session", async () => {
+  fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ cookie: { name: "s", value: "v" }, deviceId: "d2", server: "https://elsewhere.example.com" }) });
+  browser.mockImplementation(async (page: string) => {
+    expect(page).toMatch(/^https:\/\/sc\.example\.com\/mobile\/authorize\?/);
+    return { type: "success", url: `supercheck://auth?code=one-time&state=${new URL(page).searchParams.get("state")}` };
+  });
+  await expect(signIn("https://sc.example.com")).resolves.toBe(true);
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://sc.example.com/api/mobile/auth/token"]);
+  expect(getSession()).toMatchObject({ deviceId: "d2", server: "https://sc.example.com" });
+});

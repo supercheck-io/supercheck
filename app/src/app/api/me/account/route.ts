@@ -16,7 +16,7 @@ import { getCachedAuthSession } from "@/lib/session-cache";
 
 const deleteSchema = z.object({ confirmDeleteOrganizationIds: z.array(z.uuid()).max(100).default([]) }).strict();
 
-/** The signed-in person, or the response that says why this account cannot be deleted here. Only on Supercheck Cloud, like the app that needs it. */
+/** The signed-in person, or the response that says why this account cannot be deleted here. Only where the mobile app is on, because the app stores ask for it. */
 async function requireOwnAccount() {
   if (!isMobileAppEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const current = await getCachedAuthSession();

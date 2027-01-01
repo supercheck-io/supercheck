@@ -28,17 +28,18 @@ export function readCode(url: string, state: string): string | null {
  * password. The browser returns a code that is useless without the secret kept here (PKCE, RFC 7636).
  * False when the person closed the browser.
  */
-export async function signIn(): Promise<boolean> {
+export async function signIn(server = SERVER_URL): Promise<boolean> {
   const verifier = randomText(32);
   const state = randomText(16);
   const challenge = toBase64Url(await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 }));
-  const page = `${SERVER_URL}/mobile/authorize?code_challenge=${challenge}&state=${state}`;
+  const page = `${server}/mobile/authorize?code_challenge=${challenge}&state=${state}`;
   const result = await WebBrowser.openAuthSessionAsync(page, REDIRECT);
   if (result.type !== "success") return false;
   const code = readCode(result.url, state);
   if (!code) throw new Error("The sign-in did not finish. Try again.");
   const session = await api<Session>("/api/mobile/auth/token", {
     method: "POST",
+    server,
     body: {
       code,
       code_verifier: verifier,
@@ -49,6 +50,6 @@ export async function signIn(): Promise<boolean> {
       },
     },
   });
-  startSession({ cookie: session.cookie, deviceId: session.deviceId });
+  startSession({ cookie: session.cookie, deviceId: session.deviceId, ...(server === SERVER_URL ? {} : { server }) });
   return true;
 }

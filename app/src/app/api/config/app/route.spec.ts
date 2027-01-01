@@ -54,6 +54,20 @@ describe("GET /api/config/app: invite email verification", () => {
   });
 });
 
+it("tells the phone app whether it may sign in here", async () => {
+  const saved = { SELF_HOSTED: process.env.SELF_HOSTED, MOBILE_APP_ENABLED: process.env.MOBILE_APP_ENABLED };
+  process.env.SELF_HOSTED = "true";
+  delete process.env.MOBILE_APP_ENABLED;
+  // Installed apps read both names, so neither may change.
+  expect(await call()).toMatchObject({ hosting: { selfHosted: true }, mobileApp: { enabled: false } });
+  process.env.MOBILE_APP_ENABLED = "true";
+  expect((await call()).mobileApp).toEqual({ enabled: true });
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
 it("reports the hourly invitation limit the invite route enforces", async () => {
   const original = process.env.INVITE_RATE_LIMIT_MAX;
   process.env.INVITE_RATE_LIMIT_MAX = "25";

@@ -75,6 +75,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `MCP_SERVER_ENABLED` | Remote MCP server sign-in (OAuth 2.1 for MCP clients). Off by default; needs `BETTER_AUTH_URL` set to the public HTTPS URL | `false` |
 | `MCP_JWKS_URL` | Where the MCP server loads its own token-signing keys. Defaults to `http://localhost:$PORT/api/auth/jwks` (same process), so it works behind a CDN that blocks the server calling its public URL. An override must serve this app's own keys | loopback |
 | `MCP_ALLOWED_ORIGINS` | Comma-separated exact browser origins (no wildcards) allowed to call `/api/mcp`, for browser-based MCP clients. The app's own origin is always allowed; `CORS_ALLOWED_ORIGINS` does not apply to MCP, so list any browser client origin here | Empty |
+| `MOBILE_APP_ENABLED` | Let people sign in with the mobile app and get alerts on their phones. Alert text then passes through Expo and Apple or Google. Needs a public or VPN-reachable HTTPS URL | `false` |
 | `MCP_DYNAMIC_CLIENT_REGISTRATION` | With the MCP server on, accept self-registering clients. `false` accepts only clients that identify themselves with a Client ID Metadata Document | `true` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Optional GitHub social sign-in | - |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google social sign-in | - |
