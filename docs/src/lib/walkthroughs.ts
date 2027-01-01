@@ -265,7 +265,7 @@ export const requirementsWalkthrough: WalkthroughContent = single("From a requir
   { from: "you", to: "app", text: "Link the tests that verify it." },
   { from: "you", to: "app", text: "Add those tests to a job and run it." },
   { from: "app", text: "Coverage updates when the job completes." },
-  { from: "app", to: "you", text: "You see Covered, Failing or No test yet." },
+  { from: "app", to: "you", text: "You see Covered, Failing or Not tested yet." },
 ]);
 
 export const runsWalkthrough: WalkthroughContent = single("Find out why a run failed", [you, app], [

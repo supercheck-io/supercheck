@@ -51,7 +51,7 @@ export const coverageStatuses: FilterOption[] = [
         color: "text-red-500",
     },
     {
-        label: "No test yet",
+        label: "Not tested yet",
         value: "missing",
         icon: CircleDashed,
         color: "text-gray-400",
