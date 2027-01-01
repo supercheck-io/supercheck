@@ -389,6 +389,16 @@ describe("escalation", () => {
       expect(await run(id)).toMatchObject({ status: "exhausted" });
     });
 
+    it("sends an admin whom the first step pages again no second message", async () => {
+      const schedule = await rotation([people.sam]);
+      const onCall: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5 };
+      await client`UPDATE escalation_policies SET steps = ${JSON.stringify([user(people.you), onCall, { ...onCall, next: true }])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      expect(await log(id)).toEqual(["page:0:you:sent", "page:1:sam:sent", "page:2:null:nobody", "page:3:you:sent"]);
+    });
+
     it("pages the steps after it again too while one person is on call", async () => {
       await rotation([people.sam], { extra: [user(people.priya)] });
       const id = await incident();

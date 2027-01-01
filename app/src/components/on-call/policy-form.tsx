@@ -196,7 +196,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                   <span>then page the project admins.</span>
                 </li>
               </ol>
-              {steps.some((step) => step.target.startsWith("next:")) && <p className="text-xs text-muted-foreground">If only one person in that schedule can be paged, all steps repeat until someone acknowledges, up to {ONE_PERSON_ROUNDS} times. The project admins are told after the first round and at the end.</p>}
+              {steps.some((step) => step.target.startsWith("next:")) && <p className="text-xs text-muted-foreground">If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to {ONE_PERSON_ROUNDS} times. The project admins are told after the first round and at the end.</p>}
               {targetsFailed && <InlineErrorState message="Some people, schedules or channels could not be loaded." onRetry={retryTargets} />}
               <Button type="button" variant="outline" size="sm" disabled={steps.length >= MAX_STEPS} onClick={() => { const key = nextKey.current++; setSteps((list) => [...list, { key, target: "", wait: "5" }]); }}><Plus className="h-4 w-4" />Step</Button>
               {steps.length >= MAX_STEPS && <span className="ml-2 text-xs text-muted-foreground">A policy has at most {MAX_STEPS} steps.</span>}

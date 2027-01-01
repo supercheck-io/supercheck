@@ -183,6 +183,8 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
   const you = now?.person.id === currentUserId;
   const onlyEmail = now && schedule.noPhone.some((person) => person.id === now.person.id);
   const wait = formatDuration(policy.steps[0]!.waitMinutes);
+  // As paging counts them: without people who lost access, with whoever covers now.
+  const reachable = new Set([...schedule.members.filter(({ id }) => !schedule.unavailable.some((person) => person.id === id)), ...(now ? [now.person] : [])].map(({ id }) => id));
 
   if (sent) {
     return (
@@ -198,7 +200,7 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
               label="Who is paged, in order"
               steps={[
                 { type: "schedule", when: "At once", who: "Whoever is on call" },
-                ...(schedule.members.length > 1
+                ...(reachable.size > 1
                   ? [{ type: "schedule" as const, when: `After ${wait}`, who: "The next person in turn" }, { type: "admins" as const, when: `After ${wait} more`, who: "Every project admin" }]
                   : [{ type: "repeat" as const, when: `Every ${wait}`, who: `The same person again, up to ${ONE_PERSON_ROUNDS} pages` }, { type: "admins" as const, when: `After ${wait}`, who: "The other project admins" }]),
               ]}

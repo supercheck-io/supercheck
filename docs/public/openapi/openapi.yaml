@@ -13639,10 +13639,11 @@ paths:
                         description: "Only on a schedule step, after a step that pages the same
                           schedule: page the next person in turn who was not
                           paged since the first step. With only one person to
-                          page in that schedule, all steps repeat until someone
-                          acknowledges, up to 10 times, whatever `repeatCount`
-                          is. With more people but nobody left, the remaining
-                          steps run once and the steps do not repeat."
+                          page in all schedules that have such a step, all steps
+                          repeat until someone acknowledges, up to 10 times,
+                          whatever `repeatCount` is. With more people but nobody
+                          left, the remaining steps run once and the steps do
+                          not repeat."
                     required:
                       - targetType
                       - targetId
@@ -13827,10 +13828,11 @@ paths:
                         description: "Only on a schedule step, after a step that pages the same
                           schedule: page the next person in turn who was not
                           paged since the first step. With only one person to
-                          page in that schedule, all steps repeat until someone
-                          acknowledges, up to 10 times, whatever `repeatCount`
-                          is. With more people but nobody left, the remaining
-                          steps run once and the steps do not repeat."
+                          page in all schedules that have such a step, all steps
+                          repeat until someone acknowledges, up to 10 times,
+                          whatever `repeatCount` is. With more people but nobody
+                          left, the remaining steps run once and the steps do
+                          not repeat."
                     required:
                       - targetType
                       - targetId

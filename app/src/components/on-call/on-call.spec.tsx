@@ -492,9 +492,9 @@ describe("policy form", () => {
   it("says that one person is paged again, only when a step asks for the next person", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
-    expect(screen.queryByText(/If only one person in that schedule can be paged/)).toBeNull();
+    expect(screen.queryByText(/If only one person can be paged/)).toBeNull();
     await pick("Who step 2 pages", "Next person in Primary");
-    expect(screen.getByText(/If only one person in that schedule can be paged, all steps repeat until someone acknowledges, up to 10 times\./)).toBeInTheDocument();
+    expect(screen.getByText(/If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to 10 times\./)).toBeInTheDocument();
   });
 
   it("an added step must have a target before it can be saved", async () => {
@@ -1130,6 +1130,17 @@ describe("setting up on-call", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
     await screen.findByRole("heading", { name: "You are on call" });
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "Every 5 minThe same person again, up to 10 pages", "After 5 minThe other project admins"]));
+  });
+
+  it.each<[string, Partial<Schedule>, string]>([
+    ["one of two people cannot be paged", { unavailable: [sam] }, "Every 5 minThe same person again, up to 10 pages"],
+    ["someone covers for the one person", { members: [me], onCallNow: { ...schedule.onCallNow!, person: sam, cover: true } }, "After 5 minThe next person in turn"],
+  ])("says who is paged after the test when %s", async (_, over, text) => {
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    show(<OnCallTest policy={made} schedule={{ ...schedule, ...over }} projectName="Storefront" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
+    await screen.findByRole("heading", { name: "Who is paged, in order" });
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toContain(text);
   });
 
   it("leads from the saved form to the test step", async () => {

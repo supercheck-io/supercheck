@@ -165,7 +165,7 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
 }
 
 /** Nobody acknowledged. `position`: the end of the policy, or null when paging goes on or starts again, so it does not count as a page of a step. `paged`: who is paged again now, so needs no second message; with no other admin nobody is told. */
-async function tellAdmins(tx: Tx, run: Run, position: number | null, paged?: string) {
+async function tellAdmins(tx: Tx, run: Run, position: number | null, paged?: string | null) {
   const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "fallback" as const, position };
   const admins = (await listProjectAdmins(run.organizationId, run.projectId, tx)).filter(({ id }) => id !== paged);
   if (paged && !admins.length) return;
@@ -228,7 +228,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
       if (await roundsOver(due, position, now, tx)) break;
       // One person is on call and did not answer: they are paged again, and the admins hear it already now.
       const alone = position >= due.firstPosition + size ? await onlyPerson(due, now, tx) : null;
-      if (alone && position === due.firstPosition + size) await tellAdmins(tx, due, null, alone);
+      if (alone && position === due.firstPosition + size) await tellAdmins(tx, due, null, (await firstStep(tx, due, now))?.target.userId);
       const step = due.steps[position % size]!;
       const target = await stepTarget(tx, due, position, now);
       const userId = await existing(tx, "user", target.userId);
