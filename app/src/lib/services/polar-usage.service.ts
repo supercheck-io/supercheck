@@ -27,6 +27,7 @@ import {
   planLimits,
 } from "@/db/schema";
 import { eq, and, sql, gt, gte, lte, or, isNull, isNotNull, notInArray } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { createLogger } from "@/lib/logger/index";
 import {
@@ -420,8 +421,8 @@ class PolarUsageService {
     } catch (error) {
       const raw = error instanceof Error ? error.message : "Unknown error";
       logger.error({ message: raw, eventId }, "Failed to sync usage event to Polar");
-      // A drizzle query error embeds the SQL and its parameters: never store that in the row.
-      const message = raw.startsWith("Failed query") ? "Database error while syncing usage" : raw;
+      // The row says that it was the database, which the error's own text leaves out.
+      const message = error instanceof DrizzleQueryError ? "Database error while syncing usage" : raw;
       const rejected = error instanceof PolarIngestError && isNonRetryableIngestStatus(error.status);
 
       // shortcut: syncAttempts is cumulative, so earlier transient failures count toward parking; fine for a safety net, count rejections separately if it parks too eagerly.

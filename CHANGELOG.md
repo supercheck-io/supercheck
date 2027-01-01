@@ -278,6 +278,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Who has an incident.** The Command Center names the person who acknowledged an incident, also when it is assigned to someone else, and the assignee is told when somebody else acknowledges it.
 - **Monitor addresses and ports.** The monitor form refuses a host such as `300.1.1.1` and a port that is not a whole number, instead of saving something else.
 - **Status page created twice.** A double click on the create button no longer makes two status pages.
+- **Plain database errors.** When our database has a problem, the app shows a plain message. Some pages used to show the text of the failed query, without its values.
 - **Secrets in integration errors.** An error from an integration no longer repeats your credential. A sign-in page returned instead of data now says that the address did not answer with JSON.
 - **Changing an integration's credential.** Saving an empty credential is refused, so a working one is not replaced by nothing.
 - **Failed load tests say why.** The page of a failed k6 test shows the reason at the top, instead of only saying that its logs are not available.
