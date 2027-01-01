@@ -283,6 +283,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Failed load tests say why.** The page of a failed k6 test shows the reason at the top, instead of only saying that its logs are not available.
 - **Unsaved test details.** Leaving a saved test with a changed title, description, priority, type or tags now asks first.
 - **Planned maintenance on status pages.** A maintenance post now starts with "Scheduled Maintenance", in the page's language, instead of "Incident created".
+- **Deleting a super admin's account.** **Delete account** now also refuses a super admin who has not turned on two-factor authentication. The super admin role has to be removed first.
 
 ### Security
 
