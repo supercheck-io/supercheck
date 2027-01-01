@@ -21,6 +21,7 @@ export function useMonitorWhenItFails(monitorId: string) {
     },
     staleTime: 30_000,
     refetchOnMount: "always",
+    refetchInterval: 60_000,
     // Never restored from the browser cache: an old answer would name the wrong channel.
     meta: { persist: false },
   });

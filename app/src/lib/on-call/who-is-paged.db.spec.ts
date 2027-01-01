@@ -197,6 +197,16 @@ describe("for the app", () => {
 
     await client`UPDATE escalation_policies SET steps = ${JSON.stringify([step])}::text::jsonb WHERE id = ${id}`;
     expect(await ask({ next: "true" })).not.toHaveProperty("who.next");
+
+    // The next one is whoever is on call once the first wait is over, not now.
+    const handsOver = randomUUID();
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${handsOver}, ${org}, 'Hands over', 'UTC', 'daily', '00:00', '2026-01-01')`;
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${handsOver}, ${sam}, now() - interval '1 hour', now() + interval '10 minutes'), (${randomUUID()}, ${handsOver}, ${ana}, now() + interval '10 minutes', now() + interval '1 day')`;
+    const afterWait = (waitMinutes: number) => client`UPDATE escalation_policies SET steps = ${JSON.stringify([{ targetType: "channel", targetId: chat, waitMinutes }, { targetType: "schedule", targetId: handsOver, waitMinutes: 5 }])}::text::jsonb WHERE id = ${id}`;
+    await afterWait(5);
+    expect(await ask({ next: "true" })).toMatchObject({ who: { target: "ops", next: "Sam" } });
+    await afterWait(15);
+    expect(await ask({ next: "true" })).toMatchObject({ who: { target: "ops", next: "Ana" } });
   });
 
   it("refuses a role that may not see incidents, and bad input", async () => {

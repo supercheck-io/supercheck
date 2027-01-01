@@ -37,7 +37,7 @@ export async function whoIsPaged(scope: { organizationId: string; projectId: str
   if (!row) return { paged: false, reason: "no_policy" };
   const policy = { id: row.id, name: row.name };
   if (!row.pages) return { paged: false, reason: "severity_not_paged", policy };
-  const now = new Date();
+  let now = new Date();
   let first: Extract<WhoIsPaged, { paged: true }> | undefined;
   const paged: string[] = [];
   for (const step of row.steps) {
@@ -59,6 +59,8 @@ export async function whoIsPaged(scope: { organizationId: string; projectId: str
     first = { paged: true, policy, target, ...(person ? { person } : {}) };
     if (!withNext) return first;
     paged.push(userId);
+    // The next page goes out after this wait: by then someone else may be on call.
+    now = new Date(now.getTime() + step.waitMinutes * 60_000);
   }
   return first ?? { paged: false, reason: "nobody_reachable", policy };
 }
