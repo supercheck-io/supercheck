@@ -435,6 +435,27 @@ describe("escalation", () => {
       expect(await run(id)).toMatchObject({ status: "exhausted" });
     });
 
+    const swap = (schedule: string, from: string, to: string) => client`UPDATE on_call_schedule_members SET user_id = ${to} WHERE schedule_id = ${schedule} AND user_id = ${from}`;
+
+    it.each([["two people", false]])("ends after one more round when someone new comes in every last wait, starting with %s", async (_name, alone) => {
+      const schedule = await rotation(alone ? [people.sam] : [people.sam, people.priya]);
+      const next: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5, next: true };
+      await client`UPDATE escalation_policies SET steps = steps || ${JSON.stringify([...(alone ? [] : [next]), user(alone ? people.you : people.sam)])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      let [out, back] = alone ? [people.sam, people.priya] : [people.priya, people.you];
+      // The person is replaced each time the last step of a round waits.
+      const size = alone ? 3 : 4;
+      for (let tick = 0; tick < 60; tick += 1) {
+        const { position, status } = await run(id);
+        if (status !== "paging") break;
+        if (position % size === 0) { await swap(schedule, out!, back!); [out, back] = [back, out]; }
+        await steps(1);
+      }
+      expect(await run(id)).toMatchObject({ status: "exhausted", position: alone ? 33 : 8 });
+      expect((await log(id)).at(-1)).toMatch(alone ? /^fallback:33:you/ : /^fallback:8:you/);
+    });
+
     it.each([[0], [2]])("with two people goes to the admins at once when a step finds nobody left (%i repeats)", async (repeats) => {
       const schedule = await rotation([people.sam, people.priya], { repeats });
       const last: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5, next: true };

@@ -70,7 +70,7 @@ type RoundRun = Pick<typeof onCallRuns.$inferSelect, "id" | "incidentId" | "step
 async function roundPages(run: RoundRun, from: number, position: number, executor: Pick<typeof db, "select">) {
   const step = sql<number>`${onCallDeliveries.position} - ${onCallRuns.firstPosition}`;
   const [first, end] = [from - run.firstPosition, position - run.firstPosition];
-  const rows = await executor.select({ runId: onCallRuns.id, step: step.mapWith(Number), userId: onCallDeliveries.userId, status: onCallDeliveries.status })
+  const rows = await executor.select({ runId: onCallRuns.id, step: step.mapWith(Number), userId: onCallDeliveries.userId, scheduleId: onCallDeliveries.scheduleId, status: onCallDeliveries.status })
     .from(onCallDeliveries).innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
     .where(and(eq(onCallRuns.incidentId, run.incidentId), eq(onCallDeliveries.kind, "page"), sql`${onCallRuns.openedAt} <= (SELECT opened_at FROM on_call_runs WHERE id = ${run.id}::uuid)`, sql`${step} >= ${first} AND ${step} < ${end}`))
     .orderBy(desc(onCallRuns.openedAt));
@@ -110,13 +110,30 @@ export async function onlyPerson(run: Pick<RepeatingRun, "organizationId" | "pro
   return people.size === 1 ? [...people][0]! : null;
 }
 
-/** Whether paging ends before `position`: a round of steps is over and no other follows. */
+/**
+ * Whether a round beyond the repeats paged two people of the schedules that page a next person: the extra round for someone new.
+ * shortcut: one person replaced between two steps of a round counts too, store the extra round on the run if that ever matters.
+ */
+async function extraRoundTaken(run: RepeatingRun, position: number, executor: Pick<typeof db, "select">): Promise<boolean> {
+  const schedules = new Set(run.steps.flatMap((step) => (step.next ? [step.targetId] : [])));
+  const rounds = new Map<number, Set<string>>();
+  for (const page of await roundPages(run, run.firstPosition, position, executor)) {
+    const round = Math.floor(page.step / run.steps.length);
+    // Someone the page was passed to has no schedule here.
+    if (round <= run.repeatCount || page.status === "nobody" || !page.userId || !page.scheduleId || !schedules.has(page.scheduleId)) continue;
+    rounds.set(round, (rounds.get(round) ?? new Set()).add(page.userId));
+  }
+  return [...rounds.values()].some((people) => people.size > 1);
+}
+
+/** Whether paging ends before `position`: a round of steps is over and no other follows. Never more than one round after the last of `ONE_PERSON_ROUNDS`. */
 export async function roundsOver(run: RepeatingRun, position: number, at: Date, executor: Pick<typeof db, "select"> = db): Promise<boolean> {
   const taken = position - run.firstPosition;
   if (taken <= 0 || taken % run.steps.length !== 0) return false;
   const rounds = taken / run.steps.length;
   if (await onlyPerson(run, at, executor)) return rounds >= ONE_PERSON_ROUNDS;
   const missing = await nextPersonMissing(run, position, at, executor);
-  // Whoever was added while one person was paged again gets their page before paging ends, whatever the repeats.
-  return missing ? missing === "over" : rounds > run.repeatCount;
+  if (missing !== "new") return missing === "over" || rounds > run.repeatCount;
+  // Whoever was added while one person was paged again gets their page before paging ends. Once, so that changes to the schedule cannot keep the admins waiting.
+  return rounds > run.repeatCount && (rounds > ONE_PERSON_ROUNDS || (await extraRoundTaken(run, position, executor)));
 }
