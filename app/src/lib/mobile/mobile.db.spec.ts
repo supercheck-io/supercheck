@@ -22,7 +22,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: async () => undefined })
 jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: async () => undefined }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 const mockReport = jest.fn();
-jest.mock("@/lib/mobile/report-failure", () => ({ loadReport: async (url: string | null) => (url ? mockReport(url) : null) }));
+jest.mock("@/lib/report-failure", () => ({ loadReport: async (url: string | null) => (url ? mockReport(url) : null) }));
 const mockSession = jest.fn();
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
 const mockSend = jest.fn();
@@ -1018,7 +1018,7 @@ describe("screens", () => {
       { title: "Sign in", group: null, status: "passed", durationMs: 1215, failure: null },
       { title: "Gift card", group: null, status: "skipped", durationMs: 0, failure: null },
     ],
-    failures: [{ title: "Place order", message: "Button not found", screenshot: shot }],
+    failures: [{ title: "Place order", message: "Button not found", screenshot: shot, line: 3, testId: null }],
   };
 
   it("lists a finished run's tests from its report, and names the report only when there is one", async () => {
@@ -1039,6 +1039,9 @@ describe("screens", () => {
       },
       failures: [{ title: "Place order", message: "Button not found" }],
     });
+
+    // Only what the phone app reads leaves the report.
+    expect((await getMobileRun(contextFor(org), failed.id))!.failures).toEqual([{ title: "Place order", message: "Button not found", screenshotUrl: `/api/test-results/${failed.id}/report/${shot}` }]);
 
     const passed = await addRun(job.id, "passed", 4);
     await addReport(passed.id);

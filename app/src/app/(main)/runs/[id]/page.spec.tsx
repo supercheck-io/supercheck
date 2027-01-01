@@ -15,6 +15,8 @@ const mockBreadcrumbs = jest.fn((_props: unknown) => null);
 jest.mock("@/components/runs/run-details", () => ({ RunDetails: (p: unknown) => mockRunDetails(p) }));
 jest.mock("@/components/page-breadcrumbs", () => ({ PageBreadcrumbs: (p: unknown) => mockBreadcrumbs(p) }));
 
+jest.mock("@/components/runs/run-failure-line", () => ({ RunFailureLine: () => null, RunFailureLineSkeleton: () => null }));
+
 const RUN_ID = "018f0000-0000-7000-8000-000000000001";
 
 // SC-374: the run page shows only the active project's runs; alert links use /notification-run instead.
@@ -57,4 +59,11 @@ it("sends Back to the job the run was opened from", async () => {
 it("falls back to the runs list for an unsafe from", async () => {
   await renderTree("//evil.com");
   expect(mockRunDetails.mock.calls.at(-1)?.[0]).toMatchObject({ back: { href: "/runs", label: "Back to runs" } });
+});
+
+it.each([["failed", true], ["error", true], ["passed", false], ["running", false], ["blocked", false]])("hands a %s run the line that says what broke: %s", async (status, shown) => {
+  mockGetRun.mockResolvedValue({ id: RUN_ID, jobId: "job-1", jobName: "Nightly", status });
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) }));
+  expect(Boolean((mockRunDetails.mock.calls.at(-1)?.[0] as { failureLine?: unknown }).failureLine)).toBe(shown);
 });

@@ -16,9 +16,12 @@ const MAX_TESTS = 100;
 const MAX_MESSAGE_LENGTH = 1200;
 // A stored screenshot name: a content hash. Anything else in the report is not linked.
 const SCREENSHOT_PATH = /^data\/[a-f0-9]{40,64}\.png$/;
+// The worker names a script after its saved test: `<id>.spec.ts`, in a job with its place in front (`001-<id>.spec.ts`).
+const SCRIPT_TEST_ID = /^(?:\d+-)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.agent)?\.spec\.ts$/i;
+const SCRIPT_LINE = /\.spec\.ts:(\d{1,7}):\d/;
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
-export type ReportFailure = { title: string; message: string | null; /** Path below the report, or null. */ screenshot: string | null };
+export type ReportFailure = { title: string; message: string | null; /** Path below the report, or null. */ screenshot: string | null; /** Where in the script it failed. */ line: number | null; /** The saved test whose script it is. */ testId: string | null };
 export type ReportTestStatus = "failed" | "flaky" | "passed" | "skipped";
 /** `failure` is an index in `failures`; null when the test passed or its error was not read. */
 export type ReportTestRow = { title: string; group: string | null; status: ReportTestStatus; durationMs: number | null; failure: number | null };
@@ -80,7 +83,7 @@ export function parseReport(html: string): RunReport | null {
   const embedded = EMBEDDED_REPORT.exec(html)?.[1];
   if (!embedded) return null;
   const read = openZip(Buffer.from(embedded, "base64"));
-  const summary = JSON.parse(read("report.json") ?? "{}") as { files?: Array<{ fileId?: string; tests?: ReportTest[] }> };
+  const summary = JSON.parse(read("report.json") ?? "{}") as { files?: Array<{ fileId?: string; fileName?: string; tests?: ReportTest[] }> };
   const counts = { failed: 0, flaky: 0, passed: 0, skipped: 0 };
   const failures: ReportFailure[] = [];
   const tests: ReportTestRow[] = [];
@@ -101,7 +104,14 @@ export function parseReport(html: string): RunReport | null {
         const screenshot = result?.attachments?.findLast(
           (item) => item.contentType === "image/png" && item.name === "screenshot" && SCREENSHOT_PATH.test(item.path ?? ""),
         )?.path;
-        failure = failures.push({ title, message: message ? readableError(message) : null, screenshot: screenshot ?? null }) - 1;
+        const line = SCRIPT_LINE.exec(message ?? "")?.[1];
+        failure = failures.push({
+          title,
+          message: message ? readableError(message) : null,
+          screenshot: screenshot ?? null,
+          line: line ? Number(line) : null,
+          testId: SCRIPT_TEST_ID.exec(file.fileName?.split("/").pop() ?? "")?.[1] ?? null,
+        }) - 1;
       }
       const group = [test.projectName, ...(test.path ?? [])].filter(Boolean).join(" › ").slice(0, 200) || null;
       tests.push({ title, group, status, durationMs: typeof test.duration === "number" ? Math.round(test.duration) : null, failure });

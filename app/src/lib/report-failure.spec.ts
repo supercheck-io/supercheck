@@ -48,7 +48,7 @@ const detail = (attachmentPath: string) => ({
 
 it.each([0, 8] as const)("reads the last attempt of each failed test (compression %i)", (method) => {
   const html = report(zip({ "report.json": summary, "f1.json": detail(`data/${sha}.png`) }, method));
-  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png` }]);
+  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png`, line: null, testId: null }]);
 });
 
 it("does not link a screenshot outside the report's own files", () => {
@@ -88,6 +88,18 @@ it("counts every test but lists at most 100, and reads at most 5 errors", () => 
   expect(parsed.tests.slice(0, 11).map((row) => row.status)).toEqual([...Array(10).fill("failed"), "passed"]);
   expect(parsed.failures).toHaveLength(5);
   expect(parsed.tests.slice(4, 6).map((row) => [row.failure, row.durationMs])).toEqual([[4, null], [null, null]]);
+});
+
+// The error text and file names as Playwright 1.64.1 and the worker write them.
+it.each([
+  ["001-12345678-1234-4123-8123-123456789012.spec.ts", "12345678-1234-4123-8123-123456789012"],
+  ["12345678-1234-4123-8123-123456789012.agent.spec.ts", "12345678-1234-4123-8123-123456789012"],
+  ["checkout.spec.ts", null],
+])("finds the saved test and the line of a failure in %s", (fileName, testId) => {
+  const message = `Error: \u001b[2mexpect(\u001b[22mreceived).toBe(expected)\n\n> 3 |   expect(1).toBe(2);\n\u001b[2m    at /tmp/tests/${fileName}:3:13\u001b[22m`;
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors: [{ message }] }] }];
+  const parsed = parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName, tests }] }, "f1.json": { tests } })))!;
+  expect(parsed.failures).toEqual([{ title: "pays", message: "Error: expect(received).toBe(expected)", screenshot: null, line: 3, testId }]);
 });
 
 it("shortens an error to what a phone can show", () => {

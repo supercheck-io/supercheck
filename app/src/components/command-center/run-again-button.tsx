@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import { formatBillingBlockedMessage } from "@/lib/billing-errors";
 import { PROJECT_HEADER } from "@/lib/project-header";
 
 /** Runs the job with the tests it has now. The job toast then follows the run. */
-export function RunAgainButton({ jobId, jobName }: { jobId: string; jobName: string }) {
+export function RunAgainButton({ jobId, jobName, icon }: { jobId: string; jobName: string; icon?: ReactNode }) {
   const { projectId } = useProjectContext();
   const { startJobRun, isJobRunning } = useJobContext();
   const queryClient = useQueryClient();
@@ -47,7 +47,7 @@ export function RunAgainButton({ jobId, jobName }: { jobId: string; jobName: str
 
   return (
     <Button size="sm" variant="outline" onClick={run} disabled={running}>
-      {running && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}Run again
+      {running ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : icon}Run again
     </Button>
   );
 }

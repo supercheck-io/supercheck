@@ -1,5 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import { RunDetails } from "@/components/runs/run-details";
+import { RunFailureLine, RunFailureLineSkeleton } from "@/components/runs/run-failure-line";
 import { getRun } from "@/actions/get-runs";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -80,7 +81,13 @@ export default async function NotificationRunPage({ params }: Params) {
   return (
     <div className="w-full max-w-full">
       <Suspense fallback={<DetailSkeleton />}>
-        <RunDetails run={run} isNotificationView={true} />
+        <RunDetails
+          run={run}
+          isNotificationView={true}
+          failureLine={["failed", "error"].includes(run.status) && (
+            <Suspense fallback={<RunFailureLineSkeleton actions={false} />}><RunFailureLine runId={run.id} actions={false} /></Suspense>
+          )}
+        />
       </Suspense>
     </div>
   );
