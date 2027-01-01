@@ -84,6 +84,14 @@ async function fetchJson({
     redirect: "error",
   });
 
+  // GitHub answers 403, not 429, when a token is over its rate limit.
+  if (
+    response.status === 403 &&
+    (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"))
+  ) {
+    throw new Error("rate limit reached (HTTP 403)");
+  }
+
   if (response.status === 401 || response.status === 403) {
     throw new Error(`credentials rejected with HTTP ${response.status}`);
   }

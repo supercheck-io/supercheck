@@ -578,7 +578,7 @@ describe("direct connectors", () => {
   });
 
   it("validates Datadog with an endpoint that needs both keys and names the site on 403", async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403 }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403, headers: new Headers() }) as unknown as typeof fetch;
 
     const connector = createDirectConnector({
       ...baseDefinition,
@@ -1566,6 +1566,16 @@ describe("a 200 reply from something other than the provider", () => {
 
   it("fails CloudWatch validation and search on a sign-in page", async () => {
     global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));
+  it.each([
+    [{ "x-ratelimit-remaining": "0" }, "unreachable", "rate limit reached (HTTP 403)"],
+    [{ "retry-after": "60" }, "unreachable", "rate limit reached (HTTP 403)"],
+    [{ "x-ratelimit-remaining": "42" }, "invalid_credentials", "credentials rejected with HTTP 403"],
+  ])("tells a GitHub rate limit, also sent as 403, from a refused token (%j)", async (headers, status, message) => {
+    global.fetch = jest.fn(async () => new Response("{}", { status: 403, headers: headers as Record<string, string> }));
+    await expect(connector("github").validate()).resolves.toMatchObject({ status, message });
+    await expect(connector("github").search({ ...search, query: "repo:acme/checkout" })).rejects.toThrow(message);
+  });
+
     await expect(connector("aws_cloudwatch").validate()).resolves.toMatchObject({
       message: expect.stringContaining("Check the URL and access"),
     });
