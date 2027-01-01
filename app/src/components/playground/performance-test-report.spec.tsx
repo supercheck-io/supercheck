@@ -146,6 +146,18 @@ describe("a failed run without a log", () => {
     expect(await view.findByText("No worker picked it up")).toBeTruthy();
   });
 
+  it("shows the reason and the log of a run that crashed before its report", async () => {
+    const view = await renderFailed(failed);
+    view.unmount();
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "SyntaxError: Unexpected token" });
+    const loaded = render(<PerformanceTestReport runId="run-crashed" />);
+    await act(async () => {});
+    act(() =>
+      FakeEventSource.last.listeners.complete.forEach((cb) => cb({ data: JSON.stringify({ status: "failed" }) })));
+    expect(await loaded.findByText("Failed to validate k6 script")).toBeTruthy();
+    expect(viewerContent).toContain("SyntaxError: Unexpected token");
+  });
+
   it("keeps the log message for a cancelled run", async () => {
     const view = await renderFailed({ ...failed, status: "error", runStatus: "error", errorDetails: "Cancellation requested by user" });
     expect(await view.findByText(/may have been cancelled/)).toBeTruthy();

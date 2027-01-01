@@ -311,7 +311,7 @@ If the project has no channel yet and alerts stay on, saving adds your own email
 | **Enable Alerts** | Turns notifications on or off for this monitor |
 | **Who is told?** | The channels that get the alerts. Channels linked through the notifications API appear here too |
 | **Alert on failure** | At most 3 failure alerts per failure streak: the first when the failure threshold is reached, then reminders |
-| **Alert on recovery** | One alert per outage once the recovery threshold is reached |
+| **Alert on recovery** | One alert per outage once the recovery threshold is reached. When this is off, [paging services](/docs/app/communicate/alerts#one-way-paging) still get the resolve for a page they opened |
 | **Failure Threshold** | Consecutive failures before the first alert (1–5 in the app; API: 1–100). Starts at 2 in the app (3 for agent tests) and [1 in the API and CLI](/docs/app/communicate/alerts#threshold-configuration). 2–3 suits most monitors |
 | **Recovery Threshold** | Consecutive healthy checks before the recovery alert (1–5 in the app; API: 1–100). 2 suits most monitors |
 | **Alert on SSL certificate expiration** | Website monitors with **SSL Check** on. Warns when a certificate is within **Alert in _N_ days** (1–365, default 30), at most once per 24 hours |

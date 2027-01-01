@@ -165,7 +165,11 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 
 | Provider | Example |
 |---|---|
-| **GitLab** | `project:acme/checkout deploy` |
+| **GitHub** | `repo:acme/checkout rollback`, or only `repo:acme/checkout` for every commit in the window. In investigations and Copilot, name a repository (`repo:`), organization (`org:`) or user (`user:`) |
+| **GitLab** | `project:acme/checkout deploy`. The project is required |
+| **Sentry** | `is:unresolved level:error` |
+| **Grafana Tempo** | TraceQL, such as `{ resource.service.name = "checkout" && status = error }`, or `service:checkout minDuration:1s` |
+| **AWS CloudWatch** | Alarms: `prefix:checkout state:ALARM`. A metric: `namespace:AWS/ApplicationELB metric:TargetResponseTime dimension:LoadBalancer=app/checkout/123 stat:Average` |
 | **PagerDuty** | `status:triggered service:checkout` |
 | **Datadog** | Event tags, such as `service:checkout env:prod`, `-env:dev` to leave a tag out, or `source:alert` for monitor alerts. `OR` and `NOT` are not supported. `*` returns every event |
 | **Prometheus** | PromQL, such as `sum(rate(http_requests_total{status=~"5.."}[5m]))` |
@@ -177,11 +181,13 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 | **Google Cloud** | `logs: severity>=ERROR AND resource.labels.service_name="checkout"` or `metrics: metric.type="run.googleapis.com/request_count"` |
 | **Azure Monitor** | KQL, such as `AppExceptions \| summarize count() by ProblemId`, or `metrics: resource=<resource ID> names="Http5xx" agg=Total` |
 
-Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods and events). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the integration's row, size and time limits, and truncation is marked. So is an answer that the source could only give in part, for example while one of its servers is down.
+Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the integration's row, size and time limits, and truncation is marked. So is an answer that the source could only give in part, for example while one of its servers is down.
 
 Statistics over time (Prometheus, Loki, New Relic `TIMESERIES` and Splunk `timechart`) return one result per series, with its last, lowest, highest and average value in the window.
 
 Queries are read-only. Rejected: Splunk commands that write, notify, run scripts or fan out (`delete`, `outputlookup`, `collect`, `sendemail`, `rest`, `map`, and similar), NRQL that isn't a single `SELECT`/`FROM`/`SHOW`, and Azure KQL control commands starting with `.`.
+
+To let investigations find the right commits, set **Repository URL** on the service.
 
 Kubernetes searches need a namespace. Grant the service account read-only access to those namespaces only. Pod annotations are left out of the evidence, because they can contain secrets.
 

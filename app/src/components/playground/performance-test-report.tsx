@@ -687,6 +687,17 @@ export function PerformanceTestReport({
               </div>
             ) : null}
 
+            {/* The log of a run without a report does not say that the run timed out, for example. */}
+            {consoleFetchState === "loaded" && !reportUrl && shownReason ? (
+              <div className="shrink-0 border-b p-3">
+                <Alert variant="warning">
+                  <AlertTriangle />
+                  <AlertTitle>Run failed</AlertTitle>
+                  <AlertDescription>{shownReason}</AlertDescription>
+                </Alert>
+              </div>
+            ) : null}
+
             {/* Console Output - Full Height */}
             <MonacoConsoleViewer
               content={
@@ -696,7 +707,7 @@ export function PerformanceTestReport({
                   runDetails?.consoleOutput ||
                   consoleBuffer
               }
-              className="rounded-none border-0"
+              className="min-h-0 flex-1 rounded-none border-0"
             />
           </div>
         </TabsContent>

@@ -148,7 +148,8 @@ export function VariableDialog({
 
         const sourceVariable = data.success && data.data ? data.data : variable;
         const isSecretValue = toBoolean(sourceVariable.isSecret);
-        const varType: VariableType = sourceVariable.type || (isSecretValue ? 'secret' : 'variable');
+        // Secrets made by an older CLI are stored with the type "variable".
+        const varType: VariableType = isSecretValue && sourceVariable.type !== 'file' ? 'secret' : sourceVariable.type || 'variable';
         let resolvedValue = '';
 
         if (varType !== 'file') {
@@ -179,7 +180,7 @@ export function VariableDialog({
         console.error('Error fetching variable:', error);
         const isSecretValue = toBoolean(variable.isSecret);
         if (isSecretValue && canViewSecrets && initialSecretValue) revealedValueRef.current = initialSecretValue;
-        const varType: VariableType = variable.type || (isSecretValue ? 'secret' : 'variable');
+        const varType: VariableType = isSecretValue && variable.type !== 'file' ? 'secret' : variable.type || 'variable';
         loadForm({
           key: variable.key,
           value: varType === 'file' ? '' : (isSecretValue ? (canViewSecrets ? (initialSecretValue || '') : '') : (variable.value || '')),
@@ -301,8 +302,8 @@ export function VariableDialog({
       } else {
         const payload: Record<string, string | boolean> = {
           key: formData.key,
-          isSecret: isSecretType,
-          type: formData.type,
+          // An edit leaves the flag to the server, as someone else may have changed it since this form was opened.
+          ...(!isEditing && { isSecret: isSecretType, type: formData.type }),
         };
 
         if (isEditing || normalizedDescription) {
@@ -312,6 +313,8 @@ export function VariableDialog({
         const unchangedReveal = formData.value === revealedValueRef.current;
         if (!isEditing || (formData.value.trim() !== '' && !unchangedReveal)) {
           payload.value = formData.value;
+          // A value typed as a secret is stored as one, whatever the variable is by now.
+          if (isSecretType) payload.isSecret = true;
         }
 
         const response = await fetch(url, {

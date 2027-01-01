@@ -192,7 +192,7 @@ Store credentials as **Secrets** to encrypt saved values. Editing a secret start
 </Tab>
 <Tab value="Audit trail">
 
-Creating, updating, renaming, deleting and converting variables, in the app, CLI or API, is logged as `variable_created`, `variable_updated` or `variable_deleted`. Each entry records who, when, the project, the key (plus the previous key on a rename) and whether it is a secret. Values are never recorded. Revealing a secret is audited separately.
+Creating, updating, renaming, deleting and converting variables, in the app, CLI or API, is logged as `variable_created`, `variable_updated` or `variable_deleted`. Each entry records who, when, the project, the key (plus the previous key on a rename) and whether it is a secret. Values are never recorded. Revealing a secret is audited separately, and so is an attempt that is refused because the role does not allow it. Both show in the organization's [audit log](/docs/app/admin/organization#audit-log).
 
 </Tab>
 </Tabs>
