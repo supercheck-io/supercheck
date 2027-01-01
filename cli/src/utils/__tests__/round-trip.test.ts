@@ -15,6 +15,7 @@ import { reconcile } from '../reconcile.js'
 import { testRelativePath } from '../paths.js'
 import { resolveTagIds } from '../tag-assignment.js'
 import { managedState } from '../managed.js'
+import { validateStatusPageDefinition } from '../status-pages.js'
 
 const TEST_ID = '019a0000-0000-7000-8000-000000000001'
 const TEST_ID_2 = '019a0000-0000-7000-8000-000000000002'
@@ -269,5 +270,16 @@ describe('texts that the dashboard and the API accept', () => {
       { id: REQ_ID, type: 'variable' as const, name: 'URL', raw: { key: 'URL', value: 'x', description: null } },
     ]
     expect(reconcile(local, remote).flatMap((change) => change.details ?? [change.action])).toEqual(['no-change', 'no-change'])
+  })
+
+  it('keeps a status page with spaces around its texts and two components of one name', async () => {
+    const row = { ...statusPageRow, headline: ' Acme ', pageDescription: 'All systems\n' }
+    const components = [{ id: COMP_ID, name: 'API', description: 'EU', position: 0, monitorIds: [] }, { id: COMP_ID_2, name: 'API', description: 'US', position: 1, monitorIds: [] }]
+    const client = clientWith({ '/api/tests?includeScript=true': page([]), '/api/monitors': page([]), '/api/status-pages': page([row]), [`/api/status-pages/${PAGE_ID}`]: { data: { statusPage: row, components } } })
+    const config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'org', project: 'project' }, statusPages: buildStatusPageDefinitions([{ ...row, components }] as never) })
+    const [change] = reconcile(buildLocalResources(config, dir), await fetchRemoteResources(client))
+    expect(change.details ?? change.action).toBe('no-change')
+    expect(() => validateStatusPageDefinition(change.local!.definition, 'Acme')).not.toThrow()
+    expect(() => validateStatusPageDefinition({ components: [components[0], { name: 'API' }] }, 'Acme')).toThrow('two components named "API"')
   })
 })

@@ -56,6 +56,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
 - **Unusual test titles after `pull`.** A test whose title starts with `{`, contains `*/` or has a line break is no longer listed as changed after every `pull`, and its title line is no longer stored in the script again on each deploy. `@tags` and `@type` lines in a script edited in the app, which the test itself does not have, are left out of the pulled file, so the next deploy does not apply them.
 - **Empty and padded texts.** `diff` no longer keeps listing a variable or monitor with an empty `description`, or an alert message that ends with a line break.
+- **Status pages from the app.** `validate`, `diff` and `deploy` accept a pulled page with two components of the same name, which the app allows. Spaces around its texts no longer show as a change.
 - **Empty `@title` lines.** A test file with an empty `// @title` is named after the file. Before, it took the next line of the script as its title and ignored the annotations below.
 - **Unknown IDs in `analytics`.** `--job`, `--left-run` and `--right-run` report a job or run that does not exist as not found and exit with code `4`, instead of showing zeros. A job of the other type points to the right command.
 - **Warnings in `pull --json`.** The result and the `--dry-run` preview have a `warnings` list, for example for a monitor whose credentials were redacted and must be restored before you deploy. Only the text output showed them.

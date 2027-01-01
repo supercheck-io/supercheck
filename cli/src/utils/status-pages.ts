@@ -85,8 +85,9 @@ export function statusPageToDefinition(page: Rec, components?: Rec[]): Rec {
     ['customDomain', page.customDomain],
   ]
   for (const [key, value] of simple) {
-    const text = asString(value)
-    if (text !== undefined) def[key] = text
+    // Trimmed like a local definition: the server keeps spaces around the texts of a page created in the dashboard.
+    const text = asString(value)?.trim()
+    if (text) def[key] = text
   }
 
   const branding: Rec = {}
@@ -235,14 +236,16 @@ export function compareComponents(local: unknown, remote: unknown): string[] {
 export function validateStatusPageDefinition(definition: Rec, name: string, remote?: Rec | null): void {
   const components = definition.components
   if (Array.isArray(components)) {
-    const names = new Set<string>()
+    const names = new Map<string, boolean>()
     components.forEach((component: Rec, index) => {
       // Deploy trims names, so " API " and "API" are the same component.
       const componentName = String(component.name).trim()
-      if (names.has(componentName)) {
+      // The dashboard allows equal names, and a pulled config tells them apart by ID.
+      const hasId = component.id !== undefined
+      if (names.has(componentName) && !(hasId && names.get(componentName))) {
         throw new CLIError(`Status page "${name}" has two components named "${componentName}". Component names must be unique.`, ExitCode.ConfigError)
       }
-      names.add(componentName)
+      names.set(componentName, hasId)
       const position = typeof component.position === 'number' ? component.position : index
       if (position > 1000) {
         throw new CLIError(`Status page "${name}" component "${componentName}" has position ${position}; the maximum is 1000.`, ExitCode.ConfigError)
