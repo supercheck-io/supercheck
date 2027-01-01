@@ -1148,22 +1148,27 @@ export class DbService implements OnModuleInit {
 
   /**
    * Recompute a job's status from its runs in one statement: running while any run is queued or
-   * running, otherwise the newest finished run that actually ran. A blocked run never ran, so it
-   * changes neither the status nor lastRunAt; a job left running with only blocked runs goes back to
-   * pending. lastRunAt moves forward to the chosen run's completion time. Call after the run's own
+   * running, otherwise the newest finished run with a result. A blocked run never ran, so it changes
+   * neither the status nor lastRunAt; a cancelled or interrupted run says nothing, so it only moves
+   * lastRunAt. A job left running with only such runs goes back to pending. Call after the run's own
    * row is written. Throws on failure so callers can decide; with no runs the status is left unchanged.
    */
   async syncJobStatusFromRuns(jobId: string): Promise<void> {
     await this.db.execute(sql`
       WITH latest AS (
-        SELECT status, completed_at FROM runs
+        SELECT completed_at FROM runs
          WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error')
+         ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1),
+      result AS (
+        SELECT status FROM runs
+         WHERE job_id = ${jobId} AND status IN ('passed', 'failed', 'error')
+           AND (error_details IS NULL OR error_details NOT IN (${RUN_CANCELLATION_MARKER}, ${WORKER_INTERRUPTED_ERROR}))
          ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 1)
       UPDATE jobs SET last_run_at = GREATEST(jobs.last_run_at, (SELECT completed_at FROM latest)),
       status = CASE
         WHEN EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId} AND status IN ('queued', 'running')) THEN 'running'
-        WHEN EXISTS (SELECT 1 FROM latest) THEN (SELECT status FROM latest)
-        WHEN jobs.status = 'running' AND EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId} AND status = 'blocked') THEN 'pending'
+        WHEN EXISTS (SELECT 1 FROM result) THEN (SELECT status FROM result)
+        WHEN jobs.status = 'running' AND EXISTS (SELECT 1 FROM runs WHERE job_id = ${jobId}) THEN 'pending'
         ELSE jobs.status
       END
       WHERE id = ${jobId}`);
