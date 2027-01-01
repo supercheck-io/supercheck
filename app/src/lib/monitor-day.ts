@@ -62,8 +62,10 @@ export async function getMonitorDays(scope: { organizationId: string; projectId:
       const start = first + index * HOUR_MS;
       // A failed check first: checks during maintenance are not counted, so this one failed outside it.
       if (count.up < count.total) return options.partial && count.up > 0 ? "partial" : "down";
+      // Checked outside the maintenance and never failed: up, as on the monitor's page.
+      if (count.total) return "up";
       if (spans.some((span) => span.start < start + HOUR_MS && span.end > (index ? start : from))) return "maintenance";
-      return count.total ? "up" : "none";
+      return "none";
     });
     return { id, uptime: checks ? (up / checks) * 100 : null, checks, failed: checks - up, avgResponseMs, bars };
   });

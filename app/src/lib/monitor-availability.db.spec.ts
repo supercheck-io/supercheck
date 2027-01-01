@@ -324,6 +324,9 @@ describe("the last 24 hours of a list of monitors", () => {
     const [first, second] = [covered.id, other.id].map((id) => async () => (await getMonitorDays(scope(), [covered.id, other.id], new Date(now))).find((day) => day.id === id)!);
     expect(await first!()).toMatchObject({ uptime: 100, checks: 1, bars: [...none(19), "up", "none", "maintenance", "none", "none"] });
     expect((await second!()).bars[21]).toBe("down");
+    // A check that passed after it, in the same hour: up, as on the monitor's page.
+    await mockDatabase.insert(schema.monitorResults).values(check(covered.id, now - 2 * H + 15 * 60_000, true));
+    expect((await first!()).bars[21]).toBe("up");
     // A failure after the maintenance, in the same hour, is not hidden by it.
     await mockDatabase.insert(schema.monitorResults).values(check(covered.id, now - 2 * H + 20 * 60_000, false));
     expect((await first!()).bars[21]).toBe("down");
