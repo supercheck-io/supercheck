@@ -6,7 +6,7 @@ import { getSession } from "@/lib/session";
 import { readCode, signIn } from "@/lib/sign-in";
 
 jest.mock("expo-web-browser", () => ({ openAuthSessionAsync: jest.fn() }));
-jest.mock("expo-notifications", () => ({ dismissAllNotificationsAsync: jest.fn(async () => undefined) }));
+jest.mock("expo-notifications", () => ({ clearLastNotificationResponse: jest.fn(), dismissAllNotificationsAsync: jest.fn(async () => undefined) }));
 jest.mock("expo-device", () => ({ deviceName: "Maya's iPhone" }));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "1.0.0" }));
 jest.mock("expo-crypto", () => {
@@ -59,6 +59,7 @@ it("sends the code to the person's own server and remembers that server with the
   expect(getSession()).toMatchObject({ deviceId: "d2", server: "https://sc.example.com" });
   // What Supercheck Cloud had sent would be acknowledged on this server.
   expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
+  expect(Notifications.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
   await signIn("https://sc.example.com");
   expect(Notifications.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
 });

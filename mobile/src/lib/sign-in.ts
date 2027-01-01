@@ -61,7 +61,10 @@ export async function signIn(server = SERVER_URL): Promise<boolean> {
     },
   });
   // What the last server sent would open, or be acknowledged, on this one.
-  if (server !== lastServer()) await Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+  if (server !== lastServer()) {
+    Notifications.clearLastNotificationResponse();
+    await Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+  }
   startSession({ cookie: session.cookie, deviceId: session.deviceId, server });
   return true;
 }
