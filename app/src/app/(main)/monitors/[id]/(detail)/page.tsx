@@ -179,7 +179,7 @@ export default async function MonitorDetailsPage({ params }: MonitorDetailsPageP
 
   return (
     // Every monitor fits the window on desktop (no page scrollbar): the results table pages to the rows that fit.
-    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[600px]">
+    <div data-fit-viewport className="flex min-h-0 flex-1 flex-col lg:min-h-[692px]">
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <MonitorDetailClient monitor={monitorWithData} />

@@ -63,7 +63,7 @@ export function MonitorWhenItFails({ monitorId, alertConfig, mayViewIncidents, m
     if (data && !data[nav]) return null;
     const items = data?.[nav];
     return (
-      <IconFact icon={NAV[nav].icon} tone={AREA_TEXT[NAV[nav].tone]} label={label}>
+      <IconFact icon={NAV[nav].icon} tone={AREA_TEXT[NAV[nav].tone]} label={label} className={items?.length ? undefined : "xl:shrink-0"}>
         {items?.length ? <NamedLinks items={items} path={nav === "services" ? "/services" : "/status-pages"} all={all} /> : items ? none : isError ? "Could not check" : "Checking..."}
       </IconFact>
     );

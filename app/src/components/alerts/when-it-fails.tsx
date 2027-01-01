@@ -31,7 +31,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
   canConfigureOnCall?: boolean;
   sourceId?: string;
   action?: ReactNode;
-  /** For a page that fits the window: stays one line from `lg` up by cutting long values off, and names who is paged next. */
+  /** For a page that fits the window: one line from `xl` up. Long values are cut off, so the height never changes, and it names who is paged next. */
   oneLine?: boolean;
   /** The person may not see the channels, or the incidents and who is paged: those parts are left out, and nothing is said about them. */
   hideChannels?: boolean;
@@ -74,16 +74,16 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
 
   const fix = !canConfigureOnCall || !who || who.paged || paged.isError ? null : { no_policy: "Set up on-call", severity_not_paged: "Change severities", nobody_reachable: "Edit the policy", not_in_plan: null }[who.reason];
 
-  const value = (text: string) => oneLine ? <TruncatedTextWithTooltip text={text} maxLength={text.length} maxWidth="100%" className="max-lg:inline max-lg:whitespace-normal" /> : text;
+  const value = (text: string) => oneLine ? <TruncatedTextWithTooltip text={text} maxLength={text.length} maxWidth="100%" /> : text;
 
   return (
     <section
       aria-label="When it fails"
       data-testid="when-it-fails"
-      className={cn("flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", oneLine && "lg:flex-nowrap lg:gap-x-4", silent ? "border-warning/40 bg-warning/5" : "bg-muted/40")}
+      className={cn("flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", oneLine && "xl:flex-nowrap xl:gap-x-3", silent ? "border-warning/40 bg-warning/5" : "bg-muted/40")}
     >
       <p className="shrink-0 text-sm font-semibold">When it fails</p>
-      <dl className={cn("flex min-w-0 flex-1 flex-col gap-3 sm:min-h-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", oneLine && "lg:flex-nowrap lg:gap-x-4")}>
+      <dl className={cn("flex min-w-0 flex-1 flex-col gap-3 sm:min-h-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", oneLine && "sm:max-xl:grid sm:max-xl:basis-full sm:max-xl:grid-cols-3 xl:flex-nowrap xl:gap-x-3")}>
         {silent ? (
           <IconFact icon={BellOff} tone="text-warning" label="Nobody is told">{value(alerting ? "No working channel, and no incident opens" : "Failure alerts are off for this monitor")}</IconFact>
         ) : (
@@ -91,9 +91,9 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
             {!tellsHidden && <IconFact icon={told.length || !known ? Mail : BellOff} tone={told.length || !known ? "text-communicate" : "text-warning"} label="Tells">
               {value(!known ? (state === "loading" ? "Checking..." : "Could not load your channels. Reload the page to try again") : told.length ? names(told) : noAlerts)}
             </IconFact>}
-            {!hideIncidents && (known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens" className={oneLine ? "lg:shrink-0" : undefined}>{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
+            {!hideIncidents && (known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens" className={oneLine ? "xl:shrink-0" : undefined}>{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
             {!hideIncidents && (severity || loading) && !(who && !who.paged && who.reason === "not_in_plan") && (
-              <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : !fix ? value(pages) : <span className={oneLine ? "lg:flex lg:gap-1" : undefined}>{value(`${pages}.`)} <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></span>}</IconFact>
+              <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : !fix ? value(pages) : <span className={oneLine ? "flex gap-1 [&>a]:shrink-0" : undefined}>{value(`${pages}.`)} <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></span>}</IconFact>
             )}
           </>
         )}
