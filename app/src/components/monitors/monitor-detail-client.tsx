@@ -16,6 +16,7 @@ import {
   Activity,
   CheckCircle,
   Clock,
+  ClockAlert,
   CalendarIcon,
   Trash2,
   Edit3,
@@ -130,6 +131,7 @@ import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { HeartbeatPingHistory, heartbeatResultKind } from "./heartbeat-ping-history";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
+import { missingChecksText } from "./missing-checks-hint";
 import { useFitPanelRows } from "./use-fit-panel-rows";
 import { formatCheckedAgo, formatSince, formatSpan } from "./monitor-detail-format";
 import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatStampInZone, formatRunningFor, formatRunDuration } from "./heartbeat-format";
@@ -807,6 +809,7 @@ export function MonitorDetailClient({
     selectedLocation === "all"
       ? toValidDate(monitor.lastCheckedAt) ?? toValidDate(latestResult?.checkedAt)
       : toValidDate(latestResult?.checkedAt);
+  const missingChecks = hydrated ? missingChecksText(monitor, clockNow) : null;
   // Where this monitor measures: Playwright and agent checks time a run, ping a round trip, port a TCP connect.
   const metricTitle =
     monitor.type === "synthetic_test" ? "Run duration" : monitor.type === "ping_host" ? "Latency" : monitor.type === "port_check" ? "Connect time" : "Response time";
@@ -1339,8 +1342,19 @@ export function MonitorDetailClient({
                 )}
               </div>
 
+              {/* The whole monitor is silent, so the status shown is old. */}
+              {missingChecks && (
+                <div
+                  className="flex items-center px-2 py-2 rounded-md border bg-warning/10 border-warning/30"
+                  data-testid="missing-checks"
+                >
+                  <ClockAlert className="h-4 w-4 mr-1 shrink-0 text-warning" aria-hidden="true" />
+                  <span className="text-xs text-warning">{missingChecks}</span>
+                </div>
+              )}
+
               {/* Locations with no result for 3 intervals (worker-owned `staleLocations`); the monitor can still look green */}
-              {staleLocationCodes.length > 0 && (
+              {staleLocationCodes.length > 0 && !missingChecks && (
                 <div
                   className="flex items-center px-2 py-2 rounded-md border bg-warning/10 border-warning/30"
                   data-testid="stale-locations"

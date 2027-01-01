@@ -330,6 +330,23 @@ it("flags the locations the worker found silent, and nothing otherwise", () => {
   expect(screen.queryByTestId("stale-locations")).toBeNull();
 });
 
+it("says when a running monitor has had no recent check, instead of naming each silent location", () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const silent = {
+    ...(monitor as object), type: "http_request", status: "up", enabled: true, frequencyMinutes: 5, createdAt: ago(10_000), lastCheckedAt: ago(180), recentResults: [],
+    config: { locationConfig: { enabled: true, locations: ["eu-central", "asia-pacific"] }, staleLocations: { "asia-pacific": ago(180) } },
+  };
+  const { unmount } = render(<MonitorDetailClient monitor={silent as never} />);
+  expect(screen.getByTestId("missing-checks")).toHaveTextContent("No recent check. Last one 3h ago.");
+  expect(screen.queryByTestId("stale-locations")).toBeNull();
+  unmount();
+  for (const over of [{ lastCheckedAt: ago(2) }, { status: "paused" }]) {
+    const view = render(<MonitorDetailClient monitor={{ ...silent, ...over } as never} />);
+    expect(screen.queryByTestId("missing-checks")).toBeNull();
+    view.unmount();
+  }
+});
+
 it("hides a stale entry for a location that was removed from the config", () => {
   const removed = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] }, staleLocations: { "asia-pacific": "2026-12-17T08:00:00Z" } }, recentResults: [] } as never;
   render(<MonitorDetailClient monitor={removed} />);
