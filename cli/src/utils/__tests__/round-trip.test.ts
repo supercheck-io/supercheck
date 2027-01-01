@@ -233,3 +233,29 @@ describe('synthetic monitor test reference', () => {
     expect(plan({})).toBe('update')
   })
 })
+
+describe('texts that the dashboard and the API accept', () => {
+  const body = "import { test } from '@playwright/test'\ntest('x', async () => {})\n"
+  const summary = () => ({ tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, onCallSchedules: 0, escalationPolicies: 0, skipped: 0, skippedResources: [], warnings: [], files: [] as string[], backups: [], errors: [] as string[] })
+  const clientWith = (answers: Record<string, unknown>) => {
+    const fake = fakeClient()
+    return { ...fake, get: async (path: string) => (path in answers ? answers[path] : path === '/api/requirements' ? { data: { data: [], total: 0 } } : fake.get(path)) } as unknown as ApiClient
+  }
+
+  it.each([
+    ['a brace at the start', { title: '{env} sign-in' }, body],
+    ['the end of a comment', { title: 'glob src/*/x' }, body],
+    ['a line break', { title: 'one\ntwo' }, body],
+    ['a JSDoc header', { title: '{env} sign-in' }, `/**\n * @title old\n * Checks it.\n */\n${body}`],
+    ['stale annotations in the script', { title: 'Plain' }, `// @title Old\n// @priority high\n// @tags smoke\n// @type api\n${body}`],
+  ])('pulls a test with %s without a change, twice', async (_name, fields, script) => {
+    const tests = [{ id: TEST_ID, type: 'browser', priority: 'low', tags: [], script, ...fields }]
+    const client = clientWith({ '/api/tests?includeScript=true': page(tests), '/api/monitors': page([]), '/api/status-pages': page([]) })
+    const config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'org', project: 'project' } })
+    pullTests(tests as never, dir, summary())
+    expect(reconcile(buildLocalResources(config, dir), await fetchRemoteResources(client)).flatMap((change) => change.details ?? [change.action])).toEqual(['no-change'])
+    const again = summary()
+    pullTests(tests as never, dir, again)
+    expect(again.files).toEqual([])
+  })
+})
