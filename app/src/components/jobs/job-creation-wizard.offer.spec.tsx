@@ -79,7 +79,7 @@ describe.each([
     await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith("/jobs"));
     expect(sent()).toEqual({
       name: "Sign in, daily", description: "", cronSchedule: "0 4 * * *", tests: [{ id: ID }], jobType: kind,
-      alertConfig: expect.objectContaining({ enabled: true, notificationProviders: ["c1"], alertOnFailure: true, alertOnTimeout: true }),
+      alertConfig: expect.objectContaining({ enabled: true, notificationProviders: ["c1"], alertOnFailure: true, alertOnTimeout: true, alertOnSuccess: false }),
     });
     expect(mockUseTest).toHaveBeenCalledWith(ID, { fresh: true });
   });

@@ -43,7 +43,8 @@ export function useNewJobAlerts(draftKey: string, restoreDraft: boolean) {
     enabled: true,
     notificationProviders: providers.filter((channel) => channel.isEnabled && !(channel as { configUnavailable?: boolean }).configUnavailable).slice(0, maxJobNotificationChannels).map(({ id }) => id),
     alertOnFailure: true,
-    alertOnSuccess: true,
+    // Off: it sends a message after every passing run, which nobody asked for by saving a job.
+    alertOnSuccess: false,
     alertOnTimeout: true,
     failureThreshold: 1,
     recoveryThreshold: 1,
