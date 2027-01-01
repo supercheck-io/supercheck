@@ -110,6 +110,15 @@ it("marks a partial KQL answer, which Azure sends with HTTP 200, as incomplete",
   expect((await run(table)).truncated).toBe(false);
 });
 
+it("does not hide a metric that failed inside an HTTP 200 answer", async () => {
+  const ok = { name: { value: "Requests" }, errorCode: "Success", timeseries: [{ data: [{ timeStamp: "2026-10-27T11:00:00Z", total: 1 }] }] };
+  const failed = { name: { value: "Http5xx" }, errorCode: "InvalidSamplingType", errorMessage: "Sampling type is not found.", timeseries: [] };
+  const run = (value: unknown[]) => searchAzure(makeContext(mockHttp((req) => (hostOf(req.url) === "login.microsoftonline.com" ? token : { json: { value } })).http, cred), params(`metrics: resource=${RESOURCE} names=Requests,Http5xx agg=Total`));
+  expect(await run([ok])).toMatchObject({ records: [expect.anything()], truncated: false });
+  expect(await run([ok, failed])).toMatchObject({ records: [expect.anything()], truncated: true });
+  await expect(run([failed])).rejects.toThrow("Azure Monitor rejected the query: Sampling type is not found.");
+});
+
 it("summarizes a 150,000-point metric series without overflowing the call stack", async () => {
   const data = Array.from({ length: 150_000 }, (_, i) => ({ total: i === 149_999 ? 71 : 0 }));
   const { http } = mockHttp([
