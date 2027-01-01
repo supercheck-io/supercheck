@@ -1,6 +1,6 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
-import { jobNotificationSettings, jobs, monitorNotificationSettings, monitors, monitorTags, runs, statusPageComponentMonitors, statusPageComponents } from "@/db/schema";
+import { incidentComponents, incidents, jobNotificationSettings, jobs, monitorNotificationSettings, monitors, monitorTags, runs, statusPageComponentMonitors, statusPageComponents } from "@/db/schema";
 import { deleteScheduledJob } from "@/lib/job-scheduler";
 import { deleteScheduledMonitor } from "@/lib/monitor-scheduler";
 import { RUN_CANCELLATION_MARKER, setCancellationSignal } from "@/lib/cancellation-service";
@@ -64,7 +64,7 @@ export async function requestMonitorDeletion(scope: Scope) {
     await limit(tx);
     const where = and(eq(monitors.id, scope.id), eq(monitors.projectId, scope.projectId), eq(monitors.organizationId, scope.organizationId));
     // FOR UPDATE first: it waits for status page links being inserted right now and blocks new ones (trigger in migration 0075).
-    const [current] = await tx.select({ name: monitors.name, type: monitors.type, target: monitors.target, deletingAt: monitors.deletingAt }).from(monitors).where(where).for("update");
+    const [current] = await tx.select({ name: monitors.name, type: monitors.type, target: monitors.target, status: monitors.status, deletingAt: monitors.deletingAt }).from(monitors).where(where).for("update");
     if (!current) return { status: "not_found" };
     if (current.deletingAt) return { status: "already" };
     await tx.update(monitors).set({ deletingAt: new Date() }).where(eq(monitors.id, scope.id));
@@ -78,6 +78,15 @@ export async function requestMonitorDeletion(scope: Scope) {
     // it). The SRE incidents are resolved, and so locked, only now that the components are held.
     await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     await tx.delete(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id));
+    // The outage of a component without other monitors was this monitor's, and nothing would clear it any more. An open
+    // post still explains its status, and ends it.
+    if (linked.length && ["down", "error", "timeout"].includes(current.status)) await tx.update(statusPageComponents).set({ status: "operational" }).where(and(
+      inArray(statusPageComponents.id, linked.map((row) => row.id)),
+      eq(statusPageComponents.status, "major_outage"),
+      notExists(tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.componentId, statusPageComponents.id))),
+      notExists(tx.select({ id: incidentComponents.id }).from(incidentComponents).innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
+        .where(and(eq(incidentComponents.componentId, statusPageComponents.id), notInArray(incidents.status, ["resolved", "scheduled"])))),
+    ));
     // Same for the links to shared tags and channels, so a deleting monitor never blocks deleting them.
     await tx.delete(monitorTags).where(eq(monitorTags.monitorId, scope.id));
     await tx.delete(monitorNotificationSettings).where(eq(monitorNotificationSettings.monitorId, scope.id));
