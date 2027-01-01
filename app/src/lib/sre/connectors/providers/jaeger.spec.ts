@@ -80,7 +80,9 @@ describe("jaeger provider", () => {
     const start = Date.parse("2026-10-27T11:00:00Z");
     const search = (startMs: number) => searchJaeger(makeContext(mockHttp([{ json: { data: [trace("abc", startMs)] } }]).http, {}, endpoint), params("service:checkout"));
     // The trace lasts two seconds.
-    expect((await search(start - 1000)).records).toHaveLength(1);
+    const { records } = await search(start - 1000);
+    // Evidence briefs read only evidence observed inside the window.
+    expect(records).toEqual([expect.objectContaining({ observedAt: "2026-10-27T11:00:00.000Z", summary: expect.stringContaining("started 2026-10-27T10:59:59.000Z") })]);
     expect((await search(start - 3000)).records).toHaveLength(0);
   });
 

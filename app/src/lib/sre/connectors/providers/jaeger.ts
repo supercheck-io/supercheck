@@ -347,6 +347,16 @@ export async function searchJaeger(
     .filter(inWindow)
     .map((trace) => jaegerTraceRecord(endpoint, trace, params.timeWindow.end))
     .filter((record): record is ProviderRecord => record !== null)
+    // Evidence briefs read only evidence observed inside the window.
+    .map((record) =>
+      Date.parse(record.observedAt) >= startMs
+        ? record
+        : {
+            ...record,
+            observedAt: params.timeWindow.start.toISOString(),
+            summary: `${record.summary} · started ${record.observedAt}`,
+          },
+    )
     .sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   return {
     records: records.slice(0, limit),
