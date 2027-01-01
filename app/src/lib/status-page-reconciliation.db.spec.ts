@@ -1431,6 +1431,20 @@ it("keeps an automatic outage open when a post with another level is resolved wh
   expect(await state()).toEqual({ component: "operational", outage: "resolved" });
 });
 
+it("keeps an automatic outage open when the component's monitors are changed while none has reported yet", async () => {
+  const { setMonitor, state, page, userId } = await openAutomaticOutage();
+  await setMonitor("pending");
+  const [other] = await mockDatabase.insert(schema.monitors).values({ organizationId: page.organizationId, projectId: page.projectId!, name: "Second", type: "website", target: "https://example.test", status: "pending" }).returning();
+  const ctx = { userId, organizationId: page.organizationId, projectId: page.projectId! };
+  expect((await updateComponent(ctx, pageId, componentId, { monitorIds: [monitorId, other.id] })).ok).toBe(true);
+  // At once, not only after a tick: a visitor must not see it green in between.
+  expect(await state()).toEqual({ component: "major_outage", outage: "investigating" });
+  await reconcileStatusPages();
+  expect(await state()).toEqual({ component: "major_outage", outage: "investigating" });
+  await setMonitor("up");
+  expect(await state()).toEqual({ component: "operational", outage: "resolved" });
+});
+
 it("heals a component whose automatic incident was resolved by hand before its only monitor was deleted", async () => {
   await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
   await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));

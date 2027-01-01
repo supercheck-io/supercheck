@@ -1124,7 +1124,7 @@ export async function createComponent(
   }
 }
 
-/** Whether an incident or maintenance other than the component's own automatic incident sets its status now. */
+/** Whether an open incident or maintenance explains the component's status now. Its own automatic incident counts too: only reconciliation ends both together. */
 async function heldByOpenIncident(componentId: string): Promise<boolean> {
   const [held] = await db
     .select({ id: incidents.id })
@@ -1133,8 +1133,7 @@ async function heldByOpenIncident(componentId: string): Promise<boolean> {
     .where(
       and(
         eq(incidentComponents.componentId, componentId),
-        notInArray(incidents.status, ["resolved", "scheduled"]),
-        sql`${incidents.sourceComponentId} is distinct from ${componentId}`
+        notInArray(incidents.status, ["resolved", "scheduled"])
       )
     )
     .limit(1);
