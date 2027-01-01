@@ -13,7 +13,8 @@ _openapi:
       - content: Leave the active organization as a non-owner using an interactive
           browser session and a same-origin request. Removes the caller's
           membership and project assignments, clears this organization's
-          selected context from all their sessions, and records member_left in
+          selected context from all their sessions, deletes their CLI tokens
+          for its projects, disables their trigger keys, and records member_left in
           the audit log. Owners cannot leave; they transfer ownership or delete
           the organization first. Project-scoped CLI tokens receive 403. The
           supplied organization ID must match the active organization resolved

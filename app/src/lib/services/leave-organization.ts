@@ -4,7 +4,7 @@ import { member, projects, projectMembers, session } from "@/db/schema";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { clearRequestCache } from "@/lib/session-cache";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { disableTriggerKeysForMember } from "@/lib/security/disable-trigger-keys";
+import { revokeMemberKeys } from "@/lib/security/disable-trigger-keys";
 import { cancelPendingInvitesByInviter } from "@/lib/security/cancel-pending-invites";
 import { watchAccess } from "@/lib/on-call/off-call";
 import { unassignRevokedUser } from "@/lib/sre/incident-lifecycle";
@@ -54,7 +54,7 @@ export async function leaveOrganization(expectedOrganizationId: string) {
         eq(session.activeOrganizationId, organizationId),
         ...(projectIds.length ? [inArray(session.activeProjectId, projectIds)] : []),
       )));
-    await disableTriggerKeysForMember(tx, userId, organizationId);
+    await revokeMemberKeys(tx, userId, organizationId);
     await cancelPendingInvitesByInviter(tx, userId, organizationId);
     await logAuditEvent({
       userId, organizationId, action: "member_left", resource: "member", resourceId: userId, success: true,

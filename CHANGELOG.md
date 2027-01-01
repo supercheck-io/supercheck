@@ -59,6 +59,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **CLI tokens of former members.** Leaving an organization, or being removed from it, now revokes your CLI tokens there. They used to work again when you were invited back. If you join again, create new tokens.
 - **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
 - **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
 - **Request body.** A monitor now sends the body exactly as you typed it.

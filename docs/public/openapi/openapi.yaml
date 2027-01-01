@@ -9372,9 +9372,10 @@ paths:
       operationId: removeOrganizationMember
       summary: Remove a member
       description: Remove a member and their project assignments in this organization.
-        Cannot remove the owner or yourself. Only org_owner can remove org_admin
-        members. Requires an interactive browser session. Project-scoped CLI
-        tokens receive 403.
+        Their CLI tokens for its projects are deleted and their trigger keys
+        disabled. Cannot remove the owner or yourself. Only org_owner can remove
+        org_admin members. Requires an interactive browser session.
+        Project-scoped CLI tokens receive 403.
       tags:
         - Organizations
       responses:
@@ -10059,8 +10060,9 @@ paths:
       description: Leave the active organization as a non-owner using an interactive
         browser session and a same-origin request. Removes the caller's
         membership and project assignments, clears this organization's selected
-        context from all their sessions, and records member_left in the audit
-        log. Owners cannot leave; they transfer ownership or delete the
+        context from all their sessions, deletes their CLI tokens for its
+        projects, disables their trigger keys, and records member_left in the
+        audit log. Owners cannot leave; they transfer ownership or delete the
         organization first. Project-scoped CLI tokens receive 403. The supplied
         organization ID must match the active organization resolved from the
         session; stale confirmations receive 409.

@@ -14,12 +14,15 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
+let mockBearer = "";
+jest.mock("next/headers", () => ({ headers: async () => new Headers({ authorization: `Bearer ${mockBearer}` }) }));
 let mockPolar = false;
 jest.mock("@/lib/feature-flags", () => ({ ...jest.requireActual("@/lib/feature-flags"), isPolarEnabled: () => mockPolar }));
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/security/same-origin", () => ({ ...jest.requireActual("@/lib/security/same-origin"), requireSessionSameOrigin: () => null }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }) }));
+import { issueCliApiKey, issueCliApiKeyAtomically, lockParentKeyShared } from "@/lib/auth/cli-key-service";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { DELETE as leaveProject, PUT as setProjectRole } from "@/app/api/projects/[id]/members/route";
 import { GET as preview } from "./on-call/route";
@@ -414,3 +417,80 @@ describe("a member on call", () => {
     expect((await ask()).status).toBe(403);
   });
 });
+
+describe("keys of a removed member", () => {
+  const mint = async (organization: string, projectId: string, name: string, parentKeyId?: string) => {
+    const issued = await issueCliApiKeyAtomically({ userId: memberId, organizationId: organization, projectId, name, parentKeyId });
+    if (!issued.ok) throw new Error(issued.reason);
+    return issued.key;
+  };
+  /** The real check every API route runs on a CLI token. */
+  const signIn = (token: string) => {
+    mockBearer = token;
+    return jest.requireActual<typeof import("@/lib/auth-context")>("@/lib/auth-context").requireAuthContext();
+  };
+  const keyNames = async () => (await mockDatabase.select({ name: schema.apikey.name }).from(schema.apikey)).map((key) => key.name).sort();
+  const rejoin = async () => {
+    await mockDatabase.insert(schema.member).values({ userId: memberId, organizationId, role: "project_admin", createdAt: new Date() });
+    await mockDatabase.insert(schema.projectMembers).values({ userId: memberId, projectId: first, role: "project_admin" });
+  };
+
+  it("refuses a CLI token from before the removal after the person joins again", async () => {
+    const { plaintext } = await mint(organizationId, first, "laptop");
+    await expect(signIn(plaintext)).resolves.toMatchObject({ userId: memberId, organizationId });
+
+    expect(await remove()).toBe(200);
+    await rejoin();
+
+    await expect(signIn(plaintext)).rejects.toThrow("Invalid or expired CLI token");
+    // The name is free again, and a new token works.
+    await expect(signIn((await mint(organizationId, first, "laptop")).plaintext)).resolves.toMatchObject({ userId: memberId });
+  });
+
+  it("keeps tokens of other organizations, other people's tokens and recorder keys", async () => {
+    const [elsewhere] = await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: elsewhere.id, name: "Elsewhere" }).returning();
+    const [{ userId: owner }] = await mockDatabase.select().from(schema.member).where(eq(schema.member.role, "org_owner"));
+    await mint(organizationId, first, "first project");
+    await mint(organizationId, deleted, "deleted project");
+    await mint(elsewhere.id, project.id, "elsewhere");
+    const dates = { createdAt: new Date(), updatedAt: new Date() };
+    await mockDatabase.insert(schema.apikey).values([
+      { name: "owner", key: "owner", referenceId: owner, projectId: first, ...dates },
+      // A recorder key has no project: it reaches every organization the person is in.
+      { name: "recorder", key: "recorder", prefix: "ext", referenceId: memberId, metadata: { organizationId }, ...dates },
+    ]);
+
+    expect(await remove()).toBe(200);
+
+    expect(await keyNames()).toEqual(["elsewhere", "owner", "recorder"]);
+  });
+
+  it.each(["token", "trigger key"])("ends a %s that one of their tokens is creating during the removal", async (kind) => {
+    const parent = await mint(organizationId, first, "parent");
+    const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId, projectId: first, name: "Job" }).returning();
+    let removal: Promise<number> | undefined;
+    await mockDatabase.transaction(async (tx) => {
+      if (kind === "token") {
+        await issueCliApiKey(tx, { userId: memberId, organizationId, projectId: first, name: "child", parentKeyId: parent.id });
+      } else {
+        await lockParentKeyShared(tx, parent.id);
+        await tx.insert(schema.apikey).values({ name: "child", key: "child", referenceId: memberId, jobId: job.id, metadata: { parentKeyId: parent.id }, createdAt: new Date(), updatedAt: new Date() });
+      }
+      removal = remove();
+      await waitForLockWait();
+    });
+    expect(await removal).toBe(200);
+    expect(await mockDatabase.select({ name: schema.apikey.name }).from(schema.apikey).where(eq(schema.apikey.enabled, true))).toEqual([]);
+  });
+});
+
+/** Until another connection of this database waits for a lock. */
+async function waitForLockWait() {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [{ waiting }] = await client<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("Nothing waited for a lock");
+}
