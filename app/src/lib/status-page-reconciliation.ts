@@ -519,10 +519,11 @@ async function reconcileBatch(): Promise<number | null> {
       const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
       // Only while the component still shows the status its outage set; a status set by hand since then stays.
       const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
-      // Paused, or resumed and waiting for its first check: nothing says that the component's outage is over.
-      const outageUnchecked = ownOutage?.link.newStatus && (ownOutageOpen || manual) && liveLinks.length > 0
+      // Paused, or resumed and waiting for its first check: nothing says that the component's outage is over. Maintenance or
+      // another post may have changed its status since; only "operational", set by hand, ends the outage here.
+      const outageUnchecked = ownOutage?.link.newStatus && (currentStatus !== "operational" || manual) && liveLinks.length > 0
         && liveLinks.every((association) => ["pending", "paused"].includes(association.monitor.status));
-      const calculated = outageUnchecked ? ownOutage.link.newStatus as ComponentStatus : statusAggregationService.calculateFromMonitors(
+      const calculated = outageUnchecked ? (["operational", "under_maintenance"].includes(currentStatus) ? ownOutage.link.newStatus as ComponentStatus : currentStatus) : statusAggregationService.calculateFromMonitors(
         liveLinks.map((association) => ({
           status: association.monitor.status,
           weight: association.weight,
