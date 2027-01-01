@@ -72,10 +72,7 @@ const pages: Record<string, [contentType: string, body: Buffer]> = {
     ),
   ],
   '/meta-utf16': ['text/html', Buffer.from('<meta charset=utf-16>Verfügbar')],
-  '/utf16le': [
-    'text/html',
-    Buffer.from('\ufeffVerfügbar', 'utf16le'),
-  ],
+  '/utf16le': ['text/html', Buffer.from('\ufeffVerfügbar', 'utf16le')],
   '/utf16be-over-header': [
     'text/html; charset=utf-8',
     Buffer.from('\ufeffVerfügbar', 'utf16le').swap16(),
