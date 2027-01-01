@@ -123,7 +123,8 @@ it("refuses when a concurrent request already turned the session into an imperso
   auth.api.getSession.mockResolvedValueOnce({ session: { id: "s1", token: "t1" }, user: { id: "admin" } });
   const update = { set: () => update, where: () => update, returning: async () => [] };
   (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
-    select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "project_viewer" }] }) }) }) }),
+    // The target is locked for the switch; the admin's own row is read again under a share lock.
+    select: () => ({ from: () => ({ where: () => ({ limit: () => ({ for: async (mode: string) => [mode === "share" ? { role: "super_admin", twoFactorEnabled: true } : { id: "0c11ab1e-7460-5139-b3b8-920f69f95082", role: "project_viewer" }] }) }) }) }),
     update: () => update,
   }));
   const request = new NextRequest("http://localhost/api/admin/users/target", {
