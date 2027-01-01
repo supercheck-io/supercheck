@@ -76,6 +76,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Secrets in AI answers.** More kinds of keys, tokens and private links are removed before incident data reaches the AI or is shown.
 - **AI confidence.** An investigation shows a confidence rating only when the AI gave a complete answer.
 - **Reopened incidents.** An investigation started before an incident was reopened no longer sets its cause.
+- **Saved investigation reports.** **Save report snapshot** now includes the evidence that the conclusion cites when an earlier triage, brief or investigation had collected it. That evidence was missing.
 - **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
 - **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
 - **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
