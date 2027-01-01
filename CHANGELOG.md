@@ -68,6 +68,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Ports Supercheck Cloud cannot reach.** A new monitor on port 2379, 2380, 6443, 9100, 9345, 10250 or 10255 is now refused on Supercheck Cloud. It would always have been reported as down.
 - **Names and passwords.** The rules for a new password (8 to 128 characters with an uppercase letter, a lowercase letter and a number) now also apply when it is set through the API, and sign-up says at once what is missing. Names can use letters of any language, but no web addresses. Existing passwords and names keep working.
 - **Status pages load faster.** Public status pages load up to a second faster, also with many monitors and locations, and stay responsive when many people open one at once.
+- **Saved query time limit.** A new saved query can run for at most 10 seconds. The form accepted up to 15, but a run always stopped at 10. Queries you already saved keep working.
 
 ### Fixed
 
