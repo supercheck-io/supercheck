@@ -516,7 +516,13 @@ async function reconcileBatch(): Promise<number | null> {
       const links = monitorsByComponent.get(component.id) ?? [];
       // A monitor being deleted no longer counts toward the component.
       const liveLinks = links.filter((association) => notFoundIfDeleting(association.monitor));
-      const calculated = statusAggregationService.calculateFromMonitors(
+      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
+      // Only while the component still shows the status its outage set; a status set by hand since then stays.
+      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
+      // Paused, or resumed and waiting for its first check: nothing says that the component's outage is over.
+      const outageUnchecked = ownOutage?.link.newStatus && (ownOutageOpen || manual) && liveLinks.length > 0
+        && liveLinks.every((association) => ["pending", "paused"].includes(association.monitor.status));
+      const calculated = outageUnchecked ? ownOutage.link.newStatus as ComponentStatus : statusAggregationService.calculateFromMonitors(
         liveLinks.map((association) => ({
           status: association.monitor.status,
           weight: association.weight,
@@ -532,9 +538,6 @@ async function reconcileBatch(): Promise<number | null> {
         component.autoIncidentSuppressed;
       // A component whose last monitor went away keeps a manual status, unless that status came from its
       // own automatic outage incident: then it recovers with the incident instead of staying down forever.
-      const ownOutage = active.find((entry) => entry.incident.sourceComponentId === component.id);
-      // Only while the component still shows the status its outage set; a status set by hand since then stays.
-      const ownOutageOpen = ownOutage?.link.newStatus === currentStatus;
       // A resolve by hand keeps the outage status while a monitor still reports. With the last monitor gone
       // nothing recovers it, so the stale status and suppression end here rather than staying down forever.
       const staleSuppressedOutage =

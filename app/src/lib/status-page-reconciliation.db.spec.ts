@@ -1364,6 +1364,23 @@ it("keeps what an open post or a person says about a component when its only mon
   expect((await mockDatabase.query.statusPageComponents.findFirst({ where: eq(schema.statusPageComponents.id, byHand.id) }))?.status).toBe("partial_outage");
 });
 
+it("does not call an automatic outage over while its resumed monitor waits for the first check", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  const check = async (status: "down" | "paused" | "pending" | "up") => {
+    await mockDatabase.update(schema.monitors).set({ status, updatedAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+    await reconcileStatusPages();
+    return { component: (await mockDatabase.query.statusPageComponents.findFirst())?.status, incidents: (await mockDatabase.query.incidents.findMany()).map((row) => row.status) };
+  };
+  const outage = { component: "major_outage", incidents: ["investigating"] };
+  expect(await check("down")).toEqual(outage);
+  expect(await check("paused")).toEqual(outage);
+  expect(await check("pending")).toEqual(outage);
+  expect(await check("down")).toEqual(outage);
+  expect(await mockDatabase.query.statusPageNotificationEvents.findMany()).toHaveLength(1);
+  await check("pending");
+  expect(await check("up")).toEqual({ component: "operational", incidents: ["resolved"] });
+});
+
 it("heals a component whose automatic incident was resolved by hand before its only monitor was deleted", async () => {
   await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
   await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
