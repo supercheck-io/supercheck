@@ -177,7 +177,9 @@ export default function PrivacyPage() {
                             Self-hosted operators control their deployment and storage. Enabled integrations send
                             selected data to the AI, authentication, notification, or support providers they configure.
                             We do not have access to self-hosted application data unless it is shared with us for support.
-                            Self-hosted deployments send nothing to Sentry or PostHog.
+                            Self-hosted deployments send nothing to Sentry or PostHog. If you use the mobile app with a
+                            self-hosted server, that server stores the phone&apos;s record and alerts, not us. Alerts still
+                            reach your phone through Expo and then Apple or Google.
                         </p>
                     </section>
 

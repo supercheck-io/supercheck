@@ -17,6 +17,7 @@ export interface AppConfig {
     emailVerification?: boolean;
   };
   mcp?: { enabled: boolean };
+  mobileApp?: { enabled: boolean };
   monitors?: { allowInternalTargets: boolean };
   showCommunityLinks: boolean;
   limits: {
@@ -95,6 +96,7 @@ export function useAppConfig() {
     isSelfHosted: effectiveConfig.hosting?.selfHosted ?? false,
     isCloudHosted: effectiveConfig.hosting?.cloudHosted ?? true,
     isMcpEnabled: effectiveConfig.mcp?.enabled ?? false,
+    isMobileAppEnabled: effectiveConfig.mobileApp?.enabled ?? true,
     showCommunityLinks: effectiveConfig.showCommunityLinks ?? false,
     isGithubEnabled: effectiveConfig.authProviders?.github?.enabled ?? false,
     isGoogleEnabled: effectiveConfig.authProviders?.google?.enabled ?? false,

@@ -26,6 +26,8 @@ type Props = {
   /** Search and filters. They stay in place while the list below loads or fails. */
   controls?: ReactNode;
   footer?: ReactNode;
+  /** Below the error when there is nothing to show. */
+  whenFailed?: ReactNode;
   /** The screen has no navigation bar above it. */
   top?: boolean;
   children: ReactNode;
@@ -68,7 +70,7 @@ function WaitForAccount() {
   return me.isError && !me.data ? <NotLoaded error={me.error} retry={me.refetch} /> : <Loading />;
 }
 
-export function Screen({ query, refresh, header, title, action, controls, footer, top, children }: Props) {
+export function Screen({ query, refresh, header, title, action, controls, footer, whenFailed, top, children }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const online = useOnline();
@@ -83,9 +85,9 @@ export function Screen({ query, refresh, header, title, action, controls, footer
   };
   let body = children;
   if (query && query.data === undefined) {
-    if (query.isError) body = <NotLoaded error={query.error} retry={query.refetch} />;
+    if (query.isError) body = <><NotLoaded error={query.error} retry={query.refetch} />{whenFailed}</>;
     // Nothing is asked without a connection; it goes on by itself once there is one.
-    else if (!online) body = <NotLoaded error={new ConnectionError()} retry={query.refetch} />;
+    else if (!online) body = <><NotLoaded error={new ConnectionError()} retry={query.refetch} />{whenFailed}</>;
     else body = query.fetchStatus === "idle" && query.isPending ? <WaitForAccount /> : <Loading />;
   }
   return (

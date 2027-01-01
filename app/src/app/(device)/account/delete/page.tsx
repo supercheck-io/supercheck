@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Supercheck Cloud only. Linked from the account dialog and from the mobile app, which opens it in the phone's browser. */
+/** Only where the mobile app is on. Linked from the account dialog and from the mobile app, which opens it in the phone's browser. */
 export default async function DeleteAccountPage() {
   if (!isMobileAppEnabled()) notFound();
   const session = await auth.api.getSession({ headers: await headers() });

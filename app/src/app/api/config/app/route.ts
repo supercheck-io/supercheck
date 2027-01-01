@@ -7,6 +7,7 @@ import {
 } from "@/lib/feature-flags";
 import { isAppleSignInEnabled } from "@/lib/auth/apple-sign-in";
 import { isMcpServerEnabled } from "@/lib/mcp/config";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { isEmailConfigured } from "@/lib/email-service";
 import {
   getStatusPageRuntimeConfig,
@@ -60,6 +61,9 @@ export async function GET(request: NextRequest) {
 
     // Remote MCP server (off by default): lets the UI offer "Connected apps" only where it exists
     mcp: { enabled: isMcpServerEnabled() },
+
+    // Installed phone apps read this, and `hosting`, before they sign in to a self-hosted server
+    mobileApp: { enabled: isMobileAppEnabled() },
 
     // Monitor target rule the form mirrors: http MCP targets are accepted only when internal targets are allowed
     monitors: { allowInternalTargets: process.env.ALLOW_INTERNAL_TARGETS === "true" },

@@ -175,7 +175,7 @@ const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1)
 /** The last step of the short form: a test page, then who is on call from now on. */
 export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; schedule: Schedule; projectName: string }) {
   const currentUserId = useSession().data?.user?.id;
-  const { isSelfHosted } = useAppConfig();
+  const { isMobileAppEnabled } = useAppConfig();
   const { save, pending } = useOnCallSave();
   const [sent, setSent] = useState(false);
   const now = schedule.onCallNow;
@@ -234,7 +234,7 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
           <Alert variant="warning">
             <Mail className="h-4 w-4" />
             <AlertTitle className="leading-snug">Only email can reach {you ? "you" : now.person.name} so far</AlertTitle>
-            <AlertDescription>An email may not wake {you ? "you" : "them"} at night. {emailOnlyText(isSelfHosted)}</AlertDescription>
+            <AlertDescription>An email may not wake {you ? "you" : "them"} at night. {emailOnlyText(isMobileAppEnabled)}</AlertDescription>
           </Alert>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
