@@ -183,6 +183,24 @@ describe("a test that only a monitor uses", () => {
     expect(await latest(test)).toMatchObject({ outcome: "failed", at: ago(30).toISOString() });
   });
 
+  it("keeps the last finished check while another location of a newer one still runs, but not for ever", async () => {
+    const test = await addTest();
+    const monitor = await addMonitor("Sign-in", test);
+    const cycle = (id: string, status: "open" | "closed", deadlineAt: Date) => mockDatabase.insert(schema.monitorCycles)
+      .values({ id, monitorId: monitor, scheduledFor: ago(2), deadlineAt, expectedLocations: ["eu-central", "us-east"], strategy: "majority", threshold: 50, status })
+      .onConflictDoUpdate({ target: schema.monitorCycles.id, set: { status, deadlineAt } });
+    await cycle("one", "closed", ago(50));
+    await addCheck(monitor, test, 60, "down", { executionGroupId: "one", location: "eu-central" });
+    await cycle("two", "open", ago(-5));
+    await addCheck(monitor, test, 1, "up", { executionGroupId: "two", location: "eu-central" });
+    expect(await latest(test)).toMatchObject({ outcome: "failed", at: ago(60).toISOString() });
+    // The other location never answers.
+    await cycle("two", "open", ago(0));
+    expect(await latest(test)).toMatchObject({ outcome: "passed", at: ago(1).toISOString() });
+    await cycle("two", "closed", ago(-5));
+    expect(await latest(test)).toMatchObject({ outcome: "passed", at: ago(1).toISOString() });
+  });
+
   it("sees a location that failed in a check with the most locations", async () => {
     const test = await addTest();
     const monitor = await addMonitor("Everywhere", test);
@@ -248,7 +266,8 @@ it("reads a full page in one query, without reading a large table from end to en
   await client`INSERT INTO runs (id, job_id, project_id, status, metadata, created_at, completed_at) SELECT gen_random_uuid(), j.id, j.project_id, 'passed', ${JSON.stringify(metadata)}::text::jsonb, now() - n * interval '1 hour', now() - n * interval '1 hour' FROM jobs j, generate_series(1, 300) n WHERE j.project_id = ${here.projectId}`;
   await client`INSERT INTO projects (id, organization_id, name) SELECT gen_random_uuid(), ${here.organizationId}, 'p' || n FROM generate_series(1, 1000) n`;
   await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, config) SELECT gen_random_uuid(), organization_id, id, 'm' || n, 'synthetic_test', 'x', '{"testId":"x"}' FROM projects, generate_series(1, 10) n WHERE name LIKE 'p%'`;
-  await client`INSERT INTO monitor_results (id, monitor_id, status, is_up, checked_at, test_execution_id) SELECT gen_random_uuid(), m.id, 'up', true, now() - n * interval '1 minute', (m.config->>'testId') || '-1' FROM monitors m, generate_series(1, 20) n`;
+  await client`INSERT INTO monitor_results (id, monitor_id, status, is_up, checked_at, test_execution_id, execution_group_id) SELECT gen_random_uuid(), m.id, 'up', true, now() - n * interval '1 minute', (m.config->>'testId') || '-1', m.id || ':' || n FROM monitors m, generate_series(1, 20) n`;
+  await client`INSERT INTO monitor_cycles (id, monitor_id, scheduled_for, deadline_at, expected_locations, strategy, threshold, status, closed_at) SELECT m.id || ':' || n, m.id, now(), now(), '["local"]', 'majority', 50, 'closed', now() FROM monitors m, generate_series(1, 5) n`;
   await client`INSERT INTO jobs (id, organization_id, project_id, name) SELECT gen_random_uuid(), organization_id, id, 'j' || n FROM projects, generate_series(1, 5) n WHERE name LIKE 'p%'`;
   await client`INSERT INTO tests (id, organization_id, project_id, title, script, type) SELECT id, organization_id, project_id, name, '', 'browser' FROM jobs WHERE name LIKE 'j%' AND name NOT LIKE 'job%'`;
   await client`INSERT INTO job_tests (job_id, test_case_id) SELECT id, id FROM jobs WHERE id IN (SELECT id FROM tests)`;
@@ -264,6 +283,6 @@ it("reads a full page in one query, without reading a large table from end to en
   expect(queries).toHaveLength(1);
   const plan = (await client.unsafe(`EXPLAIN (ANALYZE, BUFFERS) ${queries[0]!.text}`, queries[0]!.params as never[])).map((row) => row["QUERY PLAN"]).join("\n");
   if (process.env.SHOW_PLAN) process.stdout.write(`${plan}\n`);
-  expect(plan).not.toMatch(/Seq Scan on (runs|monitor_results|monitors|jobs|job_tests|k6_performance_runs)\b/);
+  expect(plan).not.toMatch(/Seq Scan on (runs|monitor_results|monitor_cycles|monitors|jobs|job_tests|k6_performance_runs)\b/);
   expect(plan).toMatch(/runs_job_created_idx/);
 }, 60_000);
