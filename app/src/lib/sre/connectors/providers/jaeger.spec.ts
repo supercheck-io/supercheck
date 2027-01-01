@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { parseJaegerQuery, searchJaeger, validateJaeger } from "./jaeger";
-import { makeContext, mockHttp, params } from "./provider-test-utils";
+import { makeContext, mockHttp, params, type MockReply } from "./provider-test-utils";
 
 const trace = (id: string, startMs: number, error = false) => ({
   traceID: id,
@@ -49,6 +49,23 @@ describe("jaeger provider", () => {
     const result = await searchJaeger(makeContext(http, {}, endpoint), params("service:a", { maxRows: 3 }));
     expect(result.records).toHaveLength(3);
     expect(result.truncated).toBe(true);
+  });
+
+  it("reads a trace Jaeger does not hold as no result, and any other 404 as an error", async () => {
+    const search = (reply: MockReply) => searchJaeger(makeContext(mockHttp([reply]).http, {}, endpoint), params("trace:abc"));
+    await expect(search({ status: 404, json: { data: null, errors: [{ code: 404, msg: "trace not found" }] } })).resolves.toEqual({ records: [], truncated: false });
+    await expect(search({ status: 404, text: "<html>404 page not found</html>" })).rejects.toThrow("HTTP 404");
+    await expect(search({ status: 404, json: { message: "no route" } })).rejects.toThrow("HTTP 404");
+  });
+
+  it("does not read a denial or a failed storage read as nothing found", async () => {
+    for (const query of ["*", "service:checkout", "trace:abc"]) {
+      const search = (json: unknown) => searchJaeger(makeContext(mockHttp([{ json }]).http, {}, endpoint), params(query));
+      await expect(search({ error: "Access denied" })).rejects.toThrow("Check the URL and access");
+      await expect(search({ data: null, errors: [{ code: 500, msg: "storage down" }] })).rejects.toThrow("could not read its trace storage");
+    }
+    await expect(searchJaeger(makeContext(mockHttp([{ json: { data: null, errors: null } }]).http, {}, endpoint), params("service:checkout"))).resolves.toEqual({ records: [], truncated: false });
+    await expect(validateJaeger(makeContext(mockHttp([{ json: { error: "Access denied" } }]).http, {}, endpoint))).rejects.toThrow("Check the URL and access");
   });
 
   it("enforces the time window for trace-id lookups and omits auth without a secret", async () => {

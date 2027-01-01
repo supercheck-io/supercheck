@@ -116,7 +116,7 @@ describe("observability provider connectors", () => {
     expect(invalid.status).toBe("invalid_credentials");
     const down: ProviderHttp = async () => { throw new Error("connect ECONNREFUSED"); };
     expect((await new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://j.example.com" }, down).validate()).status).toBe("unreachable");
-    const ok: ProviderHttp = async () => ({ status: 200, text: "{}", truncated: false });
+    const ok: ProviderHttp = async () => ({ status: 200, text: '{"data":[]}', truncated: false });
     expect((await new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://j.example.com" }, ok).validate()).status).toBe("valid");
   });
 

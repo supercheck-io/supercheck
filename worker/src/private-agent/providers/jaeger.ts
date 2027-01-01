@@ -1,5 +1,6 @@
 // Shared with the Private Agent worker; see provider-core.ts.
 import {
+  asArray,
   bearerHeaders,
   boundedJson,
   hasControlChars,
@@ -9,10 +10,14 @@ import {
   rowLimit,
   stringOf,
   type ProviderContext,
+  type ProviderHttpRequest,
   type ProviderRecord,
   type ProviderResult,
   type ProviderSearchParams,
+  parseProviderJson,
+  providerHttpError,
   PROVIDER_MAX_RESPONSE_BYTES,
+  UNEXPECTED_ANSWER,
 } from './provider-core';
 
 const PROVIDER = 'Jaeger';
@@ -220,16 +225,46 @@ export function jaegerTraceRecord(
   };
 }
 
+const jaegerErrors = (payload: unknown) =>
+  asArray(isRecord(payload) ? payload.errors : undefined);
+
+/** Jaeger sends null for an empty list, and the same null with `errors` when its storage failed. */
+function jaegerData(payload: unknown): unknown[] {
+  if (!isRecord(payload) || !('data' in payload))
+    throw new Error(UNEXPECTED_ANSWER);
+  const data = asArray(payload.data);
+  if (data.length === 0 && jaegerErrors(payload).length > 0)
+    throw new Error(`${PROVIDER} could not read its trace storage`);
+  return data;
+}
+
 export async function validateJaeger(ctx: ProviderContext) {
   const endpoint = requireEndpoint(ctx, PROVIDER);
-  await requestJson(ctx, PROVIDER, {
-    url: `${endpoint}/api/services`,
-    method: 'GET',
-    headers: bearerHeaders(ctx.credential),
-    timeoutMs: 10_000,
-    maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
-    target: 'endpoint',
-  });
+  jaegerData(
+    await requestJson(ctx, PROVIDER, {
+      url: `${endpoint}/api/services`,
+      method: 'GET',
+      headers: bearerHeaders(ctx.credential),
+      timeoutMs: 10_000,
+      maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
+      target: 'endpoint',
+    }),
+  );
+}
+
+/** Jaeger answers 404 for a trace it does not hold, which is an empty result. A 404 from anything else is a wrong URL. */
+async function getTrace(ctx: ProviderContext, request: ProviderHttpRequest) {
+  const response = await ctx.http(request);
+  if (response.status === 404) {
+    try {
+      if (jaegerErrors(JSON.parse(response.text)).length > 0) return [];
+    } catch {
+      // Not Jaeger's own answer.
+    }
+  }
+  if (response.status < 200 || response.status >= 300)
+    throw providerHttpError(PROVIDER, response.status, response.text);
+  return jaegerData(parseProviderJson(PROVIDER, response));
 }
 
 export async function searchJaeger(
@@ -240,21 +275,21 @@ export async function searchJaeger(
   const query = parseJaegerQuery(params.query);
   const limit = rowLimit(params);
   const timeoutMs = params.maxSeconds * 1000;
-  const get = (url: string) =>
-    requestJson(ctx, PROVIDER, {
-      url,
-      method: 'GET',
-      headers: bearerHeaders(ctx.credential),
-      timeoutMs,
-      maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
-      target: 'endpoint',
-    });
+  const request = (url: string): ProviderHttpRequest => ({
+    url,
+    method: 'GET',
+    headers: bearerHeaders(ctx.credential),
+    timeoutMs,
+    maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
+    target: 'endpoint',
+  });
+  const get = (url: string) => requestJson(ctx, PROVIDER, request(url));
 
   if (query.listServices) {
     const payload = await get(`${endpoint}/api/services`);
-    const all = (
-      isRecord(payload) && Array.isArray(payload.data) ? payload.data : []
-    ).filter((entry): entry is string => typeof entry === 'string');
+    const all = jaegerData(payload).filter(
+      (entry): entry is string => typeof entry === 'string',
+    );
     const services = all.slice(0, limit * 5);
     return {
       records: [
@@ -277,11 +312,12 @@ export async function searchJaeger(
   const endMs = params.timeWindow.end.getTime();
   let traces: unknown[];
   if (query.traceId) {
-    const payload = await get(
-      `${endpoint}/api/traces/${encodeURIComponent(query.traceId.toLowerCase())}`,
+    traces = await getTrace(
+      ctx,
+      request(
+        `${endpoint}/api/traces/${encodeURIComponent(query.traceId.toLowerCase())}`,
+      ),
     );
-    traces =
-      isRecord(payload) && Array.isArray(payload.data) ? payload.data : [];
   } else {
     const url = new URL(`${endpoint}/api/traces`);
     url.searchParams.set('service', query.service as string);
@@ -295,9 +331,7 @@ export async function searchJaeger(
       url.searchParams.set('maxDuration', query.maxDuration);
     if (Object.keys(query.tags).length)
       url.searchParams.set('tags', JSON.stringify(query.tags));
-    const payload = await get(url.toString());
-    traces =
-      isRecord(payload) && Array.isArray(payload.data) ? payload.data : [];
+    traces = jaegerData(await get(url.toString()));
   }
 
   const records = traces
