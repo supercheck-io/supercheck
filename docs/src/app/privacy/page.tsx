@@ -144,7 +144,7 @@ export default function PrivacyPage() {
                               call you, with what the call says: the title and severity of the incident, the name of the
                               project and, if someone already has the incident, that person's name. We store the number
                               encrypted, apart from its last two digits, until you remove it or delete your account.
-                              A scrambled copy that we cannot turn back into the number stays for up to 40 days, to limit calls.</li>
+                              A keyed hash of the number, used to limit calls, is kept for up to 40 days after the call.</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>
                             <li><strong>Customer relationship management:</strong> Attio receives your name, email address,
                                 organization name and sign-up date so we can manage our relationship with you</li>
