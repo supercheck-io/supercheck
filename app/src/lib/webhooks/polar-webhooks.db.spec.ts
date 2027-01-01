@@ -438,6 +438,55 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       expect(await window()).toEqual({ start: ms(p2), end: ms(p3), used: 1 });
     });
 
+    // The provider keeps status past_due on a scheduled cancellation and sends subscription.updated, then
+    // subscription.canceled (or uncanceled), with the same data.
+    it.each([
+      ["cancelled at period end", handleSubscriptionCanceled, "subscription.canceled", true],
+      ["uncancelled", handleSubscriptionUncanceled, "subscription.uncanceled", false],
+    ] as const)("keeps an overdue subscription past due when it is %s, and its usage counted until it is paid", async (_name, handler, type, scheduled) => {
+      const overdue = subscription({ status: "past_due", cancel_at_period_end: scheduled, current_period_start: p1, current_period_end: p2 });
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
+      await recordUsage(7);
+      await deliver(handleSubscriptionPastDue, "subscription.past_due", subscription({ status: "past_due", current_period_start: p1, current_period_end: p2 }), iso(-50 * 60 * 1000));
+      await deliver(handleSubscriptionUpdated, "subscription.updated", overdue, iso(-40 * 60 * 1000));
+      await deliver(handler, type, overdue, iso(-40 * 60 * 1000 + 5));
+      expect(await org()).toMatchObject({ subscriptionStatus: "past_due", subscriptionPlan: "pro" });
+
+      // Same state at the provider, so the scheduled pass has nothing to repair (it used to fail on every run).
+      const savedFetch = global.fetch;
+      const savedEnv = { SELF_HOSTED: process.env.SELF_HOSTED, POLAR_ACCESS_TOKEN: process.env.POLAR_ACCESS_TOKEN, POLAR_WEBHOOK_SECRET: process.env.POLAR_WEBHOOK_SECRET, POLAR_SERVER: process.env.POLAR_SERVER };
+      Object.assign(process.env, { SELF_HOSTED: "false", POLAR_ACCESS_TOKEN: "test", POLAR_WEBHOOK_SECRET: "test", POLAR_SERVER: "sandbox" });
+      global.fetch = jest.fn(async () => new Response(JSON.stringify({ ...overdue, created_at: p0, modified_at: iso(-41 * 60 * 1000) })));
+      try {
+        await expect(reconcilePolarSubscription(orgId)).resolves.toBe(false);
+      } finally {
+        global.fetch = savedFetch;
+        for (const [key, value] of Object.entries(savedEnv)) {
+          if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+      }
+
+      // A payment never starts the next period while the subscription is overdue; the recovery event does.
+      await deliver(handleOrderPaid, "order.paid", { id: "ord_overdue", customer_id: CUS, product_id: "prod_pro", subscription_id: SUB,
+        current_period_start: p1, current_period_end: p2, metadata: { referenceId: orgId },
+        customer: { id: CUS, external_id: `organization:${orgId}`, metadata: {} } }, iso(-30 * 60 * 1000));
+      expect(await window()).toEqual({ start: ms(p0), end: ms(p2), used: 7 });
+    });
+
+    it("does not retire an overdue subscription whose scheduled cancellation arrives before its activation", async () => {
+      await expect(deliver(handleSubscriptionCanceled, "subscription.canceled",
+        subscription({ status: "past_due", cancel_at_period_end: true, current_period_start: p1, current_period_end: p2 }), iso(-20 * 60 * 1000)),
+      ).rejects.toMatchObject({ name: "UnrecoverableWebhookError" });
+      expect((await org()).polarRetiredSubscriptionIds).toEqual([]);
+    });
+
+    it("does not retire another subscription that is overdue and scheduled to cancel", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription({ id: "sub_new" }), iso(-day));
+      await deliver(handleSubscriptionCanceled, "subscription.canceled",
+        subscription({ id: "sub_old", status: "past_due", cancel_at_period_end: true }), iso(-20 * 60 * 1000));
+      expect(await org()).toMatchObject({ subscriptionId: "sub_new", polarRetiredSubscriptionIds: [] });
+    });
+
     it("opens the next period from a renewal payment that arrives before the subscription update", async () => {
       await deliver(handleSubscriptionActive, "subscription.active", subscription({ current_period_start: p0, current_period_end: p1 }), iso(-29 * day));
       await recordUsage(2);
