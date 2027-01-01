@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 
 type Executor = Pick<typeof db, "execute">;
@@ -102,8 +103,8 @@ export async function isIncidentFullyInMaintenance(incidentId: string, at: Date,
         WHERE a.incident_id = ${incidentId}::uuid AND a.role IN ('trigger', 'related')
           AND (e.source_type NOT IN ('monitor', 'job')
             OR (e.source_type = 'monitor' AND EXISTS (SELECT 1 FROM monitors on_m
-              WHERE on_m.id = e.source_id AND on_m.status <> 'paused' AND on_m.enabled AND on_m.deleting_at IS NULL))
-            OR (e.source_type = 'job' AND EXISTS (SELECT 1 FROM jobs on_j WHERE on_j.id = e.source_id AND on_j.deleting_at IS NULL)))
+              WHERE on_m.id = e.source_id AND on_m.status <> 'paused' AND on_m.enabled AND ${liveMonitor("on_m")}))
+            OR (e.source_type = 'job' AND EXISTS (SELECT 1 FROM jobs on_j WHERE on_j.id = e.source_id AND ${liveJob("on_j")})))
     ), counted AS (SELECT * FROM alerts WHERE firing OR NOT EXISTS (SELECT 1 FROM alerts WHERE firing))
     SELECT (
       EXISTS (SELECT 1 FROM sre_incident_alerts WHERE incident_id = ${incidentId}::uuid AND role = 'trigger')
