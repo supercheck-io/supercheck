@@ -338,6 +338,18 @@ The header shows the monitor name, the linked Playwright test ID for synthetic m
 
 **Check now** runs a check without waiting for the schedule, for example after a fix. It counts like a scheduled check, and is not offered for heartbeat monitors. `POST /api/monitors/{id}/check` runs it from the API; with an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run. While an incident is open for the monitor, a link to it replaces **Declare incident**.
 
+### When it fails
+
+The line at the bottom of the header says what a failure of this monitor does:
+
+- **Tells:** the notification channels that get the alert
+- **Opens:** the incident and its severity
+- **Pages:** who is on call now, and who is next
+- **Part of:** the service the monitor belongs to
+- **Shown on:** the published status pages that show it, directly or through its service
+
+**Change** opens the alert settings. With alerts off, the line says so and the button is **Turn on alerts**. You see only the parts your role has access to.
+
 ### Delete a monitor
 
 Deleting takes effect at once: the monitor leaves lists, the Command Center, status page pickers, plan counts and alerts, and no more checks run. Alerts it already sent stay in [alert history](/docs/app/communicate/alerts), marked as a deleted monitor. Results, reports and artifacts are removed in the background. There is no undo. To stop checks temporarily, pause the monitor instead.

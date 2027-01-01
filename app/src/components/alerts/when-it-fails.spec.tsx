@@ -34,3 +34,23 @@ it.each([
   rerender(line(false));
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+it("names who is paged next only when the answer has it", () => {
+  const line = () => <WhenItFails config={{ enabled: true, alertOnFailure: true, notificationProviders: [] }} channels={[]} state="ready" />;
+  who = { paged: true, person: "Priya", target: "Primary", next: "Sam" };
+  const { rerender } = render(line());
+  expect(screen.getByText("Priya, then Sam")).toBeInTheDocument();
+  who = { paged: true, person: "Priya", target: "Primary" };
+  rerender(line());
+  expect(screen.getByText("Priya (Primary)")).toBeInTheDocument();
+});
+
+it("leaves out what the person may not see, and never says nobody because of it", () => {
+  who = { paged: true, target: "Sam" };
+  const on = { enabled: true, alertOnFailure: true, incidentEnabled: false, notificationProviders: [] };
+  const { rerender } = render(<WhenItFails config={on} channels={[]} state="ready" hideChannels hideIncidents />);
+  for (const text of [/nobody/i, "Tells", "Opens", "Pages"]) expect(screen.queryByText(text)).toBeNull();
+  // That alerts are off is in the monitor's own settings.
+  rerender(<WhenItFails config={{ ...on, enabled: false }} channels={[]} state="ready" hideChannels hideIncidents />);
+  expect(screen.getByText("Nobody is told")).toBeInTheDocument();
+});

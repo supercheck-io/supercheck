@@ -168,9 +168,34 @@ describe("for the app", () => {
     expect(await whoIsPagedFor(actor(), { severity: "sev2", serviceId: otherService })).toMatchObject({ ok: false, code: "not_found" });
   });
 
+  it("names who is paged next only when asked, past steps that reach nobody new", async () => {
+    const id = await policy("Project", [["schedule", schedule], ["user", sam], ["user", left], ["channel", off], ["channel", chat]]);
+    await forProject(id);
+    const ask = (extra = {}) => whoIsPagedFor(actor(), { severity: "sev2", ...extra });
+    const first = { paged: true, policy: { id, name: "Project" }, target: "Primary on-call", person: "Sam" };
+    expect(await ask()).toEqual({ ok: true, who: first });
+    expect(await ask({ next: "true" })).toEqual({ ok: true, who: { ...first, next: "ops" } });
+
+    // "The next person in turn" on the same schedule.
+    const ana = randomUUID();
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${ana}, 'Ana', ${`${ana}@example.test`}, true, now(), now())`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${ana}, 'org_admin', now())`;
+    const turns = randomUUID();
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${turns}, ${org}, 'Turns', 'UTC', 'daily', '09:00', '2026-01-01')`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${turns}, ${sam}, 0), (${randomUUID()}, ${turns}, ${ana}, 1)`;
+    const step = { targetType: "schedule", targetId: turns, waitMinutes: 5 };
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([step, { ...step, next: true }])}::text::jsonb WHERE id = ${id}`;
+    const turn = await ask({ next: "true" });
+    if (!turn.ok || !turn.who.paged) throw new Error("expected someone");
+    expect([turn.who.person, turn.who.next].sort()).toEqual(["Ana", "Sam"]);
+
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([step])}::text::jsonb WHERE id = ${id}`;
+    expect(await ask({ next: "true" })).not.toHaveProperty("who.next");
+  });
+
   it("refuses a role that may not see incidents, and bad input", async () => {
     expect(await whoIsPagedFor(actor("nobody"), { severity: "sev2" })).toMatchObject({ ok: false, code: "forbidden" });
-    for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", monitorId: monitor, serviceId: service }, { severity: "sev1", projectId: otherProject }]) {
+    for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", monitorId: monitor, serviceId: service }, { severity: "sev1", projectId: otherProject }, { severity: "sev1", next: "1" }]) {
       expect(await whoIsPagedFor(actor(), query)).toMatchObject({ ok: false, code: "invalid" });
     }
   });

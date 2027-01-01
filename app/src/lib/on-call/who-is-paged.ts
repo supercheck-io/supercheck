@@ -12,9 +12,9 @@ import { hasOnCall, onCallIncluded } from "./plan";
 import { incidentsToPage, newEnough, openedAt, policyInUseAt, policyJoins, severityPages } from "./still-needed";
 
 type PolicyRef = { id: string; name: string };
-/** `target` is the schedule, person or channel paged first; `person` is who is on call on that schedule now. */
+/** `target` is the schedule, person or channel paged first; `person` is who is on call on that schedule now. `next`, only when asked for: who is paged when they do not answer. */
 export type WhoIsPaged =
-  | { paged: true; policy: PolicyRef; target: string; person?: string }
+  | { paged: true; policy: PolicyRef; target: string; person?: string; next?: string }
   | { paged: false; reason: "not_in_plan" | "no_policy" }
   | { paged: false; reason: "severity_not_paged" | "nobody_reachable"; policy: PolicyRef };
 
@@ -26,7 +26,7 @@ async function targetName({ targetType, targetId }: Pick<EscalationStep, "target
 }
 
 /** Who an incident opening now would page first, by the SQL that opens real pages. The caller must have proved the scope. Maintenance only delays a page, so it is not looked at. */
-export async function whoIsPaged(scope: { organizationId: string; projectId: string }, severity: SreSeverity, serviceId?: string | null): Promise<WhoIsPaged> {
+export async function whoIsPaged(scope: { organizationId: string; projectId: string }, severity: SreSeverity, serviceId?: string | null, withNext = false): Promise<WhoIsPaged> {
   if (!(await hasOnCall(scope.organizationId))) return { paged: false, reason: "not_in_plan" };
   const [row] = await db.execute<{ id: string; name: string; steps: EscalationStep[]; pages: boolean }>(sql`
     SELECT ep.id, ep.name, ep.steps, ${severityPages(sql`${severity}::text`)} AS pages
@@ -38,18 +38,25 @@ export async function whoIsPaged(scope: { organizationId: string; projectId: str
   const policy = { id: row.id, name: row.name };
   if (!row.pages) return { paged: false, reason: "severity_not_paged", policy };
   const now = new Date();
+  let first: Extract<WhoIsPaged, { paged: true }> | undefined;
+  const paged: string[] = [];
   for (const step of row.steps) {
     // Comes after a step that pages whoever is on call: when there is nobody, there is no next person either.
-    if (step.next) continue;
+    if (step.next && !first) continue;
     const { reachable, userId } = step.targetType === "channel"
-      ? { reachable: await pageableChannel(scope.organizationId, scope.projectId, step.targetId), userId: null }
-      : await resolveTarget(db, scope, step, now);
-    const target = reachable && (await targetName(step));
+      ? { reachable: await pageableChannel(scope.organizationId, scope.projectId, step.targetId), userId: step.targetId }
+      : await resolveTarget(db, scope, step, now, paged);
+    // A later step can name the person or channel that was just paged.
+    if (!reachable || !userId || paged.includes(userId)) continue;
+    const target = await targetName(step);
     if (!target) continue;
-    const person = step.targetType === "schedule" && userId ? await targetName({ targetType: "user", targetId: userId }) : undefined;
-    return { paged: true, policy, target, ...(person ? { person } : {}) };
+    const person = step.targetType === "schedule" ? await targetName({ targetType: "user", targetId: userId }) : undefined;
+    if (first) return { ...first, next: person ?? target };
+    first = { paged: true, policy, target, ...(person ? { person } : {}) };
+    if (!withNext) return first;
+    paged.push(userId);
   }
-  return { paged: false, reason: "nobody_reachable", policy };
+  return first ?? { paged: false, reason: "nobody_reachable", policy };
 }
 
 type Handled = "acknowledged" | "resolved" | "severity_lowered";

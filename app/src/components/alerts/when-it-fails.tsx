@@ -5,6 +5,7 @@ import { BellOff, Mail, PhoneCall, PhoneOff, Siren } from "lucide-react";
 
 import { incidentTriggers, PoliciesLink } from "@/components/alerts/paging-line";
 import { IconFact } from "@/components/shared/icon-fact";
+import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import type { AlertConfig } from "@/db/schema";
 import { useWhoIsPaged } from "@/hooks/use-on-call";
 import { incidentsEnabled } from "@/lib/incident-settings";
@@ -19,7 +20,7 @@ function names(all: string[]) {
 }
 
 /** What a failure of this monitor does with the settings as they are: who is told, the incident, and who is paged. */
-export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, canConfigureOnCall = false, sourceId, action }: {
+export function WhenItFails({ config, channels, state, newEmail, mayNotAddChannel = false, canConfigureOnCall = false, sourceId, action, oneLine = false, hideChannels = false, hideIncidents = false, more }: {
   config: Partial<AlertConfig>;
   /** All channels of the project. */
   channels: AlertChannel[];
@@ -30,6 +31,13 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
   canConfigureOnCall?: boolean;
   sourceId?: string;
   action?: ReactNode;
+  /** For a page that fits the window: stays one line from `lg` up by cutting long values off, and names who is paged next. */
+  oneLine?: boolean;
+  /** The person may not see the channels, or the incidents and who is paged: those parts are left out, and nothing is said about them. */
+  hideChannels?: boolean;
+  hideIncidents?: boolean;
+  /** More facts (`IconFact`) at the end of the list. */
+  more?: ReactNode;
 }) {
   const chosen = channels.filter(({ id }) => config.notificationProviders?.includes(id));
   const failure = incidentTriggers(config, "monitor", false, chosen)[0];
@@ -40,12 +48,14 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
     : undefined;
   const loading = !known && state === "loading";
   // Asked while the channels still load, so the line fills in once instead of growing twice.
-  const paged = useWhoIsPaged(severity ?? (loading ? (config.incidentSeverity ?? alertSeverity("monitor_failure")) : undefined), { monitorId: sourceId });
+  const paged = useWhoIsPaged(hideIncidents ? undefined : severity ?? (loading ? (config.incidentSeverity ?? alertSeverity("monitor_failure")) : undefined), { monitorId: sourceId, ...(oneLine && { next: "true" as const }) });
   const who = paged.data?.who;
 
   const alerting = Boolean(config.enabled && config.alertOnFailure !== false);
   const told = alerting ? [...chosen.filter((channel) => channel.isEnabled && !channel.configUnavailable).map(({ name }) => name || "Unnamed channel"), ...(newEmail ? [newEmail] : [])] : [];
-  const silent = known && !told.length && !severity;
+  // Channels that are left out may well tell someone.
+  const tellsHidden = hideChannels && alerting;
+  const silent = known && !told.length && !severity && !tellsHidden;
 
   const noAlerts = !alerting
     ? "No channel: failure alerts are off"
@@ -59,32 +69,35 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
     : !who
       ? "Checking..."
       : who.paged
-        ? who.person ? `${who.person} (${who.target})` : who.target
+        ? who.next ? `${who.person ?? who.target}, then ${who.next}` : who.person ? `${who.person} (${who.target})` : who.target
         : who.reason === "nobody_reachable" ? "Nobody can be reached, so only project admins" : who.reason === "severity_not_paged" ? `Nobody for ${severity?.toUpperCase()}` : "Nobody: no escalation policy";
 
   const fix = !canConfigureOnCall || !who || who.paged || paged.isError ? null : { no_policy: "Set up on-call", severity_not_paged: "Change severities", nobody_reachable: "Edit the policy", not_in_plan: null }[who.reason];
+
+  const value = (text: string) => oneLine ? <TruncatedTextWithTooltip text={text} maxLength={text.length} maxWidth="100%" className="max-lg:inline max-lg:whitespace-normal" /> : text;
 
   return (
     <section
       aria-label="When it fails"
       data-testid="when-it-fails"
-      className={cn("flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", silent ? "border-warning/40 bg-warning/5" : "bg-muted/40")}
+      className={cn("flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", oneLine && "lg:flex-nowrap lg:gap-x-4", silent ? "border-warning/40 bg-warning/5" : "bg-muted/40")}
     >
-      <p className="text-sm font-semibold">When it fails</p>
-      <dl className="flex min-w-0 flex-1 flex-col gap-3 sm:min-h-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7">
+      <p className="shrink-0 text-sm font-semibold">When it fails</p>
+      <dl className={cn("flex min-w-0 flex-1 flex-col gap-3 sm:min-h-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-7", oneLine && "lg:flex-nowrap lg:gap-x-4")}>
         {silent ? (
-          <IconFact icon={BellOff} tone="text-warning" label="Nobody is told">{alerting ? "No working channel, and no incident opens" : "Failure alerts are off for this monitor"}</IconFact>
+          <IconFact icon={BellOff} tone="text-warning" label="Nobody is told">{value(alerting ? "No working channel, and no incident opens" : "Failure alerts are off for this monitor")}</IconFact>
         ) : (
           <>
-            <IconFact icon={told.length || !known ? Mail : BellOff} tone={told.length || !known ? "text-communicate" : "text-warning"} label="Tells">
-              {!known ? (state === "loading" ? "Checking..." : "Could not load your channels. Reload the page to try again") : told.length ? names(told) : noAlerts}
-            </IconFact>
-            {(known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens">{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
-            {(severity || loading) && !(who && !who.paged && who.reason === "not_in_plan") && (
-              <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : <>{pages}{fix && <>. <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></>}</>}</IconFact>
+            {!tellsHidden && <IconFact icon={told.length || !known ? Mail : BellOff} tone={told.length || !known ? "text-communicate" : "text-warning"} label="Tells">
+              {value(!known ? (state === "loading" ? "Checking..." : "Could not load your channels. Reload the page to try again") : told.length ? names(told) : noAlerts)}
+            </IconFact>}
+            {!hideIncidents && (known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens" className={oneLine ? "lg:shrink-0" : undefined}>{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
+            {!hideIncidents && (severity || loading) && !(who && !who.paged && who.reason === "not_in_plan") && (
+              <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : !fix ? value(pages) : <span className={oneLine ? "lg:flex lg:gap-1" : undefined}>{value(`${pages}.`)} <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></span>}</IconFact>
             )}
           </>
         )}
+        {more}
       </dl>
       {action}
     </section>

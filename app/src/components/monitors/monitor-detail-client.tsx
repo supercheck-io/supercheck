@@ -136,6 +136,7 @@ import { formatHeartbeatMinutes, formatPingAgo, formatPingDue, formatStampInZone
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rawCutoff } from "@/lib/raw-cutoff";
 import { MonitorTagList } from "./monitor-tags-field";
+import { MonitorWhenItFails } from "./monitor-when-it-fails";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 export interface MonitorResultItem {
@@ -1671,6 +1672,15 @@ export function MonitorDetailClient({
               </MetricGroup>
             )}
           </div>
+          )}
+          {/* Needs project context, which the notification view has none of. */}
+          {!isNotificationView && (
+            <MonitorWhenItFails
+              monitorId={monitor.id}
+              alertConfig={monitor.alertConfig}
+              mayViewIncidents={monitor.openIncidents !== null}
+              mayEdit={permissionsReady && canEditMonitor}
+            />
           )}
         </div>
 
