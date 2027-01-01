@@ -334,14 +334,19 @@ export async function searchJaeger(
     traces = jaegerData(await get(url.toString()));
   }
 
+  // A trace fetched by ID is not time scoped by the API, so enforce the window here.
+  // Jaeger matches any span in the window, so the trace itself may have started before it.
+  const inWindow = (trace: unknown) =>
+    (isRecord(trace) ? asArray(trace.spans) : []).some((entry) => {
+      if (!isRecord(entry)) return false;
+      const span = entry as JaegerSpan;
+      const start = (span.startTime ?? endMs * 1000) / 1000;
+      return start <= endMs && start + (span.duration ?? 0) / 1000 >= startMs;
+    });
   const records = traces
+    .filter(inWindow)
     .map((trace) => jaegerTraceRecord(endpoint, trace, params.timeWindow.end))
-    // A trace fetched by ID is not time scoped by the API, so enforce the window here.
-    .filter((record): record is ProviderRecord => {
-      if (!record) return false;
-      const observed = new Date(record.observedAt).getTime();
-      return observed >= startMs && observed <= endMs;
-    })
+    .filter((record): record is ProviderRecord => record !== null)
     .sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   return {
     records: records.slice(0, limit),

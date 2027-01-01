@@ -76,6 +76,14 @@ describe("jaeger provider", () => {
     expect(result.records).toHaveLength(0);
   });
 
+  it("keeps a trace that started before the window but was still running in it", async () => {
+    const start = Date.parse("2026-10-27T11:00:00Z");
+    const search = (startMs: number) => searchJaeger(makeContext(mockHttp([{ json: { data: [trace("abc", startMs)] } }]).http, {}, endpoint), params("service:checkout"));
+    // The trace lasts two seconds.
+    expect((await search(start - 1000)).records).toHaveLength(1);
+    expect((await search(start - 3000)).records).toHaveLength(0);
+  });
+
   it("lists services for *", async () => {
     const { http } = mockHttp([{ json: { data: ["a", "b"] } }]);
     const result = await searchJaeger(makeContext(http, {}, endpoint), params("*"));
