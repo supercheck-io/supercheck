@@ -97,6 +97,8 @@ describe('Encryption', () => {
       const old = `enc:v1:${Buffer.from(JSON.stringify(envelope), 'utf8').toString('base64')}`;
 
       expect(decryptValue(old, capitals)).toBe('secret');
+      expect(decryptValue(old, capitals.toLowerCase())).toBe('secret');
+      expect(() => decryptValue(old, '11111111-7846-5b60-b753-1ab3563f0fce')).toThrow();
     });
 
     it('should throw for unsupported format', () => {

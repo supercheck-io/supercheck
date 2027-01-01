@@ -32,14 +32,9 @@ export function decryptValue(encryptedValue: string, projectId: string): string 
   }
 
   const envelope = decodeEnvelope(encryptedValue);
-  const context = contextOf(projectId);
-  try {
-    return decryptSecret(envelope, { context });
-  } catch (error) {
-    // Secrets saved with the id in capitals before contextOf existed still open with that same spelling.
-    if (context === projectId) throw error;
-    return decryptSecret(envelope, { context: projectId });
-  }
+  // Secrets saved before contextOf existed can have the id in capitals: same project, other spelling.
+  const sameProject = envelope.context?.toLowerCase() === projectId.toLowerCase();
+  return decryptSecret(envelope, { context: sameProject ? envelope.context : contextOf(projectId) });
 }
 
 export function generateEncryptionKey(): string {

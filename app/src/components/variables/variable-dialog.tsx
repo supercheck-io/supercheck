@@ -301,8 +301,9 @@ export function VariableDialog({
       } else {
         const payload: Record<string, string | boolean> = {
           key: formData.key,
-          // The type is fixed after creation here, and someone else may have made the variable a secret since this form was opened.
-          ...(!isEditing && { isSecret: isSecretType, type: formData.type }),
+          // The type is fixed after creation here, and someone else may have changed it since this form was opened. What was
+          // typed as a secret stays one; "not a secret" is left to the server.
+          ...(isEditing ? isSecretType && { isSecret: true } : { isSecret: isSecretType, type: formData.type }),
         };
 
         if (isEditing || normalizedDescription) {

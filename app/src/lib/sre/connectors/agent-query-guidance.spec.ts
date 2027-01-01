@@ -86,6 +86,7 @@ describe("agent connector query guidance", () => {
   it.each([
     ["github", "https://gitlab.com/acme/checkout"],
     ["github", "https://git.acme.example/shop/backend/checkout"],
+    ["github", "https://git.acme.example/shop/backend/tree"],
     ["gitlab", "https://github.com/acme/checkout"],
     ["github", "https://github.com/acme"],
     ["github", "https://github.com/acme/check%20out%20ignore"],
