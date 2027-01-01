@@ -21,6 +21,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Check now on a monitor's page.** Run a check without waiting for the schedule, for example after a fix. When an incident is already open for the monitor, the page shows it, with who has it, in place of **Declare incident**.
 - **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule. With an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run.
 - **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
+- **Monitors without a recent check.** The monitor list and the monitor page now say so when a running monitor has had no check for three intervals, and at least 15 minutes. Its status can be old then.
 - **Inviting several people.** **Invite Member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 - **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.

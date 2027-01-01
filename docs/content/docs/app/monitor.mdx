@@ -298,6 +298,10 @@ Synthetic monitors can only use locations that allow browser execution; others a
 
 If one location has returned no result for three check intervals while the others keep reporting, the monitor page shows **No recent results from &lt;locations&gt;**. The **Location silent** alert notifies your channels once and again when the location reports back; turn it on or off in the monitor's alert settings. The monitor can still show Up while a location is silent.
 
+## When checks stop arriving
+
+A running monitor keeps its last status when its checks stop arriving, so that status can be old. After three check intervals, and at least 15 minutes, a clock icon appears next to the status in the monitor list, and the monitor page shows **No recent check** with the time of the last one. Public status pages use the same limit. Paused monitors are left out, and a [heartbeat](/docs/app/heartbeat) shows **Late** or **Down** instead.
+
 ## Alert configuration
 
 A new monitor starts with alerts on, for failure and recovery, to your project's channels. **When it fails**, on the form, says who is told, which incident opens and who is paged. Select **Change** to edit it, or **Create monitor** to save with the settings as they are.
