@@ -129,6 +129,55 @@ describe('VariableDialog', () => {
     expect(await screen.findByText('Cannot use system reserved variable names')).toBeInTheDocument();
   });
 
+  it('leaves the secret flag to the server when it saves a new value, as someone else may have changed it', async () => {
+    const fetchMock = global.fetch as unknown as jest.Mock;
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { ...plainVariable, isSecret: false } }) });
+    render(
+      <VariableDialog open onOpenChange={jest.fn()} projectId="project-1" variable={plainVariable} onSuccess={jest.fn()} canViewSecrets />
+    );
+    await waitFor(() => expect((screen.getByLabelText(/Value \*/i) as HTMLInputElement).value).toBe('https://example.com'));
+    fireEvent.change(screen.getByLabelText(/Value \*/i), { target: { value: 'https://new.example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /^(Update|Save)/i }));
+
+    const put = () => fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    await waitFor(() => expect(put()).toBeDefined());
+    const body = JSON.parse(put()![1].body);
+    expect(body).toMatchObject({ value: 'https://new.example.com' });
+    expect(body).not.toHaveProperty('isSecret');
+  });
+
+  // An older CLI stored its secrets with the type "variable".
+  it.each(['secret', 'variable'] as const)('keeps a new value secret that was typed into a secret, as someone else may have made the variable plain (type %s)', async (type) => {
+    const fetchMock = global.fetch as unknown as jest.Mock;
+    const secret = { ...plainVariable, type, isSecret: 'true', value: '[ENCRYPTED]' };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { ...secret, isSecret: true } }) });
+    render(<VariableDialog open onOpenChange={jest.fn()} projectId="project-1" variable={secret} onSuccess={jest.fn()} canViewSecrets={false} />);
+    await waitFor(() => expect(screen.getByPlaceholderText('Leave blank to keep the current value')).toBeEnabled());
+    fireEvent.change(screen.getByPlaceholderText('Leave blank to keep the current value'), { target: { value: 'new-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: /^(Update|Save)/i }));
+
+    const put = () => fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    await waitFor(() => expect(put()).toBeDefined());
+    expect(JSON.parse(put()![1].body)).toMatchObject({ value: 'new-secret', isSecret: true });
+  });
+
+  it('leaves the secret flag to the server when only the description of a secret changes', async () => {
+    const fetchMock = global.fetch as unknown as jest.Mock;
+    const secret = { ...plainVariable, type: 'secret' as const, isSecret: 'true', value: '[ENCRYPTED]' };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { ...secret, isSecret: true } }) });
+    render(<VariableDialog open onOpenChange={jest.fn()} projectId="project-1" variable={secret} onSuccess={jest.fn()} canViewSecrets={false} />);
+    await waitFor(() => expect(screen.getByLabelText(/Description/i)).toBeEnabled());
+    fireEvent.change(screen.getByLabelText(/Description/i), { target: { value: 'For the shop' } });
+    fireEvent.click(screen.getByRole('button', { name: /^(Update|Save)/i }));
+
+    const put = () => fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    await waitFor(() => expect(put()).toBeDefined());
+    const body = JSON.parse(put()![1].body);
+    expect(body).toMatchObject({ description: 'For the shop' });
+    expect(body).not.toHaveProperty('isSecret');
+    expect(body).not.toHaveProperty('value');
+  });
+
   it('does not fetch decrypted secret value when user cannot view secrets', async () => {
     const fetchMock = global.fetch as unknown as jest.Mock;
     fetchMock.mockResolvedValueOnce({

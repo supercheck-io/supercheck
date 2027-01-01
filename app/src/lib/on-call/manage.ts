@@ -11,7 +11,6 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
-import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { usersWithPhone } from "@/lib/mobile/push-page";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { ORG_WIDE_ROLES } from "@/lib/sre/incident-lifecycle";
@@ -122,7 +121,7 @@ export type ScheduleView = {
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
   /** Still listed or covering, but no longer able to work on incidents in any project. Someone else is on call in their turn. */
   unavailable: Person[];
-  /** On the schedule without the app on a phone, so an email is all they get. Empty where there is no mobile app. */
+  /** On the schedule without the app on a phone, so an email is all they get: everyone on a self-hosted server, which the app does not work with. */
   noPhone: Person[];
   /** Those with the app on a phone that silent mode or Do Not Disturb can still mute. */
   quietPhone: Person[];
@@ -220,7 +219,7 @@ async function toScheduleView(row: ScheduleRow, { days, after }: ShiftOptions, c
   const rotation = (await loadRotation(scheduleScope(actor), row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
   const covers = await db.select().from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, row.id), gt(onCallOverrides.endsAt, now))).orderBy(asc(onCallOverrides.startsAt));
   const everyone = [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])];
-  const [phones, awake] = isMobileAppEnabled() ? await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]) : [new Set(everyone), new Set(everyone)];
+  const [phones, awake] = await Promise.all([usersWithPhone(everyone), usersWithPhone(everyone, { wakes: true })]);
   const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
   const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
   const view = (shift: Shift): ShiftView => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override, coverId: shift.coverId ?? null });
@@ -749,7 +748,7 @@ export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult
   const phones = await usersWithPhone(people.map((person) => person.id));
   return {
     ok: true,
-    people: people.map((person) => ({ ...person, emailOnly: isMobileAppEnabled() && !phones.has(person.id) })),
+    people: people.map((person) => ({ ...person, emailOnly: !phones.has(person.id) })),
     viewersNotOnCall: all ? viewerRows.filter(({ userId }) => !responderIds.has(userId)).length : 0,
     pendingInvitations: all ? pending!.n : 0,
   };

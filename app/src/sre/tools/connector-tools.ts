@@ -583,7 +583,7 @@ export async function listIncidentLiveConnectors(
       })
     : [];
 
-  const primaryService =
+  const incidentService =
     scope.incidentId && primaryServiceId
       ? ((await db.query.sreServices.findFirst({
           where: and(
@@ -591,9 +591,10 @@ export async function listIncidentLiveConnectors(
             eq(sreServices.organizationId, scope.organizationId),
             eq(sreServices.projectId, scope.projectId),
           ),
-          columns: { name: true, otelServiceName: true },
+          columns: { name: true, otelServiceName: true, repoUrl: true },
         })) ?? null)
       : null;
+  const primaryService = incidentService && { name: incidentService.name, otelServiceName: incidentService.otelServiceName };
 
   return {
     primaryServiceId,
@@ -612,7 +613,7 @@ export async function listIncidentLiveConnectors(
       ),
       defaultTimeWindowMinutes: row.defaultTimeWindowMinutes,
       outputLimits: normalizeOutputLimits(row.outputLimits),
-      queryGuidance: getAgentConnectorQueryGuidance(row.type),
+      queryGuidance: getAgentConnectorQueryGuidance(row.type, incidentService?.repoUrl),
       ...(row.type === "mcp" ? { mcpTools: describeMcpToolsForModel(row.config) } : {}),
     })),
   };
@@ -700,10 +701,11 @@ export async function searchIncidentLiveConnectorEvidence(
 
   const connector = selected.row;
   if (connector.type === "mcp") {
-    throw new Error("MCP connectors are not searchable; use callMcpTool");
+    // Correctable, like the checks below: a hard failure would also refuse callMcpTool for the rest of the run.
+    throw new ConnectorQueryRejectedError("MCP connectors are not searchable; use callMcpTool");
   }
   if (connector.type === "kubernetes" && !input.namespace) {
-    throw new Error(
+    throw new ConnectorQueryRejectedError(
       "Kubernetes connector searches require an explicit namespace",
     );
   }
@@ -735,7 +737,7 @@ export async function searchIncidentLiveConnectorEvidence(
       costEstimateCents: 0,
       executedAt: new Date(),
     });
-    throw new Error(
+    throw new ConnectorQueryRejectedError(
       "Kubernetes connector query must be * for a bounded pod list or a previously verified label selector",
     );
   }

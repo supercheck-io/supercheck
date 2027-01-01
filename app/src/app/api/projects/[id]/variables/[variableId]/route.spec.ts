@@ -5,6 +5,7 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 const VARIABLE = "22222222-2222-4222-8222-222222222222";
 const mockStored = { id: VARIABLE, projectId: PROJECT, key: "BASE_URL", type: "variable", isSecret: false, value: "https://old.example.com" };
 let mockReturned: unknown[] = [];
+let mockLocked: unknown[] = [];
 const mockUpdate = () => ({ set: () => ({ where: () => ({ returning: async () => mockReturned }) }) });
 const mockAudit = jest.fn();
 const mockSend = jest.fn(async (command: { constructor: { name: string }; input: { Key: string } }) => void command);
@@ -12,7 +13,7 @@ jest.mock("@/utils/db", () => ({
   db: {
     select: () => ({ from: () => ({ where: async () => [mockStored] }) }),
     update: () => mockUpdate(),
-    transaction: async (run: (tx: unknown) => unknown) => run({ update: () => mockUpdate() }),
+    transaction: async (run: (tx: unknown) => unknown) => run({ select: () => ({ from: () => ({ where: () => ({ for: async () => mockLocked }) }) }), update: () => mockUpdate() }),
   },
 }));
 jest.mock("@/lib/auth-context", () => ({
@@ -38,6 +39,7 @@ const put = (body: string | FormData, type?: string) =>
 beforeEach(() => jest.clearAllMocks());
 
 it("saves a new value", async () => {
+  mockLocked = [mockStored];
   mockReturned = [{ ...mockStored, value: "https://new.example.com" }];
   const res = await put(JSON.stringify({ value: "https://new.example.com" }));
   expect(res.status).toBe(200);
@@ -46,7 +48,7 @@ it("saves a new value", async () => {
 });
 
 it("answers 404 when the variable is deleted while it is being saved", async () => {
-  mockReturned = [];
+  mockLocked = [];
   const res = await put(JSON.stringify({ value: "https://new.example.com" }));
   expect(res.status).toBe(404);
   expect(await res.json()).toEqual({ error: "Variable not found" });
