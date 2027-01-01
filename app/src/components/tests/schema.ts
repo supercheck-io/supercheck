@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TestLastResult } from "@/lib/test-last-result";
 
 // Schema for tags
 const tagSchema = z.object({
@@ -22,6 +23,8 @@ export const testSchema = z.object({
   // Only sent with ?include=flaky; null when the stats query failed.
   flakyRuns: z.number().nullable().optional(),
   flakyWindowRuns: z.number().nullable().optional(),
+  // Only sent with ?include=lastResult; null when it could not be loaded.
+  lastResult: z.custom<TestLastResult>().nullable().optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });

@@ -24,6 +24,7 @@ import { priorities, types } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
 import { FlakyRateCell, FlakyRateInfo } from "./flaky-rate-cell";
+import { LastResultCell, lastResultRank } from "./last-result-cell";
 import { tagStyle } from "@/lib/tag-style";
 
 // Separate component for tags cell to fix React hooks issue
@@ -49,10 +50,11 @@ export const TagsCell = ({
           <Badge
             key={tag.id}
             variant="secondary"
-            className="text-xs whitespace-nowrap flex-shrink-0"
+            title={tag.name}
+            className="text-xs whitespace-nowrap flex-shrink-0 max-[1400px]:max-w-28"
             style={tagStyle(tag.color)}
           >
-            {tag.name}
+            <span className="truncate">{tag.name}</span>
           </Badge>
         ))}
       </div>
@@ -72,10 +74,11 @@ export const TagsCell = ({
             <Badge
               key={tag.id}
               variant="secondary"
-              className="text-xs whitespace-nowrap flex-shrink-0"
+              title={tag.name}
+              className="text-xs whitespace-nowrap flex-shrink-0 max-[1400px]:max-w-28"
               style={tagStyle(tag.color)}
             >
-              {tag.name}
+              <span className="truncate">{tag.name}</span>
             </Badge>
           ))}
           {remainingCount > 0 && (
@@ -143,7 +146,7 @@ export const columns: ColumnDef<Test>[] = [
   },
   {
     accessorKey: "description",
-    meta: { label: "Description", fill: true },
+    meta: { label: "Description", fill: true, fillMinClass: "min-w-28" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
@@ -176,7 +179,7 @@ export const columns: ColumnDef<Test>[] = [
       const iconProps = type.iconProps ?? {};
 
       return (
-        <div className="flex items-center w-[120px]">
+        <div className="flex items-center">
           {Icon && (
             <Icon className={`mr-2 h-4 w-4 ${type.color}`} {...iconProps} />
           )}
@@ -205,7 +208,7 @@ export const columns: ColumnDef<Test>[] = [
       }
 
       return (
-        <div className="flex items-center w-[100px]">
+        <div className="flex items-center">
           {priority.icon && (
             <priority.icon className={`mr-2 h-4 w-4 ${priority.color}`} />
           )}
@@ -219,6 +222,17 @@ export const columns: ColumnDef<Test>[] = [
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id));
     },
+  },
+
+  {
+    id: "lastResult",
+    meta: { label: "Last result" },
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Last result" />
+    ),
+    accessorFn: (test) => lastResultRank(test.lastResult),
+    sortUndefined: "last",
+    cell: ({ row }) => <LastResultCell result={row.original.lastResult} />,
   },
 
   {

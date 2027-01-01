@@ -29,6 +29,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 - **Last 24 hours in the monitor list.** Each monitor now shows one bar per hour and its uptime, so you can see which ones had trouble without opening them. Hide the column under **View**.
 - **Search by name.** Type two or more letters in **Search** (Cmd+K or Ctrl+K) to find open incidents, monitors, tests, jobs, services, status pages, requirements and on-call schedules. Monitors are also found by their address.
+- **Last result on the Tests list.** A new column shows whether each test passed or failed the last time a job or monitor ran it, and how long ago. It opens that run, names the jobs that use the test, and says **Not scheduled** when nothing runs it.
+- **Health on the Services list.** A new column shows how each service is doing now, in the same words as the Command Center. **Active** is no longer green, because it only says that a service is in use.
 
 ### Changed
 

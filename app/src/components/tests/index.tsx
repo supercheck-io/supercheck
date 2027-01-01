@@ -42,7 +42,7 @@ export default function Tests({ savedTestId }: { savedTestId?: string }) {
     isRestoring,
     error,
     invalidate,
-  } = useTests({ include: "flaky" });
+  } = useTests({ include: "flaky,lastResult" });
 
   // Transform tests data with memoization to match local Test schema
   const tests = useMemo<Test[]>(() => {

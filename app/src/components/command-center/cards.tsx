@@ -11,10 +11,11 @@ import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { useProjectUptime } from "@/hooks/use-command-center";
 import { clock, moment } from "@/lib/command-center/format";
 import { splitHolders } from "@/lib/command-center/top-line";
-import type { CommandCenter, HealthState, MonitorState, OnCallNow } from "@/lib/command-center/types";
+import type { CommandCenter, MonitorState, OnCallNow } from "@/lib/command-center/types";
 import { formatUptime } from "@/lib/format-uptime";
 import { INCIDENT_DISPLAY_STATUSES } from "@/lib/sre/incident-status-display";
 import { cn } from "@/lib/utils";
+import { HealthBadge } from "./health-badge";
 import { PagedList } from "./paged-list";
 
 const CARD = "space-y-3 rounded-xl border p-5";
@@ -128,9 +129,6 @@ export function AlsoOpenCard({ alsoOpen, fixed, userId, now }: { alsoOpen: Comma
   );
 }
 
-const HEALTH: Record<HealthState, [string, TableBadgeTone]> = {
-  healthy: ["Healthy", "success"], failing: ["Failing", "danger"], degraded: ["Degraded", "warning"], watching: ["Watching", "cyan"], planned: ["Planned", "purple"], unchecked: ["Not checked", "neutral"],
-};
 const MONITOR: Record<MonitorState, [string, TableBadgeTone]> = {
   up: ["Up", "success"], down: ["Down", "danger"], planned: ["Planned", "purple"], pending: ["Waiting", "info"], paused: ["Paused", "neutral"], unchecked: ["Not checked", "neutral"],
 };
@@ -178,7 +176,7 @@ export function WatchCard({ monitors, services, now }: { monitors: Data<"monitor
       {services?.total ? (
         <PagedList label="Pages of services" rows={services.list.map((service) => (
           <Row key={service.id} href={`/services/${service.id}`} title={service.name} beside={plural(service.monitors, "monitor")}>
-            <TableBadge tone={HEALTH[service.state][1]}>{HEALTH[service.state][0]}</TableBadge>
+            <HealthBadge state={service.state} />
           </Row>
         ))}>
           <More href="/services">All {services.total} services</More>
