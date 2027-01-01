@@ -691,6 +691,25 @@ it("names the channel or the person of the next step", async () => {
   expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ next: { type: "user", name: "sam" } });
 });
 
+it("names who is really paged next when the person of a step lost access, also in the next round, and the admins when nobody is left", async () => {
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.sam), { targetType: "channel", targetId: chat, waitMinutes: 5 }, toUser(people.you)], repeatCount: 1, wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
+  const next = async (position: number) => {
+    await client`UPDATE on_call_runs SET position = ${position} WHERE incident_id = ${id}`;
+    return ok(await incidentPaging(actor(), id)).paging!.next;
+  };
+  try {
+    expect(await next(3)).toMatchObject({ type: "channel", name: "ops" });
+    await client`UPDATE on_call_runs SET steps = jsonb_build_array(steps->2, steps->0) WHERE incident_id = ${id}`;
+    expect(await next(1)).toMatchObject({ type: "user", name: "you" });
+    expect(await next(3)).toMatchObject({ type: "admins", name: null });
+  } finally {
+    await client`UPDATE "user" SET banned = false WHERE id = ${people.sam}`;
+  }
+});
+
 it("reads a schedule once for a list of policies that all use it", async () => {
   ok(await setUpOnCall(actor(), { timezone: "UTC", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, memberIds: [people.you], waitMinutes: 5 }));
   const reads = async () => {
