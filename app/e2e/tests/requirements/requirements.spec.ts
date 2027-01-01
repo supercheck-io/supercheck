@@ -116,7 +116,7 @@ async function deleteRequirementThroughUi(
   await filter.fill(requirement.title);
   const row = page.getByRole('row').filter({ hasText: requirement.title });
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Open menu' }).click();
+  await row.getByRole('button', { name: /^Open actions for/ }).click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Delete Requirement?' });
   await expect(dialog).toBeVisible();

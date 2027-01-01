@@ -7,7 +7,7 @@ import { getUserOrgRole } from '@/lib/rbac/middleware';
 import { requireUserAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { Role } from '@/lib/rbac/permissions';
 import { logAuditEvent } from '@/lib/audit-logger';
-import { disableTriggerKeysForMember } from '@/lib/security/disable-trigger-keys';
+import { revokeMemberKeys } from '@/lib/security/disable-trigger-keys';
 import { cancelPendingInvitesByInviter } from '@/lib/security/cancel-pending-invites';
 import { updateMemberSchema } from '@/lib/validations/member';
 import { watchAccess } from '@/lib/on-call/off-call';
@@ -520,8 +520,8 @@ export async function DELETE(
           eq(member.organizationId, delOrgId)
         ));
 
-      // Their job trigger keys must not outlive the membership.
-      await disableTriggerKeysForMember(tx, resolvedParams.memberId, delOrgId);
+      // Their trigger keys and CLI tokens must not outlive the membership.
+      await revokeMemberKeys(tx, resolvedParams.memberId, delOrgId);
       await cancelPendingInvitesByInviter(tx, resolvedParams.memberId, delOrgId);
       return { offCall: await tellOnCall() };
     });

@@ -10,6 +10,7 @@ import {
   type SreConnectorListItem,
   type SreConnectorSetupOptions,
 } from "@/actions/sre-connectors";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -113,6 +114,12 @@ export function ConnectorFormDialog({
   const providerFields = getProviderCredentialFields(type);
   const [atlassianEmail, setAtlassianEmail] = useState("");
   const [mcpHeaderName, setMcpHeaderName] = useState("");
+  const values = JSON.stringify([
+    name, typeChosen, type, endpointUrl, riskLevel, executionMode, privateAgentId, selectedServiceIds, credentialType, credentialValue,
+    awsAccessKeyId, awsSecretAccessKey, awsSessionToken, datadogApiKey, datadogApplicationKey, providerValues, atlassianEmail, mcpHeaderName,
+  ]);
+  const [initialValues] = useState(values);
+  const { close, dialog } = useDiscardDialog(open && values !== initialValues, "This integration", () => onOpenChange(false));
   const isMcp = type === "mcp";
   const isCloudWatch = type === "aws_cloudwatch";
   const isDatadog = type === "datadog";
@@ -251,7 +258,7 @@ export function ConnectorFormDialog({
   };
 
   return (
-    <FormSheet open={open} onOpenChange={onOpenChange}>
+    <FormSheet open={open} onOpenChange={(next) => !next && close()}>
       <FormSheetContent size="lg">
         <FormSheetHeader>
           <FormSheetTitle>Add integration</FormSheetTitle>
@@ -769,6 +776,7 @@ export function ConnectorFormDialog({
             </div>
           </FormSheetFooter>
         </FormSheetForm>
+        {dialog}
       </FormSheetContent>
     </FormSheet>
   );

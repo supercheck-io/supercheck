@@ -18,9 +18,12 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/actions/sre-incidents", () => ({ createManualSreIncident: jest.fn() }));
 jest.mock("@/actions/sre-services", () => ({ getSreServices: jest.fn() }));
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { services: [{ id: "svc-1", name: "Checkout API", status: "active" }] } }),
+  useQuery: () => mockServices,
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
+const mockRefetch = jest.fn();
+const servicesRead = { data: { services: [{ id: "svc-1", name: "Checkout API", status: "active" }] }, error: null };
+let mockServices: { data?: unknown; error: Error | null; refetch?: () => void } = servicesRead;
 let mockRole = "project_editor";
 jest.mock("@/hooks/use-project-context", () => ({
   useOpenedProjectId: () => "p-opened",
@@ -46,6 +49,7 @@ jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.su
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "project_editor";
+  mockServices = servicesRead;
 });
 
 describe("DeclareIncidentDialog", () => {
@@ -223,5 +227,13 @@ describe("DeclareIncidentDialog", () => {
     const [first, second] = jest.mocked(createManualSreIncident).mock.calls.map(([input]) => input.requestId);
     expect(second).toEqual(expect.any(String));
     expect(second).not.toBe(first);
+  });
+
+  it("says that services could not be read, with Retry", () => {
+    mockServices = { error: new Error("Failed to fetch services"), refetch: mockRefetch };
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Services could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
   });
 });

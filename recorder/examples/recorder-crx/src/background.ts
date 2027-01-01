@@ -60,6 +60,11 @@ const incognitoInitializing = chrome.extension.isAllowedIncognitoAccess().then(a
   allowsIncognitoAccess = allowed;
 }).catch(() => {});
 
+// Chrome can stop this script while a tab is recorded. The tab stays attached, and the next recording could not attach to it.
+const leftoversDetaching = chrome.debugger.getTargets()
+    .then(targets => Promise.all(targets.map(({ attached, tabId }) => attached && tabId ? chrome.debugger.detach({ tabId }).catch(() => {}) : undefined)))
+    .catch(() => {});
+
 async function changeAction(tabId: number, mode?: CrxMode | 'detached') {
   if (!mode)
     mode = attachedTabIds.has(tabId) ? currentMode : 'detached';
@@ -130,6 +135,8 @@ async function closePreviousRecording(incognito: boolean) {
       isRestarting = false;
     }
   }
+  // The side panel can still show a recording that ended with this script. Only a new page connects again.
+  await chrome.sidePanel.setOptions({ path: 'empty.html' }).catch(() => {});
   await closingPromise;
 }
 
@@ -166,6 +173,10 @@ async function getCrxApp(incognito: boolean) {
       });
       crxApp.addListener('detached', async tabId => {
         attachedTabIds.delete(tabId);
+        // Without a tab there is nothing left to record.
+        const mode = crxApp.recorder.mode();
+        if (!attachedTabIds.size && (mode === 'inspecting' || recordingModes.includes(mode)))
+          await crxApp.recorder.setMode('standby').catch(() => {});
         await changeAction(tabId, 'detached');
       });
 
@@ -208,7 +219,7 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
 
   // After an MV3 cold start these resolve asynchronously; the checks below must not read the defaults.
   // A recorder that was just closed must not pass for an open one either.
-  await Promise.all([settingsInitializing, incognitoInitializing, closingPromise]);
+  await Promise.all([settingsInitializing, incognitoInitializing, leftoversDetaching, closingPromise]);
 
   // if the tab is incognito, check if can be started in incognito mode.
   if (tab.incognito && !allowsIncognitoAccess) {
@@ -255,8 +266,16 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
       attachedTabIds.delete(activeTabId);
     }
 
-    if (!underTest)
+    if (!underTest) {
       await closePreviousRecording(tab.incognito);
+      // Still there when Chrome stopped this script during the recording it belongs to.
+      // Re-read so a start request stored meanwhile is not removed with the old one.
+      if (recordingContext && !recordingContext.pendingStart) {
+        const { recordingContext: latest } = await chrome.storage.session.get<{ recordingContext?: StoredRecordingContext }>('recordingContext');
+        if (latest?.startedAt === recordingContext.startedAt)
+          await chrome.storage.session.remove('recordingContext');
+      }
+    }
 
     // Tests explicitly attach the supplied page. Interactive recordings use a
     // fresh tab so they cannot unexpectedly navigate the user's current page.

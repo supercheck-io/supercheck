@@ -28,12 +28,13 @@ function maskUrl(raw: string): string {
 export function redactText(text: string): string {
   if (reveal) return text
   // Without the slashes a login is masked here, not in maskUserinfo: in source code `https:` is often just a string.
-  const masked = maskUserinfo(cliTokens(text)).replace(/(\bhttps?:)[^\s/@:"'<>]+:[^\s/@]*@/gi, '$1REDACTED@')
+  const masked = maskUserinfo(cliTokens(text)).replace(/(\bhttps?:)[^\s/@:?#"'<>]+:(?!\d{1,5}[?#])[^\s/@]*@/gi, '$1REDACTED@')
   // A value that is one URL can hold a quote in its password, where the search in free text would stop.
   return /^https?:\S+$/i.test(masked) ? maskUrl(masked) : masked.replace(/https?:[^\s"'<>]+/gi, maskUrl)
 }
-// Credentials embedded as scheme://user:pass@host are masked in every string, including script bodies.
-const maskUserinfo = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]*@/gi, '$1REDACTED@')
+// Credentials embedded as scheme://user:pass@host are masked in every string, including script bodies. A port before `?` is not a
+// password, even when an address with @ follows in the query.
+const maskUserinfo = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:?#]+:(?!\d{1,5}[?#])[^\s/@]*@/gi, '$1REDACTED@')
 // Query-parameter masking rewrites URLs, so it is skipped for fields that carry source code.
 const codeKeys = new Set(['script', 'body', 'code', 'content', 'source'])
 // A webhook body template carries literal credentials (the PagerDuty routing_key); `{{placeholders}}` stay readable.

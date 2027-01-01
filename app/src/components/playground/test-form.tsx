@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { z } from "zod";
+import { InlineErrorState } from "@/components/shared/list-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";  // Ensure this is imported
@@ -212,7 +213,7 @@ export function TestForm({
 
   // Tag management - use React Query hooks for efficient caching
   const { tags: availableTags, isLoading: isLoadingAvailableTags } = useTags();
-  const { testTags: fetchedTestTags, isLoading: isLoadingTestTags } = useTestTags(testId ?? null);
+  const { testTags: fetchedTestTags, isSuccess: testTagsRead, isFetchedAfterMount: testTagsFresh, isError: testTagsFailed, refetch: refetchTestTags } = useTestTags(testId ?? null);
   const { createTag: createTagMutation, deleteTag: deleteTagMutation } = useTagMutations();
   const saveTestTagsMutation = useSaveTestTags();
 
@@ -273,30 +274,29 @@ export function TestForm({
   // Sync selected tags when test tags are fetched from React Query hook
   const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
   const [initialTags, setInitialTags] = useState<Tag[]>([]);
-  const isLoadingTags = isLoadingAvailableTags || isLoadingTestTags;
 
-  // Track if we've initialized tags to prevent infinite loops
-  const hasInitializedTagsRef = React.useRef(false);
+  // The picker opens only once this visit's fetch has landed: a cached or failed read could miss a tag.
+  const [tagsLoaded, setTagsLoaded] = useState(false);
+  const tagsUnknown = Boolean(testId) && !tagsLoaded;
+  const isLoadingTags = isLoadingAvailableTags || tagsUnknown;
 
   // Update selected/initial tags when test tags are loaded from React Query
   // Only run ONCE when fetchedTestTags first becomes available
   useEffect(() => {
     // Reset flag if testId changes
     if (!testId) {
-      hasInitializedTagsRef.current = false;
+      setTagsLoaded(false);
       setSelectedTags([]);
       setInitialTags([]);
       return;
     }
 
-    // Only initialize once when fetchedTestTags is available AND loading is complete
-    // Using !== undefined to handle tests with zero tags properly
-    if (!hasInitializedTagsRef.current && !isLoadingTestTags && fetchedTestTags !== undefined) {
-      hasInitializedTagsRef.current = true;
+    if (!tagsLoaded && testTagsRead && testTagsFresh) {
+      setTagsLoaded(true);
       setSelectedTags(fetchedTestTags);
       setInitialTags(fetchedTestTags);
     }
-  }, [fetchedTestTags, testId, isLoadingTestTags]);
+  }, [fetchedTestTags, testId, testTagsRead, testTagsFresh, tagsLoaded]);
 
   // Handle tag creation - uses mutation hook with automatic cache invalidation
   const handleCreateTag = async (
@@ -331,7 +331,8 @@ export function TestForm({
     try {
       await saveTestTagsMutation.mutateAsync({
         testId: testIdToSave,
-        tagIds: selectedTags.map((tag) => tag.id),
+        from: initialTags.map((tag) => tag.id),
+        to: selectedTags.map((tag) => tag.id),
       });
       return true;
     } catch (error) {
@@ -793,11 +794,13 @@ export function TestForm({
             placeholder="Enter test title"
             className="h-10"
             disabled={isRunning}
+            aria-invalid={Boolean(errors.title)}
+            aria-describedby={errors.title ? "title-error" : undefined}
           />
         </div>
         <div className="flex justify-between items-center">
           {errors.title && (
-            <p className="text-destructive text-xs">{errors.title}</p>
+            <p id="title-error" className="text-destructive text-xs">{errors.title}</p>
           )}
           <p
             className={cn(
@@ -833,10 +836,12 @@ export function TestForm({
             isRunning ? "opacity-70 cursor-not-allowed" : ""
           )}
           disabled={isRunning}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={errors.description ? "description-error" : undefined}
         />
         <div className="flex justify-between items-center">
           {errors.description && (
-            <p className="text-destructive text-xs">{errors.description}</p>
+            <p id="description-error" className="text-destructive text-xs">{errors.description}</p>
           )}
           <p
             className={cn(
@@ -869,6 +874,8 @@ export function TestForm({
           >
             <SelectTrigger
               aria-label="Priority"
+              aria-invalid={Boolean(errors.priority)}
+              aria-describedby={errors.priority ? "priority-error" : undefined}
               className={cn(
                 "h-10",
                 isRunning ? "opacity-70 cursor-not-allowed" : ""
@@ -905,7 +912,7 @@ export function TestForm({
             </SelectContent>
           </Select>
           {errors.priority && (
-            <p className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
+            <p id="priority-error" className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
           )}
         </div>
 
@@ -956,9 +963,7 @@ export function TestForm({
           placeholder="Select or create tags to organize tests..."
           disabled={isRunning || isLoadingTags}
         />
-        {/* {isLoadingTags && (
-          <p className="text-xs text-muted-foreground">Loading tags...</p>
-        )} */}
+        {testTagsFailed && tagsUnknown && <InlineErrorState message="Tags could not be loaded." onRetry={() => void refetchTestTags()} />}
       </div>
 
       <div className="mt-4">

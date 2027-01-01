@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { localTimeZone, TimeZonePicker } from "@/components/shared/time-zone-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -94,9 +95,10 @@ export function MaintenanceWindowDialog({
 
   // Also loaded for a whole-project window, so the preview can count what it mutes.
   const monitors = useAllMonitors(open && scope !== "services");
-  const services = useQuery({ queryKey: ["sre-services", "picker", projectId], queryFn: () => getSreServices(), enabled: open && scope === "services" && Boolean(projectId), staleTime: 60_000 });
+  const services = useSreServicePicker(open && scope === "services");
   const statusPages = useStatusPages({ enabled: open && publish });
   const pageDetail = useStatusPageDetail(open && publish ? statusPageId : null);
+  const targets = scope === "services" ? services : monitors;
   const monitorItems = monitors.data ?? [];
   const serviceItems = (services.data?.services ?? []).filter((s) => s.status === "active" || serviceIds.includes(s.id));
   const selectedCount = scope === "monitors" ? monitorIds.length : serviceIds.length;
@@ -271,6 +273,7 @@ export function MaintenanceWindowDialog({
                   </Command>
                 </PopoverContent>
               </Popover>
+              {targets.error && !targets.data && <InlineErrorState message={`${scope === "monitors" ? "Monitors" : "Services"} could not be loaded.`} onRetry={() => void targets.refetch()} />}
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-3">
@@ -388,7 +391,8 @@ export function MaintenanceWindowDialog({
                     <fieldset className="space-y-2">
                       <legend className="text-sm font-medium">Components</legend>
                       {pageDetail.isLoading && <p className="text-xs text-muted-foreground">Loading components...</p>}
-                      {!pageDetail.isLoading && pageDetail.components.length === 0 && <p className="text-xs text-muted-foreground">This status page has no components.</p>}
+                      {pageDetail.error && !pageDetail.data && <InlineErrorState message="Components could not be loaded." onRetry={() => void pageDetail.refetch()} />}
+                      {!pageDetail.isLoading && !pageDetail.error && pageDetail.components.length === 0 && <p className="text-xs text-muted-foreground">This status page has no components.</p>}
                       {pageDetail.components.map((component) => (
                         <label key={component.id} className="flex items-center gap-2 text-sm">
                           <Checkbox checked={componentIds.includes(component.id)} onCheckedChange={(checked) => setComponentIds((ids) => (checked === true ? [...ids, component.id] : ids.filter((id) => id !== component.id)))} />

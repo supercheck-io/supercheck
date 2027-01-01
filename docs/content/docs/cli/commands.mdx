@@ -35,7 +35,7 @@ Minimum versions (`supercheck --version`):
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 - **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
-- **Newer than 0.9.0:** `completion`, `job get --include-script`, `job keys delete --force`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`.
+- **Newer than 0.9.0 (not released yet):** `completion`, `job get --include-script`, `job keys delete --force`, `monitor create`/`update --runbook-url`, `monitor update --port` and `--test-id`, `monitor update --protocol` for port checks, service names in `maintenance --service`, the `on-call` commands, and `incident paging`, `incident escalate` and `incident pass`. The on-call and paging commands also need Supercheck 1.9.0.
 
 ## Common tasks
 
@@ -230,7 +230,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | `supercheck validate` | Validate local scripts (Playground rules), monitors (target, port, interval, timeout, status codes, headers, SSL check, heartbeat schedule, synthetic test, MCP login, alert settings and unknown config keys), jobs (5-field cron, test types, tests listed twice, alert settings), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. An old setting that the server keeps, such as a job's 6-field cron, is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. `supercheck validate` has no offline mode: it needs you to be signed in when there are test scripts to check. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. An old setting that the server keeps, such as a job's 6-field cron, is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
@@ -740,8 +740,8 @@ See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation
 | `on-call log` | Recent pages, tests and shift notices | `--limit <1-200>` (default 50) |
 | `on-call schedule list` | List the organization's schedules | None |
 | `on-call schedule get <schedule>` | Show a schedule with its cover and the next 30 days of shifts | None |
-| `on-call schedule create` | Create a schedule | `--name`, `--person` (repeatable, in order), `--rotation daily\|weekly` (default `weekly`), `--day <weekday>` (weekly, default monday), `--time <HH:MM>` (default `09:00`), `--timezone <zone>` |
-| `on-call schedule update <schedule>` | Change a schedule; only the flags you pass change | `--name`, `--person` (replaces everyone), `--rotation`, `--day`, `--time`, `--timezone` |
+| `on-call schedule create` | Create a schedule | `--name`, `--person` (repeatable, in order), `--rotation daily\|weekly` (default `weekly`), `--day <weekday>` (weekly, default monday), `--time <HH:MM>` (default `09:00`), `--timezone <zone>` (default: your machine's zone) |
+| `on-call schedule update <schedule>` | Change a schedule; only the flags you pass change | `--name`, `--person` (replaces everyone), `--rotation` (from daily to weekly also needs `--day`), `--day`, `--time`, `--timezone` |
 | `on-call schedule delete <schedule>` | Delete a schedule that no escalation policy in any project uses | `--force` |
 | `on-call cover add <schedule>` | Put someone on call instead of the rotation | `--person` (required), `--until <time>` (required), `--from <time>` (default now) |
 | `on-call cover remove <schedule> <coverId>` | Remove cover; the rotation applies again | None |
@@ -753,9 +753,9 @@ See [On-call](/docs/app/investigate/on-call) for schedules, cover and escalation
 | `on-call policy test <policy>` | Send a test page to everyone the policy would page right now | None |
 | `on-call severities [sev1,sev2]` | Show which severities page people and whether the project uses the default, or set them | `--default` (back to the default) |
 
-`<schedule>` takes a name or UUID in the organization; `<policy>` takes a name or UUID in the project; `--person` takes a person from `on-call people`. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `next:<schedule>:<wait>` (the next person in turn, after a step for the same schedule), `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. `--repeat` is how many more times all steps run before project admins are emailed. `--ask-again` is how many minutes after an acknowledge that person is asked if they are still on it. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one. With no list it shows the effective severities; with a list it sets the project's own.
+`<schedule>` takes a name or UUID in the organization; `<policy>` takes a name or UUID in the project; `--person` takes a person from `on-call people`. If two match a name, pass the UUID. `--step` takes `schedule:<name>:<wait>`, `next:<schedule>:<wait>` (the next person in turn, after a step for the same schedule), `person:<name>:<wait>` or `channel:<UUID>:<wait>`; the wait is 1 minute to 24 hours, such as `5m` or `1h`. A policy pages nobody until you pass `--project` or `--service`. `--repeat` is how many more times all steps run before project admins are paged. `--ask-again` is how many minutes after an acknowledge that person is asked if they are still on it. `on-call severities` takes `sev1`, `sev2`, `sev3` or `sev4`, comma-separated, at least one. With no list it shows the effective severities; with a list it sets the project's own.
 
-`--from` and `--until` take ISO 8601 date-times, such as `2026-11-20T09:00`. Local time is used when they have no offset. `on-call policy test` needs the policy saved and emails the people the policy would page now.
+`--from` and `--until` take ISO 8601 date-times, such as `2026-11-20T09:00`. Local time is used when they have no offset. `on-call policy test` needs the policy saved and sends a real test page to the people the policy would page now.
 
 ```bash
 supercheck on-call schedule create --name Primary --person Sam --person Priya \
@@ -764,7 +764,7 @@ supercheck on-call cover add Primary --person Alex --until 2026-11-21T09:00
 supercheck on-call policy create --name Production --step "schedule:Primary:5m" \
   --step "person:Sam:10m" --repeat 1 --project
 supercheck on-call policy test Production
-supercheck on-call severities sev1,sev2
+supercheck on-call severities
 supercheck on-call severities sev1,sev2
 supercheck on-call severities --default
 supercheck incident paging 42
@@ -868,7 +868,7 @@ mkdir -p ~/.config/fish/completions; supercheck completion fish > ~/.config/fish
 <Accordions>
 <Accordion title="supercheck doctor: checks, --strict and --fix" id="supercheck-doctor">
 
-Checks: **Node.js**, **@playwright/test**, **Playwright browsers** (chromium), **k6** (optional), **Authentication** (a valid stored token) and **Configuration** (`supercheck.config.ts` exists; read as text, never executed, so computed values are only noted).
+Checks: **Node.js**, **@playwright/test**, **Playwright browsers** (chromium), **k6** (required when the config has a `k6` section, as the one from `supercheck init` does), **Authentication** (a valid stored token) and **Configuration** (`supercheck.config.ts` exists; read as text, never executed, so computed values are only noted).
 
 - If `supercheck.config.ts` names a different API than the one in use, doctor says so and does not send your token to the URL in a repository. Set `SUPERCHECK_URL` (or run `supercheck login --url ...`) to verify against it.
 - Doctor verifies stored credentials against the server. Offline, `authenticated` and `ready` are `false` while `cloudCredentialsPresent` stays `true`.

@@ -4,6 +4,7 @@ import { type ColumnDef, type Row, type Table } from "@tanstack/react-table";
 import { TableBadge } from "@/components/ui/table-badge";
 import { TYPE_CHIP, VARIABLE_TYPES, typeText } from "@/lib/type-tones";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PermissionMenuItem } from "@/components/ui/permission-menu-item";
 import { 
   DropdownMenu, 
   DropdownMenuContent, 
@@ -139,16 +140,16 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button ref={triggerRef} variant="ghost" className="h-8 w-8 p-0">
-            <span className="sr-only">Open menu</span>
+            <span className="sr-only">Open actions for {variable.key}</span>
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {isSecretBool && (
-            <DropdownMenuItem
-              onClick={canViewSecrets ? () => meta?.onToggleSecretVisibility?.(variable.id) : undefined}
-              disabled={!canViewSecrets}
-              className={!canViewSecrets ? "opacity-50 cursor-not-allowed" : ""}
+            <PermissionMenuItem
+              allowed={canViewSecrets}
+              reason="Insufficient permissions to view secret values"
+              onClick={() => meta?.onToggleSecretVisibility?.(variable.id)}
             >
               {meta?.secretVisibility?.[variable.id] ? (
                 <>
@@ -161,7 +162,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
                   Show Value
                 </>
               )}
-            </DropdownMenuItem>
+            </PermissionMenuItem>
           )}
           {isFileType && meta?.projectId && (
             <DropdownMenuItem
@@ -173,28 +174,28 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
               Download File
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onClick={(canManage || canCreateEdit) ? () => meta?.setEditDialogState?.(variable.id, true) : undefined}
-            disabled={!(canManage || canCreateEdit)}
-            className={!(canManage || canCreateEdit) ? "opacity-50 cursor-not-allowed" : ""}
+          <PermissionMenuItem
+            allowed={canManage || canCreateEdit}
+            reason="Insufficient permissions to edit variables"
+            onClick={() => meta?.setEditDialogState?.(variable.id, true)}
           >
             <Edit className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
             Edit
-          </DropdownMenuItem>
-          <DropdownMenuItem
+          </PermissionMenuItem>
+          <PermissionMenuItem
+            allowed={canManage || canDelete}
+            reason="Insufficient permissions to delete variables"
             onSelect={(e) => {
               e.preventDefault();
-              if (!(canManage || canDelete)) return;
               setMenuOpen(false);
               setDeleteOpen(true);
             }}
-            disabled={!(canManage || canDelete)}
             variant="destructive"
-            className={!(canManage || canDelete) ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
+            className="cursor-pointer"
           >
             <Trash2 className="mr-2 h-4 w-4" />
             Delete
-          </DropdownMenuItem>
+          </PermissionMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {(canManage || canDelete) && (

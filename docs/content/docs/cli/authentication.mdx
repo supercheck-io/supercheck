@@ -47,6 +47,7 @@ Shows your API URL, project and role. `--json` adds the organization. Token iden
 - Each project holds up to 20 active (enabled and unexpired) CLI tokens. Every browser login creates one, so revoke unused tokens.
 - Signing in to the dashboard does not authenticate the CLI.
 - Resetting your account password revokes all your CLI tokens, recorder keys and connected MCP apps, retrying in the background if needed. Trigger keys are not affected.
+- Leaving an organization, or being removed from it, revokes your CLI tokens there, disconnects your MCP apps and disables your trigger keys. If you join again, create new tokens and connect your apps again.
 
 Flags: [`supercheck login`](/docs/cli/commands#supercheck-login).
 

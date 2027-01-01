@@ -9,7 +9,7 @@ jest.mock("./delete-user-dialog", () => ({ DeleteUserDialog: () => null }));
 
 const user = (id: string, twoFactorEnabled: boolean) => ({ id, name: "Ada", email: "ada@example.com", createdAt: "", twoFactorEnabled });
 const openMenu = () => {
-  const trigger = screen.getByRole("button", { name: "Open menu" });
+  const trigger = screen.getByRole("button", { name: "Open actions for Ada" });
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
   fireEvent.keyDown(trigger, { key: "Enter" });
 };

@@ -27,6 +27,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Keyboard and screen readers.** Monitors, requirements and a job's tests open from the list with **Enter**, a file variable can be added without a mouse, and menus, locations and form errors have names a screen reader can say. **Enter** in the tag search now picks the highlighted tag; choose **Create tag** to add a new one with a similar name.
+- **Typed forms ask first.** The variable, status update, component, integration and service forms now ask before **Escape** or a click outside drops what you typed.
 - **One name for each thing.** What the app called connectors are now **Integrations**, and the assistant is **Copilot** on every screen.
 - **New monitors tell someone from the start.** The new monitor form now has alerts switched on, for failure and recovery, to your project's channels. A **When it fails** line says who is told, which incident opens and who is paged. **Create monitor** saves from the first step, and new monitors check every 5 minutes (Playwright monitors every 30; heartbeat monitors keep their own schedule). Existing monitors stay as they are.
 - **Shorter monitor and alert forms.** A new monitor needs an address and an interval. Everything else is under **Advanced**, which says in one line what is set. Without a title, the monitor is named after the host of its address. Alert settings now ask who is told, whether to open an incident and who is paged.
@@ -56,6 +58,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.
 - **Ports Supercheck Cloud cannot reach.** A new monitor on port 2379, 2380, 6443, 9100, 9345, 10250 or 10255 is now refused on Supercheck Cloud. It would always have been reported as down.
 - **Names and passwords.** The rules for a new password (8 to 128 characters with an uppercase letter, a lowercase letter and a number) now also apply when it is set through the API, and sign-up says at once what is missing. Names can use letters of any language, but no web addresses. Existing passwords and names keep working.
+- **Status pages load faster.** A public status page with many monitors and locations reads its 90 days of history with far less work.
 
 ### Fixed
 
@@ -71,6 +74,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Long AI answers.** When an AI Fix or AI Create answer is too long and gets cut, you now see that reason. A cut AI analysis keeps its text and ends with a note.
 - **Google Cloud latency metrics.** Metrics such as request latency now show their mean values in evidence. They used to show only how many points there were. Update the Private Agent to get this fix.
 - **New Relic connector.** An answer from New Relic without a result is now shown as an error, not as "nothing found". Update the Private Agent to get this fix.
+- **Access of former members.** Leaving an organization, or being removed from it, now revokes your CLI tokens and disconnects your AI apps there. They used to work again when you were invited back. If you join again, create new tokens and connect your apps again.
+- **Installer network check.** `install.sh` now checks Docker Hub, where PostgreSQL, Redis and Traefik come from, before it changes anything. It no longer stops when it cannot reach the download servers of Docker or K3s that are already installed. The guides now say that an external PostgreSQL must be version 18 or later.
 - **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
 - **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
 - **Request body.** A monitor now sends the body exactly as you typed it.
@@ -308,6 +313,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Mobile app and time zones.** A phone with a time zone name that Supercheck does not know now gets alerts. It used to stay at "This phone is not connected yet".
 - **Removed from a project in the mobile app.** The app now leaves a project you were removed from. It used to stay on its old data until you opened the app again.
 - **Alert settings in the mobile app.** Changing several settings quickly on a slow connection no longer loses one of them.
+- **Member access and tags.** Editing a member, test or requirement no longer removes projects or tags that could not be loaded or that a teammate just added.
+- **Status page during a short outage of ours.** Visitors and feed readers no longer hear that your status page or incident does not exist.
+- **Failed loads say so.** Escalation policies, paging, status pages, linked tests and service pickers now show an error with **Retry** instead of looking empty.
+- **Runs that stay "running".** The Playground and a run's page now show the result after a lost connection, or when the run ends while the page opens.
+- **API keys and variables.** A key reads **Expired** as soon as it ends, a file variable's description can be cleared, and a secret that cannot be shown says so.
 
 ### Security
 

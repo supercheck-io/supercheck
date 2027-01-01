@@ -38,7 +38,7 @@ test.describe('Monitors UI lifecycle @monitors', () => {
     await page.goto('/monitors');
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: /delete/i }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

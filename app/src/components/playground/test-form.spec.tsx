@@ -21,7 +21,7 @@ jest.mock("@/hooks/use-dashboard", () => ({ DASHBOARD_QUERY_KEY: ["dashboard"] }
 const mockNoTags: never[] = [];
 jest.mock("@/hooks/use-tags", () => ({
   useTags: () => ({ tags: mockNoTags, isLoading: false }),
-  useTestTags: () => ({ testTags: mockNoTags, isLoading: false }),
+  useTestTags: () => ({ testTags: mockNoTags, isSuccess: true, isFetchedAfterMount: true }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
   useSaveTestTags: () => ({ mutateAsync: saveTagsMutateAsync }),
 }));

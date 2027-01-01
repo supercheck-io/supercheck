@@ -149,6 +149,17 @@ describe.each(["action", "API"])(
       else expect(result.requirements[0].id).toBe("failing");
     });
 
+    it("shows each of several requirements created at the same moment once", async () => {
+      await client`INSERT INTO requirements (id, project_id, title, created_at) SELECT 'tied-' || g, 'project-1', 'Tied', '2026-02-01' FROM generate_series(1, 5) g`;
+      try {
+        const seen: string[] = [];
+        for (let page = 1; page <= 5; page++) seen.push(...(await list(page)).requirements.map((row: { id: string }) => row.id));
+        expect(seen).toEqual(["tied-5", "tied-4", "tied-3", "tied-2", "tied-1"]);
+      } finally {
+        await client`DELETE FROM requirements WHERE id LIKE 'tied-%'`;
+      }
+    });
+
     it("preserves unfiltered pagination", async () => {
       const result = await list(1);
       expect(result.total).toBe(4);

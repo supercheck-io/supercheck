@@ -721,7 +721,7 @@ export default function Jobs() {
                               );
                             }}
                           >
-                            <SelectTrigger>
+                            <SelectTrigger id="edit-test-type">
                               <SelectValue placeholder="Select type" />
                             </SelectTrigger>
                             <SelectContent>
@@ -760,7 +760,7 @@ export default function Jobs() {
                               });
                             }}
                           >
-                            <SelectTrigger className="col-span-3">
+                            <SelectTrigger id="edit-test-status" className="col-span-3">
                               <SelectValue placeholder="Select status" />
                             </SelectTrigger>
                             <SelectContent>

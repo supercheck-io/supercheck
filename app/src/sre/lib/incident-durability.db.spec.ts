@@ -203,6 +203,31 @@ describe("requeueMissedAlerts", () => {
     expect(await requeueMissedAlerts()).toBe(1);
   });
 
+  it("judges each alert by the incidents of its own source in its own project", async () => {
+    const addMonitor = async (project: string, organization: string) => (await mockDatabase
+      .insert(schema.monitors)
+      .values({ organizationId: organization, projectId: project, name: randomUUID(), type: "http_request", target: "https://example.com", status: "down" })
+      .returning())[0].id;
+    const [otherOrg] = await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning();
+    const [otherProject] = await mockDatabase.insert(schema.projects).values({ organizationId: otherOrg.id, name: "P" }).returning();
+    const second = await addMonitor(projectId, orgId);
+    const foreign = await addMonitor(otherProject.id, otherOrg.id);
+    const alertOf = async (project: string, monitor: string, minutes: number) => (await mockDatabase
+      .insert(schema.alertHistory)
+      .values({ projectId: project, message: "down", type: "monitor_failure", target: "API", targetType: "monitor", monitorId: monitor, provider: "slack", status: "sent", sentAt: minutesAgo(minutes) })
+      .returning())[0].id;
+    // Two incidents of the first monitor; the newest reaches 20 minutes back.
+    for (const minutes of [60, 20]) {
+      await processSreBackgroundAlertTriageJob({ alertHistoryId: await alertOf(projectId, monitorId, minutes) });
+      await client`UPDATE sre_incidents SET status = 'resolved', resolved_at = last_alert_at, open_source_key = NULL WHERE organization_id = ${orgId}`;
+    }
+    await alertOf(projectId, monitorId, 40);
+    const missed = [await alertOf(projectId, monitorId, 10), await alertOf(projectId, second, 40), await alertOf(otherProject.id, foreign, 40)];
+    enqueueMock.mockClear();
+    expect(await requeueMissedAlerts()).toBe(3);
+    expect(enqueueMock.mock.calls.map(([job]) => job.alertHistoryId).sort()).toEqual(missed.sort());
+  });
+
   it("caps the batch per project", async () => {
     for (let i = 0; i < 12; i++) await alert(30 + i);
     expect(await requeueMissedAlerts()).toBe(10);

@@ -9,6 +9,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 export function useDiscardDialog(changed: boolean, subject: string, onClose: () => void) {
   const [asking, setAsking] = useState(false);
   const leavePage = useLeavePageDialog(changed, subject);
+  // A save that lands while the question is open closes the form; the question must not wait for the next one.
+  if (asking && !changed) setAsking(false);
   return {
     close: () => (changed ? setAsking(true) : onClose()),
     dialog: (

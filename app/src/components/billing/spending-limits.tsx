@@ -265,8 +265,9 @@ export function SpendingLimits({ organizationId, className, onSaved, canEditLimi
 
   if (loading) {
     return (
-      <div className={cn("flex items-center justify-center py-6", className)}>
+      <div role="status" className={cn("flex items-center justify-center py-6", className)}>
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <span className="sr-only">Loading...</span>
       </div>
     );
   }

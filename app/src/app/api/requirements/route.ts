@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
           eq(requirements.id, requirementCoverageSnapshots.requirementId)
         )
         .where(whereCondition)
-        .orderBy(desc(requirements.createdAt))
+        .orderBy(desc(requirements.createdAt), desc(requirements.id))
         .offset(offset)
         .limit(pageSize),
     ]);

@@ -63,6 +63,7 @@ it("finds every key minted, directly or through other minted keys, and nothing e
   const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
   const [owner] = await mockDatabase.insert(schema.user).values({ name: "O", email: `${randomUUID()}@example.com` }).returning();
+  await mockDatabase.insert(schema.member).values({ userId: owner.id, organizationId: org.id, role: "project_viewer", createdAt: new Date() });
   const mint = async (name: string, parentKeyId?: string) => {
     const issued = await issueCliApiKeyAtomically({ userId: owner.id, organizationId: org.id, projectId: project.id, name, parentKeyId });
     if (!issued.ok) throw new Error(issued.reason);
@@ -90,6 +91,7 @@ describe("mint and revoke serialise on the parent", () => {
     const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
     const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
     const [owner] = await mockDatabase.insert(schema.user).values({ name: "O", email: `${randomUUID()}@example.com` }).returning();
+    await mockDatabase.insert(schema.member).values({ userId: owner.id, organizationId: org.id, role: "project_viewer", createdAt: new Date() });
     const base = { userId: owner.id, organizationId: org.id, projectId: project.id };
     const root = await issueCliApiKeyAtomically({ ...base, name: "root" });
     if (!root.ok) throw new Error(root.reason);
@@ -162,6 +164,7 @@ describe("revoking a token through the routes", () => {
     const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
     const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
     const [owner] = await mockDatabase.insert(schema.user).values({ name: "O", email: `${randomUUID()}@example.com` }).returning();
+    await mockDatabase.insert(schema.member).values({ userId: owner.id, organizationId: org.id, role: "project_viewer", createdAt: new Date() });
     const base = { userId: owner.id, organizationId: org.id, projectId: project.id };
     const mint = async (name: string, parentKeyId?: string) => {
       const issued = await issueCliApiKeyAtomically({ ...base, name, parentKeyId });

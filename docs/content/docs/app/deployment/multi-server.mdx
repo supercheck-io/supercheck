@@ -91,7 +91,7 @@ Turn on **Default location** for the main server's entry (`worker-main`) before 
 Once the main server's `WORKER_LOCATION` is no longer `local`, no worker serves the built-in **Local** location. Monitors and k6 tests that use the default location move to the new default. Edit those that have **Local** selected and choose a new location, otherwise they stop running.
 </Callout>
 
-In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here, and at most 4 on each server), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`. Do not edit `docker-compose.yml`; upgrades replace it. Then run `sudo docker compose up -d` from `deploy/docker`.
+In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here, and at most 4 on each server, or 3 before 1.9.0), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`. Do not edit `docker-compose.yml`; upgrades replace it. Then run `sudo docker compose up -d` from `deploy/docker`.
 
 ```dotenv
 WORKER_LOCATION=worker-main
@@ -144,10 +144,10 @@ sudo docker compose -f docker-compose-worker.yml pull
 WORKER_IMAGE=$(sudo docker compose -f docker-compose-worker.yml config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
-sudo bash setup-k3s.sh --check-worker
+sudo bash setup-k3s.sh --check-worker    # Supercheck 1.9.0 or later
 ```
 
-The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. Confirm the entry shows **Active**, then run a monitor or k6 test against it. Playwright tests use a shared queue and run on any worker.
+The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. On 1.8.1 and earlier, leave it out and run a test instead. Confirm the entry shows **Active**, then run a monitor or k6 test against it. Playwright tests use a shared queue and run on any worker.
 
 </Step>
 </Steps>
@@ -168,7 +168,7 @@ sudo docker compose -f docker-compose-worker.yml pull
 WORKER_IMAGE=$(sudo docker compose -f docker-compose-worker.yml config --images | grep '/worker:' | head -n1)
 sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE" | sudo k3s ctr -n k8s.io images import -
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
-sudo bash setup-k3s.sh --check-worker
+sudo bash setup-k3s.sh --check-worker    # Supercheck 1.9.0 or later
 ```
 
 Workers keep no data, so they need no backup; keep their `.env` private. If `setup-k3s.sh` says K3s is older than the version this release installs, [upgrade K3s](/docs/app/deployment/self-hosted#upgrade-k3s) on that worker too.

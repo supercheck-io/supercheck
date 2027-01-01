@@ -56,6 +56,10 @@ export function useFocusReturn({ onOpenAutoFocus, onCloseAutoFocus }: AutoFocusH
       if (!event.defaultPrevented && opener?.isConnected && opener !== document.body) {
         event.preventDefault()
         opener.focus()
+      } else if (!event.defaultPrevented && opener && !opener.isConnected && document.activeElement === document.body) {
+        // The opener was in the row this dialog deleted: stay in the page instead of starting over at the top.
+        event.preventDefault()
+        document.querySelector<HTMLElement>("main[tabindex]")?.focus({ preventScroll: true })
       }
     },
   }

@@ -23,6 +23,11 @@ it('masks a whole URL whose password holds a quote, and a link after text that o
   const text = redactText("see https:alice:pa'ss@example.com/health now")
   expect(text).not.toMatch(/alice|pa'ss|ss@/)
   expect(text).toContain('example.com/health now')
+  // An address in the query is not the end of a login: the key after it stays masked.
+  for (const slashes of ['', '//']) {
+    expect(redactText(`see https:${slashes}example.com:443?email=a@b.example&api_key=hunter2`)).not.toContain('hunter2')
+    expect(redactText(`see https:${slashes}alice:pa?ss@example.com/health`)).not.toContain('pa?ss')
+  }
   expect(redactText('{"protocol":"https:","user":"a@b.example"}')).toBe('{"protocol":"https:","user":"a@b.example"}')
   expect(redactText('see [https:](https://example.com/?api_key=hunter2)')).not.toContain('hunter2')
   expect(redactText('[https://a.example](https://b.example/?api_key=hunter2)')).not.toContain('hunter2')
