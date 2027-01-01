@@ -120,6 +120,15 @@ describe("new relic time series", () => {
   const search = async (results: unknown[], maxRows = 25) =>
     searchNewRelic(makeContext(mockHttp([ok(results)]).http, cred), params("SELECT count(*) FROM TransactionError TIMESERIES", { maxRows }));
 
+  it("reads an aggregation over spans as a metric, and plain spans as traces", async () => {
+    const spans = async (query: string, results: unknown[]) =>
+      (await searchNewRelic(makeContext(mockHttp([ok(results)]).http, cred), params(query, { maxRows: 5 }))).records;
+    const latency = await spans("SELECT average(duration.ms) FROM Span WHERE service.name = 'api' TIMESERIES", buckets((i) => ({ "average.duration.ms": i >= 50 ? 900 : 20 })));
+    expect(latency).toHaveLength(1);
+    expect(latency[0]).toMatchObject({ evidenceType: "metric", summary: expect.stringContaining("max=900") });
+    expect((await spans("SELECT * FROM Span", [{ name: "GET /cart", "duration.ms": 20 }]))[0].evidenceType).toBe("trace");
+  });
+
   it("summarizes all buckets, so a spike at the end is not cut off", async () => {
     const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 0 })));
     expect(result.truncated).toBe(false);
