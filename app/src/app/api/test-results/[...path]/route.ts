@@ -8,7 +8,7 @@ import {
   projects,
 } from "@/db/schema";
 import { and, eq, desc, or, sql } from "drizzle-orm";
-import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { publicConsoleLog, publicRunFailureReason } from "@/lib/run-failure-reason";
 import { isSelfHosted } from "@/lib/feature-flags";
 import { fetchFromS3 } from "@/lib/s3-proxy";
 import { guardReportDocument } from "@/lib/report-document-guard";
@@ -151,9 +151,6 @@ async function storedK6File(runId: string, file: string): Promise<string | null>
     .limit(1);
   return row?.url ?? null;
 }
-
-// The worker ends a console log with its own error, which can name internal infrastructure.
-const WORKER_ERROR_SECTION = "\n\n[stderr]\n";
 
 export async function GET(request: Request) {
   // Require authentication (supports both Bearer tokens and session cookies)
@@ -566,9 +563,7 @@ export async function GET(request: Request) {
         if (!document.guarded) headers.set("Content-Security-Policy", OPAQUE_DOCUMENT_CSP);
       }
       if (hidesWorkerError && s3Response.ok) {
-        const log = await s3Response.text();
-        const end = log.lastIndexOf(WORKER_ERROR_SECTION);
-        body = new Response(end === -1 ? log : log.slice(0, end)).body;
+        body = new Response(publicConsoleLog(await s3Response.text())).body;
         headers.delete("Content-Length");
         headers.delete("ETag");
         headers.delete("Accept-Ranges");
