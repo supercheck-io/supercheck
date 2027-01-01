@@ -75,6 +75,7 @@ test.describe("AI SRE service catalog @aisre @critical", () => {
         "Owner",
         "Repository",
         "Status",
+        "Health",
         "Incidents (30d)",
         "",
       ]);
