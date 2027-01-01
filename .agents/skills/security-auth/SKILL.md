@@ -38,7 +38,7 @@ flowchart LR
 - End a person's sessions with `sessionsHeldBy(userId)` (`app/src/lib/security/user-sessions.ts`), never by `session.userId` alone: a session that is impersonating carries the other user's id.
 - Session cookies retain secure, HTTP-only, same-site, domain, expiration, revocation, and proxy-aware behavior.
 - Mobile app sign-in (`app/src/lib/mobile/sign-in.ts`): the browser signs the person in, `/mobile/authorize` asks for consent and hands the app a single-use, two-minute code bound to a PKCE challenge; the app trades it for its own session, sent as a normal session cookie. Refused under impersonation. The phone (`mobile_devices`) cascades from that session, so every way of ending a session also stops its alerts. The session keeps the `created_at` of the browser session that approved it, so adding a phone never counts as a recent sign-in. The app's API routes are `app/src/app/api/mobile/` plus the routes the web uses, with the project in `x-project-id`.
-- Deleting a user, by an administrator or by the person, goes through `deleteUserAccount` in `app/src/lib/deletion/user-account.ts`. A new column that references a user without a cascade must be handled there.
+- Deleting a user, by an administrator or by the person, goes through `deleteUserAccount` in `app/src/lib/deletion/user-account.ts`. A new column that references a user without a cascade must be handled there. A person cannot delete their own account while it holds the super admin role: check that with `holdsSuperAdminRole`, not `isSuperAdmin`, which is false on Cloud without two-factor.
 - OAuth redirect URLs must exactly match provider configuration. GitHub applications require access to user email; Google requires configured consent and callback URLs. Apple needs all four `APPLE_*` settings (`app/src/lib/auth/apple-sign-in.ts`), an HTTPS domain, and answers with a cross-site form post.
 
 ## Roles, membership, and scope
@@ -65,6 +65,7 @@ flowchart LR
 ## Project variables and encryption
 
 - Encrypt secret values server-side with the current scoped encryption context (`SECRET_ENCRYPTION_KEY` with HKDF-derived per-context keys). Each envelope records a key id (`kid`, inside the payload); decrypt accepts the current key and one previous key, supplied as `NEW,OLD` in the same variable. Ciphertexts without a `kid` predate key ids and are tried against each configured key. `app/src/lib/security/secret-crypto.ts` and `worker/src/common/security/secret-crypto.ts` must stay in step. `reencryptSecret` rewrites an envelope under the current key; no batch script exists yet.
+- An edit of a variable reads the row `FOR UPDATE` and decides from that row, in the transaction that writes it. Deciding from an earlier read can store a new value as plain text in a variable that another edit just made secret.
 - List/read APIs return redacted metadata for secrets. Decryption occurs only immediately before authorized isolated execution.
 - Never enqueue decrypted variables or persist them in capacity/job payloads.
 - File variables use the supported upload path and size/type controls. They are not serialized into CLI config.

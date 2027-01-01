@@ -83,22 +83,27 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
 - **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.
 - **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
+- **On-call setup says what really happens.** After **Send test page** it now says that the page is on its way and when to expect it, not that it was sent. It no longer tells people to sign in to the phone app, which is not in the app stores yet. A self-hosted server now also warns when only email can reach the person on call.
 - **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
 - **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
 - **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
 - **Jobs without a description.** You can now edit the schedule, tests and alerts of a job that the CLI or API created without a description.
 - **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
+- **Two people editing one variable.** When one person changes a variable's value while another marks it as a secret, the new value is now always stored encrypted, and neither change is lost.
 - **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
 - **Heartbeat pings.** During a short problem on our side a ping is now answered within seconds. It could wait until your job gave up.
 - **Secrets in AI answers.** More kinds of keys, tokens and private links are removed before incident data reaches the AI or is shown.
+- **Overage cap notice after a plan ended.** An organization whose subscription has ended no longer sees **Overage cap reached** for usage of the old plan.
 - **AI confidence.** An investigation shows a confidence rating only when the AI gave a complete answer.
 - **Reopened incidents.** An investigation started before an incident was reopened no longer sets its cause.
+- **Saved investigation reports.** **Save report snapshot** now includes the evidence that the conclusion cites when an earlier triage, brief or investigation had collected it. That evidence was missing.
 - **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
 - **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
 - **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
 - **Incidents that stayed open.** An incident you opened from an alert now ends when its last check recovers or is deleted. Reminders pause while every check behind the incident is paused.
 - **Ended maintenance.** Moving the start of a repeating window you ended no longer starts it again, and renaming a window no longer skips a repeat that has just begun.
+- **No on-call page during maintenance.** An incident with one check in maintenance and another that you paused, disabled or deleted no longer pages the person on call while the maintenance lasts.
 - **Cut-off AI answers.** When the AI service fails halfway, the app now says so instead of showing the part it got as finished. A failed **AI Create** can no longer empty the editor.
 - **Duplicate imports.** A script that imports the same name twice now gets that reason. It used to say "Validation service error".
 - **Requirement coverage.** Coverage updates when a linked test or job is deleted or a job's tests change, and a test that never ran no longer counts as passed.
@@ -110,7 +115,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Lists.** Priority sorts by importance and incident age by the time shown. On phones, names are no longer cut to a few letters.
 - **Reports.** The full-screen button no longer covers the report's own controls.
 - **Job runs in lists.** A run appears as soon as its job starts, and long queues show every run's status.
+- **Status of a test you run.** Running a saved test from the editor or the API no longer shows the run as queued after it has started.
 - **Incident escalation.** Escalations and reminders now go out even if a send is interrupted halfway, so an unacknowledged incident is no longer left without its escalation. On rare occasions the same message can arrive twice. Escalations are also no longer limited to 30 per hour when many incidents open at once.
+- **Pages that stayed open.** When a monitor recovers, its page in PagerDuty, Jira Service Management, Splunk On-Call, Better Stack or incident.io is now resolved even if recovery alerts are off. It stayed open before, and the next outage could be added to it without paging anyone.
 - **Repeated incident emails.** When one address of an email channel fails, the other people no longer get the same incident email again.
 - **Deleted projects.** Incidents of a deleted project no longer send reminders or escalations.
 - **Secrets in console output and reports.** The live and stored console output of a run now also hides a secret that a script prints URL-encoded, base64-encoded (also as part of a login header) or with colour codes inside it. The stored summary of a k6 run hides secrets too. Reports now also hide a secret in which Playwright highlights the characters that differ from the expected value.
@@ -147,6 +154,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Uptime.** A check that ended without a result no longer counts as downtime because some of its locations did not answer.
 - **Location switched off.** When Supercheck turns off the location a monitor runs in, the checks that could not run no longer count as downtime. The message on the monitor now says what to do.
 - **Stopped Copilot answers.** An answer you stop, or leave by reloading or closing the tab, stays marked as interrupted. It used to look complete after a reload, and Copilot treated it as complete.
+- **Integrations in AI investigations.** AI now knows how to search GitHub, GitLab, Sentry, Tempo, CloudWatch and PagerDuty, and which repository belongs to the service when its **Repository URL** is set. A mistake in a search, such as a missing Kubernetes namespace or GitLab project, no longer stops the integration for the rest of the run. A GitHub search that names no repository is refused, because GitHub answered it with commits from unrelated public projects.
 - **Copilot errors.** When the AI service does not answer, or the connection drops partway through an answer, Copilot now says so.
 - **Changing a recurring maintenance window while it runs.** A new start that would be lost, or that falls before the running window ends, is now refused with a message to end it first. The window used to drop the new date or keep muting alerts after you ended it. Editing a recurring window after you end it no longer starts it again, unless you set its start to now.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
@@ -299,6 +307,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Sign-up after a lost connection.** The sign-up form shows an error and can be sent again. It used to hang.
 - **Sign-up and sign-in buttons.** The first click on **Create account** or **Sign in** after correcting a field now works. It used to be ignored.
 - **Removed members.** Someone who is removed from an organization while signed in is told that access is denied, instead of getting a server error.
+- **Refused secret reveals.** When someone without permission tries to reveal a secret, the attempt now shows in the organization's audit log.
+- **Secrets saved through the API.** A secret saved with the project ID in capital letters can now be used by runs.
 - **Renamed notification channels.** A channel renamed through the API or CLI keeps its new name when you open or save it in the app.
 - **App URL in project setup.** Setup no longer moves on with an address that is not valid.
 - **Viewers and requirements.** The requirement form no longer lets viewers fill in a form they cannot save.
@@ -306,9 +316,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Who has an incident.** The Command Center names the person who acknowledged an incident, also when it is assigned to someone else, and the assignee is told when somebody else acknowledges it.
 - **Monitor addresses and ports.** The monitor form refuses a host such as `300.1.1.1` and a port that is not a whole number, instead of saving something else.
 - **Status page created twice.** A double click on the create button no longer makes two status pages.
+- **Plain database errors.** When our database has a problem, the app shows a plain message. Some pages used to show the text of the failed query, without its values.
 - **Secrets in integration errors.** An error from an integration no longer repeats your credential. A sign-in page returned instead of data now says that the address did not answer with JSON.
 - **Changing an integration's credential.** Saving an empty credential is refused, so a working one is not replaced by nothing.
 - **Failed load tests say why.** The page of a failed k6 test shows the reason at the top, instead of only saying that its logs are not available.
+- **Logs of a crashed load test.** The console log of a k6 run that stopped before its summary, for example because of a syntax error, now opens from the run page, the API, the CLI and MCP.
 - **Unsaved test details.** Leaving a saved test with a changed title, description, priority, type or tags now asks first.
 - **Planned maintenance on status pages.** A maintenance post now starts with "Scheduled Maintenance", in the page's language, instead of "Incident created".
 - **Mobile app and time zones.** A phone with a time zone name that Supercheck does not know now gets alerts. It used to stay at "This phone is not connected yet".
@@ -319,6 +331,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Failed loads say so.** Escalation policies, paging, status pages, linked tests and service pickers now show an error with **Retry** instead of looking empty.
 - **Runs that stay "running".** The Playground and a run's page now show the result after a lost connection, or when the run ends while the page opens.
 - **API keys and variables.** A key reads **Expired** as soon as it ends, a file variable's description can be cleared, and a secret that cannot be shown says so.
+- **Deleting a super admin's account.** **Delete account** now also refuses a super admin who has not turned on two-factor authentication. The super admin role has to be removed first.
 
 ### Security
 
