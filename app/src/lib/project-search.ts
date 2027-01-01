@@ -159,7 +159,11 @@ async function searchMonitors(text: string, pattern: string, context: AuthContex
     .limit(MASKED_ROWS);
 
   return rows
-    .map((row) => ({ ...row, address: maskUrlPassword(monitorTargetForRead(row.target, canUpdate)) }))
+    .map((row) => ({
+      ...row,
+      // Only the host of an MCP server, as in the Monitors list: its path can hold a key.
+      address: row.type === "mcp_server" && URL.canParse(row.target) ? new URL(row.target).host : maskUrlPassword(monitorTargetForRead(row.target, canUpdate)),
+    }))
     // A match that touches the part this person sees masked must not show, or the secret could be guessed letter by letter.
     .filter((row) => row.named || row.address.replace(/REDACTED|•••/g, "\0").toLowerCase().includes(text.toLowerCase()))
     .slice(0, ROWS)

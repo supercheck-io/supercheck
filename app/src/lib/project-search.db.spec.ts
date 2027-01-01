@@ -205,6 +205,12 @@ it("does not take the test id of a synthetic monitor for an address", async () =
   expect(await search(testId.slice(0, 8))).toEqual([]);
 });
 
+it("finds and shows only the host of an MCP server, as the monitors list does", async () => {
+  await addMonitor("Tools", { type: "mcp_server", target: "https://mcp.example.com/t/tenant-key/mcp" });
+  expect(await search("tenant-key")).toEqual([]);
+  expect((await search("mcp.example"))[0]!.items[0]!.address).toBe("mcp.example.com");
+});
+
 it("never finds or shows the hidden part of an address", async () => {
   await addMonitor("API", { target: "https://robot:hunter2@api.example.com/health?token=s3cr3t&page=1" });
   for (const hidden of ["hunter2", "robot", "s3cr3t", "token=s3"]) expect(await search(hidden, "project_viewer")).toEqual([]);
