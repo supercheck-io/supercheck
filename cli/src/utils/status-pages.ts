@@ -333,7 +333,7 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
 
   if (opts.action === 'create') {
     const createBody: Rec = { name: settings.name }
-    for (const key of ['headline', 'pageDescription']) if (settings[key] !== undefined) createBody[key] = settings[key]
+    for (const key of ['address', 'headline', 'pageDescription']) if (settings[key] !== undefined) createBody[key] = settings[key]
     const { data } = await call(() => client.post<Rec>('/api/status-pages', createBody), true)
     const created = ((data as Rec).statusPage ?? data) as Rec
     if (typeof created.id !== 'string') {
@@ -342,6 +342,7 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
     id = created.id
     opts.onCreated?.(id)
     delete settings.name
+    delete settings.address
     delete settings.headline
     delete settings.pageDescription
   } else {

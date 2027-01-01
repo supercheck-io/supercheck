@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,6 +47,8 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
   const [isCreating, setIsCreating] = useState(false);
   const openedProjectId = useOpenedProjectId();
   const { statusPageDomain, isLoading: configLoading } = useAppConfig();
+  // Not the dirty state: emptied by hand, the field is back at its default and would follow the title again.
+  const addressTyped = useRef(false);
   const withAddress = !configLoading && canChooseAddress(statusPageDomain);
   
   const {
@@ -56,7 +58,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
     setValue,
     setError,
     setFocus,
-    formState: { errors, isSubmitting, dirtyFields },
+    formState: { errors, isSubmitting },
   } = useForm<CreateStatusPageData>({
     resolver: zodResolver(createStatusPageSchema),
     defaultValues: {
@@ -113,7 +115,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           placeholder="My Service Status"
           {...register("name", {
             // Until the address is typed by hand, it follows the title.
-            onChange: (event) => dirtyFields.address || setValue("address", addressFromTitle(event.target.value), { shouldValidate: Boolean(errors.address) }),
+            onChange: (event) => addressTyped.current || setValue("address", addressFromTitle(event.target.value), { shouldValidate: Boolean(errors.address) }),
           })}
           aria-invalid={Boolean(errors.name)}
           aria-describedby={errors.name ? "name-error" : undefined}
@@ -129,7 +131,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           control={control}
           name="address"
           render={({ field }) => (
-            <AddressField id="address" domain={statusPageDomain} value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} ref={field.ref} error={errors.address?.message} disabled={isCreating} />
+            <AddressField id="address" domain={statusPageDomain} value={field.value ?? ""} onChange={(value) => { addressTyped.current = true; field.onChange(value); }} onBlur={field.onBlur} ref={field.ref} error={errors.address?.message} disabled={isCreating} />
           )}
         />
       ) : null}

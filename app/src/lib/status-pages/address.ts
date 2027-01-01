@@ -6,23 +6,28 @@ export const ADDRESS_MIN_LENGTH = 3;
 export const ADDRESS_MAX_LENGTH = 40;
 /** After a change or a deletion, only the same organization can take the name for this long. */
 export const ADDRESS_HOLD_DAYS = 30;
+/** Names an organization may keep from others without a published page: on drafts, on archived pages and on hold. */
+export const ADDRESS_UNUSED_LIMIT = 20;
 
 /** Host names we use or may use under the status page domain, and words that could trick visitors. */
 const RESERVED_ADDRESSES = new Set(
-  `about abuse access account accounts admin administrator alert alerts analytics api apis app application apps assets auth
-  autoconfig autodiscover beta billing blog cdn changelog checkout cname community compliance config connect console contact
+  `about abuse access account accounts admin administrator agent agents alert alerts analytics api apis app application apps assets auth
+  autoconfig autodiscover beta billing blog bounce bounces cdn changelog checkout click cloud cname community compliance config connect console contact
   contact-us custom-domain customer customers dashboard data db demo dev developer developers dmarc dns docs documentation
   domain download downloads email enterprise events example feedback files fixtures forum ftp git grafana graphql help
-  helpdesk home host hosting id identity image images imap img info ingress internal invite invoice invoices jobs kb key
-  keys legal live local localhost localdomain log login logout logs mail mailer mcp media metrics mobile monitor
-  monitoring mx my news newsletter noreply no-reply notifications ns ns1 ns2 oauth oncall on-call operations ops origin
-  owner partner partners password pay payment payments ping pop pop3 portal postmaster press preview pricing privacy prod
-  production proxy public qa queue register registry relay report reports root sales sandbox search secure security server
+  helpdesk home host hosting hostmaster id identity image images imap img info ingress internal invite invoice invoices jobs kb key
+  keys legal link links live local localhost localdomain log login logout logs mail mailer mcp media metrics mobile monitor
+  monitoring mta-sts mx my news newsletter noreply no-reply notifications ns ns1 ns2 oauth oncall on-call operations ops origin
+  owner partner partners password pay payment payments ping pop pop3 portal postmaster preprod press preview pricing privacy prod
+  production proxy public qa queue recorder register registry relay report reports root runner sales sandbox search secure security send server
   service services settings shop signin sign-in signup sign-up site smtp socket sso stage staging static stats status
   status1 status2 status-page status-pages statuspage store subscribe subscriptions support sys system team teams terms
-  test testing tools trust update updates upload uploads user users vpn verify watch web webhook webhooks webmaster
-  websocket wiki worker workers ws www www1 www2`.split(/\s+/),
+  test testing tools track trust uat update updates upload uploads user users vpn verify watch web webhook webhooks webmaster
+  websocket wiki worker workers ws wpad www www1 www2`.split(/\s+/),
 );
+
+/** As one part of a name, such as "acme-login", these promise a page to sign in on. */
+const SIGN_IN_WORDS = /(?:^|-)(?:login|log-in|signin|sign-in|signup|sign-up|sso|password|verify)(?:-|$)/;
 
 const ADDRESS_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$/;
 /** The form of the random `subdomain`, with or without hyphens. */
@@ -37,7 +42,9 @@ export function addressProblem(name: string, alsoReserved: readonly string[] = [
   if (name.length < ADDRESS_MIN_LENGTH || name.length > ADDRESS_MAX_LENGTH || !ADDRESS_PATTERN.test(name)) return ADDRESS_FORMAT_MESSAGE;
   // "xn--" and its like are encoded names: a browser can show them as other letters.
   if (name.slice(2, 4) === "--" || RANDOM_SUBDOMAIN_PATTERN.test(name)) return ADDRESS_RESERVED_MESSAGE;
-  if (RESERVED_ADDRESSES.has(name) || name.includes("supercheck") || alsoReserved.includes(name)) return ADDRESS_RESERVED_MESSAGE;
+  if (RESERVED_ADDRESSES.has(name) || SIGN_IN_WORDS.test(name) || name.replaceAll("-", "").includes("supercheck") || alsoReserved.includes(name)) return ADDRESS_RESERVED_MESSAGE;
+  // "app-support" looks as official as "app" and "support" do.
+  if (name.split("-").every((part) => RESERVED_ADDRESSES.has(part))) return ADDRESS_RESERVED_MESSAGE;
   return null;
 }
 

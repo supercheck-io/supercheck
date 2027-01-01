@@ -24,6 +24,8 @@ const changeLimit = jest.fn(async () => ({ allowed: true }));
 jest.mock("@/lib/session-security", () => ({ checkStatusPageAddressChangeRateLimit: () => changeLimit() }));
 import { getPublicStatusPageBySubdomain } from "@/actions/get-public-status-page-by-subdomain";
 import { purgeTelemetryTable, TELEMETRY_RETENTION_RULES } from "@/lib/telemetry-retention";
+import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
+import { ADDRESS_UNUSED_LIMIT } from "./address";
 import { checkAddress } from "./address-claim";
 import { createStatusPage, updateStatusPageSettings } from "./service";
 
@@ -243,7 +245,39 @@ it("checks a name: free, its own, reserved with a suggestion, or taken with a fr
   const page = await published(acme, name);
   await create(rival, `${name}-status`);
   expect(await checkAddress(fresh(), acme.organizationId)).toEqual({ free: true });
-  expect(await checkAddress(name, acme.organizationId, page.id)).toEqual({ free: true });
+  expect(await checkAddress(name, acme.organizationId, { projectId: acme.projectId, statusPageId: page.id })).toEqual({ free: true });
   expect(await checkAddress(name, acme.organizationId)).toEqual({ free: false, message: null, suggestion: `${name}-2` });
-  expect(await checkAddress("login", acme.organizationId)).toEqual({ free: false, message: "This address is reserved. Try another one.", suggestion: "login-status" });
+  expect(await checkAddress("portal", acme.organizationId)).toEqual({ free: false, message: "This address is reserved. Try another one.", suggestion: "portal-2" });
+});
+
+it("does not write back an address that someone else changed while this save looked up a domain", async () => {
+  const before = fresh();
+  const after = fresh();
+  const page = await published(acme, before);
+  jest.mocked(checkFeatureAvailability).mockImplementationOnce(async () => {
+    await move(acme, page.id, after);
+    return { available: true } as never;
+  });
+  expect(await updateStatusPageSettings(acme, page.id, { address: before, customDomain: `${fresh()}.example.org` })).toMatchObject({ ok: true });
+  expect((await mockDatabase.query.statusPages.findFirst({ where: eq(schema.statusPages.id, page.id) }))?.address).toBe(after);
+});
+
+it("lets one organization keep only so many names without a published page", async () => {
+  const hoarder = await organization();
+  const page = await published(hoarder, fresh());
+  await client`INSERT INTO status_page_released_addresses (address, status_page_id, organization_id, released_at)
+    SELECT 'held-' || replace(${page.id}::text, '-', '') || n, ${page.id}, ${hoarder.organizationId}, now() FROM generate_series(1, ${ADDRESS_UNUSED_LIMIT - 1}) n`;
+  expect(await move(hoarder, page.id, fresh())).toMatchObject({ ok: true });
+  expect(await move(hoarder, page.id, fresh())).toMatchObject({ ok: false, code: "forbidden", field: "address" });
+  expect(await create(hoarder, fresh())).toMatchObject({ ok: false, code: "forbidden", field: "address" });
+  expect(await create(hoarder)).toMatchObject({ ok: true });
+  expect(await move(hoarder, page.id, "")).toMatchObject({ ok: true });
+  expect(await create(rival, fresh())).toMatchObject({ ok: true });
+});
+
+it("tells an editor nothing about a page of another project", async () => {
+  const name = fresh();
+  const page = await published(acme, name);
+  expect(await checkAddress(name, acme.organizationId, { projectId: acme.projectId, statusPageId: page.id })).toEqual({ free: true });
+  expect(await checkAddress(name, acme.organizationId, { projectId: rival.projectId, statusPageId: page.id })).toMatchObject({ free: false });
 });

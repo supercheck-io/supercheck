@@ -2,7 +2,7 @@ import { and, eq, inArray, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { statusPageReleasedAddresses as released, statusPages } from "@/db/schema";
 import { getEffectiveStatusPageCnameTarget, getEffectiveStatusPageDomain, normalizeStatusPageDomain } from "@/lib/status-page-domain";
 import { db } from "@/utils/db";
-import { ADDRESS_HOLD_DAYS, addressAlternatives, addressProblem } from "./address";
+import { ADDRESS_HOLD_DAYS, ADDRESS_UNUSED_LIMIT, addressAlternatives, addressProblem } from "./address";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -13,7 +13,7 @@ const holdStart = sql`now() - make_interval(days => ${ADDRESS_HOLD_DAYS})`;
 /** Names this installation itself answers on under the status page domain. */
 function ownHostNames(): string[] {
   const suffix = `.${getEffectiveStatusPageDomain()}`;
-  return [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL, getEffectiveStatusPageCnameTarget()]
+  return [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL, process.env.BETTER_AUTH_URL, getEffectiveStatusPageCnameTarget()]
     .map((host) => normalizeStatusPageDomain(host))
     .filter((host): host is string => !!host?.endsWith(suffix))
     .map((host) => host.slice(0, -suffix.length));
@@ -46,6 +46,14 @@ export async function confirmAddressClaim(tx: Tx, name: string, organizationId: 
   if (subdomain) throw new AddressTakenError();
 }
 
+/** Whether the organization already keeps too many names without showing a page at them, which would block others. */
+export async function keepsTooManyAddresses(organizationId: string): Promise<boolean> {
+  const [row] = await db.execute<{ unused: number }>(sql`
+    SELECT (SELECT count(*) FROM status_pages WHERE organization_id = ${organizationId} AND address IS NOT NULL AND status <> 'published')::int
+         + (SELECT count(*) FROM status_page_released_addresses WHERE organization_id = ${organizationId} AND released_at >= ${holdStart})::int AS unused`);
+  return row.unused >= ADDRESS_UNUSED_LIMIT;
+}
+
 /** True when a write failed because another page has the address. */
 export function isAddressConflict(error: unknown): boolean {
   const causes = [error, (error as { cause?: unknown } | null)?.cause] as ({ code?: string; constraint_name?: string } | null | undefined)[];
@@ -55,14 +63,14 @@ export function isAddressConflict(error: unknown): boolean {
 export type AddressCheck = { free: true } | { free: false; message: string | null; suggestion: string | null };
 
 /** Whether this organization could take the name now. `message` is null when it is taken. */
-export async function checkAddress(name: string, organizationId: string, statusPageId?: string): Promise<AddressCheck> {
+export async function checkAddress(name: string, organizationId: string, own?: { projectId: string; statusPageId: string }): Promise<AddressCheck> {
   const message = addressRefusal(name);
   const alternatives = addressAlternatives(name).filter((candidate) => addressRefusal(candidate) === null);
   const names = [name, ...alternatives];
   const pages = await db
     .select({ address: statusPages.address, subdomain: statusPages.subdomain })
     .from(statusPages)
-    .where(and(or(inArray(statusPages.address, names), inArray(statusPages.subdomain, names)), statusPageId ? not(and(eq(statusPages.id, statusPageId), eq(statusPages.organizationId, organizationId))!) : undefined));
+    .where(and(or(inArray(statusPages.address, names), inArray(statusPages.subdomain, names)), own ? not(and(eq(statusPages.id, own.statusPageId), eq(statusPages.projectId, own.projectId), eq(statusPages.organizationId, organizationId))!) : undefined));
   const holds = await db
     .select({ address: released.address })
     .from(released)

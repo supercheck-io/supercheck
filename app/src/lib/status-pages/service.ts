@@ -49,7 +49,7 @@ import {
 import { generateProxyUrl } from "@/lib/asset-proxy";
 import { checkStatusPageAddressChangeRateLimit } from "@/lib/session-security";
 import { ADDRESS_FORMAT_MESSAGE, ADDRESS_TAKEN_MESSAGE, canChooseAddress, firstStatusPageName } from "./address";
-import { addressRefusal, AddressTakenError, confirmAddressClaim, isAddressConflict } from "./address-claim";
+import { addressRefusal, AddressTakenError, confirmAddressClaim, isAddressConflict, keepsTooManyAddresses } from "./address-claim";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
 import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { getSystemMessages } from "@/lib/status-page-system-messages";
@@ -405,6 +405,9 @@ async function refuseAddress(ctx: StatusPageServiceContext, address: string) {
     ? addressRefusal(address)
     : "Addresses need a public status page domain. Set STATUS_PAGE_DOMAIN first.";
   if (message) return { ...fail("validation", message), field: "address" as const };
+  if (await keepsTooManyAddresses(ctx.organizationId)) {
+    return { ...fail("forbidden", "Your organization has too many addresses without a published page. Publish one of those pages, or try again in some days."), field: "address" as const };
+  }
   return refuseAddressChange(ctx);
 }
 
@@ -527,6 +530,8 @@ export async function createStatusPage(
 
 class FirstPageExistsError extends Error {}
 
+type FoundFirstPage = FirstStatusPage & { address: string | null };
+
 export interface FirstStatusPage {
   id: string;
   /** Made by someone else, or changed since it was made here: a person must look at it before it goes public. */
@@ -534,9 +539,9 @@ export interface FirstStatusPage {
 }
 
 /** The page the setup step made here, else any other draft of the project. */
-async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, executor: Pick<Tx, "execute">): Promise<FirstStatusPage | null> {
-  const [page] = await executor.execute<{ id: string; own: boolean; as_made: boolean }>(sql`
-    SELECT s.id, s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY} AS own,
+async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, executor: Pick<Tx, "execute">): Promise<FoundFirstPage | null> {
+  const [page] = await executor.execute<{ id: string; address: string | null; own: boolean; as_made: boolean }>(sql`
+    SELECT s.id, s.address, s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY} AS own,
       -- Every save of the page moves updated_at. A component's also moves with its status, so its text is compared.
       s.created_by_user_id = ${ctx.userId} AND s.updated_at = s.created_at AND
       (SELECT coalesce(bool_and(c.description IS NULL AND c.name = (SELECT m.name FROM monitors m WHERE m.id = ${monitorId}) AND (SELECT array_agg(l.monitor_id) FROM status_page_component_monitors l WHERE l.component_id = c.id) IS NOT DISTINCT FROM ARRAY[${monitorId}::uuid]), false)
@@ -546,7 +551,7 @@ async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: str
       AND (s.status = 'draft' OR (s.status = 'published' AND s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY}))
     ORDER BY own DESC NULLS LAST, s.created_at
     LIMIT 1`);
-  return page ? { id: page.id, review: !(page.own && page.as_made) } : null;
+  return page ? { id: page.id, address: page.address, review: !(page.own && page.as_made) } : null;
 }
 
 /**
@@ -560,8 +565,10 @@ export async function getOrCreateFirstStatusPage(ctx: StatusPageServiceContext, 
       .from(monitors)
       .where(and(eq(monitors.id, monitorId), eq(monitors.organizationId, ctx.organizationId), eq(monitors.projectId, ctx.projectId), liveMonitor()));
     if (!monitor) return fail("validation", MONITORS_UNAVAILABLE);
+    // Another tab may have made it with another address than the one on this screen.
+    const existing = ({ id, review, address: has }: FoundFirstPage): FirstStatusPage => ({ id, review: review || (address !== undefined && (address || null) !== has) });
     let page = await findFirstStatusPage(ctx, monitorId, db);
-    if (page) return { ok: true, data: page };
+    if (page) return { ok: true, data: existing(page) };
 
     let component: ComponentRow | undefined;
     const name = firstStatusPageName(monitor.target);
@@ -574,7 +581,7 @@ export async function getOrCreateFirstStatusPage(ctx: StatusPageServiceContext, 
       await rememberCreated(tx, ctx.organizationId, ctx.projectId, FIRST_STATUS_PAGE_KEY, created.id);
       return created;
     });
-    if (page) return { ok: true, data: page };
+    if (page) return { ok: true, data: existing(page) };
     if (!made.ok) return made;
     const id = made.data.statusPage.id;
     await logAuditEvent({
@@ -751,6 +758,8 @@ export async function updateStatusPageSettings(
         if (changedMeanwhile) throw new StaleSettingsError();
       }
 
+      // Read before the domain lookups: written again, it would undo a change someone else saved meanwhile.
+      if (!addressChanged) delete updatePayload.address;
       const updated = await tx
         .update(statusPages)
         .set(updatePayload)

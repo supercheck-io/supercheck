@@ -72,6 +72,9 @@ describe("the address", () => {
     address("acme");
     title("Acme Status Page");
     expect(screen.getByLabelText("Address")).toHaveValue("acme");
+    address("");
+    title("Acme");
+    expect(screen.getByLabelText("Address")).toHaveValue("");
   });
 
   it("shows a name that was taken meanwhile on the field and keeps the form", async () => {

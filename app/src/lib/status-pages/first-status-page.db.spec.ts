@@ -91,8 +91,9 @@ it("gives the new page the chosen address, and makes nothing when that is taken"
   const address = `n${randomUUID().slice(0, 8)}`;
   const made = await getOrCreateFirstStatusPage(ctx, monitorId, address);
   expect(made).toMatchObject({ ok: true, data: { review: false } });
-  // Asked again with another address, for example from a second tab: the page that is there stays as it is.
-  expect(await getOrCreateFirstStatusPage(ctx, monitorId, `${address}-2`)).toEqual(made);
+  // Asked again with another address, for example from a second tab: the page that is there stays as it is, and is looked at before it goes public.
+  expect(await getOrCreateFirstStatusPage(ctx, monitorId, address)).toEqual(made);
+  expect(await getOrCreateFirstStatusPage(ctx, monitorId, `${address}-2`)).toMatchObject({ ok: true, data: { ...(made.ok && made.data), review: true } });
   expect((await client`SELECT address FROM status_pages WHERE project_id = ${ctx.projectId}`).map((row) => row.address)).toEqual([address]);
 
   await newProject();

@@ -23,7 +23,7 @@ export async function checkStatusPageAddress(
       return { success: false, message: "Insufficient permissions" };
     }
     if (!(await checkStatusPageAddressCheckRateLimit(userId)).allowed) return { success: false, message: "Too many checks" };
-    return { success: true, ...(await checkAddress(address, organizationId, statusPageId)) };
+    return { success: true, ...(await checkAddress(address, organizationId, statusPageId ? { projectId: project.id, statusPageId } : undefined)) };
   } catch (error) {
     console.error("Error checking a status page address:", error);
     return { success: false, message: "Could not check the address" };

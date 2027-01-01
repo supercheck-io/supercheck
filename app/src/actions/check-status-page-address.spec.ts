@@ -19,7 +19,7 @@ it("asks within the caller's organization, with the right for what they are doin
   expect(hasPermission).toHaveBeenLastCalledWith("status_page", "create", { organizationId: "o1", projectId: "p1" });
   await checkStatusPageAddress({ address: "acme", statusPageId: PAGE_ID }, "p1");
   expect(hasPermission).toHaveBeenLastCalledWith("status_page", "update", { organizationId: "o1", projectId: "p1" });
-  expect(checkAddress).toHaveBeenLastCalledWith("acme", "o1", PAGE_ID);
+  expect(checkAddress).toHaveBeenLastCalledWith("acme", "o1", { projectId: "p1", statusPageId: PAGE_ID });
   expect(limit).toHaveBeenLastCalledWith("u1");
 });
 

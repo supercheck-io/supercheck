@@ -71,6 +71,12 @@ describe('applyStatusPage', () => {
     expect(JSON.stringify(calls)).not.toContain('subdomain')
   })
 
+  it('asks for the address with the page itself, so a taken one leaves no draft behind', async () => {
+    const { client, calls } = fakeClient()
+    await applyStatusPage(client, { action: 'create', name: 'Acme', definition: { name: 'Acme', address: 'acme-status', status: 'draft' }, deleteMissing: false, resolveMonitor })
+    expect(calls.map((c) => c.body)).toEqual([{ name: 'Acme', address: 'acme-status' }])
+  })
+
   it('does not send status for a draft create and skips the settings PUT when nothing else is set', async () => {
     const { client, calls } = fakeClient()
     await applyStatusPage(client, { action: 'create', name: 'Bare', definition: { name: 'Bare', status: 'draft' }, deleteMissing: false, resolveMonitor })

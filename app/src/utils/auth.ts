@@ -173,7 +173,7 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET!,
   baseURL: process.env.BETTER_AUTH_URL,
   // Trusted origins for CORS and CSRF protection
-  // In production, defaults to APP_URL and STATUS_PAGE_DOMAIN
+  // In production, defaults to the app URL. Never the status page domain: customers choose the names under it
   // Can be extended via TRUSTED_ORIGINS env var (comma-separated)
   trustedOrigins:
     process.env.NODE_ENV === "production"
@@ -185,15 +185,6 @@ export const auth = betterAuth({
             origins.push(process.env.NEXT_PUBLIC_APP_URL);
           } else if (process.env.BETTER_AUTH_URL) {
             origins.push(process.env.BETTER_AUTH_URL);
-          }
-
-          // Add status page domain if configured
-          const statusDomain = process.env.STATUS_PAGE_DOMAIN;
-          if (statusDomain) {
-            // Support wildcard subdomains for status pages
-            origins.push(
-              `https://*.${statusDomain.replace(/^https?:\/\//, "")}`,
-            );
           }
 
           // Add any additional trusted origins from env (comma-separated)
