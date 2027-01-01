@@ -260,3 +260,27 @@ describe("RunDetails back link", () => {
     expect(await screen.findByRole("link", { name: "Back to job" })).toHaveAttribute("href", "/jobs/job-1");
   });
 });
+
+describe("RunDetails failure line", () => {
+  const show = (status: string, errorDetails?: string, more = {}) => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    render(<RunDetails run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status, errorDetails }} failureLine={<p>What broke</p>} {...more} />);
+  };
+
+  it.each(["failed", "error"])("shows it for a run that ended as %s", async (status) => {
+    show(status);
+    expect(screen.getByText("What broke")).toBeInTheDocument();
+    await screen.findByRole("button", { name: /delete/i });
+  });
+
+  it.each([["passed", undefined], ["running", undefined], ["blocked", undefined], ["error", RUN_CANCELLATION_MARKER]])("leaves a run that is %s as it is", async (status, errorDetails) => {
+    show(status, errorDetails);
+    await screen.findByRole("button", { name: /delete/i });
+    expect(screen.queryByText("What broke")).not.toBeInTheDocument();
+  });
+
+  it("shows it in the notification view", () => {
+    show("failed", undefined, { isNotificationView: true });
+    expect(screen.getByText("What broke")).toBeInTheDocument();
+  });
+});

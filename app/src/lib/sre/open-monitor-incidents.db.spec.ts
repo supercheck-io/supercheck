@@ -10,7 +10,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 
-import { findOpenIncidentsByMonitor } from "./incident-resources";
+import { findOpenIncidentsByJob, findOpenIncidentsByMonitor } from "./incident-resources";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `monitor_incidents_${randomUUID().replaceAll("-", "")}`;
@@ -108,6 +108,22 @@ it("returns each monitor's open incidents, most severe then oldest", async () =>
   expect(titles(mapped)).toEqual(["the service's"]);
   expect(found.has(quiet)).toBe(false);
   expect(found.get(api)?.map((row) => row.assignee)).toEqual([null, { id: assignee, name: "Ada", image: null }, null]);
+});
+
+it("returns a job's open incidents once each, and none that are resolved, not the cause or another project's", async () => {
+  const job = randomUUID();
+  const fromJob = (incidentId: string, extra = {}) => alert(incidentId, job, { sourceType: "job", ...extra });
+  const minor = await incident("job, minor", "sev3", "2026-11-01T00:00:00Z");
+  const severe = await incident("job, severe", "sev2", "2026-12-01T00:00:00Z", { assignee });
+  await fromJob(minor);
+  await fromJob(severe);
+  await fromJob(severe);
+  await fromJob(await incident("resolved", "sev1", "2026-12-01T00:00:00Z", { status: "resolved" }));
+  await fromJob(await incident("not the cause", "sev1", "2026-12-01T00:00:00Z"), { role: "red_herring" });
+  await fromJob(await incident("foreign", "sev1", "2026-12-01T00:00:00Z", { project: otherProject }), { project: otherProject });
+  await fromJob(await incident("foreign alert", "sev1", "2026-12-01T00:00:00Z"), { project: otherProject });
+  await alert(await incident("a monitor's", "sev1", "2026-12-01T00:00:00Z"), job);
+  expect((await findOpenIncidentsByJob(scope, job)).map((row) => [row.title, row.assignee?.name ?? null])).toEqual([["job, severe", "Ada"], ["job, minor", null]]);
 });
 
 it("returns nothing for no monitors", async () => {

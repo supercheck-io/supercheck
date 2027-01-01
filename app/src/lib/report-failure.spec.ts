@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { deflateRawSync } from "node:zlib";
 const mockSend = jest.fn();
 jest.mock("@/lib/s3-proxy", () => ({ getS3Client: () => ({ send: mockSend }) }));
@@ -48,7 +50,7 @@ const detail = (attachmentPath: string) => ({
 
 it.each([0, 8] as const)("reads the last attempt of each failed test (compression %i)", (method) => {
   const html = report(zip({ "report.json": summary, "f1.json": detail(`data/${sha}.png`) }, method));
-  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png` }]);
+  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png`, line: null, testId: null, alone: false }]);
 });
 
 it("does not link a screenshot outside the report's own files", () => {
@@ -90,9 +92,56 @@ it("counts every test but lists at most 100, and reads at most 5 errors", () => 
   expect(parsed.tests.slice(4, 6).map((row) => [row.failure, row.durationMs])).toEqual([[4, null], [null, null]]);
 });
 
+// The error text and file names as Playwright 1.64.1 and the worker write them.
+it.each([
+  ["001-12345678-1234-4123-8123-123456789012.spec.ts", "12345678-1234-4123-8123-123456789012"],
+  ["12345678-1234-4123-8123-123456789012.agent.spec.ts", "12345678-1234-4123-8123-123456789012"],
+  ["checkout.spec.ts", null],
+])("finds the saved test and the line of a failure in %s", (fileName, testId) => {
+  const message = `Error: \u001b[2mexpect(\u001b[22mreceived).toBe(expected)\n\n> 3 |   expect(1).toBe(2);\n\u001b[2m    at /tmp/tests/${fileName}:3:13\u001b[22m`;
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors: [{ message }] }] }];
+  const parsed = parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName, tests }] }, "f1.json": { tests } })))!;
+  expect(parsed.failures).toEqual([{ title: "pays", message: "Error: expect(received).toBe(expected)", screenshot: null, line: 3, testId, alone: true }]);
+});
+
+it("finds the line of a test that hit its time limit in its second error", () => {
+  const errors = [{ message: "Test timeout of 200ms exceeded." }, { message: "Error: locator.click: Test timeout of 200ms exceeded.\n    at /tmp/tests/pay.spec.ts:7:3" }];
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors }] }];
+  const parsed = parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName: "pay.spec.ts", tests }] }, "f1.json": { tests } })))!;
+  expect(parsed.failures[0]).toMatchObject({ message: "Test timeout of 200ms exceeded.", line: 7 });
+});
+
+const failureWith = (errors: unknown[]) => {
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors }] }];
+  return parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName: "pay.spec.ts", tests }] }, "f1.json": { tests } })))!.failures[0]!;
+};
+
+it.each([
+  ["a file name in the message", "Error: see pay.spec.ts:99:1 and /tmp/pay.spec.ts:98:1"],
+  ["a frame of another file", "Error: no\n    at /tmp/tests/other.spec.ts:5:1\n    at /tmp/tests/repay.spec.ts:6:1"],
+  ["a frame without a position", "Error: no\n    at /tmp/tests/pay.spec.ts:5"],
+])("gives no line for %s", (_name, message) => {
+  expect(failureWith([{ message }]).line).toBeNull();
+});
+
+it("takes the first frame of the test's own file, with or without a function name", () => {
+  expect(failureWith([{ message: "Error: pay.spec.ts:99:1\n    at run (/tmp/lib.ts:1:1)\n    at pay (/tmp/tests/pay.spec.ts:12:3)\n    at /tmp/tests/pay.spec.ts:20:3" }]).line).toBe(12);
+});
+
+it("looks at a few errors and at the end of each only", () => {
+  const frame = "    at /tmp/tests/pay.spec.ts:7:3";
+  const none = { message: "Error: no" };
+  expect(failureWith([...Array(9).fill(none), { message: frame }]).line).toBe(7);
+  expect(failureWith([...Array(10).fill(none), { message: frame }]).line).toBeNull();
+  expect(failureWith([{ message: `${"x".repeat(50_000)}\n${frame}` }]).line).toBe(7);
+  expect(failureWith([{ message: `${frame}\n${"x".repeat(50_000)}` }]).line).toBeNull();
+});
+
 it("shortens an error to what a phone can show", () => {
   expect(readableError("x".repeat(2000))).toHaveLength(1201);
   expect(readableError("   at spec.ts:1")).toBeNull();
+  // Only the start of a huge error is read: text after it does not count.
+  expect(readableError(`${"\n".repeat(100_000)}late`)).toBeNull();
 });
 
 it("reads a stored report once, and again only after a failed read", async () => {
@@ -116,4 +165,53 @@ it("does not download a report again that can never be parsed", async () => {
   expect(await loadReport(url)).toBeNull();
   expect(await loadReport(url)).toBeNull();
   expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+it("gives up on a storage that keeps sending, and tries again the next time", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const deadline = new AbortController();
+  const timeout = jest.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const destroy = jest.fn();
+  mockSend.mockReset().mockResolvedValue({ ContentLength: 13, Body: { transformToString: () => new Promise(() => undefined), destroy } });
+  const url = "http://storage/reports/slow/index.html";
+  const reading = loadReport(url);
+  await new Promise(setImmediate);
+  expect(mockSend.mock.calls[0][1]).toEqual({ abortSignal: deadline.signal });
+  deadline.abort(new Error("late"));
+  expect(await reading).toBeNull();
+  expect(destroy).toHaveBeenCalledTimes(1);
+  await loadReport(url);
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  timeout.mockRestore();
+});
+
+it("does not wait past its time limit for a storage that asks to come back later, and ends a late answer", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const deadline = new AbortController();
+  const timeout = jest.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const [destroy, transformToString] = [jest.fn(), jest.fn()];
+  let answer!: (object: unknown) => void;
+  mockSend.mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const reading = loadReport("http://storage/reports/busy/index.html");
+  await new Promise(setImmediate);
+  deadline.abort(new Error("late"));
+  expect(await reading).toBeNull();
+  answer({ ContentLength: 13, Body: { transformToString, destroy } });
+  await new Promise(setImmediate);
+  expect(destroy).toHaveBeenCalledTimes(1);
+  expect(transformToString).not.toHaveBeenCalled();
+  timeout.mockRestore();
+});
+
+it("does not keep a huge error in memory for its first lines", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  const heap = () => { gc(); return process.memoryUsage().heapUsed; };
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors: [{ message: "x".repeat(8_000_000) }] }] }];
+  const html = report(zip({ "report.json": { files: [{ fileId: "f1", tests }] }, "f1.json": { tests: [] } }));
+  mockSend.mockReset().mockResolvedValue({ ContentLength: 13, Body: { transformToString: async () => html } });
+  const before = heap();
+  for (let i = 0; i < 4; i += 1) expect((await loadReport(`http://storage/reports/huge-${i}/index.html`))?.failures[0]?.message).toHaveLength(1201);
+  // Four whole messages would be 32 MB.
+  expect(heap() - before).toBeLessThan(8_000_000);
 });

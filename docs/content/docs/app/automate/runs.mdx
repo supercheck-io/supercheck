@@ -48,6 +48,16 @@ Each run has pass/fail counts, duration, and console and live logs. Browser test
 
 A report still being written shows **Generating report…**. After about two minutes, **Reload report** checks again.
 
+A failed run also says what broke, above the report:
+
+- **What broke:** the first test that failed, and how many failed.
+- **Why:** the first line of its error, the line in the script, and whether the test passed the time before. For a k6 run, the thresholds it missed.
+- **Open incident:** the incident its job has open, and who has it.
+- **Open test**, unless the test was deleted.
+- **Run again**, if your role can run jobs. A run of a single test does not have it.
+
+If the report was deleted or can't be read, the line says so.
+
 The back arrow, the report's back link and the breadcrumb return to the page you opened the run from, such as the job, monitor or incident, or to **Runs** when you opened it there. Deleting a run returns there too.
 
 ![Run Results and Execution Logs](/screenshots/performance-test-result-logs.webp)
