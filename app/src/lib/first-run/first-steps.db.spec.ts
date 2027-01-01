@@ -187,6 +187,19 @@ describe("ticks", () => {
     expect(await ticks()).toEqual([false, false, false, false]);
   });
 
+  it("suggest an address for the page to make, while there is none and the install has a domain for it", async () => {
+    const first = await addMonitor("site");
+    await setState("completed", first);
+    const suggested = async () => (await getFirstSteps(context())).statusPage;
+    process.env.STATUS_PAGE_DOMAIN = "localhost";
+    expect(await suggested()).toEqual({ done: false });
+    process.env.STATUS_PAGE_DOMAIN = "example.test";
+    expect(await suggested()).toEqual({ done: false, newAddress: "a-example-status" });
+    await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (${uuidv7()}, ${orgA}, ${projA}, 's', 'first-draft', 'draft')`;
+    expect(await suggested()).toEqual({ done: false });
+    delete process.env.STATUS_PAGE_DOMAIN;
+  });
+
   it("follow what really happened", async () => {
     await setState("in_progress");
     const policy = uuidv7();

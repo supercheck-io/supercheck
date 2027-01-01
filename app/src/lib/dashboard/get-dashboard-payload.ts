@@ -19,7 +19,7 @@ import { countRealResults } from "@/lib/monitor-result-filters";
 import { getDailyCycleCounts, getLast24hCycleCounts } from "@/lib/monitor-availability";
 import { buildSystemIssues } from "@/lib/dashboard/system-health";
 import { FAILED_RUN_STATUSES } from "@/lib/dashboard/run-outcomes";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { monitorInMaintenanceSql } from "@/lib/maintenance/predicate";
 
 import type { AuthContext } from "@/lib/auth-context";
@@ -120,7 +120,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
       dbInstance.select({
         count: count(),
         passed: sql<number>`count(*) filter (where ${runs.status} = 'passed')`.mapWith(Number),
-        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error') and not ${runCancelledSql})`.mapWith(Number),
+        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error') and not ${runSaysNothingSql()})`.mapWith(Number),
       })
         .from(runs)
         .innerJoin(jobs, eq(runs.jobId, jobs.id))
@@ -134,7 +134,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
         total: count(),
         passed: sql<number>`count(*) filter (where ${runs.status} = 'passed')`.mapWith(Number),
         // `error` is a failure too (see lib/dashboard/run-outcomes.ts)
-        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error') and not ${runCancelledSql})`.mapWith(Number),
+        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error') and not ${runSaysNothingSql()})`.mapWith(Number),
       })
         .from(runs)
         .innerJoin(jobs, eq(runs.jobId, jobs.id))
@@ -161,7 +161,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
         .where(and(
           gte(runs.startedAt, last7Days),
           inArray(runs.status, [...FAILED_RUN_STATUSES]),
-          sql`not ${runCancelledSql}`, // a user cancellation is stored as 'error' but is not a failure
+          sql`not ${runSaysNothingSql()}`, // a cancelled run, or one a worker restart cut off, is not a failure
           jobBaseCondition
         )),
 

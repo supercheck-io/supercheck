@@ -77,7 +77,7 @@ Filters: **Job** (one k6 job) and **Period** (last 30, 60 or 90 days).
 |--------|-------------|
 | **Total Runs** | k6 executions in the period |
 | **Passed** | Runs where all thresholds passed, with pass rate |
-| **Not passed** | Finished runs that failed, errored or were blocked. Shows "All passing" only when there are none |
+| **Not passed** | Finished runs that failed, errored or were blocked. Cancelled runs, and runs that end with **Interrupted by worker restart**, are left out. Shows "All passing" only when there are none |
 | **Avg P95 Response** | Average 95th percentile response time |
 | **Avg Request Rate** | Average requests per second |
 | **Avg Response Time** | Mean response latency |
@@ -116,7 +116,7 @@ Filters: **Job** (one Playwright job) and **Period** (last 30, 60 or 90 days).
 |--------|-------------|
 | **Total Runs** | Playwright executions in the period |
 | **Passed** | Successful runs, with pass rate |
-| **Not passed** | Finished runs that failed, errored or were blocked. Shows "All passing" only when there are none |
+| **Not passed** | Finished runs that failed, errored or were blocked. Cancelled runs, and runs that end with **Interrupted by worker restart**, are left out. Shows "All passing" only when there are none |
 | **Average duration** | Average execution time |
 | **P95 Duration** | 95th percentile execution time |
 | **Total Duration** | Cumulative execution time in minutes |

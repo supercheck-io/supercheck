@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "@/db/schema";
+import { WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 let mockContext: { organizationId: string; project: { id: string } };
@@ -46,6 +47,7 @@ beforeAll(async () => {
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "Project" }).returning();
   const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: org.id, projectId: project.id, name: "Nightly" }).returning();
   await mockDatabase.insert(schema.runs).values({ projectId: project.id, jobId: job.id, status: "passed", startedAt, completedAt: startedAt });
+  await mockDatabase.insert(schema.runs).values({ projectId: project.id, jobId: job.id, status: "failed", startedAt, completedAt: startedAt, errorDetails: WORKER_INTERRUPTED_ERROR });
   mockContext = { organizationId: org.id, project: { id: project.id } };
 }, 120_000);
 
@@ -63,5 +65,10 @@ it.each([
 ])("counts a run on the viewer's own day (%s)", async (query, expected) => {
   const response = await GET(new NextRequest(`http://localhost/api/analytics/playwright${query}`));
   expect(response.status).toBe(200);
-  expect((await response.json()).frequencyData).toEqual([expect.objectContaining({ date: expected, passed: 1 })]);
+  expect((await response.json()).frequencyData).toEqual([expect.objectContaining({ date: expected, passed: 1, failed: 0 })]);
+});
+
+it("leaves a run that a worker restart cut off out of the failures and the pass rate", async () => {
+  const { stats } = await (await GET(new NextRequest("http://localhost/api/analytics/playwright"))).json();
+  expect(stats).toMatchObject({ totalRuns: 2, notPassedRuns: 0, passRate: 100 });
 });

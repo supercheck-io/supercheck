@@ -110,6 +110,7 @@ export default function StatusPagePage() {
     id: statusPage.id,
     name: statusPage.name,
     subdomain: statusPage.subdomain,
+    address: statusPage.address ?? null,
     status: statusPage.status,
     pageDescription: statusPage.pageDescription,
     headline: statusPage.headline,

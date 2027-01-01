@@ -174,6 +174,7 @@ describe('script-analysis', () => {
       `const csv = readFile('DATA'); const rest = ['CONFIG'].map(getFile);`,
       `const paths: string[] = ['DATA', 'CONFIG'].map(getFile);`,
       `const paths = ['DATA', 'CONFIG'].map(globalThis.getFile);`,
+      `const files: Files = { readFile };`,
       `const load = (): typeof getFile => getFile; const path = load()('DATA');`,
     ])('should return full map when a helper is passed on: %s', (script) => {
       const result = filterFileVariablesToUsedKeys(allFiles, [script]);
@@ -185,6 +186,7 @@ describe('script-analysis', () => {
       `const readFile = (path) => path; ['CONFIG'].map(readFile); getFile('DATA');`,
       `const csv: string = readFile('DATA'); // readFile gives text`,
       `if (typeof readFile === 'function') globalThis.readFile('DATA');`,
+      `type Files = { readFile: string }; const csv: string = readFile('DATA');`,
     ])('should not take another readFile for the helper: %s', (script) => {
       const result = filterFileVariablesToUsedKeys(allFiles, [script]);
       expect(Object.keys(result)).toEqual(['DATA']);
