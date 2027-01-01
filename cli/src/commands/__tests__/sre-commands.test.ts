@@ -68,6 +68,7 @@ const { runCommand } = await import('../runs.js')
 const { testCommand } = await import('../tests.js')
 const { jobCommand } = await import('../jobs.js')
 const { setRevealSecrets } = await import('../../utils/redact.js')
+const { ApiRequestError, CLIError } = await import('../../utils/errors.js')
 
 describe('AI SRE CLI Commands', () => {
   beforeEach(() => {
@@ -599,6 +600,13 @@ describe('AI SRE CLI Commands', () => {
       mockGetSse.mockImplementationOnce(stream)
       await expect(runCommand.parseAsync(['node', 'run', 'stream', 'run-1'])).rejects.toMatchObject({ exitCode: 1 })
       expect(mockSuccess).not.toHaveBeenCalled()
+    })
+    it('run stream fails when the server never answered, instead of polling it for half an hour', async () => {
+      mockGetSse.mockRejectedValueOnce(new CLIError('Stream failed: fetch failed (ECONNREFUSED)', 4))
+      mockGet.mockRejectedValueOnce(new ApiRequestError('Request to https://example.com failed after 4 attempts'))
+      mockRequest.mockResolvedValueOnce({ data: { id: 'run-1', status: 'passed' } })
+      await expect(runCommand.parseAsync(['node', 'run', 'stream', 'run-1'])).rejects.toThrow('failed after 4 attempts')
+      expect(mockRequest).not.toHaveBeenCalled()
     })
     it('run stream redacts a token split across two console events', async () => {
       const write = jest.spyOn(process.stdout, 'write').mockImplementation(() => true)
