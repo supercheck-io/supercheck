@@ -55,6 +55,13 @@ it("tells a refusal from a lost connection", async () => {
   expect(getSession()).toEqual(session);
 });
 
+it("never shows a code of the server as its words", async () => {
+  fetchMock.mockResolvedValueOnce(answer(400, { error: "invalid_grant" }));
+  await expect(api("/api/mobile/auth/token")).rejects.toMatchObject({ status: 400, message: "Something went wrong. Try again." });
+  fetchMock.mockResolvedValueOnce(answer(429, { error: "rate_limited" }));
+  await expect(api("/api/mobile/auth/token")).rejects.toMatchObject({ status: 429, message: "Too many requests. Wait a moment." });
+});
+
 it("says one neutral line when the plan does not allow it, never the server's own words", async () => {
   const message = "Your plan doesn't include this. An owner can change it on the web.";
   fetchMock.mockResolvedValueOnce(answer(402, { error: "Active subscription required. Visit /billing to subscribe to Plus or Pro.", code: "subscription_required" }));
