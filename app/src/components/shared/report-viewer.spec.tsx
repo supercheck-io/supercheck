@@ -117,7 +117,8 @@ describe("ReportViewer", () => {
       });
     }
 
-    expect(screen.getByText("The run could not start.")).toBeInTheDocument();
+    // A long address in the reason wraps instead of leaving the panel.
+    expect(screen.getByText("The run could not start.")).toHaveClass("[overflow-wrap:anywhere]");
     expect(screen.queryByText(/report server might be unreachable/i)).not.toBeInTheDocument();
   });
 
