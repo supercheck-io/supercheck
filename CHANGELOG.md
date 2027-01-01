@@ -71,6 +71,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Raised severity after a reopen.** When an incident reopens with a low severity and is then raised to SEV1 or SEV2, phones now ring. They stayed silent when the incident had already been that severe before it was resolved.
 - **Resuming a monitor.** A resumed monitor now waits for its first check. It no longer shows its result from before the pause, or a warning that checks stopped, in the app and on status pages. This also applies when you resume it from the CLI or the API.
 - **Lower role in one project.** When a member has a lower role in one project than in the organization, adding or removing other projects for them no longer raises it.
 - **First message of an incident.** If Supercheck restarted at the moment an incident opened, the message about it was sometimes never sent. It now goes out about two minutes later, once.

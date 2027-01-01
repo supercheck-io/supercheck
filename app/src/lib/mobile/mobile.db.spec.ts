@@ -582,6 +582,31 @@ describe("incident alerts", () => {
     expect(sentTo()).toHaveLength(2);
   });
 
+  it("rings for a raised severity of a new outage, even when the last one had already been that severe", async () => {
+    await addPhone(owner);
+    const incident = await addIncident({ severity: "sev1" });
+    const set = (values: Partial<typeof schema.sreIncidents.$inferInsert>) => mockDatabase.update(schema.sreIncidents).set(values).where(eq(schema.sreIncidents.id, incident.id));
+    await deliverIncidentPush(push(incident.id, "created"));
+    // Told at SEV1 in this outage already.
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(1);
+
+    await set({ severity: "sev3", status: "resolved" });
+    await set({ status: "triggered", reopenedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "reopened"));
+    await set({ severity: "sev1" });
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo().slice(1).map((message) => message.body)).toEqual([expect.stringContaining("Failing again"), expect.stringContaining("Severity raised")]);
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(3);
+
+    // Reopened as SEV1: the reopening said so.
+    await set({ reopenedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "reopened"));
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(4);
+  });
+
   it("does not let a reminder replace the alarm on the phone it was just escalated to", async () => {
     const paged = await addPhone(owner);
     const other = await addPhone(viewer);
