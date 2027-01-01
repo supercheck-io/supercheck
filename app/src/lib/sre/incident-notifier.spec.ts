@@ -477,6 +477,27 @@ it("logs a delivery failure when the endpoint answers with a non-2xx status", as
   expect(mockWarn).toHaveBeenCalledWith(expect.objectContaining({ error: "HTTP 404" }), "Incident notification delivery failed");
 });
 
+it("never cuts an emoji in half in a message that is too long", async () => {
+  const configs: [string, Record<string, string>][] = [
+    ["slack", { webhookUrl: "https://hooks.slack.com/services/T/B/x" }],
+    ["discord", { discordWebhookUrl: "https://discord.com/api/webhooks/1/x" }],
+    ["teams", { teamsWebhookUrl: "https://example.webhook.office.com/x" }],
+    ["telegram", { botToken: "123:abc", chatId: "-100" }],
+    ["webhook", { url: "https://hooks.example.com/x" }],
+  ];
+  // Both parities, so each limit falls inside an emoji once.
+  for (const start of ["", "x"]) {
+    selectQueue.push([{ ...incident, title: start + "\u{1F525}".repeat(4000) }], people, [{ sourceType: "monitor", sourceId: "mon-1" }],
+      configs.map(([type, config]) => ({ id: type, type, projectId: "project-1", config })));
+    await notifyIncidentEvent({ ...base, event: "resolved", assigneeUserId: null, detail: start + "\u{1F525}".repeat(400) });
+  }
+  const bodies = fetchPublicEndpoint.mock.calls.map(([, init]) => init.body as string);
+  expect(bodies).toHaveLength(configs.length * 2);
+  // JSON writes a lone half as an escape; a whole emoji is written as itself.
+  expect(bodies.filter((body) => /\\ud[89a-f]/i.test(body))).toEqual([]);
+  expect(sendEmailToMultiple.mock.calls.every(([mail]) => mail.subject.isWellFormed() && mail.text.isWellFormed())).toBe(true);
+});
+
 it("still sends when Redis accepts the connection but never answers", async () => {
   jest.useFakeTimers();
   try {

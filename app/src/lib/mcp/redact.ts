@@ -1,4 +1,5 @@
 import { isIPv6 } from "node:net";
+import { cutText } from "@/lib/cut-text";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
 const MAX_FIELD_CHARS = 4 * 1024;
@@ -20,7 +21,7 @@ function redactExtra(value: string): string {
 export function safeText(value: string | null | undefined, max = MAX_FIELD_CHARS): string | null {
   if (!value) return null;
   const redacted = redactExtra(redactConnectorText(value));
-  return redacted.length > max ? `${redacted.slice(0, max)}… [truncated]` : redacted;
+  return redacted.length > max ? `${cutText(redacted, max)}… [truncated]` : redacted;
 }
 
 /**

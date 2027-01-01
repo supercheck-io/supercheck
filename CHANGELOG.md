@@ -71,6 +71,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Long titles with emoji.** A title or message that is too long is no longer cut in the middle of an emoji, which left broken text in chat, webhook and email messages and on phones.
 - **Raised severity after a reopen.** When an incident reopens with a low severity and is then raised to SEV1 or SEV2, phones now ring. They stayed silent when the incident had already been that severe before it was resolved.
 - **Resuming a monitor.** A resumed monitor now waits for its first check. It no longer shows its result from before the pause, or a warning that checks stopped, in the app and on status pages. This also applies when you resume it from the CLI or the API.
 - **Lower role in one project.** When a member has a lower role in one project than in the organization, adding or removing other projects for them no longer raises it.

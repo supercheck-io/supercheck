@@ -2,6 +2,7 @@ import { Section, Text } from "@react-email/components";
 import * as React from "react";
 import { PALETTE, type PaletteTone } from "./palette";
 import { BaseLayout, DetailsTable, EmailButton, RunbookLinks, formatEmailTime, StatusBadge, type DetailField } from "./base-layout";
+import { cutText } from "../lib/cut-text";
 import { runbookLabel, type RunbookLink } from "../lib/runbook-url";
 
 export type IncidentUpdateEvent =
@@ -119,7 +120,7 @@ const TRAILING_PUNCTUATION = /[\s:;,.!?…–—-]+$/u;
 export function truncateSubjectTitle(title: string, max: number): string {
   const normalized = title.replace(/\s+/g, " ").trim().replace(/:+$/, "");
   if (normalized.length <= max) return normalized;
-  const head = normalized.slice(0, Math.max(0, max - ELLIPSIS.length));
+  const head = cutText(normalized, Math.max(0, max - ELLIPSIS.length));
   // A cut that lands just before a space keeps the whole last word.
   const boundary = normalized[head.length] === " " ? head.length : head.lastIndexOf(" ");
   const wordCut = boundary > 0 ? head.slice(0, boundary).replace(TRAILING_PUNCTUATION, "") : "";

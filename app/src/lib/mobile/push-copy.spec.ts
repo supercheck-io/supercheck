@@ -129,3 +129,7 @@ it("shows a group as one notification that opens the list and answers for nobody
   expect(joined.sound).toBeUndefined();
   expect(buildPushMessage({ ...device, hideDetails: true }, page, noon, { count: 10, tag: "first", quiet: false }).title).toBe("10 incidents need a look");
 });
+
+it("never ends a cut line with half an emoji", () => {
+  for (const start of ["", "x"]) expect(alertLine(start + "\u{1F525}".repeat(600), 200).isWellFormed()).toBe(true);
+});

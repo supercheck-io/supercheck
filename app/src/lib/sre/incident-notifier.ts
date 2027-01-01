@@ -30,6 +30,7 @@ import { emailAppUrl } from "@/emails/base-layout";
 import { renderIncidentUpdateEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
+import { cutText } from "@/lib/cut-text";
 import { safeText } from "@/lib/mcp/redact";
 import { enqueueIncidentPush } from "@/lib/mobile/push-queue";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
@@ -255,7 +256,7 @@ function escapeDiscordDescription(value: string) {
 }
 
 function clip(value: string, max: number) {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+  return value.length > max ? `${cutText(value, max - 1)}…` : value;
 }
 
 function plainText(message: Message) {
@@ -696,7 +697,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // Alert text can carry URLs with credentials: redact before it reaches email or chat.
     // Leaves room for safeText's "… [truncated]" marker within MAX_DETAIL_LENGTH.
     const triggerDetail = created ? safeText(incident.triggerDescription || incident.triggerTitle, MAX_DETAIL_LENGTH - 15) : null;
-    const detail = (input.detail ?? triggerDetail ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL_LENGTH);
+    const detail = cutText((input.detail ?? triggerDetail ?? "").replace(/\s+/g, " ").trim(), MAX_DETAIL_LENGTH) || undefined;
     const emailDetail = safeText(input.emailDetail?.replace(/\s+/g, " ").trim(), MAX_DETAIL_LENGTH - 15) ?? detail;
 
     // Participants (owner, commander, and the owner being replaced) get a direct email for

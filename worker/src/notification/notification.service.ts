@@ -1937,7 +1937,9 @@ export class NotificationService implements OnApplicationShutdown {
         const clean = text
           // eslint-disable-next-line no-control-regex
           .replace(/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/g, '')
-          .substring(0, 5000);
+          .substring(0, 5000)
+          // Not half an emoji, for the same reason as in clip().
+          .replace(/[\uD800-\uDBFF]$/, '');
         return raw ? clean : escapeMarkdown(clean);
       };
 
