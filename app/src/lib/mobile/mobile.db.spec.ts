@@ -526,6 +526,18 @@ describe("incident alerts", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  it("does not ring for someone suspended between a failed send and the next try", async () => {
+    await addPhone(owner);
+    const stays = await addPhone(viewer);
+    const event = push((await addIncident()).id, "created");
+    mockSend.mockRejectedValueOnce(new Error("offline"));
+    await expect(deliverIncidentPush(event)).rejects.toThrow("offline");
+    await mockDatabase.update(schema.user).set({ banned: true }).where(eq(schema.user.id, owner));
+    expect(await deliverIncidentPush(event)).toHaveLength(1);
+    await sweepMobileAlerts();
+    expect(sentTo().slice(2).map((message) => message.to)).toEqual([stays.device.pushToken]);
+  });
+
   it("lists without ringing once somebody has the incident, and when it is resolved", async () => {
     await addPhone(owner);
     const incident = await addIncident({ acknowledgedAt: new Date() });
