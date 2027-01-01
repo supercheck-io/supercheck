@@ -10,6 +10,14 @@ const base = {
 };
 
 describe("monitorForResponse (B7)", () => {
+  it("leaves out when the status changed while the shown status is ahead of the stored one", () => {
+    const changed = new Date("2026-12-01T00:00:00Z");
+    const fail = { lastPingAt: new Date().toISOString(), lastPingKind: "fail" as const, pingSeq: 2, evaluatedSeq: 1 };
+    const row = { ...base, status: "up", lastStatusChangeAt: changed, heartbeatState: fail };
+    expect(monitorForResponse(row)).toMatchObject({ status: "down", lastStatusChangeAt: null });
+    expect(monitorForResponse({ ...row, status: "down", heartbeatState: { ...fail, evaluatedSeq: 2 } })).toMatchObject({ status: "down", lastStatusChangeAt: changed });
+  });
+
   it("drops the token columns and the raw runtime state and adds the summary", () => {
     const out = monitorForResponse(base);
     const json = JSON.stringify(out);

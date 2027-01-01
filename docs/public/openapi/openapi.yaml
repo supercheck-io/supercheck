@@ -5367,6 +5367,14 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/MonitorLimit"
+        - name: include
+          in: query
+          schema:
+            type: string
+            enum:
+              - last24h
+          description: "Adds `last24h` to each monitor: uptime, checks and one bar per
+            hour."
       responses:
         "200":
           description: Paginated list of monitors
@@ -15383,6 +15391,38 @@ components:
     Monitor:
       type: object
       properties:
+        last24h:
+          type:
+            - object
+            - "null"
+          description: Present only with `include=last24h`; null when it could not be
+            loaded.
+          properties:
+            uptime:
+              type:
+                - number
+                - "null"
+              description: Percent of the last 24 hours; null without a check.
+            checks:
+              type: integer
+            failed:
+              type: integer
+            avgResponseMs:
+              type:
+                - integer
+                - "null"
+            bars:
+              type: array
+              items:
+                type: string
+                enum:
+                  - up
+                  - partial
+                  - down
+                  - maintenance
+                  - none
+              description: "24 hours, oldest first. `partial`: some checks of the hour
+                failed."
         id:
           type: string
           format: uuid
