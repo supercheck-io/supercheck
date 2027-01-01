@@ -1871,6 +1871,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                         onStreamingStart={handleAIFixStreamingStart}
                         onStreamingUpdate={handleAIFixStreamingUpdate}
                         onStreamingEnd={handleAIFixStreamingEnd}
+                        onAnswerCut={() => setShowAIDiff(false)}
                       />
                     </div>
                     {/* AI Create Button placed next to Test Details actions; hidden when Fix is available */}

@@ -198,6 +198,18 @@ it("leads the stored list with the deploy, the failure and its alert, and with t
   expect(await titles()).toEqual(["deploy", "new failure", "alert", "old failure", "pass 2"]);
 });
 
+it("shows the checks of a reopened outage before the failures of the earlier one", async () => {
+  const { scope, sourceId } = await incidentFor("monitor", async (owner) => (await mockDatabase.insert(schema.monitors).values({ ...owner, name: "Checkout", type: "http_request", target: "https://example.com", status: "up" }).returning())[0].id);
+  const check = (title: string, at: number, severity: string) => ({ ...scope, sourceType: "native" as const, sourceUri: `/monitors/${sourceId}`, metadata: { monitorId: sourceId }, title, evidenceType: "metric" as const, severity, confidence: "0.75", citationQuery: `monitor_results.id = ${randomUUID()}`, observedAt: minutesAgo(at) });
+  await mockDatabase.insert(schema.sreEvidenceItems).values([
+    ...Array.from({ length: 10 }, (_, i) => check("old failure", 300 + i, "sev2")), check("before the reopen", 12, "sev4"), check("after the reopen", 5, "sev4"),
+  ]);
+  const titles = async () => (await listStoredSreEvidence({ ...scope, sourceMode: "native", limit: 4 })).map((row) => row.title);
+  expect(await titles()).toEqual(Array(4).fill("old failure"));
+  await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: minutesAgo(10) }).where(eq(schema.sreIncidents.id, scope.incidentId));
+  expect(await titles()).toEqual(["after the reopen", "before the reopen", "old failure", "old failure"]);
+});
+
 it("starts from the newest alert when an incident only has older alert records", async () => {
   const { scope, sourceId } = await incidentFor("job", async (owner) => (await mockDatabase.insert(schema.jobs).values({ ...owner, name: "Checkout" }).returning())[0].id);
   await mockDatabase.delete(schema.sreIncidentAlerts).where(eq(schema.sreIncidentAlerts.incidentId, scope.incidentId));

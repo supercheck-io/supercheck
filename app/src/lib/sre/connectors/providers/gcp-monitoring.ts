@@ -425,7 +425,10 @@ async function searchMetrics(
       const values = points
         .map(pointNumber)
         .filter((value): value is number => value !== null);
-      const samples = points.reduce<number>((n, p) => n + sampleCount(p), 0);
+      // A point without a usable mean counts neither in the average nor in the samples.
+      const weight = (p: unknown) =>
+        pointNumber(p) === null ? 0 : sampleCount(p);
+      const samples = points.reduce<number>((n, p) => n + weight(p), 0);
       const first = points[points.length - 1];
       // The newest point with a value, so the latest value and its time belong together.
       const last = points.find((p) => pointNumber(p) !== null) ?? points[0];
@@ -438,7 +441,7 @@ async function searchMetrics(
             avg:
               samples > 0
                 ? points.reduce<number>(
-                    (sum, p) => sum + (pointNumber(p) ?? 0) * sampleCount(p),
+                    (sum, p) => sum + (pointNumber(p) ?? 0) * weight(p),
                     0,
                   ) / samples
                 : values.reduce((sum, value) => sum + value, 0) / values.length,

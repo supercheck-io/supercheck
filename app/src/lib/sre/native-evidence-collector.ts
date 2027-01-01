@@ -28,7 +28,7 @@ import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 /** The runbook link is the team's own address: it never goes into an AI prompt. */
 const alertConfigForAi = <T extends { runbookUrl?: string } | null | undefined>(config: T) => config && { ...config, runbookUrl: undefined };
 
-const DEFAULT_LOOKBACK_MINUTES = 120;
+export const DEFAULT_LOOKBACK_MINUTES = 120;
 const DEFAULT_FORWARD_BUFFER_MINUTES = 10;
 /** Deploys are a cause, not a symptom: look back a full day from the incident start, wider than the telemetry window. */
 const DEPLOY_LOOKBACK_HOURS = 24;
