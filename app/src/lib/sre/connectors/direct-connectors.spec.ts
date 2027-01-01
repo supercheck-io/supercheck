@@ -1576,6 +1576,11 @@ describe("a 200 reply from something other than the provider", () => {
     await expect(connector("github").search({ ...search, query: "repo:acme/checkout" })).rejects.toThrow(message);
   });
 
+  it("does not turn a rate limit sent as 403 into refused Datadog keys", async () => {
+    global.fetch = jest.fn(async () => new Response("{}", { status: 403, headers: { "retry-after": "60" } }));
+    await expect(connector("datadog").validate()).resolves.toMatchObject({ status: "unreachable", message: "rate limit reached (HTTP 403)" });
+  });
+
   it("fails CloudWatch validation and search on a sign-in page", async () => {
     global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));
     await expect(connector("aws_cloudwatch").validate()).resolves.toMatchObject({

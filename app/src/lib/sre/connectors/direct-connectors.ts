@@ -1509,7 +1509,7 @@ export class DatadogConnector extends BaseDirectConnector {
     try {
       return await fetchJson({ url, timeoutMs, headers: this.datadogHeaders() });
     } catch (error) {
-      if (error instanceof Error && error.message.includes("HTTP 403")) {
+      if (error instanceof Error && error.message.includes("credentials rejected with HTTP 403")) {
         throw new Error(
           "credentials rejected with HTTP 403: check the API and application keys, and that the endpoint matches your Datadog site (api.datadoghq.com for US, api.datadoghq.eu for EU)",
         );

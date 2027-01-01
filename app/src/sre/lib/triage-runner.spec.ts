@@ -153,7 +153,7 @@ describe("incident triage admission", () => {
 
   it("says that a triage that reached its step limit is partial", async () => {
     (db.insert as jest.Mock).mockReturnValue({ values: () => ({ returning: async () => [{ id: "run-1" }] }) });
-    (runSreAgent as jest.Mock).mockResolvedValue({ text: "Likely the database.", modelId: "m", finishReason: "stop", usage: {}, stepLimitReached: true });
+    (runSreAgent as jest.Mock).mockResolvedValue({ text: "## Summary\nLikely the database.", modelId: "m", finishReason: "stop", usage: {}, stepLimitReached: true });
     const set = jest.fn(() => ({ where: () => ({ returning: async () => [{ id: "x" }] }) }));
     const values = jest.fn();
     (db as unknown as { transaction: unknown }).transaction = async (cb: (tx: unknown) => unknown) => cb({ update: () => ({ set }), insert: () => ({ values }) });

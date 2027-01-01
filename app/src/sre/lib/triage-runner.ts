@@ -220,7 +220,10 @@ export async function completeSreIncidentTriage(
     });
     // As in an investigation: an answer forced by the step limit says so.
     const partial = result.stepLimitReached === true;
-    const summary = `${partial ? "Partial: step limit reached. " : ""}${result.text}`;
+    // A heading is one only at the start of a line, so the first one makes way for the notice.
+    const summary = partial
+      ? `Partial: step limit reached. ${result.text.replace(/^#{1,6} .*\n+/, "")}`
+      : result.text;
 
     const completed = await db.transaction(async (tx) => {
       const updated = await tx
