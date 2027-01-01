@@ -127,6 +127,14 @@ it("does not count the script that the run's time limit cut off as a failed test
   expect(await loadRunFailure(run)).toMatchObject({ title: "Pays with a card", count: null, test: { id: pay }, reason: "button is disabled" });
 });
 
+it("does not say a test failed before when that run was cut off at its time limit", async () => {
+  for (const [id, previous] of [[pay, null], [search, "passed"]] as const) {
+    const job = await addJob();
+    await addRun(job, "failed", { error: "Execution timed out after 3600000ms", metadata: { testStatuses: { [search]: "passed", [pay]: "failed" } } });
+    expect(await loadRunFailure(await addRun(job, "failed", { metadata: { testStatuses: { [id]: "failed" } } }))).toMatchObject({ test: { id }, previous });
+  }
+});
+
 it("has nothing to say about a cancelled, passed, running or blocked run", async () => {
   const job = await addJob();
   expect(await loadRunFailure(await addRun(job, "error", { error: RUN_CANCELLATION_MARKER }))).toBeNull();

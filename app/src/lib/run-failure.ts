@@ -144,7 +144,7 @@ async function readRunFailure(runId: string): Promise<RunFailure | null> {
 /** The test's result in the run before this one, when that run says something about it. */
 async function previousResult(run: { jobId: string | null; projectId: string; createdAt: Date; k6TestId: string | null }, testId: string): Promise<RunFailure["previous"]> {
   const [earlier] = await db
-    .select({ status: runs.status, metadata: runs.metadata })
+    .select({ status: runs.status, metadata: runs.metadata, errorDetails: runs.errorDetails })
     .from(runs)
     .where(and(
       eq(runs.projectId, run.projectId),
@@ -160,6 +160,9 @@ async function previousResult(run: { jobId: string | null; projectId: string; cr
     .limit(1);
   // A Playwright job has one result per test; a k6 job or a single test has the run's own.
   if (testsNotRunOf(earlier?.metadata).includes(testId)) return null;
-  const status = run.jobId && !run.k6TestId ? testStatusesOf(earlier?.metadata)[testId] : earlier?.status;
+  const perTest = Boolean(run.jobId && !run.k6TestId);
+  const status = perTest ? testStatusesOf(earlier?.metadata)[testId] : earlier?.status;
+  // The time limit of a job run cut this test off, or it failed before that: it is not known which.
+  if (perTest && status === "failed" && TIMED_OUT.test(earlier?.errorDetails ?? "")) return null;
   return status === "passed" || status === "failed" ? status : null;
 }
