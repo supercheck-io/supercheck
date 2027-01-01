@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CalendarClock, Check, Hand, ListOrdered, Loader2, Mail, PhoneCall, Send } from "lucide-react";
 
 import { formatDuration } from "@/components/maintenance/format";
-import { personName, shiftTime, testPageText, weekdayOptions } from "@/components/on-call/format";
+import { emailOnlyText, personName, shiftTime, testPageText, weekdayOptions } from "@/components/on-call/format";
 import { PeopleOrder } from "@/components/on-call/people-order";
 import { PageOrder } from "@/components/on-call/policy-steps";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TableBadge } from "@/components/ui/table-badge";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { useOnCallPeople, useOnCallSave, type Person, type Policy, type Schedule } from "@/hooks/use-on-call";
 import { anchorFor, shiftsBetween } from "@/lib/on-call/rotation";
 import { useSession } from "@/utils/auth-client";
@@ -174,6 +175,7 @@ const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1)
 /** The last step of the short form: a test page, then who is on call from now on. */
 export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; schedule: Schedule; projectName: string }) {
   const currentUserId = useSession().data?.user?.id;
+  const { isMobileAppEnabled } = useAppConfig();
   const { save, pending } = useOnCallSave();
   const [sent, setSent] = useState(false);
   const now = schedule.onCallNow;
@@ -186,8 +188,8 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
     return (
       <section aria-labelledby="oc-ready" className="space-y-6">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2"><h2 id="oc-ready" className="text-xl font-semibold">{!now ? "Nobody is on call now" : you ? "You are on call" : `${now.person.name} is on call`}</h2><TableBadge tone="success">Test sent just now</TableBadge></div>
-          {now && <p className="text-sm text-muted-foreground">{next ? `Until ${shiftTime(now.endsAt)}, then ${next.person.id === currentUserId ? "you" : next.person.name}.` : "Nobody else takes turns yet."} Did the test not arrive? See the <Link href="/on-call?tab=log" className="font-medium text-foreground underline underline-offset-4">page log</Link>.</p>}
+          <div className="flex flex-wrap items-center gap-2"><h2 id="oc-ready" className="text-xl font-semibold">{!now ? "Nobody is on call now" : you ? "You are on call" : `${now.person.name} is on call`}</h2><TableBadge tone="info">Test page on its way</TableBadge></div>
+          {now && <p className="text-sm text-muted-foreground">{next ? `Until ${shiftTime(now.endsAt)}, then ${next.person.id === currentUserId ? "you" : next.person.name}.` : "Nobody else takes turns yet."} The test should arrive within a minute. If it does not, see the <Link href="/on-call?tab=log" className="font-medium text-foreground underline underline-offset-4">page log</Link>.</p>}
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold">Who is paged, in order</h3>
@@ -232,7 +234,7 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
           <Alert variant="warning">
             <Mail className="h-4 w-4" />
             <AlertTitle className="leading-snug">Only email can reach {you ? "you" : now.person.name} so far</AlertTitle>
-            <AlertDescription>An email may not wake {you ? "you" : "them"} at night. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
+            <AlertDescription>An email may not wake {you ? "you" : "them"} at night. {emailOnlyText(isMobileAppEnabled)}</AlertDescription>
           </Alert>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

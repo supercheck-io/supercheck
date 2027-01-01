@@ -27,9 +27,9 @@ const call = (route: string, kind: "PUT" | "DELETE", body?: unknown) => {
 let limit: jest.Mock;
 beforeEach(() => {
   jest.clearAllMocks();
-  // CLI route loads the row via limit(1); the project route awaits the query directly.
+  // CLI route loads the row via limit(1); the project route awaits the query directly. Both read it again with for("update").
   limit = jest.fn().mockResolvedValue([]);
-  const select = { from: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: limit, then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve([existing]).then(resolve) };
+  const select = { from: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: limit, for: jest.fn().mockResolvedValue([existing]), then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve([existing]).then(resolve) };
   jest.mocked(db.select).mockReturnValue(select as never);
   set.mockImplementation((values) => ({ where: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ ...existing, ...values }]) }) }));
   jest.mocked(db.update).mockReturnValue({ set } as never);

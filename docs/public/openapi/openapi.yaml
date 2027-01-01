@@ -18374,8 +18374,8 @@ components:
           type:
             - string
             - "null"
-          description: Path of the run's console log (k6 runs with a report), served to
-            project members; null otherwise
+          description: Path of the run's console log (k6 runs), served to project members;
+            null otherwise
         errorDetails:
           type:
             - string
@@ -18615,8 +18615,8 @@ components:
         emailOnly:
           type: boolean
           description: True when no phone with the mobile app can be alerted, so pages
-            reach this person by email only. Always false on servers without the
-            mobile app.
+            reach this person by email only. Always true on a self-hosted server
+            where the mobile app is turned off.
       required:
         - id
         - name
@@ -18688,7 +18688,8 @@ components:
           items:
             $ref: "#/components/schemas/OnCallPerson"
           description: People in the schedule or on cover without the mobile app on a
-            phone. They are paged by email only.
+            phone. They are paged by email only. Everyone on a self-hosted
+            server where the mobile app is turned off.
         quietPhone:
           type: array
           items:
