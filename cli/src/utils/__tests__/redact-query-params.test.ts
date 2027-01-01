@@ -37,3 +37,10 @@ it('leaves an author or authority parameter readable', () => {
   for (const key of ['author', 'authors', 'authority']) expect(redactText(`https://example.com/books?${key}=Alice`)).toContain('Alice')
   for (const key of ['auth', 'authorization', 'x_auth_sec']) expect(redactText(`https://example.com/books?${key}=Alice`)).not.toContain('Alice')
 })
+
+it('masks a login behind any scheme, and stays fast on a long dotted or dashed text', () => {
+  expect(redactText('postgres://app:hunter2@db.example/x git+ssh://u:hunter2@h x_redis://u:hunter2@h')).toBe('postgres://REDACTED@db.example/x git+ssh://REDACTED@h x_redis://REDACTED@h')
+  const start = performance.now()
+  for (const text of ['a.'.repeat(50_000), 'sk-a'.repeat(25_000)]) expect(redactText(text)).toBe(text)
+  expect(performance.now() - start).toBeLessThan(1_000)
+})

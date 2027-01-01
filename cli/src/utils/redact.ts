@@ -33,8 +33,9 @@ export function redactText(text: string): string {
   return /^https?:\S+$/i.test(masked) ? maskUrl(masked) : masked.replace(/https?:[^\s"'<>]+/gi, maskUrl)
 }
 // Credentials embedded as scheme://user:pass@host are masked in every string, including script bodies. A port before `?` is not a
-// password, even when an address with @ follows in the query.
-const maskUserinfo = (text: string): string => text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:?#]+:(?!\d{1,5}[?#])[^\s/@]*@/gi, '$1REDACTED@')
+// password, even when an address with @ follows in the query. It looks back from `://`: a search for the scheme itself would
+// read a long dotted or dashed text again from every word in it.
+const maskUserinfo = (text: string): string => text.replace(/(?<=[a-z0-9+.-]:\/\/)[^\s/@:?#]+:(?!\d{1,5}[?#])[^\s/@]*@/gi, 'REDACTED@')
 // Query-parameter masking rewrites URLs, so it is skipped for fields that carry source code.
 const codeKeys = new Set(['script', 'body', 'code', 'content', 'source'])
 // A webhook body template carries literal credentials (the PagerDuty routing_key); `{{placeholders}}` stay readable.
