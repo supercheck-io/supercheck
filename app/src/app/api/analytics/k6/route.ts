@@ -2,7 +2,7 @@ import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { k6PerformanceRuns, jobs, runs } from "@/db/schema";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runCancelledSql, runSaysNothingSql } from "@/lib/run-status-filter";
 import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql } from "@/lib/run-metrics";
 import { eq, and, desc, gte, count, sql, avg, inArray } from "drizzle-orm";
 import {
@@ -143,7 +143,7 @@ export async function GET(request: NextRequest) {
         .select({
           totalRuns: count(),
           passedRuns: sql<number>`count(*) filter (where ${runs.status} = 'passed')`,
-          notPassedRuns: sql<number>`count(*) filter (where ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} and not ${runCancelledSql})`,
+          notPassedRuns: sql<number>`count(*) filter (where ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} and not ${runSaysNothingSql()})`,
           cancelledRuns: sql<number>`count(*) filter (where ${runCancelledSql})`,
           inFlightRuns: sql<number>`count(*) filter (where ${inArray(runs.status, [...IN_FLIGHT_RUN_STATUSES])})`,
           finishedRuns: sql<number>`count(*) filter (where ${finishedRunSql(runs.status)})`,
