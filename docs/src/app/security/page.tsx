@@ -18,7 +18,7 @@ export default function SecurityPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Security</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-09">December 9, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2027-01-01">January 1, 2027</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
