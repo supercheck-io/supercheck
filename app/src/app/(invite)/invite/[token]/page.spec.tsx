@@ -97,7 +97,7 @@ describe("invite accept page", () => {
     render(<InvitePage params={Promise.resolve({ token: TOKEN })} />);
     fireEvent.click(await screen.findByRole("button", { name: /go to sign in/i }));
     expect(mockPush).toHaveBeenCalledWith("/sign-in");
-    fireEvent.click(screen.getByRole("button", { name: /create new account/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(mockPush).toHaveBeenCalledWith("/sign-up");
   });
 

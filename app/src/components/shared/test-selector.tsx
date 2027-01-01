@@ -927,7 +927,7 @@ export default function TestSelector({
         <AlertDialog open={showRemoveDialog} onOpenChange={setShowRemoveDialog}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove Test from {entityName}</AlertDialogTitle>
+              <AlertDialogTitle>Remove test from {entityName}</AlertDialogTitle>
               <AlertDialogDescription>
                 Are you sure you want to remove{" "}
                 <span className="font-semibold">

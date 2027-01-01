@@ -186,7 +186,7 @@ export function ApiKeyDialog({ jobId, onApiKeyCreated }: ApiKeyDialogProps) {
         <DialogTrigger asChild>
           <Button size="sm">
             <Plus className="h-4 w-4 mr-1.5" />
-            Create Key
+            Create key
           </Button>
         </DialogTrigger>
         <DialogContent className="sm:max-w-md">
@@ -195,7 +195,7 @@ export function ApiKeyDialog({ jobId, onApiKeyCreated }: ApiKeyDialogProps) {
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-success/10">
                 <CheckCircle className="h-4 w-4 text-success" />
               </div>
-              API Key Created Successfully
+              API key created successfully
             </DialogTitle>
             <DialogDescription>
               Make sure to copy your API key now. You won&apos;t be able to see it again.
@@ -304,12 +304,12 @@ export function ApiKeyDialog({ jobId, onApiKeyCreated }: ApiKeyDialogProps) {
       <DialogTrigger asChild>
         <Button size="sm">
           <Plus className="h-4 w-4 mr-1.5" />
-          Create Key
+          Create key
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Create API Key</DialogTitle>
+          <DialogTitle>Create API key</DialogTitle>
           <DialogDescription>
             Generate a new key for automated job triggering from CI/CD pipelines.
           </DialogDescription>
@@ -391,7 +391,7 @@ export function ApiKeyDialog({ jobId, onApiKeyCreated }: ApiKeyDialogProps) {
                   Creating...
                 </>
               ) : (
-                "Create Key"
+                "Create key"
               )}
             </Button>
           </div>

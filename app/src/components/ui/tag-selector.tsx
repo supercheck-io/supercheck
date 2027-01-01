@@ -406,7 +406,7 @@ export function TagSelector({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Tag</AlertDialogTitle>
+            <AlertDialogTitle>Delete tag</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the tag{" "}
               <span className="font-semibold">

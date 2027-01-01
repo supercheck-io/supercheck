@@ -290,6 +290,23 @@ describe("SreIncidentsList", () => {
     expect(screen.getByText("No incidents match the current filters.")).toBeInTheDocument();
   });
 
+  it("says that nothing is open when no filter is set, and leads to all incidents", () => {
+    const onScopeChange = jest.fn();
+    render(<SreIncidentsList incidents={[]} loadError={null} hasIncidents onScopeChange={onScopeChange} />);
+    expect(screen.getByText(/No open incidents/)).toBeInTheDocument();
+    expect(screen.queryByText("No incidents match the current filters.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all incidents" }));
+    expect(onScopeChange).toHaveBeenLastCalledWith("all");
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps the filter text for a quick filter, also when nothing is open", () => {
+    render(<SreIncidentsList incidents={[]} loadError={null} hasIncidents />);
+    fireEvent.click(screen.getByRole("button", { name: "Unassigned" }));
+    expect(screen.getByText("No incidents match the current filters.")).toBeInTheDocument();
+    expect(screen.queryByText(/No open incidents/)).not.toBeInTheDocument();
+  });
+
   it("lets the Status facet reach resolved incidents without switching quick filters", () => {
     render(
       <SreIncidentsList

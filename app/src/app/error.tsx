@@ -26,10 +26,10 @@ export default function Error({
 
         <div className="flex gap-4">
           <Button onClick={() => retry()}>
-            Try Again
+            Try again
           </Button>
           <Button variant="outline" asChild>
-            <Link href="/">Back to Home</Link>
+            <Link href="/">Back to home</Link>
           </Button>
         </div>
 

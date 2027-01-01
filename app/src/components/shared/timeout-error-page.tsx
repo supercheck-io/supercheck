@@ -91,7 +91,7 @@ export function TimeoutErrorPage({
               >
                 <Link href={backToUrl}>
                   <ArrowLeft className="h-4 w-4" />
-                  {backToLabel || "Go Back"}
+                  {backToLabel || "Go back"}
                 </Link>
               </Button>
             )}

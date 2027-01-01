@@ -416,7 +416,7 @@ export function ComponentsTab({
           <div className="min-w-48 flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-muted-foreground" />
-              <CardTitle className="text-lg">Service Components</CardTitle>
+              <CardTitle className="text-lg">Service components</CardTitle>
             </div>
             <CardDescription>
               Manage the components that make up your service. Link monitors to
@@ -466,7 +466,7 @@ export function ComponentsTab({
           <div className="min-w-48 flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <Layers className="h-5 w-5 text-muted-foreground" />
-              <CardTitle className="text-lg">Service Components</CardTitle>
+              <CardTitle className="text-lg">Service components</CardTitle>
             </div>
             <CardDescription>
               Manage the components that make up your service. Link monitors to
@@ -778,7 +778,7 @@ export function ComponentsTab({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Component</AlertDialogTitle>
+            <AlertDialogTitle>Delete component</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete &quot;{deletingComponent?.name}
               &quot;?

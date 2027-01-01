@@ -265,7 +265,7 @@ export const requirementsWalkthrough: WalkthroughContent = single("From a requir
   { from: "you", to: "app", text: "Link the tests that verify it." },
   { from: "you", to: "app", text: "Add those tests to a job and run it." },
   { from: "app", text: "Coverage updates when the job completes." },
-  { from: "app", to: "you", text: "You see Covered, Failing or Missing." },
+  { from: "app", to: "you", text: "You see Covered, Failing or No test yet." },
 ]);
 
 export const runsWalkthrough: WalkthroughContent = single("Find out why a run failed", [you, app], [
@@ -395,7 +395,7 @@ export const superAdminWalkthrough: WalkthroughContent = {
 };
 
 export const recorderWalkthrough: WalkthroughContent = single("From clicks to a saved test", [you, { id: "recorder", label: "Recorder" }, { id: "playground", label: "Playground" }], [
-  { from: "you", to: "playground", text: "In a browser test, select Start Recording." },
+  { from: "you", to: "playground", text: "In a browser test, select Start recording." },
   { from: "you", to: "recorder", text: "Click the recorder icon and use your site." },
   { from: "recorder", to: "you", text: "You see the Playwright code as you go." },
   { from: "recorder", to: "playground", text: "Select Save to send the code to the Playground." },

@@ -277,7 +277,7 @@ test.describe("AI SRE investigation surfaces @aisre @critical", () => {
       await page.goto(`/copilot?${query}`);
       // Next.js can return HTTP 200 when notFound() follows streamed headers.
       await expect(
-        page.getByRole("heading", { name: "Page Not Found", exact: true }),
+        page.getByRole("heading", { name: "Page not found", exact: true }),
       ).toBeVisible();
       await expect(
         page.getByPlaceholder("Describe a symptom or paste evidence..."),

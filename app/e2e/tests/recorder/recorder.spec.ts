@@ -9,7 +9,7 @@ test.describe('Recorder web integration @recorder', () => {
   }) => {
     await page.goto('/playground?scriptType=browser', { waitUntil: 'load' });
     await waitForHydration(page);
-    const recordButton = page.getByRole('button', { name: 'Start Recording' });
+    const recordButton = page.getByRole('button', { name: 'Start recording' });
     await expect(recordButton).toBeVisible();
     await recordButton.click();
 

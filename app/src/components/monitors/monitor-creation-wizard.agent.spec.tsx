@@ -73,7 +73,7 @@ it("counts the chosen locations in the paid calls estimate after going back", as
   const one = await calls();
   fireEvent.change(document.querySelector("input[name=aiConfig_model]")!, { target: { value: "gpt-4o-mini" } });
   fireEvent.click(document.querySelector("[name=aiConfig_noKey], [role=checkbox], [role=switch]")!);
-  fireEvent.click(screen.getByRole("button", { name: /Next: Location/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Next: location/ }));
   fireEvent.click(await screen.findByText("use three"));
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await calls()).toBe(one * 3);

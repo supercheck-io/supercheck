@@ -39,7 +39,7 @@ describe("runs Triggered by column", () => {
 
   it("filters by the displayed value", () => {
     const accessor = (column as unknown as { accessorFn: (row: Partial<TestRun>) => string }).accessorFn;
-    expect(accessor({ trigger: "schedule", cronSchedule: "30 9 * * *" })).toBe("Daily at 09:30");
+    expect(accessor({ trigger: "schedule", cronSchedule: "30 9 * * *" })).toBe("Daily at 09:30 UTC");
     expect(accessor({ trigger: "schedule" })).toBe("Scheduler");
     expect(accessor({ trigger: "remote", triggerKeyName: "ci-key", triggeredByName: "Ada" })).toBe("ci-key");
     expect(accessor({ trigger: "manual", triggeredByName: null })).toBe("");

@@ -29,7 +29,7 @@ const renderWith = (totalRuns: number) => {
 it("points to Jobs when the project has no k6 runs", async () => {
   renderWith(0);
   expect(await screen.findByText("No k6 analytics yet")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "View Jobs" })).toHaveAttribute("href", "/jobs");
+  expect(screen.getByRole("link", { name: "View jobs" })).toHaveAttribute("href", "/jobs");
 });
 
 it("keeps the statistics when every run failed before k6 started", async () => {
@@ -60,7 +60,7 @@ it("stacks the two k6 reports on small screens", async () => {
     }),
   })) as never;
   render(<K6AnalyticsTab selectedJob="job" onJobChange={jest.fn()} period={30} onPeriodChange={jest.fn()} isComparingOpen onCompareOpenChange={jest.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: /View k6 Reports/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /View k6 reports/ }));
   const grid = (await screen.findAllByTestId("report"))[0].closest(".grid");
   expect(grid).toHaveClass("grid-cols-1", "sm:grid-cols-2");
 });

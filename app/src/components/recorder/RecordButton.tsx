@@ -175,7 +175,7 @@ export function RecordButton({
         {children || (
           <>
             <Video className="mr-2 h-4 w-4" />
-            {isStarting ? "Preparing..." : "Record Browser Test"}
+            {isStarting ? "Preparing..." : "Record browser test"}
           </>
         )}
       </Button>
@@ -266,7 +266,7 @@ export function RecordButton({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3">
               <RefreshCw className="h-8 w-8 text-amber-500" />
-              <span>Page Refresh Required</span>
+              <span>Page refresh required</span>
             </DialogTitle>
           </DialogHeader>
 
@@ -282,7 +282,7 @@ export function RecordButton({
             </Button>
             <Button onClick={() => window.location.reload()}>
               <RefreshCw className="mr-2 h-4 w-4" />
-              Refresh Page
+              Refresh page
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -296,7 +296,7 @@ export function RecordButton({
               <div className="flex items-center justify-center w-8 h-8 rounded-full bg-red-100 dark:bg-red-900/40">
                 <Circle className="h-4 w-4 text-red-600 dark:text-red-400 fill-current animate-pulse" />
               </div>
-              <span>Start Recording</span>
+              <span>Start recording</span>
             </DialogTitle>
             <DialogDescription>
               Click the extension icon in your browser toolbar to begin recording
@@ -354,7 +354,7 @@ export function RecordButton({
               <div className="flex items-center justify-center w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-900/40">
                 <Chrome className="h-4 w-4 text-amber-600 dark:text-amber-400" />
               </div>
-              <span>Browser Not Supported</span>
+              <span>Browser not supported</span>
             </DialogTitle>
             <DialogDescription>
               The Supercheck Recorder extension requires a Chromium-based browser

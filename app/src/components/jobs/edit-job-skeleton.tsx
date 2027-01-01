@@ -7,7 +7,7 @@ export function EditJobSkeleton() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>
-            <CardTitle>Edit Job</CardTitle>
+            <CardTitle>Edit job</CardTitle>
             <CardDescription className="mt-2">
               Update job details and manage associated tests
             </CardDescription>

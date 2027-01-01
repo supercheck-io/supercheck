@@ -82,7 +82,7 @@ describe("monitor form on an agent test", () => {
 
   it("leaves a stored monitor untouched on edit", async () => {
     render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} alertConfig={{ enabled: true, failureThreshold: 1 } as never} />);
-    fireEvent.click(screen.getByRole("button", { name: /Configure Alerts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Configure alerts/ }));
     await screen.findByTestId("alert-settings");
     expect(alertProps.current?.value.failureThreshold).toBe(1);
     expect(alertProps.current?.value.incidentSeverity).toBeUndefined();
@@ -90,7 +90,7 @@ describe("monitor form on an agent test", () => {
 
   it("keeps 1 failure for a stored monitor that has no alert settings", async () => {
     render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} alertConfig={null} />);
-    fireEvent.click(screen.getByRole("button", { name: /Configure Alerts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Configure alerts/ }));
     await screen.findByTestId("alert-settings");
     expect(alertProps.current?.value.failureThreshold).toBe(1);
     expect(alertProps.current?.sourceId).toBe("m1");

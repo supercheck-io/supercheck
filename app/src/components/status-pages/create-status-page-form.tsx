@@ -161,7 +161,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
         {/* isSubmitting is set on the click itself, before the checks: a double click would create two. */}
         <Button type="submit" disabled={isCreating || isSubmitting}>
           {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {isCreating ? "Creating..." : "Create Status Page"}
+          {isCreating ? "Creating..." : "Create status page"}
         </Button>
       </div>
     </form>

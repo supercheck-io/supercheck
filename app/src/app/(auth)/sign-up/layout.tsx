@@ -1,7 +1,7 @@
 import { Metadata } from "next"
 
 export const metadata: Metadata = {
-  title: "Sign Up | Supercheck",
+  title: "Sign up | Supercheck",
   description: "Create your Supercheck account",
 }
 

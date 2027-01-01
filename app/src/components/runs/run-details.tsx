@@ -761,7 +761,7 @@ export function RunDetails({
       <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to cancel this test execution? This action
               cannot be undone and the run will be marked as cancelled.
@@ -769,7 +769,7 @@ export function RunDetails({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isCancelling}>
-              Continue Running
+              Continue running
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
@@ -785,7 +785,7 @@ export function RunDetails({
                   Cancelling...
                 </div>
               ) : (
-                "Cancel Execution"
+                "Cancel execution"
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -796,7 +796,7 @@ export function RunDetails({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Run</AlertDialogTitle>
+            <AlertDialogTitle>Delete run</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the run. This action cannot be
               undone.

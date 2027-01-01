@@ -58,7 +58,7 @@ export async function generateMetadata({
 
   if (!statusPage) {
     return {
-      title: "Status Page Not Found",
+      title: "Status page not found",
     };
   }
 

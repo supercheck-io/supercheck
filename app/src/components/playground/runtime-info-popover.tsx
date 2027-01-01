@@ -49,7 +49,7 @@ const PERFORMANCE_LIBRARIES: AllowedLibrary[] = [
 ];
 
 const PLAYWRIGHT_RUNTIME: RuntimeInfo = {
-  title: "Playwright Runtime Modules",
+  title: "Playwright runtime modules",
   description:
     "These modules are available when running Playwright tests.",
   libraries: PLAYWRIGHT_LIBRARIES,
@@ -60,7 +60,7 @@ const PLAYWRIGHT_RUNTIME: RuntimeInfo = {
 };
 
 const PERFORMANCE_RUNTIME: RuntimeInfo = {
-  title: "k6 Runtime Modules",
+  title: "k6 runtime modules",
   description:
     "Common built-in modules for k6 performance tests. Use k6/net/grpc for gRPC.",
   libraries: PERFORMANCE_LIBRARIES,

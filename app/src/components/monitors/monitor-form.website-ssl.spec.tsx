@@ -206,7 +206,7 @@ describe("website monitor SSL check while creating", () => {
         />,
       );
       fireEvent.click(await screen.findByRole("switch"));
-      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Configure alerts" }));
       fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
       fireEvent.click(screen.getByRole("button", { name: "Back" }));
       fireEvent.click(await screen.findByRole("switch"));
@@ -243,9 +243,9 @@ describe("website monitor SSL check while creating", () => {
         openAdvanced();
         fireEvent.click(screen.getByRole("switch"));
       }
-      fireEvent.click(await screen.findByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Configure alerts" }));
       fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
-      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update monitor" }));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.name).toBe(editForm ? "Renamed" : undefined);
@@ -294,8 +294,8 @@ describe("website monitor SSL check while creating", () => {
         />,
       );
       fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "" } });
-      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
-      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      fireEvent.click(screen.getByRole("button", { name: "Configure alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update monitor" }));
       expect(await screen.findByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {

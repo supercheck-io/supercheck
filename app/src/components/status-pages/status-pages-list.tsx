@@ -387,7 +387,7 @@ export default function StatusPagesList() {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Create Status Page</DialogTitle>
+            <DialogTitle>Create status page</DialogTitle>
             <DialogDescription>
               Set up a new public status page for your services
             </DialogDescription>
@@ -405,7 +405,7 @@ export default function StatusPagesList() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Status Page</AlertDialogTitle>
+            <AlertDialogTitle>Delete status page</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete &quot;{deletingPage?.name}
               &quot;?
@@ -527,7 +527,7 @@ export default function StatusPagesList() {
                                 className="cursor-pointer"
                               >
                                 <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
-                                View Page
+                                View page
                               </a>
                             </DropdownMenuItem>
                             <DropdownMenuItem

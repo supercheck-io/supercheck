@@ -48,7 +48,7 @@ const runForReport = (route: Parameters<typeof at>[0]) => async (c: Ctx) => {
   test.setTimeout(300_000); // execution (up to 3 min) plus report load and capture
   await at(route)(c);
   const running = c.page.getByRole('button', { name: /running/i });
-  const location = c.page.getByRole('dialog', { name: 'Select Execution Location' });
+  const location = c.page.getByRole('dialog', { name: 'Select execution location' });
   const validating = c.page.getByRole('button', { name: /validating/i });
   // k6 Run only toasts "Loading locations…" until locations load, so retry the click,
   // but never while an earlier click is still validating or has already started.
@@ -59,7 +59,7 @@ const runForReport = (route: Parameters<typeof at>[0]) => async (c: Ctx) => {
     }
     // k6 tests ask for a location first when the project has more than one.
     if (await location.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) {
-      await location.getByRole('button', { name: 'Run Test' }).click();
+      await location.getByRole('button', { name: 'Run test' }).click();
     }
     await expect(running).toBeVisible({ timeout: 5_000 });
   }).toPass({ timeout: 90_000 });
@@ -183,7 +183,7 @@ const SHOTS: Record<string, Shot> = {
   'code-template': { files: ['code-template.webp'], go: then(id((v) => `/playground/${v}`, 'playwrightTest'), /^templates$/i) },
   'create-job-alerts-config': { files: ['create-job-alerts-config.webp'], go: async (c) => {
     await at('/jobs/create/playwright?step=alerts')(c);
-    await expect(c.page.getByText('Alert Settings').first()).toBeVisible({ timeout: 15_000 });
+    await expect(c.page.getByText('Alert settings').first()).toBeVisible({ timeout: 15_000 });
   } },
   'notification-channel-pagerduty': { files: ['notification-channel-pagerduty.webp'], go: async (c) => {
     // PagerDuty is a webhook preset: choose it in the channel-type picker and show the typed routing key.

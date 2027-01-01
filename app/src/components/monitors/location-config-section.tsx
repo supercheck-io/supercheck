@@ -407,7 +407,7 @@ function LocationConfigSectionComponent({
                   {selectedLocationCount > 1 && (
                     <div className="rounded-lg bg-muted/50 p-4 space-y-2 mt-8">
                       <h4 className="text-sm font-medium">
-                        Configuration Summary
+                        Configuration summary
                       </h4>
                       <ul className="text-xs text-muted-foreground space-y-1">
                         <li>

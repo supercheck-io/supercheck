@@ -245,7 +245,7 @@ export function AICreateViewer({
                 className="h-9 px-4 text-sm"
               >
                 <Check className="h-4 w-4 mr-1" />
-                {isStreaming ? "Generating..." : "Apply to Editor"}
+                {isStreaming ? "Generating..." : "Apply to editor"}
               </Button>
             </div>
           </div>

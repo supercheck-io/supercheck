@@ -1442,7 +1442,7 @@ export function ConnectorAdminView({
       >
         <DialogContent className="max-h-[calc(100svh-1rem)] w-[calc(100vw-1rem)] max-w-4xl gap-3 overflow-y-auto p-5 sm:w-full">
           <DialogHeader>
-            <DialogTitle>Private Agent Job Result</DialogTitle>
+            <DialogTitle>Private Agent job result</DialogTitle>
             <DialogDescription>
               Sanitized result summary for the latest integration query job. Raw
               integration payloads and credentials are not shown.

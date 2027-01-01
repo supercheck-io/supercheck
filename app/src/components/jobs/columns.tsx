@@ -24,6 +24,7 @@ import { DataTableRowActions } from "./data-table-row-actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { describeCron } from "@/lib/describe-cron";
 import { useJobContext, JobStatusDisplay } from "./job-context";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { useProjectContext } from "@/hooks/use-project-context";
@@ -369,7 +370,7 @@ export function RunButton({ job }: { job: Job }) {
       <AlertDialog open={showCancelConfirm} onOpenChange={setShowCancelConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to cancel this job execution? This action
               cannot be undone and the run will be marked as cancelled.
@@ -377,7 +378,7 @@ export function RunButton({ job }: { job: Job }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={(e) => e.stopPropagation()}>
-              Continue Running
+              Continue running
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
@@ -386,7 +387,7 @@ export function RunButton({ job }: { job: Job }) {
               }}
               className={buttonVariants({ variant: "destructive" })}
             >
-              Cancel Execution
+              Cancel execution
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -492,7 +493,7 @@ export const columns: ColumnDef<Job>[] = [
     cell: ({ row }) => {
       const cronSchedule = row.getValue("cronSchedule") as string | null;
       return (
-        <div className="flex items-center max-w-[120px]">
+        <div className="flex items-center max-w-[180px]" title={cronSchedule ? `${cronSchedule} (UTC)` : undefined}>
           <TimerIcon
             className={`${cronSchedule ? "text-sky-500" : "text-muted-foreground"
               } mr-2 h-4 w-4 flex-shrink-0`}
@@ -501,7 +502,7 @@ export const columns: ColumnDef<Job>[] = [
             className={`${cronSchedule ? "text-foreground" : "text-muted-foreground"
               } truncate`}
           >
-            {cronSchedule || "None"}
+            {cronSchedule ? describeCron(cronSchedule) : "None"}
           </span>
         </div>
       );

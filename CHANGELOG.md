@@ -27,6 +27,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Plainer words.** The Incidents page says when nothing is open, job schedules read like **Daily at 09:00 and 17:00 UTC**, a requirement without a test says **No test yet**, and buttons and titles use one style, such as **Create job**.
 - **Keyboard and screen readers.** Monitors, requirements and a job's tests open from the list with **Enter**, a file variable can be added without a mouse, and menus, locations and form errors have names a screen reader can say. **Enter** in the tag search now picks the highlighted tag; choose **Create tag** to add a new one with a similar name.
 - **Typed forms ask first.** The variable, status update, component, integration and service forms now ask before **Escape** or a click outside drops what you typed.
 - **One name for each thing.** What the app called connectors are now **Integrations**, and the assistant is **Copilot** on every screen.

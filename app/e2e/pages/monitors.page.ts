@@ -53,8 +53,8 @@ export class MonitorsPage extends BasePage {
 
     this.createButton = page
       .locator('[data-testid="create-monitor-button"]')
-      .or(page.locator('button:has-text("Create Monitor")'))
-      .or(page.locator('a:has-text("Create Monitor")'));
+      .or(page.locator('button:has-text("Create monitor")'))
+      .or(page.locator('a:has-text("Create monitor")'));
 
     this.searchInput = page
       .locator('[data-testid="search-input"]')

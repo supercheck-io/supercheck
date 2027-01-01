@@ -265,7 +265,7 @@ claude mcp add --transport http supercheck \\
         ],
         href: "/docs/app/monitor#synthetic-monitor",
         linkLabel: "Synthetic monitors",
-        visual: shot("create-synthetic-monitor", "Synthetic monitor form with the Select Test button"),
+        visual: shot("create-synthetic-monitor", "Synthetic monitor form with the Select test button"),
       },
       {
         title: "Know what is covered",

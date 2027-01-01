@@ -36,7 +36,7 @@ The **Triggered by** column shows who started each run:
 |---|---|
 | Manual or CLI | The user |
 | Trigger key | The key name and its owner |
-| Schedule | The schedule in words, such as **Every 4 hours** or **Daily at 09:00**. Hover for the cron (UTC). Uncommon schedules show the cron |
+| Schedule | The schedule in words, such as **Every 4 hours** or **Daily at 09:00 UTC**. Hover for the cron (UTC). Uncommon schedules show the cron |
 
 Runs recorded before the **Triggered by** column existed show **Unknown**.
 
@@ -46,7 +46,7 @@ Tests, jobs, monitors, requirements, variables and notification channels show a 
 
 Each run has pass/fail counts, duration, and console and live logs. Browser tests add screenshots, and a video and a step-by-step trace when a test fails or is retried.
 
-A report still being written shows **Generating report…**. After about two minutes, **Reload Report** checks again.
+A report still being written shows **Generating report…**. After about two minutes, **Reload report** checks again.
 
 The back arrow, the report's back link and the breadcrumb return to the page you opened the run from, such as the job, monitor or incident, or to **Runs** when you opened it there. Deleting a run returns there too.
 
@@ -84,7 +84,7 @@ Filters: **Job** (one k6 job) and **Period** (last 30, 60 or 90 days).
 
 Charts: **Response Time Trend** (P95 across runs, to spot regressions) and **Request Rate Trend** (requests per second).
 
-**Run comparison.** With a job selected and 2 or more runs, select **Compare Runs**.
+**Run comparison.** With a job selected and 2 or more runs, select **Compare runs**.
 
 ![Run Comparison Dialog](/screenshots/dashboard-k6-compare-dialog.webp)
 
@@ -97,7 +97,7 @@ Pick a **Baseline (Left)** and a **Compare To (Right)** run. Each entry shows st
 | **Request Rate** | Requests per second | Higher |
 | **Peak VUs** | Maximum virtual users | Depends |
 
-Select **View k6 Reports** to compare the k6 HTML reports side by side.
+Select **View k6 reports** to compare the k6 HTML reports side by side.
 
 ![K6 Report Comparison](/screenshots/dashboard-k6-report-comparison.webp)
 

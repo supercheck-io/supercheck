@@ -51,7 +51,7 @@ Action icons:
 - Geist Sans and Geist Mono, from the `geist` package (bundled font files, so builds work offline). Everything goes through `font-sans` and `font-mono`.
 - Page title `text-2xl font-semibold`, card title `text-sm font-semibold` or `text-base font-semibold`, body `text-sm`, captions and help text `text-xs text-muted-foreground`.
 - Numbers in tables and metrics use `tabular-nums`.
-- Sentence case for headings, buttons and labels ("Create monitor", not "Create Monitor").
+- Sentence case for headings, buttons and labels ("Create monitor", not "Create Monitor" or "Create new monitor"). One verb per action.
 
 ## 4. Components
 

@@ -88,7 +88,7 @@ await page.setExtraHTTPHeaders({
         </div>
 
         <div className="space-y-1.5">
-          <h4 className="text-xs font-medium text-foreground">File Helpers</h4>
+          <h4 className="text-xs font-medium text-foreground">File helpers</h4>
           <p className="text-xs text-muted-foreground">
             Use <code className="text-[10px] bg-background px-1 rounded">readFile(key)</code> in Playwright, or <code className="text-[10px] bg-background px-1 rounded">open(getFile(key))</code> in k6 init context.
           </p>

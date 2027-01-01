@@ -123,7 +123,7 @@ it("Create and set up creates the project then opens its setup", async () => {
 it("plain Create stays on the page and adds the project to the switcher", async () => {
   renderPage();
   await fillDialog();
-  fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   await waitFor(() => expect(mockRefreshProjects).toHaveBeenCalledTimes(1));
   expect(mockFetch).toHaveBeenCalledWith("/api/projects", expect.anything());
   expect(mockPush).not.toHaveBeenCalled();

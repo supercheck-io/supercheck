@@ -62,7 +62,7 @@ async function saveEditedJob(initial: Omit<typeof job, "description"> & { descri
   fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
   fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD settings" }));
 
-  const save = await screen.findByRole("button", { name: "Update Job" });
+  const save = await screen.findByRole("button", { name: "Update job" });
   await waitFor(() => expect(save).toBeEnabled());
   fireEvent.click(save);
 }
@@ -150,7 +150,7 @@ describe("EditJob with unsaved changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next: alert settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Update Job" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Update job" })).toBeEnabled());
     fireEvent.click(screen.getByText("Elsewhere"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });

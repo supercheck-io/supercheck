@@ -1648,7 +1648,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                     >
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+                          <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
                           <AlertDialogDescription>
                             Are you sure you want to cancel this test execution?
                             This action cannot be undone and the run will be
@@ -1657,13 +1657,13 @@ const Playground: React.FC<PlaygroundProps> = ({
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>
-                            Continue Running
+                            Continue running
                           </AlertDialogCancel>
                           <AlertDialogAction
                             onClick={handleCancelRun}
                             className="bg-red-500 hover:bg-red-600"
                           >
-                            Cancel Execution
+                            Cancel execution
                           </AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
@@ -1716,7 +1716,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                                 <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                               </div>
                               <div>
-                                <span className="text-sm font-medium text-failure">Record Browser Test</span>
+                                <span className="text-sm font-medium text-failure">Record browser test</span>
                                 <span className="text-sm text-muted-foreground ml-2">
                                   Use Supercheck Recorder to capture interactions, then save directly to Playground.
                                 </span>
@@ -1730,7 +1730,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                               size="sm"
                               className="text-failure hover:text-failure hover:bg-red-500/10 font-medium gap-1.5"
                             >
-                              Start Recording
+                              Start recording
                               <ExternalLink className="h-3.5 w-3.5" />
                             </RecordButton>
                           </div>
@@ -1854,7 +1854,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                 <div className="flex items-center justify-between border-b bg-card px-4 py-3 rounded-tr-lg">
                   <div className="flex min-w-0 items-center">
                     <Text className="h-4 w-4 mr-2 shrink-0" />
-                    <h3 className="mt-1 truncate whitespace-nowrap text-sm font-medium">Test Details</h3>
+                    <h3 className="mt-1 truncate whitespace-nowrap text-sm font-medium">Test details</h3>
                   </div>
                   <div className="flex items-center gap-3">
                     {/* AI Fix Button - reserved space to prevent layout shift */}

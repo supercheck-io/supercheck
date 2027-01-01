@@ -150,7 +150,7 @@ export function CreateJob({
       <Card className="flex-1">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>
-            <h1 className="text-2xl font-semibold leading-none tracking-tight">Create new job</h1>
+            <h1 className="text-2xl font-semibold leading-none tracking-tight">Create job</h1>
             <CardDescription className="mt-2">Configure a new automated or manual job</CardDescription>
           </div>
         </CardHeader>

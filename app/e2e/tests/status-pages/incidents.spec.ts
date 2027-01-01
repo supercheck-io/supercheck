@@ -15,10 +15,10 @@ test.describe('Status-page incident lifecycle @status-pages @incidents', () => {
     await page.goto(`/status-pages/${statusPage.id}`);
     await page.getByRole('tab', { name: 'Components', exact: true }).click();
     await page.getByRole('button', { name: /^add component$/i }).click();
-    const componentDialog = page.getByRole('dialog', { name: 'Add Component' });
+    const componentDialog = page.getByRole('dialog', { name: 'Add component' });
     await componentDialog.getByLabel('Title *').fill(componentName);
     await componentDialog.getByLabel('Description').fill('Isolated E2E status-page component');
-    await componentDialog.getByRole('button', { name: 'Add Component', exact: true }).click();
+    await componentDialog.getByRole('button', { name: 'Add component', exact: true }).click();
     await expect(componentDialog).toBeHidden();
     await expect(page.getByText(componentName, { exact: true })).toBeVisible();
 
@@ -83,9 +83,9 @@ test.describe('Status-page incident lifecycle @status-pages @incidents', () => {
     // A status update needs at least one affected component, and the tab hides the form until one exists.
     await page.getByRole('tab', { name: 'Components', exact: true }).click();
     await page.getByRole('button', { name: /^add component$/i }).click();
-    const componentDialog = page.getByRole('dialog', { name: 'Add Component' });
+    const componentDialog = page.getByRole('dialog', { name: 'Add component' });
     await componentDialog.getByLabel('Title *').fill(componentName);
-    await componentDialog.getByRole('button', { name: 'Add Component', exact: true }).click();
+    await componentDialog.getByRole('button', { name: 'Add component', exact: true }).click();
     await expect(componentDialog).toBeHidden();
 
     await page.getByRole('tab', { name: 'Status updates', exact: true }).click();

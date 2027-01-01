@@ -69,7 +69,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(global.fetch).toHaveBeenCalledWith("/api/runs/run-1/cancel", { method: "POST" })
@@ -133,7 +133,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Failed to cancel run", {
@@ -151,7 +151,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.info).toHaveBeenCalledWith("Cancellation requested", {
@@ -172,7 +172,7 @@ describe("RunDetails cancel run", () => {
     const { rerender } = render(<RunDetails run={{ ...run, status: "running" }} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
     await waitFor(() => expect(toast.info).toHaveBeenCalled());
 
     // The worker stops: the live event says "error" without errorDetails, and the page already knows why.
@@ -201,7 +201,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.warning).toHaveBeenCalledWith("Cancellation not confirmed", {
@@ -216,7 +216,7 @@ describe("RunDetails cancel run", () => {
     renderRun("running");
 
     fireEvent.click(await screen.findByRole("button", { name: /cancel run/i }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel execution" }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Error cancelling run", { description: "Network down" })

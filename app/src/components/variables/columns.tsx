@@ -154,12 +154,12 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
               {meta?.secretVisibility?.[variable.id] ? (
                 <>
                   <EyeOff className="mr-2 h-4 w-4" />
-                  Hide Value
+                  Hide value
                 </>
               ) : (
                 <>
                   <Eye className="mr-2 h-4 w-4" />
-                  Show Value
+                  Show value
                 </>
               )}
             </PermissionMenuItem>
@@ -171,7 +171,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
               }}
             >
               <Download className={`mr-2 h-4 w-4 ${ACTION_ICON.download}`} />
-              Download File
+              Download file
             </DropdownMenuItem>
           )}
           <PermissionMenuItem
@@ -207,7 +207,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
                 triggerRef.current.focus();
               }}>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Variable</AlertDialogTitle>
+              <AlertDialogTitle>Delete variable</AlertDialogTitle>
               <AlertDialogDescription>
                 Are you sure you want to delete the variable <strong>{variable.key}</strong>?
                 This action cannot be undone and may affect any tests or jobs that use this variable.
@@ -219,7 +219,7 @@ function VariableActionsCell({ row, table }: { row: Row<Variable>; table: Table<
                 onClick={handleDelete}
                 className={buttonVariants({ variant: "destructive" })}
               >
-                Delete Variable
+                Delete variable
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

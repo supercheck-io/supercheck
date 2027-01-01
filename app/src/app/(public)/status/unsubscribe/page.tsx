@@ -23,7 +23,7 @@ export default function UnsubscribePage() {
             <div className="mx-auto mb-4 w-12 h-12 bg-amber-100 dark:bg-amber-900 rounded-full flex items-center justify-center">
               <AlertCircle className="h-6 w-6 text-amber-600 dark:text-amber-400" />
             </div>
-            <CardTitle>Invalid Unsubscribe Link</CardTitle>
+            <CardTitle>Invalid unsubscribe link</CardTitle>
             <CardDescription>
               This unsubscribe link is missing required information.
             </CardDescription>
@@ -34,7 +34,7 @@ export default function UnsubscribePage() {
               notification.
             </p>
             <Button asChild variant="outline">
-              <Link href="/sign-in">Go to Sign In</Link>
+              <Link href="/sign-in">Go to sign in</Link>
             </Button>
           </CardContent>
         </Card>

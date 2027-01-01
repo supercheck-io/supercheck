@@ -59,7 +59,7 @@ export function DataTableRowActions<TData>({
         )}
         <DropdownMenuItem onClick={handleCopyMessage}>
           <Copy className="mr-2 h-4 w-4" />
-          <span>Copy Message</span>
+          <span>Copy message</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

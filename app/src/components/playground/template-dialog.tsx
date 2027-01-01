@@ -95,7 +95,7 @@ export function TemplateDialog({
       <DialogContent className="flex w-[calc(100%-2rem)] max-w-[1500px] sm:max-w-[1500px] h-[90dvh] flex-col p-0 gap-0">
         <DialogHeader className="px-4 sm:px-6 pt-6 pb-4 border-b shrink-0 pr-12">
           <div className="flex items-center gap-2">
-            <DialogTitle className="text-2xl">Code Templates</DialogTitle>
+            <DialogTitle className="text-2xl">Code templates</DialogTitle>
           </div>
           <DialogDescription className="text-base">
             Choose a starting point for{" "}
@@ -248,7 +248,7 @@ export function TemplateDialog({
                 className="gap-2"
               >
                 <Check className="h-4 w-4" />
-                Apply Template
+                Apply template
               </Button>
             </div>
           </div>

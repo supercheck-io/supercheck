@@ -45,7 +45,7 @@ interface DataTableProps<TData, TValue> {
   ) => React.ReactNode;
   entityLabel?: string;
   /** Shown instead of "No results." when no row is visible. */
-  emptyMessage?: string;
+  emptyMessage?: React.ReactNode;
   /** Sort applied on first render; header clicks then change it. */
   initialSorting?: SortingState;
   initialColumnFilters?: ColumnFiltersState;

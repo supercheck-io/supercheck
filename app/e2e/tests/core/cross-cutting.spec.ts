@@ -6,7 +6,7 @@ test.describe('Cross-cutting UI behavior @core', () => {
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto('/');
     await waitForHydration(page);
-    const toggle = page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).first();
+    const toggle = page.getByRole('button', { name: 'Toggle sidebar', exact: true }).first();
     await expect(toggle).toBeVisible();
     // The sidebar can hydrate after the root flag; retry a tap that landed before its handler attached.
     await expect(async () => {

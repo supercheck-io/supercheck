@@ -31,7 +31,7 @@ export async function createStatusPageThroughUi(
     .getByLabel('Description')
     .fill('Created by the isolated Playwright regression suite');
   await dialog
-    .getByRole('button', { name: 'Create Status Page', exact: true })
+    .getByRole('button', { name: 'Create status page', exact: true })
     .click();
 
   await expect(dialog).toBeHidden();

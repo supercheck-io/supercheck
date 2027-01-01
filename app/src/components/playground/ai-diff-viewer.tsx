@@ -418,7 +418,7 @@ export function AIDiffViewer({
                 className={acceptButtonClasses}
               >
                 <Check className="h-4 w-4 mr-1" />
-                Accept & Apply
+                Accept & apply
               </Button>
             </div>
           </div>

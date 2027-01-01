@@ -16,7 +16,7 @@ test.describe('Phone layout @core @ui', () => {
 
     await page.goto('/requirements/new');
     await waitForHydration(page);
-    await expect(page.getByRole('button', { name: 'Link Tests' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Link tests' })).toBeVisible();
     expect(await pastTheRightEdge(page)).toEqual([]);
   });
 
@@ -38,7 +38,7 @@ test.describe('Phone layout @core @ui', () => {
 
     await page.goto('/requirements/new');
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Link Tests' }).click();
+    await page.getByRole('button', { name: 'Link tests' }).click();
     await expectDialogOnScreen('Select tests');
 
     await page.goto('/org-admin?tab=members');

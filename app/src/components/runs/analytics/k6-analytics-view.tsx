@@ -46,7 +46,7 @@ export function K6AnalyticsView() {
             onClick={() => setCompareOpen(true)}
           >
             <ArrowRightLeft className="h-4 w-4 text-muted-foreground" />
-            Compare Runs
+            Compare runs
           </Button>
         )}
       </AnalyticsFilters>

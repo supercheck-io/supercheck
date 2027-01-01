@@ -157,7 +157,7 @@ it("stops when the user cancels", async () => {
   jest.useFakeTimers();
   refuse();
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel execution" }));
   });
   expect(toast.success).toHaveBeenCalledWith("Run cancelled", expect.anything());
   await wait(120_000);

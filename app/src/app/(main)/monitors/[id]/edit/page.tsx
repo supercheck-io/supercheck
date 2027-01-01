@@ -125,7 +125,7 @@ export default function EditMonitorPage({
         />
         <div className="flex flex-col items-center justify-center min-h-[400px] space-y-4">
           <div className="text-center space-y-2">
-            <h2 className="text-2xl font-semibold text-destructive">Failed to Load Monitor</h2>
+            <h2 className="text-2xl font-semibold text-destructive">Failed to load monitor</h2>
             <p className="text-muted-foreground">
               {error || "Monitor not found"}
             </p>
@@ -141,7 +141,7 @@ export default function EditMonitorPage({
               onClick={() => router.push("/monitors")}
               variant="secondary"
             >
-              Back to Monitors
+              Back to monitors
             </Button>
           </div>
         </div>

@@ -41,7 +41,7 @@ export async function generateMetadata({
 
   if (!result.success || !result.statusPage) {
     return {
-      title: "Status Page Not Found",
+      title: "Status page not found",
     };
   }
 

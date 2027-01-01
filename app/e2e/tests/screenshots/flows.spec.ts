@@ -82,7 +82,7 @@ test('invite member', async ({ page }, testInfo) => {
 test('add variable', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'add-variable');
   await open(page, '/variables');
-  await page.getByRole('button', { name: 'Add Variable' }).first().click();
+  await page.getByRole('button', { name: 'Add variable' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await frame('dialog');
 });
@@ -99,7 +99,7 @@ test('create status page', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'create-status-page');
   await open(page, '/status-pages');
   await page.getByTestId('create-status-page-button').click();
-  const dialog = page.getByRole('dialog', { name: 'Create Status Page' });
+  const dialog = page.getByRole('dialog', { name: 'Create status page' });
   await dialog.getByPlaceholder('My Service Status').fill('Checkout status');
   await dialog.getByPlaceholder('Service Status Dashboard').fill('Checkout and payments');
   await frame('dialog');
@@ -131,8 +131,8 @@ test('invalid status page', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-status-page');
   await open(page, '/status-pages');
   await page.getByTestId('create-status-page-button').click();
-  const dialog = page.getByRole('dialog', { name: 'Create Status Page' });
-  await dialog.getByRole('button', { name: 'Create Status Page' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create status page' });
+  await dialog.getByRole('button', { name: 'Create status page' }).click();
   await expect(dialog.getByText('Title is required')).toBeVisible();
   await frame('error');
 });
@@ -140,7 +140,7 @@ test('invalid status page', async ({ page }, testInfo) => {
 test('invalid monitor id', async ({ page }, testInfo) => {
   const frame = frames(page, testInfo, 'invalid-monitor-id');
   await open(page, '/monitors/00000000-0000-4000-8000-000000000000');
-  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await frame('not-found');
 });
 

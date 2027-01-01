@@ -267,7 +267,7 @@ export function PlaywrightAnalyticsTab({
                 icon={<PlaywrightLogo width={40} height={40} />}
                 action={
                     <Button asChild>
-                        <Link href="/jobs">View Jobs</Link>
+                        <Link href="/jobs">View jobs</Link>
                     </Button>
                 }
             />

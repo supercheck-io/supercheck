@@ -272,6 +272,8 @@ export function SreIncidentsList({
   // Picking a status overrides the default Active view so "Resolved" is reachable; the chips show that.
   const effectiveQuickFilter: QuickFilter =
     statusFilter.length > 0 && quickFilter === "active" ? "all" : quickFilter;
+  const filtered =
+    Boolean(search.trim()) || quickFilter !== "active" || [severityFilter, statusFilter, serviceFilter].some((values) => values.length > 0);
   useEffect(() => {
     onScopeChange?.(needsResolved ? "all" : "active");
   }, [needsResolved, onScopeChange]);
@@ -464,7 +466,18 @@ export function SreIncidentsList({
             initialColumnVisibility={isMobile ? PHONE_HIDDEN_COLUMNS : { alertCount: false }}
             minWidthClassName={isMobile ? "min-w-0" : "min-w-[900px]"}
             entityLabel={`incidents${truncated ? " (from the latest 500)" : ""}`}
-            emptyMessage="No incidents match the current filters."
+            emptyMessage={
+              filtered ? (
+                "No incidents match the current filters."
+              ) : (
+                <>
+                  No open incidents.{" "}
+                  <Button type="button" variant="link" className="h-auto p-0" onClick={() => setQuickFilter("all")}>
+                    Show all incidents
+                  </Button>
+                </>
+              )
+            }
             initialSorting={[{ id: "updatedAt", desc: true }]}
             skeletonColumns={9}
           />
