@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 
 import { api } from "@/lib/api";
 import { SERVER_URL } from "@/lib/config";
+import { takeLink } from "@/lib/links";
 import { ServerError, serverName } from "@/lib/server";
 import { lastServer, startSession, type Session } from "@/lib/session";
 
@@ -62,6 +63,7 @@ export async function signIn(server = SERVER_URL): Promise<boolean> {
   });
   // What the last server sent would open, or be acknowledged, on this one.
   if (server !== lastServer()) {
+    takeLink();
     Notifications.clearLastNotificationResponse();
     await Notifications.dismissAllNotificationsAsync().catch(() => undefined);
   }
