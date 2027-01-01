@@ -5,6 +5,9 @@ import type { FirstSteps } from "@/lib/first-run/types";
 import { FirstStepsPanel, useVisibleFirstSteps } from "./first-steps-panel";
 
 const push = jest.fn();
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ statusPageDomain: "example.test" }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
+jest.mock("@/actions/check-status-page-address", () => ({ checkStatusPageAddress: jest.fn(async () => ({ success: true, free: true })) }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 jest.mock("@/actions/first-status-page", () => ({ firstStatusPage: jest.fn() }));
 jest.mock("@/actions/publish-status-page", () => ({ publishStatusPage: jest.fn() }));
@@ -159,7 +162,24 @@ describe("the steps", () => {
     renderPanel();
     fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
-    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1");
+    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1", undefined);
+  });
+
+  it("offers an address for the new page, and shows there that it was taken", async () => {
+    steps.statusPage = { done: false, newAddress: "shop-example-status" };
+    firstStatusPage.mockResolvedValueOnce({ success: false, field: "address", message: "This address is taken." });
+    renderPanel();
+    const body = await open("Publish a status page");
+    const address = within(body).getByLabelText("Address");
+    expect(address).toHaveValue("shop-example-status");
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    expect(await within(body).findByText("This address is taken.")).toBeInTheDocument();
+    expect(publishStatusPage).not.toHaveBeenCalled();
+    fireEvent.change(address, { target: { value: "shop" } });
+    expect(within(body).queryByText("This address is taken.")).toBeNull();
+    fireEvent.click(within(body).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
+    expect(firstStatusPage).toHaveBeenLastCalledWith("m1", "p1", "shop");
   });
 
   it("previews without publishing", async () => {

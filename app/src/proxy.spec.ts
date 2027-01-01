@@ -104,6 +104,22 @@ describe("proxy custom domain routing", () => {
     expect(call("/api/status-pages/f134b5f9f2b048069deaf7cfb924a0b3")).toBe(404);
   });
 
+  it("routes a chosen address like the random subdomain, and leaves reserved and malformed names a plain 404", async () => {
+    process.env.STATUS_PAGE_DOMAIN = "supercheck.dev";
+    const { proxy } = await import("./proxy");
+    const open = (name: string) => {
+      const host = `${name}.supercheck.dev`;
+      return proxy(new NextRequest(`https://${host}/`, { headers: { host } }));
+    };
+    for (const name of ["acme", "acme-status", "f134b5f9f2b048069deaf7cfb924a0b3"]) {
+      expect(open(name).headers.get("x-middleware-rewrite")).toContain(`/status/${name}`);
+    }
+    for (const name of ["login", "api", "ab", "acme_1", "a.b", "xn--bcher-kva"]) {
+      expect(open(name).headers.get("x-middleware-rewrite")).toBeNull();
+      expect(open(name).status).toBe(404);
+    }
+  });
+
   it("runs the proxy for /api paths that end in a file extension", async () => {
     const { config } = await import("./proxy");
     expect(config.matcher).toContain("/api/:path*");

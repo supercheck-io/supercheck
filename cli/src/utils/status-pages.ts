@@ -75,6 +75,7 @@ export function statusPageToDefinition(page: Rec, components?: Rec[]): Rec {
   const description = asString(page.pageDescription) ?? asString(page.description)
   const simple: Array<[string, unknown]> = [
     ['subdomain', page.subdomain],
+    ['address', page.address],
     ['status', page.status],
     ['description', description],
     ['headline', page.headline],
@@ -148,6 +149,7 @@ export function toApiSettings(def: Rec): Rec {
   const body: Rec = {}
   const copy = (from: string, to = from) => { if (def[from] !== undefined) body[to] = def[from] }
   copy('name')
+  copy('address')
   copy('headline')
   copy('description', 'pageDescription')
   copy('supportUrl')

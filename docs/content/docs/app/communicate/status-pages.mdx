@@ -7,7 +7,7 @@ icon: Tally4
 import { statusPageExplainer } from "../../../../src/lib/page-explainers";
 import { statusPageUpdatesWalkthrough } from "../../../../src/lib/walkthroughs";
 
-A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
+A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from an address you choose or a verified custom domain.
 
 <Explainer {...statusPageExplainer} />
 
@@ -36,7 +36,7 @@ flowchart LR
 
 <Steps>
 <Step>
-**Create the page.** Choose **Create status page** and enter a **Title** (internal), **Public Headline** and **Description**. It starts as a draft with a generated subdomain. Visitors and subscribers see the headline; if you leave it empty, they see the title.
+**Create the page.** Choose **Create status page** and enter a **Title** (internal), an [**Address**](#address), **Public Headline** and **Description**. It starts as a draft. Visitors and subscribers see the headline; if you leave it empty, they see the title.
 
 ![Create Status Page](/screenshots/status-page-create.webp)
 </Step>
@@ -291,12 +291,23 @@ The **Subscribers** tab lists subscribers with verification status, search, CSV 
 
 | Card | Contains |
 |---|---|
-| **General** | **Title** (internal), **Headline** (public), description, support contact, language |
+| **General** | **Title** (internal), [**Address**](#address), **Headline** (public), description, support contact, language |
 | **Custom domain** | Hostname, verification status, DNS records |
 | **Subscriptions** | Page and incident subscriptions; email, webhook and Slack channels; **RSS and iCal feeds** |
 | **Branding** | Logo (630 × 420 px recommended, max 5 MB; also shown at the top of subscriber emails), favicon (96 × 96 px recommended, max 5 MB), status colors |
 
 **Reset** in Branding applies at once, without **Save changes**.
+
+### Address
+
+The address is where visitors open the page, such as `acme-status.supercheck.io`. It is filled in from the title, and checked while you type.
+
+- 3 to 40 lowercase letters, numbers and hyphens, starting and ending with a letter or number.
+- Some names, such as `login` or `www`, are reserved.
+- Leave it empty for a random address. A page's random address always keeps working, next to the one you choose.
+- After you change the address, the old one keeps opening the page for 30 days. Nobody outside your organization can take it in that time, also after you delete the page.
+
+New emails and feeds link to the custom domain if it is verified, otherwise to this address.
 
 ### Custom domain
 

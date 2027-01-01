@@ -61,6 +61,6 @@ describe("status page writes and the expected project", () => {
 
     expect(await firstStatusPage(PAGE_ID, "p1")).toEqual({ success: true, id: PAGE_ID, review: true });
     expect(requirePermissions).toHaveBeenLastCalledWith({ status_page: ["create", "update"] }, { organizationId: "o1", projectId: "p1" });
-    expect(mockFirst).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "o1", projectId: "p1" }), PAGE_ID);
+    expect(mockFirst).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "o1", projectId: "p1" }), PAGE_ID, undefined);
   });
 });

@@ -37,6 +37,7 @@ export async function sendSubscriberWelcome(subscriberId: string): Promise<boole
       logoUrl: statusPageEmailLogoUrl(page.transactionalLogo),
       statusPageUrl: getPublicStatusPageUrl({
         subdomain: page.subdomain,
+        address: page.address,
         customDomain: page.customDomain,
         customDomainVerified: page.customDomainVerified,
         appUrl,

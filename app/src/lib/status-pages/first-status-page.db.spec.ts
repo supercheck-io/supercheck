@@ -86,6 +86,21 @@ it.each([
   expect(await get()).toEqual(a);
 });
 
+it("gives the new page the chosen address, and makes nothing when that is taken", async () => {
+  process.env.STATUS_PAGE_DOMAIN = "example.test";
+  const address = `n${randomUUID().slice(0, 8)}`;
+  const made = await getOrCreateFirstStatusPage(ctx, monitorId, address);
+  expect(made).toMatchObject({ ok: true, data: { review: false } });
+  // Asked again with another address, for example from a second tab: the page that is there stays as it is.
+  expect(await getOrCreateFirstStatusPage(ctx, monitorId, `${address}-2`)).toEqual(made);
+  expect((await client`SELECT address FROM status_pages WHERE project_id = ${ctx.projectId}`).map((row) => row.address)).toEqual([address]);
+
+  await newProject();
+  expect(await getOrCreateFirstStatusPage(ctx, monitorId, address)).toMatchObject({ ok: false, code: "conflict", field: "address" });
+  expect(await pages()).toEqual([]);
+  expect((await client`SELECT draft FROM project_setup_state WHERE project_id = ${ctx.projectId}`)[0].draft.created).toEqual({ "first-run": monitorId });
+});
+
 it.each(["an empty draft", "a draft with only this site"])("leaves %s of someone else for review and unchanged", async (kind) => {
   const id = await addDraft();
   if (kind !== "an empty draft") {

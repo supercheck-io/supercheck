@@ -40,6 +40,11 @@ describe('status page schema', () => {
     expect(statusPageDefinitionSchema.parse({ name: 'A', timezone: 'Europe/Berlin' }).timezone).toBe('Europe/Berlin')
   })
 
+  it('checks the form of the address like the server; "" clears it', () => {
+    for (const address of ['acme', 'acme-status', 'a1b', 'a'.repeat(40), '']) expect(statusPageDefinitionSchema.safeParse({ name: 'A', address }).success).toBe(true)
+    for (const address of ['ab', 'Acme', '-acme', 'acme-', 'acme.io', 'a'.repeat(41)]) expect(statusPageDefinitionSchema.safeParse({ name: 'A', address }).success).toBe(false)
+  })
+
   it('validates timezone as an IANA zone like the server', () => {
     for (const timezone of ['UTC', 'Asia/Kolkata', 'America/New_York', '']) {
       expect(statusPageDefinitionSchema.safeParse({ name: 'A', timezone }).success).toBe(true)

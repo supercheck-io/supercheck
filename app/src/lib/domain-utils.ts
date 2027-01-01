@@ -207,6 +207,8 @@ export function getStatusPageUrl(
 
 type PublicStatusPageUrlOptions = {
   subdomain: string;
+  /** The chosen address. Required, so no caller forgets it and sends out the random one. */
+  address: string | null;
   customDomain?: string | null;
   customDomainVerified?: boolean | null;
   requestHostname?: string;
@@ -230,6 +232,7 @@ function getPreferredStatusPageProtocol(appUrl?: string, statusPageDomain?: stri
 
 export function getPublicStatusPageUrl({
   subdomain,
+  address,
   customDomain,
   customDomainVerified,
   requestHostname,
@@ -247,7 +250,7 @@ export function getPublicStatusPageUrl({
     return `${protocol}://${normalizedHostname}`;
   }
 
-  return getStatusPageUrl(subdomain, requestHostname, statusPageDomain);
+  return getStatusPageUrl(address || subdomain, requestHostname, statusPageDomain);
 }
 
 export function formatStatusPageUrlForDisplay(url: string): string {

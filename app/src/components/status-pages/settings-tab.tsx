@@ -49,6 +49,8 @@ import {
 import { CopyButton } from "@/components/ui/copy-button";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { AddressField } from "@/components/status-pages/address-field";
+import { canChooseAddress } from "@/lib/status-pages/address";
 import {
   InfoHint,
   InfoHintList,
@@ -86,6 +88,7 @@ const codeClassName = "rounded bg-muted px-1 py-0.5 text-xs";
 type StatusPage = {
   id: string;
   name: string;
+  address: string | null;
   status?: string;
   headline: string | null;
   pageDescription: string | null;
@@ -140,6 +143,7 @@ const settingsSchema = z.object({
     .trim()
     .min(1, "Title is required")
     .max(255, "Title is too long"),
+  address: z.string(),
   headline: z.string().max(255, "Headline is too long").trim().optional(),
   pageDescription: z
     .string()
@@ -176,6 +180,7 @@ type SettingsFormValues = z.infer<typeof settingsSchema>;
 
 const toFormValues = (page: StatusPage): SettingsFormValues => ({
   name: page.name,
+  address: page.address || "",
   headline: page.headline || "",
   pageDescription: page.pageDescription || "",
   supportUrl: getStatusPageSupportContactInputValue(page.supportUrl),
@@ -357,6 +362,7 @@ export function SettingsTab({
         storeSaved({
           ...pickChanged({
             ...data,
+            address: data.address || null,
             headline: data.headline || null,
             pageDescription: data.pageDescription || null,
             supportUrl: normalizeStatusPageSupportContact(data.supportUrl ?? ""),
@@ -377,6 +383,10 @@ export function SettingsTab({
         reset(toFormValues(loaded.current));
         router.refresh();
       } else {
+        if ("field" in result && result.field) {
+          setError(result.field, { message: result.message }, { shouldFocus: true });
+          return;
+        }
         // A held hostname is claimed by adding the TXT record first: show the records and say so.
         if (submittedDomainChanged && "code" in result && result.code === "conflict") {
           setDnsOpen(true);
@@ -680,6 +690,18 @@ export function SettingsTab({
               <p id="headline-error" className="text-sm text-failure">{errors.headline.message}</p>
             )}
           </div>
+
+          {canChooseAddress(effectiveStatusPageDomain) ? (
+            <div className="md:col-span-2">
+              <Controller
+                control={control}
+                name="address"
+                render={({ field }) => (
+                  <AddressField id="address" domain={effectiveStatusPageDomain} page={statusPage} value={field.value} onChange={field.onChange} onBlur={field.onBlur} ref={field.ref} error={errors.address?.message} disabled={!canUpdate} />
+                )}
+              />
+            </div>
+          ) : null}
 
           <div className="space-y-2 md:col-span-2">
             <div className="flex items-center gap-1">

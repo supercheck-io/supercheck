@@ -200,7 +200,7 @@ describe('applyStatusPage', () => {
 
 describe('status page mapping', () => {
   it('toApiSettings never includes subdomain or status', () => {
-    expect(toApiSettings({ name: 'A', subdomain: 'x', status: 'published', description: 'd' })).toEqual({ name: 'A', pageDescription: 'd' })
+    expect(toApiSettings({ name: 'A', subdomain: 'x', address: 'acme', status: 'published', description: 'd' })).toEqual({ name: 'A', address: 'acme', pageDescription: 'd' })
   })
 
   it('compareComponents is order-insensitive and reports adds, changes and extras', () => {

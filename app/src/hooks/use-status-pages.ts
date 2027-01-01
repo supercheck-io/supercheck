@@ -7,6 +7,7 @@ export interface StatusPage {
   id: string;
   name: string;
   subdomain: string;
+  address: string | null;
   status: string;
   pageDescription: string | null;
   headline: string | null;

@@ -1,0 +1,37 @@
+import { ADDRESS_FORMAT_MESSAGE, ADDRESS_RESERVED_MESSAGE, addressAlternatives, addressFromTitle, addressProblem, canChooseAddress } from "./address";
+
+describe("addressProblem", () => {
+  it.each(["acme", "abc", "a1-b2", "9lives", "a".repeat(40)])("accepts %s", (name) => expect(addressProblem(name)).toBeNull());
+  it.each(["", "ab", "a".repeat(41), "Acme", "-acme", "acme-", "ac_me", "acme.io", "acmé", "ac me", "acme\n"])("refuses the form of %j", (name) =>
+    expect(addressProblem(name)).toBe(ADDRESS_FORMAT_MESSAGE),
+  );
+  it.each(["app", "www", "login", "staging", "custom-domain", "my-supercheck", "xn--acme-abc", "0123456789abcdef0123456789abcdef", "01234567-89ab-cdef-0123-456789abcdef"])(
+    "reserves %s",
+    (name) => expect(addressProblem(name)).toBe(ADDRESS_RESERVED_MESSAGE),
+  );
+  it("reserves the names the server passes in", () => expect(addressProblem("tower", ["tower"])).toBe(ADDRESS_RESERVED_MESSAGE));
+});
+
+describe("addressFromTitle", () => {
+  it.each([
+    ["Acme Status", "acme-status"],
+    ["  Crème & Brûlée!  ", "creme-brulee"],
+    ["日本", ""],
+    ["A", ""],
+    [`${"a".repeat(39)} status`, "a".repeat(39)],
+  ])("turns %j into %j", (title, name) => expect(addressFromTitle(title)).toBe(name));
+});
+
+it("offers alternatives that are valid addresses themselves, also for the longest and for reserved names", () => {
+  expect(addressAlternatives("acme").slice(0, 2)).toEqual(["acme-status", "acme-2"]);
+  for (const name of ["a".repeat(40), "login", `${"a".repeat(32)}-bbbb`]) {
+    const names = addressAlternatives(name);
+    expect(names.length).toBeGreaterThan(0);
+    for (const candidate of names) expect(addressProblem(candidate)).toBeNull();
+  }
+});
+
+it("needs a real domain", () => {
+  for (const domain of ["example.com", "status.example.com"]) expect(canChooseAddress(domain)).toBe(true);
+  for (const domain of [undefined, "", "localhost", "app.localhost", "10.0.0.1", "::1", "intranet"]) expect(canChooseAddress(domain)).toBe(false);
+});

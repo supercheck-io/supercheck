@@ -8,10 +8,12 @@ import { Check, Loader2, UserPlus } from "lucide-react";
 
 import { firstStatusPage } from "@/actions/first-status-page";
 import { publishStatusPage } from "@/actions/publish-status-page";
+import { AddressField } from "@/components/status-pages/address-field";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { IconChip } from "@/components/ui/icon-chip";
 import { Progress } from "@/components/ui/progress";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { STATUS_PAGES_QUERY_KEY } from "@/hooks/use-status-pages";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { PROJECT_HEADER } from "@/lib/project-header";
@@ -120,6 +122,16 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   const router = useRouter();
   const { busy, run, error } = useAction();
   const [review, setReview] = useState<string | null>(null);
+  const { statusPageDomain } = useAppConfig();
+  const [address, setAddress] = useState(step.newAddress ?? "");
+  const [addressError, setAddressError] = useState<string>();
+  /** The page, made now if there is none. Words about the address go to its field. */
+  const prepare = async () => {
+    setAddressError(undefined);
+    const page = await firstStatusPage(monitor!.id, projectId, step.newAddress === undefined ? undefined : address);
+    if (!page.success && page.field) setAddressError(page.message);
+    return page;
+  };
   if (step.done) {
     return (
       <>
@@ -146,8 +158,8 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   }
   const publish = () =>
     run("publish", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
-      if (!page.success) return page.message;
+      const page = await prepare();
+      if (!page.success) return page.field ? null : page.message;
       // Someone's own draft must not become public from here.
       if (page.review) {
         setReview(page.id);
@@ -160,8 +172,8 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
     });
   const preview = () =>
     run("preview", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
-      if (!page.success) return page.message;
+      const page = await prepare();
+      if (!page.success) return page.field ? null : page.message;
       refresh();
       router.push(`/status-pages/${page.id}/public`);
       return null;
@@ -169,6 +181,21 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   return (
     <>
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
+      {step.newAddress !== undefined && !review ? (
+        <div className="max-w-md text-foreground">
+          <AddressField
+            id="first-page-address"
+            domain={statusPageDomain}
+            value={address}
+            onChange={(value) => {
+              setAddress(value);
+              setAddressError(undefined);
+            }}
+            error={addressError}
+            disabled={busy !== null}
+          />
+        </div>
+      ) : null}
       {error}
       <Actions>
         {review ? (

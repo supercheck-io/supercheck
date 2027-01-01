@@ -1,3 +1,5 @@
+import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
+import { addressFromTitle, canChooseAddress, firstStatusPageName } from "@/lib/status-pages/address";
 import "server-only";
 
 import { and, eq, sql } from "drizzle-orm";
@@ -98,7 +100,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
 
   const [watched, [ticks], seats] = await Promise.all([
     loadMonitor(o, p, firstId),
-    db.execute<{ alert: boolean; on_call: boolean; published: boolean }>(sql`
+    db.execute<{ alert: boolean; on_call: boolean; published: boolean; has_page: boolean }>(sql`
       SELECT
         (EXISTS (SELECT 1 FROM audit_logs a WHERE a.action = 'notification_provider_test_sent' AND a.organization_id = ${o}
            AND a.details->'metadata'->>'projectId' = ${p} AND a.details->>'success' = 'true')
@@ -106,7 +108,8 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
         EXISTS (SELECT 1 FROM audit_logs a JOIN escalation_policies e ON e.id::text = a.details->>'resourceId'
           WHERE a.action = 'on_call_test_page_sent' AND a.organization_id = ${o} AND e.organization_id = ${o} AND e.project_id = ${p}
             AND (EXISTS (SELECT 1 FROM notification_policies n WHERE n.project_id = ${p} AND n.escalation_policy_id = e.id) OR EXISTS (SELECT 1 FROM sre_services s WHERE s.project_id = ${p} AND s.escalation_policy_id = e.id))) AS on_call,
-        EXISTS (SELECT 1 FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'published') AS published`),
+        EXISTS (SELECT 1 FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'published') AS published,
+        EXISTS (SELECT 1 FROM status_pages s WHERE s.organization_id = ${o} AND s.project_id = ${p} AND s.status = 'draft') AS has_page`),
     canInvite
       ? countSeatsInUse(db, o).then(async (used) => {
           const check = await checkTeamMemberLimit(o, used);
@@ -123,6 +126,11 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
     // Members and open invitations both hold a seat, so a second seat means someone else was asked.
     ...(seats ? { team: { done: seats.used > 1, ...seats } } : {}),
     ...(canPage ? { onCall: { done: ticks.on_call, canSetUp: can("organization", "update") } } : {}),
-    ...(canPublish ? { statusPage: { done: ticks.published } } : {}),
+    ...(canPublish ? { statusPage: {
+            done: ticks.published,
+            ...(watched && !ticks.published && !ticks.has_page && canChooseAddress(getEffectiveStatusPageDomain())
+              ? { newAddress: addressFromTitle(firstStatusPageName(watched.monitor.target)) }
+              : {}),
+          } } : {}),
   };
 }
