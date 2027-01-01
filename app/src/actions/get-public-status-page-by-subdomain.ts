@@ -2,8 +2,9 @@
 
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or } from "drizzle-orm";
 import { generateProxyUrl } from "@/lib/asset-proxy";
+import { addressProblem } from "@/lib/status-pages/address";
 import { z } from "zod";
 
 // Subdomain validation: alphanumeric with hyphens, 3-63 chars, no leading/trailing hyphens
@@ -17,7 +18,7 @@ const subdomainSchema = z
   );
 
 /**
- * Public action to get a status page by subdomain without authentication
+ * Public action to get a status page by its generated subdomain or its chosen address, without authentication
  * Only returns published status pages
  *
  * SECURITY NOTES:
@@ -54,7 +55,10 @@ export async function getPublicStatusPageBySubdomain(subdomain: string) {
     // SECURITY: Only select public-safe fields - exclude sensitive data
     const statusPage = await db.query.statusPages.findFirst({
       where: and(
-        eq(statusPages.subdomain, normalizedSubdomain),
+        or(
+          eq(statusPages.subdomain, normalizedSubdomain),
+          addressProblem(normalizedSubdomain) === null ? eq(statusPages.address, normalizedSubdomain) : undefined,
+        ),
         eq(statusPages.status, "published")
       ),
       columns: {
@@ -62,6 +66,7 @@ export async function getPublicStatusPageBySubdomain(subdomain: string) {
         id: true,
         name: true,
         subdomain: true,
+        address: true,
         status: true,
         pageDescription: true,
         headline: true,

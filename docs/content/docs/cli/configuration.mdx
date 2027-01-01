@@ -396,13 +396,14 @@ Remote schedules and policies are compared only when the config has an `onCallSc
 </Accordion>
 <Accordion title="statusPages[]" id="statuspages">
 
-`config validate` checks lengths and formats before anything is written. Custom-domain plan availability is checked at deploy. Omitting a field leaves the remote value unchanged; `""` clears `headline`, `description`, `supportUrl` or `customDomain`.
+`config validate` checks lengths and formats before anything is written. Custom-domain plan availability is checked at deploy. Omitting a field leaves the remote value unchanged; `""` clears `address`, `headline`, `description`, `supportUrl` or `customDomain`.
 
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Database UUID (present for existing resources, omit for new) |
 | `name` | `string` | Status page display name (max 255 characters) |
 | `subdomain` | `string` | Read-only. Written by `pull`, never compared or sent (the server generates it) |
+| `address` | `string` | The [address](/docs/app/communicate/status-pages#address) you chose, such as `harbor-goods` (3 to 40 small letters, digits and hyphens). Needs a server with this field |
 | `status` | `string` | `draft`, `published`, `archived` |
 | `headline` | `string` | Public page headline (max 255 characters) |
 | `description` | `string` | Public description text (max 2000 characters) |

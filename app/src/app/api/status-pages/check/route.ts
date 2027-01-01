@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { addressProblem } from "@/lib/status-pages/address";
 import { checkStatusPageLookupRateLimit, getClientIP } from "@/lib/session-security";
 
 const checkSchema = z.object({
@@ -25,7 +26,7 @@ async function checkSubdomainAvailability(request: NextRequest, subdomain: strin
       status: statusPages.status,
     })
     .from(statusPages)
-    .where(eq(statusPages.subdomain, subdomain))
+    .where(or(eq(statusPages.subdomain, subdomain), addressProblem(subdomain) === null ? eq(statusPages.address, subdomain) : undefined))
     .limit(1);
 
   // A draft answers exactly like a missing page so callers cannot discover unpublished subdomains.

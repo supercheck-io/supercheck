@@ -40,6 +40,14 @@ describe('status page schema', () => {
     expect(statusPageDefinitionSchema.parse({ name: 'A', timezone: 'Europe/Berlin' }).timezone).toBe('Europe/Berlin')
   })
 
+  it('takes an address in the form the server accepts', () => {
+    expect(statusPageDefinitionSchema.parse({ name: 'A', address: ' Harbor-Goods ' }).address).toBe('harbor-goods')
+    expect(statusPageDefinitionSchema.safeParse({ name: 'A', address: '' }).success).toBe(true)
+    for (const address of ['ab', '-shop', 'shop-', 'my_shop', 'a.b.c', 'a'.repeat(41)]) {
+      expect(statusPageDefinitionSchema.safeParse({ name: 'A', address }).success).toBe(false)
+    }
+  })
+
   it('validates timezone as an IANA zone like the server', () => {
     for (const timezone of ['UTC', 'Asia/Kolkata', 'America/New_York', '']) {
       expect(statusPageDefinitionSchema.safeParse({ name: 'A', timezone }).success).toBe(true)

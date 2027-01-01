@@ -67,7 +67,10 @@ export async function createStatusPageThroughUi(
 
   // Keep this UI assertion after cleanup registration so a rendering
   // regression cannot leak another disposable status page.
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  // A new page opens on its components.
+  await expect(page).toHaveURL(new RegExp(`/status-pages/${createdStatusPage.id}\\?tab=components$`));
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Components', exact: true })).toHaveAttribute('aria-selected', 'true');
 
   expect(createdStatusPage).toEqual(
     expect.objectContaining({

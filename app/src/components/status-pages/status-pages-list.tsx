@@ -84,6 +84,7 @@ type StatusPage = {
   id: string;
   name: string;
   subdomain: string;
+  address?: string | null;
   status: string;
   customDomain: string | null;
   customDomainVerified: boolean | null;
@@ -170,6 +171,7 @@ export default function StatusPagesList() {
     id: string;
     name: string;
     subdomain: string;
+  address?: string | null;
     status: string;
     headline: string | null;
     pageDescription: string | null;
@@ -211,9 +213,9 @@ export default function StatusPagesList() {
       };
     });
 
-    // Close dialog immediately (UI feels instant)
-    handleCreateDialogChange(false);
     toast.success("Status page created successfully");
+    // A page shows nothing without components, so that is where it opens. Leaving the list also closes the dialog.
+    router.push(`/status-pages/${newStatusPageResult.id}?tab=components`);
 
     // Revalidate the active list after the server action completes. The
     // optimistic entry keeps the interaction instant, while the active fetch
@@ -285,6 +287,7 @@ export default function StatusPagesList() {
   const getStatusPagePublicUrl = (page: StatusPage): string => {
     return getPublicStatusPageUrl({
       subdomain: page.subdomain,
+      address: page.address,
       customDomain: page.customDomain,
       customDomainVerified: page.customDomainVerified,
       appUrl,
@@ -393,6 +396,7 @@ export default function StatusPagesList() {
             </DialogDescription>
           </DialogHeader>
           <CreateStatusPageForm
+            domain={statusPageDomain}
             onSuccess={handleCreateSuccess}
             onCancel={() => handleCreateDialogChange(false)}
           />

@@ -9,6 +9,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Added
 
 - **On-call commands.** Manage shared organization schedules, cover, project escalation policies and paging with `supercheck on-call` and `supercheck incident paging/escalate/pass`. Each project chooses which severities page someone. Config deploys and teardown preserve shared schedules. `on-call log` says which pages were sent together. A policy step `next:<schedule>:<wait>` pages the next person in turn. `incident paging` also says why nobody was paged.
+- **Status page address.** Status pages in `supercheck.config.ts` take `address`, the readable name of the page, such as `harbor-goods`. `pull`, `diff` and `deploy` include it. It needs a server with this field.
 - **Runbook link.** `monitor create` and `monitor update` take `--runbook-url`, and monitors and jobs take `alertConfig.runbookUrl` in `supercheck.config.ts`.
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
 - **More fields in `monitor update`.** `--port` and `--protocol` change a port check, and `--test-id` links a synthetic monitor to another test.

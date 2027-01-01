@@ -67,6 +67,7 @@ test.describe('Status Pages - Navigation @status-pages', () => {
   test('SP-008: Clicking manage navigates to the selected detail page @high @positive', async ({ projectAdminPage: page, cleanup }) => {
     const request = page.request;
     const created = await createStatusPageThroughUi(page, request, cleanup);
+    await page.goto('/status-pages');
     const card = page.getByTestId('status-page-card').filter({ hasText: created.name });
     await card.getByRole('link', { name: /manage/i }).click();
 

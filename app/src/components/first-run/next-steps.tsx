@@ -9,13 +9,18 @@ import { Check, Loader2, UserPlus } from "lucide-react";
 import { firstStatusPage } from "@/actions/first-status-page";
 import { publishStatusPage } from "@/actions/publish-status-page";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { AddressField } from "@/components/status-pages/address-field";
 import { Button } from "@/components/ui/button";
 import { IconChip } from "@/components/ui/icon-chip";
 import { Progress } from "@/components/ui/progress";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { STATUS_PAGES_QUERY_KEY } from "@/hooks/use-status-pages";
 import type { FirstSteps } from "@/lib/first-run/types";
+import { isPublicHostname } from "@/lib/domain-utils";
 import { PROJECT_HEADER } from "@/lib/project-header";
+import { addressFromTitle, addressProblem } from "@/lib/status-pages/address";
 import { NAV } from "@/lib/nav-areas";
+import { siteHost } from "./first-monitor";
 import { FIRST_STEPS_QUERY_KEY, stepProgress } from "./use-first-steps";
 
 type StepProps<K extends keyof FirstSteps> = { projectId: string; step: NonNullable<FirstSteps[K]>; refresh: () => void };
@@ -120,6 +125,9 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   const router = useRouter();
   const { busy, run, error } = useAction();
   const [review, setReview] = useState<string | null>(null);
+  const { statusPageDomain } = useAppConfig();
+  const [address, setAddress] = useState(() => (monitor ? addressFromTitle(siteHost(monitor.target).split(".").slice(0, -1).join("-")) : ""));
+  const withAddress = isPublicHostname(statusPageDomain);
   if (step.done) {
     return (
       <>
@@ -146,7 +154,9 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   }
   const publish = () =>
     run("publish", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
+      const problem = withAddress && address ? addressProblem(address) : null;
+      if (problem) return `Address: ${problem}`;
+      const page = await firstStatusPage(monitor.id, projectId, (withAddress && address) || undefined);
       if (!page.success) return page.message;
       // Someone's own draft must not become public from here.
       if (page.review) {
@@ -169,6 +179,11 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   return (
     <>
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
+      {withAddress && !review ? (
+        <div className="max-w-md text-foreground">
+          <AddressField value={address} onChange={setAddress} domain={statusPageDomain} disabled={busy !== null} />
+        </div>
+      ) : null}
       {error}
       <Actions>
         {review ? (

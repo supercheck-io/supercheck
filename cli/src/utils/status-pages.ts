@@ -75,6 +75,7 @@ export function statusPageToDefinition(page: Rec, components?: Rec[]): Rec {
   const description = asString(page.pageDescription) ?? asString(page.description)
   const simple: Array<[string, unknown]> = [
     ['subdomain', page.subdomain],
+    ['address', page.address],
     ['status', page.status],
     ['description', description],
     ['headline', page.headline],
@@ -125,7 +126,7 @@ const expandShortHex = (v: string): string => (/^#[0-9a-f]{3}$/.test(v) ? `#${[.
 export function normalizeLocalStatusPage(definition: Rec): Rec {
   const def: Rec = { ...definition }
   for (const key of ['name', 'headline', 'description', 'timezone']) if (typeof def[key] === 'string') def[key] = (def[key] as string).trim()
-  if (typeof def.customDomain === 'string') def.customDomain = def.customDomain.trim().toLowerCase()
+  for (const key of ['customDomain', 'address']) if (typeof def[key] === 'string') def[key] = (def[key] as string).trim().toLowerCase()
   if (typeof def.supportUrl === 'string') def.supportUrl = normalizeSupportContact(def.supportUrl)
   if (def.branding && typeof def.branding === 'object') {
     def.branding = Object.fromEntries(
@@ -148,6 +149,7 @@ export function toApiSettings(def: Rec): Rec {
   const body: Rec = {}
   const copy = (from: string, to = from) => { if (def[from] !== undefined) body[to] = def[from] }
   copy('name')
+  copy('address')
   copy('headline')
   copy('description', 'pageDescription')
   copy('supportUrl')

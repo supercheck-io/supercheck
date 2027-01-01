@@ -19,6 +19,7 @@ import {
   index,
   type AnyPgColumn,
   check,
+  unique,
 } from "drizzle-orm/pg-core";
 import { sql, relations } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from "drizzle-zod";
@@ -37,7 +38,7 @@ import type {
 import { inValues, COMPONENT_STATUS_VALUES, INCIDENT_STATUS_VALUES, INCIDENT_IMPACT_VALUES } from "./types";
 
 /**
- * Stores status page configurations with UUID-based subdomains
+ * Stores status page configurations. Every page keeps its generated subdomain; a chosen address is a second name for it.
  */
 export const statusPages = pgTable(
   "status_pages",
@@ -56,6 +57,8 @@ export const statusPages = pgTable(
     }),
     name: varchar("name", { length: 255 }).notNull(),
     subdomain: varchar("subdomain", { length: 36 }).unique().notNull(),
+    // Chosen by a person (lib/status-pages/address.ts). Null: the page has only its generated subdomain.
+    address: varchar("address", { length: 40 }),
     status: varchar("status", { length: 50 })
       .$type<StatusPageStatus>()
       .notNull()
@@ -118,10 +121,23 @@ export const statusPages = pgTable(
     statusPagesCreatedByUserIdIdx: index("status_pages_created_by_user_id_idx").on(table.createdByUserId),
     statusPagesProjectIdIdx: index("status_pages_project_id_idx").on(table.projectId),
     statusPagesSubdomainLowercase: check("status_pages_subdomain_lowercase_check", sql`subdomain = lower(subdomain)`),
+    statusPagesAddressUnique: unique("status_pages_address_unique").on(table.address),
+    statusPagesAddressForm: check("status_pages_address_form_check", sql`address ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'`),
     statusPagesCustomDomainLowercase: check("status_pages_custom_domain_lowercase_check", sql`custom_domain = lower(custom_domain)`),
     statusPagesStatusCheck: check("status_pages_status_check", sql`${table.status} IN ('draft', 'published', 'archived')`),
   })
 );
+
+/**
+ * Chosen addresses that were given up, by a change or a deletion. A trigger on status_pages writes them, so a page that
+ * goes with its project or organization is covered too. Nobody else can take the name for ADDRESS_HOLD_DAYS.
+ */
+export const statusPageAddressHolds = pgTable("status_page_address_holds", {
+  address: varchar("address", { length: 40 }).primaryKey(),
+  // No foreign key: the hold outlives the organization.
+  organizationId: uuid("organization_id").notNull(),
+  releasedAt: timestamp("released_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 /**
  * Status page components linked to monitors

@@ -3,6 +3,7 @@ import { getPublicStatusPage } from "@/actions/get-public-status-page";
 import { getPublicStatusPageBySubdomain } from "@/actions/get-public-status-page-by-subdomain";
 import { getPublicComponents } from "@/actions/get-public-components";
 import { getPublicIncidents } from "@/actions/get-public-incidents";
+import { statusPageCanonicalUrl } from "@/lib/status-pages/canonical-url";
 import { toPublicStatusPageProps } from "@/lib/status-pages/public-status-page-props";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { notFound } from "next/navigation";
@@ -95,6 +96,7 @@ export async function generateMetadata({
     title: statusPage.headline || statusPage.name,
     description: statusPage.pageDescription || undefined,
     icons,
+    alternates: { canonical: statusPageCanonicalUrl(statusPage) },
   };
 }
 

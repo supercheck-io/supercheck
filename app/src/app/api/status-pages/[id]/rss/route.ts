@@ -106,7 +106,7 @@ export async function GET(
       process.env.NEXT_PUBLIC_APP_URL ||
       process.env.APP_URL ||
       "http://localhost:3000";
-    const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
+    const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, address: statusPage.address, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
     // The feed is read from the host the page is served on, so its self link must name that host.
     const rssUrl = `${new URL(statusPageUrl).origin}/api/status-pages/${statusPageId}/rss`;
     const pageName = publicStatusPageName(statusPage);

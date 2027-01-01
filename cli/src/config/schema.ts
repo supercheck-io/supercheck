@@ -221,6 +221,8 @@ export const statusPageDefinitionSchema = z.object({
   name: z.string().min(1).max(255),
   /** Read-only: written by `pull`, never compared and never sent (the server generates it). */
   subdomain: z.string().optional(),
+  /** The chosen address, beside the generated subdomain. "" removes it. */
+  address: z.string().trim().toLowerCase().regex(/^$|^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, 'Expected 3 to 40 letters, digits or hyphens, such as "harbor-goods"').optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
   description: z.string().max(2000).optional(),
   headline: z.string().max(255).optional(),

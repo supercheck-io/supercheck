@@ -203,6 +203,13 @@ describe('status page mapping', () => {
     expect(toApiSettings({ name: 'A', subdomain: 'x', status: 'published', description: 'd' })).toEqual({ name: 'A', pageDescription: 'd' })
   })
 
+  it('pulls and sends the chosen address, and "" removes it', () => {
+    expect(statusPageToDefinition({ id: 'x', name: 'n', subdomain: 'abc123', address: 'harbor-goods' })).toEqual({ id: 'x', name: 'n', subdomain: 'abc123', address: 'harbor-goods' })
+    expect(statusPageToDefinition({ id: 'x', name: 'n', subdomain: 'abc123', address: null })).not.toHaveProperty('address')
+    expect(toApiSettings(normalizeLocalStatusPage({ name: 'n', address: ' Harbor-Goods ' }))).toEqual({ name: 'n', address: 'harbor-goods' })
+    expect(toApiSettings({ name: 'n', address: '' })).toEqual({ name: 'n', address: '' })
+  })
+
   it('compareComponents is order-insensitive and reports adds, changes and extras', () => {
     const local = normalizeLocalStatusPage({ components: [{ name: 'B', monitors: [M2, M1], position: 1 }, { name: 'A', monitors: [], position: 0 }] }).components
     const remote = statusPageToDefinition({ id: 'x', name: 'n' }, [

@@ -151,7 +151,7 @@ To use another hostname or IP for a local install, set `NEXT_PUBLIC_APP_URL`, `A
 
 ### Status page HTTPS
 
-Your app domain gets a certificate automatically. Status pages on subdomains (`<id>.STATUS_PAGE_DOMAIN`) need a wildcard certificate:
+Your app domain gets a certificate automatically. Status pages on subdomains (`<address>.STATUS_PAGE_DOMAIN`) need a wildcard certificate:
 
 1. Point `*.STATUS_PAGE_DOMAIN` at the server. It defaults to your app domain.
 2. Put your DNS provider's credentials in `traefik-dns.env`. Names are in the [Traefik provider list](https://doc.traefik.io/traefik/https/acme/#providers).

@@ -77,7 +77,7 @@ it.each([
 ])("gives two tabs the same page with the site on it once, %s", async (_name, limit) => {
   mockLimit.mockResolvedValue(limit);
   const [a, b] = await Promise.all([get(), get()]);
-  expect(a).toEqual({ id: expect.any(String), review: false });
+  expect(a).toEqual({ id: expect.any(String), address: null, review: false });
   expect(b).toEqual(a);
   expect(await pages()).toEqual([expect.objectContaining({ name: "shop.example status", status: "draft" })]);
   expect(await components(a.id)).toEqual([{ name: "Shop website", monitor_id: monitorId }]);
@@ -93,7 +93,7 @@ it.each(["an empty draft", "a draft with only this site"])("leaves %s of someone
     await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${component.id}, ${monitorId})`;
   }
   const before = await components(id);
-  expect(await get()).toEqual({ id, review: true });
+  expect(await get()).toEqual({ id, address: null, review: true });
   expect(await pages()).toHaveLength(1);
   expect(await components(id)).toEqual(before);
 });
@@ -120,7 +120,7 @@ it.each([
 ])("asks for review when %s", async (_name, change) => {
   const own = await get();
   await change(own.id);
-  expect(await get()).toEqual({ id: own.id, review: true });
+  expect(await get()).toEqual({ id: own.id, address: null, review: true });
   expect(await pages()).toHaveLength(1);
 });
 

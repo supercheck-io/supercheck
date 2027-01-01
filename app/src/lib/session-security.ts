@@ -266,6 +266,13 @@ export async function checkStatusPageLookupRateLimit(
   return checkRateLimit(`status-page-lookup:${ip}`, ip === UNKNOWN_CLIENT_IP ? 300 : 30, 60 * 1000);
 }
 
+/** Names of status pages: a check runs while someone types; a change takes a name away from everyone else. */
+export async function checkStatusPageAddressRateLimit(kind: "check" | "change", id: string): Promise<{ allowed: boolean; resetTime?: number }> {
+  return kind === "check"
+    ? checkRateLimit(`status-page-address-check:${id}`, 60, 60 * 1000)
+    : checkRateLimit(`status-page-address-change:${id}`, 30, 60 * 60 * 1000);
+}
+
 export async function checkEmailVerificationRateLimit(
   identifier: string, // email or IP address
   maxAttempts = 3,

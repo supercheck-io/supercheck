@@ -8,7 +8,7 @@ jest.mock("@/lib/logger/index", () => {
 });
 jest.mock("@/lib/queue", () => ({ getRedisConnection: async () => mockRedis }));
 
-import { checkAdminRateLimit, checkPasswordResetRateLimit } from "@/lib/session-security";
+import { checkAdminRateLimit, checkPasswordResetRateLimit, checkStatusPageAddressRateLimit } from "@/lib/session-security";
 
 beforeEach(() => {
   mockEval.mockReset();
@@ -57,4 +57,14 @@ describe("checkAdminRateLimit", () => {
     await expect(Promise.race([result, "still waiting"])).resolves.toMatchObject({ allowed: true });
     expect(never).toHaveBeenCalledTimes(2);
   });
+});
+
+it("limits how often status page addresses are checked and changed, each on its own", async () => {
+  mockEval.mockResolvedValue([1, ""]);
+  await checkStatusPageAddressRateLimit("check", "user-1");
+  await checkStatusPageAddressRateLimit("change", "org-1");
+  expect(mockEval.mock.calls.map(([, , key, , , max, , ttl]) => [key, max, ttl])).toEqual([
+    ["supercheck:session:ratelimit:status-page-address-check:user-1", 60, 70],
+    ["supercheck:session:ratelimit:status-page-address-change:org-1", 30, 3610],
+  ]);
 });

@@ -10,6 +10,7 @@ import { Metadata } from "next";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { publicStatusPageName } from "@/lib/status-pages/public-name";
+import { statusPageCanonicalUrl } from "@/lib/status-pages/canonical-url";
 
 // Resolve custom-domain incident detail routes at request time so recently
 // verified or published pages do not serve stale cached 404s.
@@ -58,6 +59,7 @@ export async function generateMetadata({
   return {
     title: `${result.incident.name} - ${publicStatusPageName(statusPage)}`,
     description: result.incident.body || undefined,
+    alternates: { canonical: statusPageCanonicalUrl(statusPage, `/incidents/${resolvedParams.incidentId}`) },
   };
 }
 

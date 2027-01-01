@@ -50,7 +50,9 @@ test.describe('Phone layout @core @ui', () => {
   });
 
   test('a status page card keeps its actions on a 390px screen @critical', async ({ page, request, cleanup }) => {
-    await createStatusPageThroughUi(page, request, cleanup);
+    const created = await createStatusPageThroughUi(page, request, cleanup);
+    await page.goto('/status-pages');
+    await expect(page.getByText(created.name, { exact: true })).toBeVisible();
     expect(await pastTheRightEdge(page)).toEqual([]);
   });
 });

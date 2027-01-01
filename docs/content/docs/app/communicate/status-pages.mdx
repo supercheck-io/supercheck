@@ -7,7 +7,7 @@ icon: Tally4
 import { statusPageExplainer } from "../../../../src/lib/page-explainers";
 import { statusPageUpdatesWalkthrough } from "../../../../src/lib/walkthroughs";
 
-A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from its own subdomain or a verified custom domain.
+A status page is a public, no-sign-in page showing system health, incidents and scheduled maintenance. It notifies subscribers and is served from an address you choose or a verified custom domain.
 
 <Explainer {...statusPageExplainer} />
 
@@ -36,7 +36,7 @@ flowchart LR
 
 <Steps>
 <Step>
-**Create the page.** Choose **Create status page** and enter a **Title** (internal), **Public Headline** and **Description**. It starts as a draft with a generated subdomain. Visitors and subscribers see the headline; if you leave it empty, they see the title.
+**Create the page.** Choose **Create status page** and enter a **Title** (internal), an [**Address**](#address), a **Public Headline** and a **Description**. It starts as a draft and opens on its **Components** tab. Visitors and subscribers see the headline; if you leave it empty, they see the title.
 
 ![Create Status Page](/screenshots/status-page-create.webp)
 </Step>
@@ -291,12 +291,21 @@ The **Subscribers** tab lists subscribers with verification status, search, CSV 
 
 | Card | Contains |
 |---|---|
-| **General** | **Title** (internal), **Headline** (public), description, support contact, language |
+| **General** | **Title** (internal), [**Address**](#address), **Headline** (public), description, support contact, language |
 | **Custom domain** | Hostname, verification status, DNS records |
 | **Subscriptions** | Page and incident subscriptions; email, webhook and Slack channels; **RSS and iCal feeds** |
 | **Branding** | Logo (630 × 420 px recommended, max 5 MB; also shown at the top of subscriber emails), favicon (96 × 96 px recommended, max 5 MB), status colors |
 
 **Reset** in Branding applies at once, without **Save changes**.
+
+### Address
+
+Visitors open the page at the address you choose, such as `harbor-goods.supercheck.io`. The form fills it in from the title, says whether it is free and suggests another one if not. You can change it in **Settings → General**.
+
+- Use 3 to 40 small letters, digits and hyphens. Some names are reserved, such as `login`, `support` or `api`.
+- Every page also keeps its generated address, so links, feeds and emails you shared before keep working. New emails and feeds use the address you chose, or your verified custom domain.
+- After a change, the address you chose before no longer opens the page. Nobody outside your organization can take it for 30 days. The same goes for a page you delete.
+- Self-hosted: choosing an address needs `STATUS_PAGE_DOMAIN` set to your own domain, with a wildcard DNS record. Without it, pages keep only their generated address.
 
 ### Custom domain
 

@@ -10,7 +10,7 @@ import { getOrCreateFirstStatusPage, type FirstStatusPage } from "@/lib/status-p
 type Result = ({ success: true } & FirstStatusPage) | { success: false; message: string };
 
 /** The draft status page of the setup step, made on the first call. `review`: not for publishing without a look. */
-export async function firstStatusPage(monitorId: string, expectedProjectId: string): Promise<Result> {
+export async function firstStatusPage(monitorId: string, expectedProjectId: string, address?: string): Promise<Result> {
   try {
     const { userId, project, organizationId } = await requireProjectContext();
     if (expectedProjectId !== project.id) return { success: false, message: PROJECT_MISMATCH_MESSAGE };
@@ -22,7 +22,7 @@ export async function firstStatusPage(monitorId: string, expectedProjectId: stri
     }
     if (!z.string().guid().safeParse(monitorId).success) return { success: false, message: "Invalid data provided" };
 
-    const result = await getOrCreateFirstStatusPage({ userId, organizationId, projectId: project.id, projectName: project.name }, monitorId);
+    const result = await getOrCreateFirstStatusPage({ userId, organizationId, projectId: project.id, projectName: project.name }, monitorId, address);
     if (!result.ok) return { success: false, message: result.message };
     revalidatePath("/status-pages");
     return { success: true, ...result.data };

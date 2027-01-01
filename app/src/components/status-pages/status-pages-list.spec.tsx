@@ -3,18 +3,23 @@ import StatusPagesList from "./status-pages-list";
 import { AccessPausedProvider } from "@/components/subscription-guard";
 
 const useStatusPagesMock = jest.fn();
-jest.mock("@/hooks/use-status-pages", () => ({ useStatusPages: () => useStatusPagesMock() }));
+jest.mock("@/hooks/use-status-pages", () => ({ useStatusPages: () => useStatusPagesMock(), getStatusPagesListQueryKey: () => ["statusPages"] }));
 let mockRole = "org_owner";
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn() }) }));
 jest.mock("@/actions/delete-status-page", () => ({ deleteStatusPage: jest.fn() }));
 const routerReplace = jest.fn();
+const routerPush = jest.fn();
 let mockSearch = "";
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock("./create-status-page-form", () => ({ __esModule: true, default: () => null, CreateStatusPageForm: () => null }));
+jest.mock("./create-status-page-form", () => ({
+  CreateStatusPageForm: ({ domain, onSuccess }: { domain?: string; onSuccess: (page: object) => void }) => (
+    <button onClick={() => onSuccess({ id: "s1", createdAt: null, updatedAt: null })}>Create on {domain}</button>
+  ),
+}));
 
 const base = { statusPages: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn(), statusPageDomain: "x.test" };
 afterEach(() => { mockRole = "org_owner"; });
@@ -63,4 +68,12 @@ it("turns creating off after the trial ended, also from ?create=true", async () 
   expect(screen.getByRole("button", { name: "Create status page" })).toBeDisabled();
   expect(screen.queryByRole("dialog")).toBeNull();
   mockSearch = "";
+});
+
+it("opens a new page on its components", async () => {
+  useStatusPagesMock.mockReturnValue(base);
+  mockSearch = "create=true";
+  render(<StatusPagesList />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create on x.test" }));
+  expect(routerPush).toHaveBeenCalledWith("/status-pages/s1?tab=components");
 });

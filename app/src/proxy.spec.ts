@@ -75,6 +75,23 @@ describe("proxy custom domain routing", () => {
     }
   });
 
+  it("opens a chosen address as a status page, and never as the app", async () => {
+    process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";
+    const { proxy } = await import("./proxy");
+    const host = "harbor-goods.supercheck.example.com";
+    for (const [path, route] of [["/", "/status/harbor-goods"], ["/incidents/1", "/status/harbor-goods/incidents/1"], ["/sign-in", "/status/harbor-goods/sign-in"]]) {
+      const response = proxy(new NextRequest(`https://${host}${path}`, { headers: { host } }));
+      expect(new URL(response.headers.get("x-middleware-rewrite")!).pathname).toBe(route);
+    }
+  });
+
+  it.each(["my_shop", "ab", "-shop", "a.b", "a".repeat(41), "xn--80ak6aa92e"])("does not look up %s, which cannot be an address", async (label) => {
+    process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";
+    const { proxy } = await import("./proxy");
+    const host = `${label}.supercheck.example.com`;
+    expect(proxy(new NextRequest("https://app.supercheck.dev/", { headers: { host } })).status).toBe(404);
+  });
+
   it("treats a trailing-dot host like the plain name", async () => {
     process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";
     const { proxy } = await import("./proxy");
@@ -84,6 +101,7 @@ describe("proxy custom domain routing", () => {
 
   it.each([
     ["f134b5f9f2b048069deaf7cfb924a0b3.supercheck.example.com"],
+    ["harbor-goods.supercheck.example.com"],
     ["status.customer.com"],
   ])("on status host %s serves only the public status page API", async (host) => {
     process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";

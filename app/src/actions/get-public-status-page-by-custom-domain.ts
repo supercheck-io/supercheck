@@ -43,6 +43,7 @@ export async function getPublicStatusPageByCustomDomain(hostname: string) {
         id: true,
         name: true,
         subdomain: true,
+        address: true,
         status: true,
         pageDescription: true,
         headline: true,

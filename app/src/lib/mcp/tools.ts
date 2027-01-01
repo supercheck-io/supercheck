@@ -126,11 +126,12 @@ function paged<T extends { id: string }>(rows: T[], limit: number) {
   return { items, nextCursor: rows.length > limit ? items[items.length - 1].id : null };
 }
 
-const statusPageDto = (p: { id: string; name: string; status: string; subdomain: string; customDomain: string | null; customDomainVerified: boolean | null; headline: string | null }) => ({
+const statusPageDto = (p: { id: string; name: string; status: string; subdomain: string; address: string | null; customDomain: string | null; customDomainVerified: boolean | null; headline: string | null }) => ({
   id: p.id,
   name: safeText(p.name, 255),
   status: p.status,
   subdomain: p.subdomain,
+  address: p.address,
   customDomain: p.customDomain,
   customDomainVerified: p.customDomainVerified === true,
   headline: safeText(p.headline, 255),
@@ -783,7 +784,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   // status_pages.project_id is nullable; like the app's own listing, match organization AND project exactly.
   tool("list_status_pages", "List status pages (subscribers are never exposed)." + UNTRUSTED, "status_page", page, async ({ limit, cursor }) => {
     const rows = await db
-      .select({ id: statusPages.id, name: statusPages.name, status: statusPages.status, subdomain: statusPages.subdomain, customDomain: statusPages.customDomain, customDomainVerified: statusPages.customDomainVerified, headline: statusPages.headline })
+      .select({ id: statusPages.id, name: statusPages.name, status: statusPages.status, subdomain: statusPages.subdomain, address: statusPages.address, customDomain: statusPages.customDomain, customDomainVerified: statusPages.customDomainVerified, headline: statusPages.headline })
       .from(statusPages)
       .where(scope(statusPages, [cursor ? lt(statusPages.id, cursor) : undefined]))
       .orderBy(desc(statusPages.id))
@@ -794,7 +795,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
 
   tool("get_status_page", "Get one status page with its components and the monitors behind them (subscribers are never exposed)." + UNTRUSTED, "status_page", { id: idArg }, async ({ id }) => {
     const [p] = await db
-      .select({ id: statusPages.id, name: statusPages.name, status: statusPages.status, subdomain: statusPages.subdomain, customDomain: statusPages.customDomain, customDomainVerified: statusPages.customDomainVerified, headline: statusPages.headline })
+      .select({ id: statusPages.id, name: statusPages.name, status: statusPages.status, subdomain: statusPages.subdomain, address: statusPages.address, customDomain: statusPages.customDomain, customDomainVerified: statusPages.customDomainVerified, headline: statusPages.headline })
       .from(statusPages)
       .where(scope(statusPages, [eq(statusPages.id, id)]))
       .limit(1);

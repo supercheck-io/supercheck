@@ -5,7 +5,7 @@ jest.mock("@/utils/db", () => ({
   db: { select: (...args: unknown[]) => (mockDbSelect(...args), { from: () => ({ where: () => ({ limit: async () => rows }) }) }) },
 }));
 jest.mock("@/db/schema", () => ({ statusPages: {} }));
-jest.mock("drizzle-orm", () => ({ eq: jest.fn() }));
+jest.mock("drizzle-orm", () => ({ eq: jest.fn(), or: jest.fn() }));
 
 const checkStatusPageLookupRateLimit = jest.fn(async () => ({ allowed: true }) as { allowed: boolean; resetTime?: number });
 jest.mock("@/lib/session-security", () => ({

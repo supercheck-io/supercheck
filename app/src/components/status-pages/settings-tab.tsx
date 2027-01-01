@@ -76,6 +76,9 @@ import {
   normalizeStatusPageSupportContact,
   statusPageSupportContactSchema,
 } from "@/lib/status-page-support";
+import { AddressField } from "@/components/status-pages/address-field";
+import { isPublicHostname } from "@/lib/domain-utils";
+import { addressProblem } from "@/lib/status-pages/address";
 import { getStatusPageDomainOwnershipRecord } from "@/lib/status-page-domain-guidance";
 import { ACTION_ICON } from "@/lib/action-icons";
 
@@ -87,6 +90,7 @@ type StatusPage = {
   id: string;
   name: string;
   status?: string;
+  address?: string | null;
   headline: string | null;
   pageDescription: string | null;
   supportUrl: string | null;
@@ -140,6 +144,10 @@ const settingsSchema = z.object({
     .trim()
     .min(1, "Title is required")
     .max(255, "Title is too long"),
+  address: z.string().trim().superRefine((value, ctx) => {
+    const problem = value ? addressProblem(value) : null;
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  }),
   headline: z.string().max(255, "Headline is too long").trim().optional(),
   pageDescription: z
     .string()
@@ -176,6 +184,7 @@ type SettingsFormValues = z.infer<typeof settingsSchema>;
 
 const toFormValues = (page: StatusPage): SettingsFormValues => ({
   name: page.name,
+  address: page.address || "",
   headline: page.headline || "",
   pageDescription: page.pageDescription || "",
   supportUrl: getStatusPageSupportContactInputValue(page.supportUrl),
@@ -213,24 +222,6 @@ const isReservedCustomDomain = (
   }
 
   return hostname === baseDomain || hostname.endsWith(`.${baseDomain}`);
-};
-
-const isPublicHostnameCandidate = (hostname: string): boolean => {
-  const normalizedHostname = normalizeHostname(hostname);
-
-  if (
-    !normalizedHostname ||
-    normalizedHostname === "localhost" ||
-    normalizedHostname === "127.0.0.1" ||
-    normalizedHostname === "::1" ||
-    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(normalizedHostname) ||
-    normalizedHostname.includes(":") ||
-    !normalizedHostname.includes(".")
-  ) {
-    return false;
-  }
-
-  return true;
 };
 
 export function SettingsTab({
@@ -310,7 +301,7 @@ export function SettingsTab({
       effectiveStatusPageDomain,
   );
   const customDomainConfigMessage =
-    isSelfHosted && !isPublicHostnameCandidate(effectiveStatusPageCnameTarget)
+    isSelfHosted && !isPublicHostname(effectiveStatusPageCnameTarget)
       ? `Custom domains require a publicly reachable hostname. Set STATUS_PAGE_DOMAIN to a real DNS hostname instead of ${effectiveStatusPageCnameTarget}.`
       : null;
   const hasReservedCustomDomain =
@@ -357,6 +348,7 @@ export function SettingsTab({
         storeSaved({
           ...pickChanged({
             ...data,
+            address: data.address || null,
             headline: data.headline || null,
             pageDescription: data.pageDescription || null,
             supportUrl: normalizeStatusPageSupportContact(data.supportUrl ?? ""),
@@ -377,6 +369,9 @@ export function SettingsTab({
         reset(toFormValues(loaded.current));
         router.refresh();
       } else {
+        if ("code" in result && result.code === "address_taken") {
+          setError("address", { message: "This address is taken" }, { shouldFocus: true });
+        }
         // A held hostname is claimed by adding the TXT record first: show the records and say so.
         if (submittedDomainChanged && "code" in result && result.code === "conflict") {
           setDnsOpen(true);
@@ -676,6 +671,26 @@ export function SettingsTab({
               <p className="text-sm text-failure">{errors.headline.message}</p>
             )}
           </div>
+
+          {isPublicHostname(effectiveStatusPageDomain) && (
+            <div className="md:col-span-2">
+              <Controller
+                control={control}
+                name="address"
+                render={({ field }) => (
+                  <AddressField
+                    value={field.value}
+                    onChange={field.onChange}
+                    domain={effectiveStatusPageDomain}
+                    statusPageId={statusPage.id}
+                    saved={statusPage.address}
+                    error={errors.address?.message}
+                    disabled={!canUpdate}
+                  />
+                )}
+              />
+            </div>
+          )}
 
           <div className="space-y-2 md:col-span-2">
             <div className="flex items-center gap-1">

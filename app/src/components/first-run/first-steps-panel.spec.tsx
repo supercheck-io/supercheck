@@ -6,6 +6,9 @@ import { FirstStepsPanel, useVisibleFirstSteps } from "./first-steps-panel";
 
 const push = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+let mockDomain = "supercheck.io";
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ statusPageDomain: mockDomain }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
 jest.mock("@/actions/first-status-page", () => ({ firstStatusPage: jest.fn() }));
 jest.mock("@/actions/publish-status-page", () => ({ publishStatusPage: jest.fn() }));
 const { firstStatusPage } = jest.requireMock("@/actions/first-status-page") as { firstStatusPage: jest.Mock };
@@ -14,6 +17,7 @@ const { publishStatusPage } = jest.requireMock("@/actions/publish-status-page") 
 let steps: FirstSteps;
 let testAnswer: { status: number; body: unknown };
 const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+  if (url.startsWith("/api/status-pages/address")) return { ok: true, status: 200, json: async () => ({ available: true }), url };
   const { status, body } = init?.method === "POST" ? testAnswer : { status: 200, body: steps };
   return { ok: status < 400, status, json: async () => body, url };
 });
@@ -42,6 +46,7 @@ const open = async (name: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDomain = "supercheck.io";
   global.fetch = fetchMock as unknown as typeof fetch;
   testAnswer = { status: 200, body: { ok: true, success: true } };
   steps = {
@@ -159,7 +164,30 @@ describe("the steps", () => {
     renderPanel();
     fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(publishStatusPage).toHaveBeenCalledWith("sp1"));
-    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1");
+    // The address comes from the name of the site.
+    expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1", "harborgoods");
+  });
+
+  it("publishes under the address the person chose, and not with one that is not valid", async () => {
+    renderPanel();
+    const region = await open("Publish a status page");
+    const field = within(region).getByLabelText("Address");
+    fireEvent.change(field, { target: { value: "login" } });
+    fireEvent.click(within(region).getByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Address: This address is reserved");
+    expect(firstStatusPage).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "Harbor Status" } });
+    fireEvent.click(within(region).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1", "harbor-status"));
+  });
+
+  it("has no address on an install without a status page domain", async () => {
+    mockDomain = "localhost";
+    renderPanel();
+    const region = await open("Publish a status page");
+    expect(within(region).queryByLabelText("Address")).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(firstStatusPage).toHaveBeenCalledWith("m1", "p1", undefined));
   });
 
   it("previews without publishing", async () => {

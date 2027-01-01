@@ -425,7 +425,7 @@ export const products: Product[] = [
       },
       {
         title: "Your domain and your branding",
-        body: "Use a generated subdomain or a verified custom subdomain, add a logo, favicon and status colors, and show the page in one of 24 languages.",
+        body: "Choose the address of your page or use a verified custom domain, add a logo, favicon and status colors, and show the page in one of 24 languages.",
       },
     ],
     steps: [

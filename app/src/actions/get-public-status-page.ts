@@ -37,6 +37,7 @@ export async function getPublicStatusPage(id: string) {
         id: true,
         name: true,
         subdomain: true,
+        address: true,
         status: true,
         pageDescription: true,
         headline: true,

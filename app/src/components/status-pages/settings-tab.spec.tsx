@@ -17,7 +17,7 @@ const base = {
   allowPageSubscribers: true, allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true,
   allowIncidentSubscribers: true, allowRssFeed: true, customDomain: null, customDomainVerified: false, language: "en",
   cssBodyBackgroundColor: null, cssFontColor: null, cssGreens: null, cssYellows: null, cssOranges: null, cssBlues: null,
-  cssReds: null, faviconLogo: null, transactionalLogo: null,
+  cssReds: null, faviconLogo: null, transactionalLogo: null, address: null as string | null,
 };
 
 const renderTab = (over: Partial<typeof base>) =>
@@ -191,5 +191,54 @@ describe("someone else edits the same page", () => {
     expect(await save()).toEqual({
       statusPageId: "page", name: "Typed", cssGreens: "#00ff00", expected: { name: "Status", cssGreens: "#2ecc71" },
     });
+  });
+});
+
+describe("the address", () => {
+  const open = (address: string | null, domain = "pages.example.com") =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SettingsTab statusPage={{ ...base, address }} canUpdate statusPageDomain={domain} />
+      </QueryClientProvider>,
+    );
+  const fetchBefore = global.fetch;
+  beforeEach(() => {
+    jest.mocked(updateStatusPageSettings).mockReset();
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ available: true }) })) as unknown as typeof fetch;
+  });
+  afterEach(() => { global.fetch = fetchBefore; });
+
+  it("replaces the chosen address, and says what happens to the old one", async () => {
+    jest.mocked(updateStatusPageSettings).mockResolvedValue({ success: true, message: "" });
+    open("harbor-old");
+    expect(screen.getByText("The address of this page")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "harbor-new" } });
+    expect(screen.getByText(/harbor-old\.pages\.example\.com no longer opens this page/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() =>
+      expect(updateStatusPageSettings).toHaveBeenCalledWith({ statusPageId: "page", address: "harbor-new", expected: { address: "harbor-old" } }, "project"),
+    );
+  });
+
+  it("gives a page with only a generated address one, and says at the field when it is taken", async () => {
+    jest.mocked(updateStatusPageSettings).mockResolvedValue({ success: false, code: "address_taken", message: "This address is taken. Choose another one." } as never);
+    open(null);
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "harbor-goods" } });
+    expect(screen.queryByText(/no longer opens/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(await screen.findByText("This address is taken")).toBeInTheDocument();
+  });
+
+  it("is checked before the save", async () => {
+    open(null);
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "login" } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(screen.getByLabelText("Address")).toBeInvalid());
+    expect(updateStatusPageSettings).not.toHaveBeenCalled();
+  });
+
+  it("is not offered on an install without a status page domain", () => {
+    open(null, "localhost");
+    expect(screen.queryByLabelText("Address")).toBeNull();
   });
 });

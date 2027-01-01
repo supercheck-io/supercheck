@@ -4,6 +4,7 @@
   "pages": [
     "listStatusPages",
     "listStatusPageComponents",
+    "checkStatusPageAddress",
     "checkStatusPageSubdomain",
     "getStatusPage",
     "getStatusPageRss",

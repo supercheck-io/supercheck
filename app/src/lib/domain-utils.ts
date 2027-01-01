@@ -207,6 +207,8 @@ export function getStatusPageUrl(
 
 type PublicStatusPageUrlOptions = {
   subdomain: string;
+  /** The chosen address, used instead of the generated subdomain when there is one. */
+  address: string | null | undefined;
   customDomain?: string | null;
   customDomainVerified?: boolean | null;
   requestHostname?: string;
@@ -230,6 +232,7 @@ function getPreferredStatusPageProtocol(appUrl?: string, statusPageDomain?: stri
 
 export function getPublicStatusPageUrl({
   subdomain,
+  address,
   customDomain,
   customDomainVerified,
   requestHostname,
@@ -238,7 +241,7 @@ export function getPublicStatusPageUrl({
 }: PublicStatusPageUrlOptions): string {
   const localStatusPageOrigin = getLocalStatusPageOrigin(appUrl, requestHostname);
   if (localStatusPageOrigin) {
-    return `${localStatusPageOrigin}${getLocalStatusPagePath(subdomain)}`;
+    return `${localStatusPageOrigin}${getLocalStatusPagePath(address || subdomain)}`;
   }
 
   if (customDomainVerified && customDomain) {
@@ -247,7 +250,7 @@ export function getPublicStatusPageUrl({
     return `${protocol}://${normalizedHostname}`;
   }
 
-  return getStatusPageUrl(subdomain, requestHostname, statusPageDomain);
+  return getStatusPageUrl(address || subdomain, requestHostname, statusPageDomain);
 }
 
 export function formatStatusPageUrlForDisplay(url: string): string {
@@ -305,4 +308,10 @@ export function getMainAppSubdomain(): string | null {
     console.error("Invalid NEXT_PUBLIC_APP_URL:", appUrl, error);
     return null;
   }
+}
+
+/** A name on the public internet, so neither localhost nor an IP address. For the browser; the server has isPublicStatusPageHostname. */
+export function isPublicHostname(hostname: string | null | undefined): boolean {
+  const name = normalizeDomainValue(hostname ?? undefined);
+  return Boolean(name && name.includes(".") && !name.includes(":") && !name.endsWith(".localhost") && !/^(?:\d{1,3}\.){3}\d{1,3}$/.test(name));
 }
