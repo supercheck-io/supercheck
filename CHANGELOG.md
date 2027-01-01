@@ -81,6 +81,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
 - **Incidents that stayed open.** An incident you opened from an alert now ends when its last check recovers or is deleted. Reminders pause while every check behind the incident is paused.
 - **Ended maintenance.** Moving the start of a repeating window you ended no longer starts it again, and renaming a window no longer skips a repeat that has just begun.
+- **No on-call page during maintenance.** An incident with one check in maintenance and another that you paused, disabled or deleted no longer pages the person on call while the maintenance lasts.
 - **Cut-off AI answers.** When the AI service fails halfway, the app now says so instead of showing the part it got as finished. A failed **AI Create** can no longer empty the editor.
 - **Duplicate imports.** A script that imports the same name twice now gets that reason. It used to say "Validation service error".
 - **Requirement coverage.** Coverage updates when a linked test or job is deleted or a job's tests change, and a test that never ran no longer counts as passed.

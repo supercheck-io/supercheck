@@ -252,7 +252,7 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 - No escalation policy covers the service or the project.
 - The incident opened before the policy was set up.
 - No step of the policy reaches anyone. Replace people who left and channels that are switched off.
-- The incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
+- Every failing check behind the incident is in a [maintenance window](/docs/app/monitor#maintenance-windows), or all its checks are paused. A check you paused, disabled or deleted does not count. Paging resumes only if the incident opened, reopened or rose in severity in about the last two days, or someone passed the page on after the pause began.
 - Someone resolved the incident, or acknowledged it and is [still working on it](#still-working-on-this).
 - Someone lowered its severity. Raising it again does not restart paging.
 - The incident is more than 2 days old, and nobody raised its severity in the last 2 days.
