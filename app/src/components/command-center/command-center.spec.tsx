@@ -365,6 +365,8 @@ it("puts what is watched beside what is open, else in the wide column, with a li
   expect(within(card("what-we-watch")!).getAllByRole("listitem")).toHaveLength(5);
   expect(screen.getByRole("link", { name: "All 6 monitors" })).toHaveAttribute("href", "/monitors");
   expect(columns()).toEqual([["what-we-watch"], ["on-call"]]);
+  // Without a bounded column, a long service name pushed the cards out of the page.
+  for (const column of document.querySelectorAll("[data-fit-column]")) expect(column).toHaveClass("min-w-0", "grid-cols-1");
 
   current = answer({ monitors, broken: true, line: incidentLine, alsoOpen: { ...answer().alsoOpen, monitors: [{ id: "m9", name: "Search", since: ago(2) }] } });
   await act(() => client.invalidateQueries());

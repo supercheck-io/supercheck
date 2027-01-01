@@ -213,8 +213,8 @@ function Parts({ data, now, retry, steps, progress, small, projectId, canCreate 
         : <NextSteps key={projectId} projectId={projectId} steps={steps} />)}
       {status}
       <div data-fit-columns="" className={cn("grid items-start gap-4", left.length > 0 && right.length > 0 && "lg:grid-cols-[1.75fr_1fr]")}>
-        {left.length > 0 && <div data-fit-column="" className="grid min-w-0 gap-4">{left}</div>}
-        {right.length > 0 && <div data-fit-column="" className="grid min-w-0 gap-4">{right}</div>}
+        {left.length > 0 && <div data-fit-column="" className="grid min-w-0 grid-cols-1 gap-4">{left}</div>}
+        {right.length > 0 && <div data-fit-column="" className="grid min-w-0 grid-cols-1 gap-4">{right}</div>}
       </div>
       {!data.broken && <ExploreMore folded canCreate={canCreate} />}
     </>
