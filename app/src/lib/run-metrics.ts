@@ -1,17 +1,17 @@
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import { runs } from "@/db/schema";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 
 /**
  * The one definition of "finished" behind Pass rate and Average duration, used by the job page and the Runs
  * analytics tabs so the two screens show the same value for the same job and period.
- * Finished = passed, failed or error, not a user cancellation. Blocked, cancelled, queued and running are left out.
+ * Finished = passed, failed or error. Left out: blocked, queued and running runs, and those a user cancelled or a worker restart cut off.
  * Server only (it imports the DB schema): the job page repeats the rate formula in job-detail.tsx for the client.
  */
-/** SQL: this run is finished. `status` is the run's (or k6 run's) status column; cancellation is read from the parent run. */
+/** SQL: this run is finished. `status` is the run's (or k6 run's) status column; why it ended is read from the parent run. */
 export function finishedRunSql(status: SQLWrapper): SQL {
-  return sql`(${status} in ('passed', 'failed', 'error') and not ${runCancelledSql})`;
+  return sql`(${status} in ('passed', 'failed', 'error') and not ${runSaysNothingSql()})`;
 }
 
 /** SQL: average duration in ms over finished runs that have one. */
