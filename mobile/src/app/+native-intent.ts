@@ -15,6 +15,6 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     return initial ? "/" : null;
   }
   if (session) return link as string;
-  keepLink(link);
+  keepLink(link, /^https?:\/\/[^/?#]+/i.exec(path)?.[0].toLowerCase());
   return "/";
 }

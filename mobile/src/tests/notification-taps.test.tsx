@@ -23,7 +23,7 @@ jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jes
 jest.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 jest.mock("@/lib/fonts", () => ({ usePreviewFonts: () => true }));
 jest.mock("@/lib/notifications", () => ({ registerDevice: async () => undefined, onNewPushToken: () => ({ remove: jest.fn() }) }));
-jest.mock("@/lib/session", () => ({ useSession: () => ({ session: { deviceId: "d1" } }), getSession: () => null, getPreferences: () => ({ projectId: mockProject }), setPreferences: jest.fn() }));
+jest.mock("@/lib/session", () => ({ useSession: () => ({ session: { deviceId: "d1" } }), lastServer: () => "https://app.supercheck.io", getSession: () => null, getPreferences: () => ({ projectId: mockProject }), setPreferences: jest.fn() }));
 
 const INCIDENT = "11111111-1111-4111-8111-111111111111";
 const mockProject = "22222222-2222-4222-8222-222222222222";
