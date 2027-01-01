@@ -175,11 +175,8 @@ async function consume(
   }
 
   const contentType = String(response.headers?.['content-type'] ?? '');
-  if (contentType.includes('text/html')) {
-    stream.destroy();
-    out.webPage = true;
-    return out;
-  }
+  // Only a hint: simple proxies also label a working stream as HTML.
+  out.webPage = contentType.includes('text/html');
 
   const elapsed = () => Number(process.hrtime.bigint() - startedAt) / 1e6;
   const timers: NodeJS.Timeout[] = [];
@@ -289,7 +286,7 @@ function judge(
       : 'unknown';
     return down(`Error inside a 200 reply: ${reason}`);
   }
-  if (out.webPage)
+  if (out.webPage && !out.done && !out.text)
     return down('Answered with a web page, not an AI reply. Check the URL');
   if (!out.done || out.cutOff) return down('Reply was cut off');
   if (!out.text.trim()) {
