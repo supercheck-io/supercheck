@@ -27,7 +27,8 @@ function maskUrl(raw: string): string {
 /** Free text (messages, captured output): mask CLI tokens and credentials in any embedded URL, also one without its slashes (https:user:pass@host is valid). */
 export function redactText(text: string): string {
   if (reveal) return text
-  const masked = maskUserinfo(cliTokens(text))
+  // Without the slashes a login is masked here, not in maskUserinfo: in source code `https:` is often just a string.
+  const masked = maskUserinfo(cliTokens(text)).replace(/(\bhttps?:)[^\s/@:"'<>]+:[^\s/@]*@/gi, '$1REDACTED@')
   // A value that is one URL can hold a quote in its password, where the search in free text would stop.
   return /^https?:\S+$/i.test(masked) ? maskUrl(masked) : masked.replace(/https?:[^\s"'<>]+/gi, maskUrl)
 }

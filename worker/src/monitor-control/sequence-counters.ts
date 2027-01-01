@@ -105,9 +105,7 @@ export function owesRecovery(
   return (
     state.recoverySequence === true &&
     !state.alertsSentForRecovery &&
-    state.maintenanceOnly !== true &&
-    // A count is kept only when no failure alert went out, for example while alerts were off: nobody waits then.
-    state.priorFailureCount === undefined &&
+    endsOutage(state, monitor?.alertConfig) &&
     (recoveryStillDue(
       state.consecutiveSuccessCount ?? 0,
       monitor?.alertConfig,

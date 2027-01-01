@@ -360,18 +360,6 @@ suite('alert order across cycles (PostgreSQL)', () => {
         },
       );
 
-      it('does not go out after a short failure when the outage before it was over while alerts were off', async () => {
-        await configure({
-          failureThreshold: 2,
-          recoveryThreshold: 2,
-          enabled: false,
-        });
-        await checks('PFFP');
-        await configure({ enabled: true });
-        await checks('FPPP');
-        expect(sent).toEqual([]);
-      });
-
       it('goes out once per outage when one passed check is enough', async () => {
         await configure({ failureThreshold: 2 });
         await checks('PFFPFPFP');

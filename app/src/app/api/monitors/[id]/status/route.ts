@@ -194,7 +194,8 @@ export async function PATCH(
         metadata: {
           monitorName: updatedMonitor.name,
           previousStatus: currentMonitor.status,
-          newStatus: status,
+          // A resume is stored as pending, whatever status was asked for.
+          newStatus: updatedMonitor.status,
           projectId: updatedMonitor.projectId
         },
         success: true
