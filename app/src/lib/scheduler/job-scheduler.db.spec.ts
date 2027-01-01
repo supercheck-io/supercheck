@@ -95,6 +95,7 @@ beforeEach(async () => {
 
 const tick = (id: string, attemptsMade = 0) =>
   ({ id, attemptsMade, data: { jobId, projectId, organizationId } }) as Parameters<typeof processScheduledJob>[0];
+const statusOf = async () => (await mockDatabase.select({ status: schema.jobs.status }).from(schema.jobs).where(eq(schema.jobs.id, jobId)))[0].status;
 const runsOf = () => mockDatabase.select().from(schema.runs).where(eq(schema.runs.jobId, jobId));
 const finishAll = () => mockDatabase.update(schema.runs).set({ status: "passed" } as never).where(eq(schema.runs.jobId, jobId));
 
@@ -188,10 +189,13 @@ describe("a run that fails before it reaches a worker owes its job alert", () =>
     ["a k6 job cannot be enqueued", true, () => { prepared([perf])(); (addK6JobToQueue as jest.Mock).mockRejectedValueOnce(new Error("boom")); }],
   ])("when %s", async (_name, k6, arrange) => {
     if (k6) await useK6();
+    await mockDatabase.update(schema.jobs).set({ status: "passed" }).where(eq(schema.jobs.id, jobId));
     arrange();
     await processScheduledJob(tick("repeat:h:1"));
     const [run] = await runsOf();
     expect(run.status).toBe("failed");
+    // The jobs list shows the job's own status: a passed job must not stay green.
+    expect(await statusOf()).toBe("failed");
     // The run keeps its own metadata next to the alert, which is due at once.
     expect(run.metadata).toMatchObject({
       scheduleTickKey: "repeat:h:1:0",
