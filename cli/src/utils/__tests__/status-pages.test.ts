@@ -316,8 +316,15 @@ describe('stable diffs', () => {
     expect(check(api('a1', 'a2'), api('a1', 'a3'))).toThrow('no longer on the page')
     expect(check(api('a1'), api('b1', 'b2'))).toThrow('supercheck pull')
     expect(check(api('a1', 'a2'), api('b1'))).toThrow('no longer on the page')
-    for (const [local, remote] of [[api('a1', 'a2'), api('a1')], [api('a1', 'a2'), api('b1', 'b2')], [api('a1'), api('b1')], [api('a1', 'a2'), api('a1', 'a2')], [api(undefined), api('b1')]])
+    expect(check(api('a1', 'a2'), api('b1', 'b2'))).toThrow('no longer on the page')
+    for (const [local, remote] of [[api('a1', 'a2'), api('a1')], [api('a1'), api('b1')], [api('a1', 'a2'), api('a1', 'a2')], [api(undefined), api('b1')]])
       expect(check(local, remote)).not.toThrow()
+  })
+
+  it('still says to upgrade when an old server answers the read and refuses the write', async () => {
+    const refused = new ApiRequestError('no', 405)
+    const client = { get: async () => ({ data: { components: [] } }), put: async () => { throw refused } }
+    await expect(applyStatusPage(client as never, { action: 'update', id: PAGE, name: 'P', definition: { name: 'P', headline: 'New', components: [{ name: 'API' }] }, remote: { name: 'P' }, deleteMissing: false, resolveMonitor })).rejects.toThrow(OLD_SERVER_STATUS_PAGE_MESSAGE)
   })
 
   it('checks a page for replaced components only when it is written, and again on the list read just before', async () => {
@@ -328,7 +335,7 @@ describe('stable diffs', () => {
     expect(plan('no-change')).not.toThrow()
 
     const { client, calls } = fakeClient({ remoteComponents: [{ id: 'a1', name: 'API', position: 0, monitorIds: [] }, { id: 'a3', name: 'API', position: 1, monitorIds: [] }] })
-    await expect(applyStatusPage(client, { action: 'update', id: PAGE, name: 'P', definition: { name: 'P', components }, remote: { name: 'P' }, deleteMissing: false, resolveMonitor })).rejects.toThrow('no longer on the page')
+    await expect(applyStatusPage(client, { action: 'update', id: PAGE, name: 'P', definition: { name: 'P', headline: 'New', components }, remote: { name: 'P' }, deleteMissing: false, resolveMonitor })).rejects.toThrow('no longer on the page')
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([])
   })
 

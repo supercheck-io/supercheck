@@ -240,7 +240,7 @@ export function assertComponentsClear(components: Rec[], remoteComponents: Rec[]
     const sameName = (item: Rec) => String(item.name).trim() === String(component.name).trim()
     const here = components.filter(sameName)
     const unclaimed = remoteComponents.filter((item) => sameName(item) && !localIds.has(item.id))
-    if (unclaimed.length > 0 && (here.some((item) => remoteIds.has(item.id)) || unclaimed.length !== here.length)) {
+    if (unclaimed.length > 0 && (here.length > 1 || unclaimed.length > 1)) {
       throw new CLIError(`Status page "${page}" has a component "${String(component.name).trim()}" with ID ${String(component.id)}, which is no longer on the page, and it is unclear which component of that name replaced it. Run \`supercheck pull\` to get the current ones.`, ExitCode.ConfigError)
     }
   }
@@ -374,19 +374,23 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
   }
   const pageId = id!
 
+  let remoteComponents: StatusPageComponent[] = []
+  if (components && opts.action === 'update') {
+    await step('reading components', async () => {
+      const { data } = await call(() => client.get<Rec>(`/api/status-pages/${encodeURIComponent(pageId)}/components`))
+      remoteComponents = normalizeRemoteComponents(((data as Rec).components ?? []) as Rec[])
+    })
+    // Again on the fresh list, before the first write: the page may have changed while the deploy waited for a yes.
+    assertComponentsClear(components as unknown as Rec[], remoteComponents as unknown as Rec[], opts.name)
+    first = true // an old server can answer this read and still refuse the first write
+  }
+
   if (Object.keys(settings).length > 0) {
     await step('applying settings', () => call(() => client.put(`/api/status-pages/${encodeURIComponent(pageId)}`, settings)))
   }
 
   if (components) {
     await step('syncing components', async () => {
-      let remoteComponents: StatusPageComponent[] = []
-      if (opts.action === 'update') {
-        const { data } = await call(() => client.get<Rec>(`/api/status-pages/${encodeURIComponent(pageId)}/components`))
-        remoteComponents = normalizeRemoteComponents(((data as Rec).components ?? []) as Rec[])
-      }
-      // Again on the fresh list: the page may have changed while the deploy waited for a yes.
-      assertComponentsClear(components as unknown as Rec[], remoteComponents as unknown as Rec[], opts.name)
       const { pairs, unmatchedRemote } = matchComponents(components, remoteComponents)
       for (const { local, remote } of pairs) {
         if (!remote) {
