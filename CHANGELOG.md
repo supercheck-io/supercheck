@@ -15,7 +15,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. With one person, they are paged again until someone acknowledges, up to 10 pages. You can use that step in your own escalation policies too.
 - **See who will be paged.** The alert settings of a monitor or job now say who its incidents page first, or why nobody is paged. **Severity** shows which level **Auto** gives.
 - **When it fails, on a monitor's page.** One line now says which channels a failure tells, which incident it opens, who is on call now and next, and which service and status pages use the monitor.
-- **See why nobody was paged.** When an incident pages nobody, its **Paging** card now says why, for example because its severity is not paged or no escalation policy covers it. The mobile app, `supercheck incident paging`, the API and MCP say the same.
+- **See why nobody was paged.** When an incident pages nobody, its **Paging** card now says why, for example because its severity is not paged or no escalation policy covers it. `supercheck incident paging`, the API and MCP say the same.
 - **Runbook link.** Add the address of your fix-it steps to a monitor or job, under **Advanced** in its alert settings. **Open runbook** then appears in alerts, on-call pages and on the incident.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
 - **Next steps for a new project.** The home page of a new project now shows four steps: send a test alert, invite your team, set up on-call and publish a status page. Each ticks itself when it is really done.
@@ -25,7 +25,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule. With an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run.
 - **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
 - **Monitors without a recent check.** The monitor list and the monitor page now say so when a running monitor has had no check for three intervals, and at least 15 minutes. Its status can be old then.
-- **Inviting several people.** **Invite Member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
+- **Inviting several people.** **Invite member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 - **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 - **Last 24 hours in the monitor list.** Each monitor now shows one bar per hour and its uptime, so you can see which ones had trouble without opening them. Hide the column under **View**.
@@ -56,10 +56,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **SSL Check needs `https://`.** The API, CLI and config-as-code now refuse to turn **SSL Check** on for an `http://` target, where it never ran. Monitors already saved that way can still be edited. If someone else changes the target or **SSL Check** while you save, you are asked to reload and try again.
 - **Maintenance windows in the past.** The API, CLI, MCP and Copilot now refuse a one-off maintenance window that started more than 5 minutes ago, as the app already did. `--start now` in the CLI still works.
 - **SSL expiry alerts.** Turning **SSL Check** on while editing a monitor now also turns on its certificate expiry alert, even if you save without opening **Alerts**.
-- **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.
+- **Editing a monitor.** Saving from **Alerts** or **Location settings** now also saves changes you made in the form, instead of dropping them.
 - **Subscriber notifications.** You can send subscriber notifications from a status page up to 20 times in 10 minutes. Past that you can still post without notifying them. Automatic outage and maintenance notices are not limited.
-- **Faster monitor results and dashboard.** The results list on a monitor page and the dashboard stay fast for monitors with a long history.
-- **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
+- **Faster lists.** The results list on a monitor page, the Runs list and the jobs list stay fast for monitors and projects with a long history.
 - **Job run retention.** Expired job runs are now cleaned up every hour, so organizations with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
 - **Runs during an outage.** On Supercheck Cloud, a test, job, load test or synthetic check that an outage or restart on our side cut off no longer uses your allowance and is not billed.
@@ -68,7 +67,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.
 - **Ports Supercheck Cloud cannot reach.** A new monitor on port 2379, 2380, 6443, 9100, 9345, 10250 or 10255 is now refused on Supercheck Cloud. It would always have been reported as down.
 - **Names and passwords.** The rules for a new password (8 to 128 characters with an uppercase letter, a lowercase letter and a number) now also apply when it is set through the API, and sign-up says at once what is missing. Names can use letters of any language, but no web addresses. Existing passwords and names keep working.
-- **Status pages load faster.** A public status page with many monitors and locations reads its 90 days of history with far less work.
+- **Status pages load faster.** Public status pages load up to a second faster, also with many monitors and locations, and stay responsive when many people open one at once.
 
 ### Fixed
 
@@ -77,51 +76,44 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **First message of an incident.** If Supercheck restarted at the moment an incident opened, the message about it was sometimes never sent. It now goes out about two minutes later, once.
 - **Secrets in very large report files.** A text file over 20 MB in a report was stored without hiding secret values. A short note is now stored in its place. Text attachments with other extensions, such as `.csv`, are now checked too.
 - **Suspended people and incidents.** Someone whose account is suspended can no longer be given an incident, and gets no incident emails. An escalation to them shows on the timeline as not sent.
-- **Recurring maintenance on status pages.** Later dates of a recurring maintenance window are now always posted to its status pages, even if creating the window was interrupted.
+- **Recurring maintenance on status pages.** Later dates of a recurring maintenance window are now always posted to its status pages. An upcoming post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Switching escalation on.** Open incidents that are already past the time you set are no longer all escalated at once. Newer ones follow the setting.
 - **Evidence for AI investigations.** AI triage, investigations and evidence briefs now start from the failed check or run that raised the alert. When the check had already recovered, they could see only the later passes.
-- **AI triage after a reopen.** Triage of a reopened incident now looks at the checks and runs of the new outage. It could work from those of the earlier one.
-- **Long AI answers.** When an AI Fix or AI Create answer is too long and gets cut, you now see that reason. A cut AI analysis keeps its text and ends with a note.
+- **AI after a reopen.** Triage and investigations of a reopened incident now look at the checks, runs and changes of the new outage. They could work from those of the earlier one.
 - **Google Cloud latency metrics.** Metrics such as request latency now show their mean values in evidence. They used to show only how many points there were. Update the Private Agent to get this fix.
-- **New Relic connector.** An answer from New Relic without a result is now shown as an error, not as "nothing found". Update the Private Agent to get this fix.
+- **New Relic integration.** An answer from New Relic without a result is now shown as an error, not as "nothing found". Update the Private Agent to get this fix.
 - **Unexpected answers from integrations.** When GitHub, GitLab, Jira, Confluence, Notion, PagerDuty, Sentry, Datadog or Jaeger answers with something else, such as a sign-in page, the search and the connection test now show an error, not "nothing found". Update the Private Agent to get this fix.
 - **More exact evidence.** New Relic statistics over spans now show their values, failed Tempo traces are marked as failed, and Elasticsearch logs with numeric times show the right time. A saved diagnostic query now looks at the time of the incident. Update the Private Agent to get this fix.
 - **AI answers with small faults.** One odd item no longer makes you lose a requirement found in a document, or all suggestions during project setup. A script or report that the AI service filtered half way now ends with an error instead of looking complete.
 - **Access of former members.** Leaving an organization, or being removed from it, now revokes your CLI tokens and disconnects your AI apps there. They used to work again when you were invited back. If you join again, create new tokens and connect your apps again.
-- **Installer network check.** `install.sh` now checks Docker Hub, where PostgreSQL, Redis and Traefik come from, before it changes anything. It no longer stops when it cannot reach the download servers of Docker or K3s that are already installed. The guides now say that an external PostgreSQL must be version 18 or later.
 - **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
-- **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found. This also works when only the page itself names its character set.
+- **Keyword checks.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword. Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found. This also works when only the page itself names its character set.
 - **Job status.** A job whose run failed before it could start now shows **Failed** in the jobs list. It kept its earlier result, such as **Passed**.
 - **Cancelled job runs.** A run that is cancelled or interrupted no longer turns the job's status to **Error**. The job keeps the result of the last run that finished.
 - **Heartbeat schedules.** When a heartbeat with a cron schedule misses a ping, the alert now names that schedule. It named the longest gap of the schedule, such as "3 days" for a job that runs on weekdays.
 - **Redirects with accents.** A redirect to an address with letters such as `é`, which the server sends as they are, is now followed to the right page. The monitor got a 404 and was shown as down.
 - **Request body.** A monitor now sends the body exactly as you typed it.
 - **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
-- **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.
+- **Integration keys.** When you change an integration's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.
 - **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
-- **On-call setup says what really happens.** After **Send test page** it now says that the page is on its way and when to expect it, not that it was sent. It no longer tells people to sign in to the phone app, which is not in the app stores yet. A self-hosted server now also warns when only email can reach the person on call.
 - **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
 - **Files in TypeScript tests.** A TypeScript test that puts the name of a file variable together, such as `getFile('USERS_' + region)`, now finds the file. It failed because the file was missing.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
-- **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
-- **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
+- **Unsaved changes.** The job and monitor edit pages, a saved test with changed details, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
+- **Job setup steps.** Going back from **Alert settings** keeps the title, schedule and tests. **Select tests** also keeps tests you ticked before a second search.
 - **Jobs without a description.** You can now edit the schedule, tests and alerts of a job that the CLI or API created without a description.
-- **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
 - **Two people editing one variable.** When one person changes a variable's value while another marks it as a secret, the new value is now always stored encrypted, and neither change is lost.
-- **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
 - **Heartbeat pings.** During a short problem on our side a ping is now answered within seconds. It could wait until your job gave up.
 - **Secrets in AI answers.** More kinds of keys, tokens and private links are removed before incident data reaches the AI or is shown.
 - **Overage cap notice after a plan ended.** An organization whose subscription has ended no longer sees **Overage cap reached** for usage of the old plan.
 - **AI confidence.** An investigation shows a confidence rating only when the AI gave a complete answer.
-- **Reopened incidents.** An investigation started before an incident was reopened no longer sets its cause.
 - **Saved investigation reports.** **Save report snapshot** now includes the evidence that the conclusion cites when an earlier triage, brief or investigation had collected it. That evidence was missing.
 - **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
 - **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
 - **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
 - **Incidents that stayed open.** An incident you opened from an alert now ends when its last check recovers or is deleted. Reminders pause while every check behind the incident is paused.
 - **Ended maintenance.** Moving the start of a repeating window you ended no longer starts it again, and renaming a window no longer skips a repeat that has just begun.
-- **No on-call page during maintenance.** An incident with one check in maintenance and another that you paused, disabled or deleted no longer pages the person on call while the maintenance lasts.
-- **Cut-off AI answers.** When the AI service fails halfway, the app now says so instead of showing the part it got as finished. A failed **AI Create** can no longer empty the editor.
+- **Cut-off AI answers.** When the AI service fails halfway, or an AI Fix or AI Create answer is too long, the app now says so instead of showing the part it got as finished. A failed **AI Create** can no longer empty the editor. A cut AI analysis keeps its text and ends with a note. An evidence brief or investigation that the AI could not finish is marked as failed and can be tried again.
 - **Duplicate imports.** A script that imports the same name twice now gets that reason. It used to say "Validation service error".
 - **Requirement coverage.** Coverage updates when a linked test or job is deleted or a job's tests change, and a test that never ran no longer counts as passed.
 - **Location limits.** A project limited to one location keeps the limit when that location is switched off. It used to change to all locations.
@@ -141,32 +133,29 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Far-away targets.** Monitors and webhook alerts no longer fail when a server with both IPv4 and IPv6 addresses takes more than a quarter of a second to accept the connection.
 - **Valid URLs shown as down.** HTTP and website monitors now check addresses that contain `..`, `@`, `data:` or similar in the path or query, or a host such as `localhost.example.com`, instead of always failing them.
 - **False downtime.** A monitor no longer goes down when an older check finishes after a newer one. A late check also no longer changes how many failures or passes in a row are counted for alerts and incidents.
-- **Runs during a short outage.** A run keeps its result and report when Supercheck has a short outage during the run, and a run you cancel at that moment still stops. A passed run is no longer reported as timed out when the connection failed just as it finished.
+- **Runs during a short problem on our side.** A run waits and tries again before it starts; it could start without its variables, or say its test did not exist. A test, job or monitor check that finished keeps its result and report, and a run you cancel at that moment still stops. A passed run or synthetic check is no longer shown as timed out or failed because of it. If the report of a k6 run cannot be saved, its result and metrics are kept.
 - **Unusual run output.** A test that prints a very long number or line, or writes a result file with millions of entries, no longer delays other runs or slows down the app. A result file with millions of entries is refused, and the run fails with a clear message. For k6 the limit is 10 MB or 250,000 entries.
-- **Dashboard with large load tests.** The dashboard now loads in a project with a long k6 run with many virtual users, for example an hour with 600. It failed before.
 - **Very large k6 numbers.** The result of a k6 run is now saved when a count or time in it is over 2 billion. The k6 analytics show such a number as 2,147,483,647, and the report keeps the exact one.
 - **AI Fix.** AI Fix now works from the failures the run recorded and counts each one once. It no longer adds a second summary that could be wrong, and it skips result files over 5 MB. For k6, it now sees failed checks, and it no longer calls a passed threshold failed.
 - **Monitor status during a Supercheck problem.** When Supercheck itself cannot start a check, the monitor now keeps its status and uptime. It was shown as down before, although your site had not been checked. With several locations, a check that Supercheck skips in one of them no longer causes a false Down or Recovered alert.
 - **Job success alerts.** A job with a custom alert message no longer sends that failure text when it passes.
-- **Prometheus and Tempo connection tests.** Testing a Prometheus connector now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo connector works behind a gateway that only allows queries.
+- **Prometheus and Tempo connection tests.** Testing a Prometheus integration now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo integration works behind a gateway that only allows queries.
 - **Alerts for jobs that could not start.** A scheduled job that fails before it runs, for example because no location is available or its scripts cannot be prepared, now sends the job failure alert you set up.
 - **Runs that lose their runner.** A run whose runner is removed before it finishes is now recorded as interrupted instead of cancelled by a user, and a synthetic monitor skips that check instead of counting it as downtime. If it happens three times in a row, the monitor reports an error.
 - **Synthetic checks during runner problems.** When the test runner itself fails, a synthetic monitor now skips that check instead of reporting your site as down. If it happens three times in a row, the monitor reports an error.
 - **Large test results.** A run that produces more than 100 MB of files now fails with that reason. Long performance tests no longer reach the limit because of raw data that was never shown.
-- **After an interrupted run.** A job run that was cut off on our side no longer sends "Job failed" to your phone, turns a requirement to failing or keeps an incident open. A real failure right after it now reaches your phone.
+- **After an interrupted run.** A job run that was cut off on our side no longer turns a requirement to failing or keeps an incident open.
 - **Incidents of paused jobs.** When a job fails and its next runs are blocked for days, for example by a spending limit, its incident now ends once the job passes again.
 - **File variables.** A script can now pass `getFile` or `readFile` on, as in `keys.map(getFile)`. The run used to say the file variable was not defined.
 - **Cancelled runs.** Cancelling a run whose runner had stopped now ends the test itself, not only its record.
 - **Scripts that start their own browser.** A Playwright script that calls `chromium.launch()` itself, or records its own trace, now runs exactly as you wrote it. Supercheck used to add code to it that could make it fail.
 - **Results when a report cannot be saved.** A job or performance test keeps its real result when only its report could not be saved. It used to be marked as failed.
 - **Very long live output.** The live console of a run now stops at 10 MB and says so. The run goes on, and the saved console is unchanged.
-- **Status page and dashboard loading.** Public status pages and the dashboard load up to a second faster, and a status page stays responsive when many people open it at once.
 - **Subscriber notifications.** Subscribers of a status page no longer wait for a larger page's notifications to finish sending. Incidents posted at the same time take turns.
 - **Status page updates.** Components and automatic incidents follow your monitors sooner when many status pages are in use. Editing a component waits less for the background update.
 - **"Down" after "Recovered".** A failure alert that could not be sent at first is no longer sent once the site is up again. A late "Recovered" is no longer sent while the site is down again, and one failed check during a recovery no longer cancels it.
 - **Alerts after a resume.** A monitor that is still down after you resume it now alerts again. When the site came back while the monitor was paused, you now get the recovery alert. A check or heartbeat ping from before the pause no longer sets the status.
 - **"Recovered" without "Down".** When only the first check of a new or resumed monitor fails, you no longer get a recovery alert for a failure you were never told about.
-- **Checks that could not start.** A monitor now skips a check that Supercheck could not start because of a short problem on Supercheck's side. It was shown as down before.
 - **Timeouts of requests with a secret.** An HTTP monitor whose login uses a variable now reports a slow site as a timeout, not as a system error.
 - **Uptime.** A check that ended without a result no longer counts as downtime because some of its locations did not answer.
 - **Location switched off.** When Supercheck turns off the location a monitor runs in, the checks that could not run no longer count as downtime. The message on the monitor now says what to do.
@@ -174,59 +163,55 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Integrations in AI investigations.** AI now knows how to search GitHub, GitLab, Sentry, Tempo, CloudWatch and PagerDuty, and which repository belongs to the service when its **Repository URL** is set. A mistake in a search, such as a missing Kubernetes namespace or GitLab project, no longer stops the integration for the rest of the run. A GitHub search that names no repository is refused, because GitHub answered it with commits from unrelated public projects.
 - **Copilot errors.** When the AI service does not answer, or the connection drops partway through an answer, Copilot now says so.
 - **Changing a recurring maintenance window while it runs.** A new start that would be lost, or that falls before the running window ends, is now refused with a message to end it first. The window used to drop the new date or keep muting alerts after you ended it. Editing a recurring window after you end it no longer starts it again, unless you set its start to now.
-- **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Unsaved changes in the Playground.** A new test you have not edited no longer asks to replace unsaved changes when a recording arrives, or warns when you leave the page.
 - **Reopened incidents stay open.** An incident you reopen after it resolved by itself now stays open until you resolve it, or until its check fails and recovers again. It used to close again within a minute.
-- **AI results after a reopen.** After an incident is reopened, an AI conclusion from before the reopen is marked as such, and a new evidence brief replaces it. The old conclusion used to look current, and the new brief was not shown.
+- **AI results after a reopen.** An investigation started before an incident was reopened no longer sets its cause. After an incident is reopened, an AI conclusion from before the reopen is marked as such, and a new evidence brief replaces it. The old conclusion used to look current, and the new brief was not shown.
 - **Incidents of a check linked to several services.** The incident now opens on the service the check monitors, and is assigned to that service's owner. It could open on a service that only depends on it.
-- **Datadog connector.** A search with several tags, or with `source:`, now finds the matching events. It used to return nothing. `OR` and `NOT`, which Datadog cannot use here, are now refused with a message. Update the Private Agent to get this fix.
+- **Datadog integration.** A search with several tags, or with `source:`, now finds the matching events. It used to return nothing. `OR` and `NOT`, which Datadog cannot use here, are now refused with a message. Update the Private Agent to get this fix.
 - **Statistics from Loki, New Relic and Splunk.** AI SRE now sees the last, lowest, highest and average value of each series over the whole time window. Long results used to be cut, which could hide the latest values or whole series. Update the Private Agent to get this fix.
 - **Newest logs from Elasticsearch.** A search with more matches than the row limit now returns the newest ones, not the oldest. Update the Private Agent to get this fix.
 - **Incomplete answers from a data source.** When Elasticsearch, Prometheus, Loki or Azure Monitor can only answer in part, the result is marked as incomplete. AI SRE could take it as proof that nothing was wrong. Update the Private Agent to get this fix.
-- **Private Agent restarts.** A search no longer hangs for up to 5 minutes when its Private Agent restarts or gets a new token, and an agent delivers a finished result again when Supercheck was restarting. An MCP tool call that may change something is never run a second time. One short connection problem no longer marks an agent as unhealthy, or keeps its connectors out of the rest of an investigation. Update the Private Agent to get this fix.
+- **Private Agent restarts.** A search no longer hangs for up to 5 minutes when its Private Agent restarts or gets a new token, and an agent delivers a finished result again when Supercheck was restarting. An MCP tool call that may change something is never run a second time. One short connection problem no longer marks an agent as unhealthy, or keeps its integrations out of the rest of an investigation. Update the Private Agent to get this fix.
 - **Private Agent on networks with IPv4 and IPv6.** The agent now tries a data source's other addresses when the first one does not answer. Update the Private Agent to get this fix.
 - **Secrets in earlier evidence.** Evidence saved before Supercheck knew how to recognize a secret in it is now cleaned whenever it is shown or sent to the AI, including its saved query and link.
 - **Secrets in Kubernetes evidence.** Pod annotations, which can hold a copy of the pod's configuration, are no longer stored as evidence. Values of variables with a secret-looking name are also hidden when a source lists them as name and value.
-- **Connector credentials that cannot be read.** When a stored credential cannot be decrypted, for example after the encryption key changed, Supercheck now asks you to enter it again. A Private Agent also goes on with its other searches.
-- **PagerDuty connector.** A search for two statuses now returns the incidents in either of them. It used to return nothing.
+- **Integration credentials that cannot be read.** When a stored credential cannot be read Supercheck now asks you to enter it again. A Private Agent also goes on with its other searches.
+- **PagerDuty integration.** A search for two statuses now returns the incidents in either of them. It used to return nothing.
 - **Schedules that never run.** The API, CLI and config-as-code now refuse a job schedule for a day that does not exist, such as 31 April. It used to be accepted, and the job never ran.
 - **Outage duration in recovery alerts.** When a service recovers during a maintenance window, the alert sent after the window now gives the time until the recovery, not until the end of the window.
-- **Queued runs after a restart.** A run that waits for free capacity now starts within seconds of an app restart. It could wait 5 more minutes for a slot that nobody used.
+- **Queued runs after a restart.** A run that waits for free capacity now starts within seconds of a restart on our side. It could wait 5 more minutes.
 - **Failed actions say so.** Subscriber actions, notification deliveries, project locations, document details and MCP tools now show an error when the server cannot be reached. They used to do nothing or keep loading.
 - **Heartbeat alerts while a channel is down.** When no channel accepts a heartbeat alert, it is now sent again every 3 minutes, up to 5 times. It used to wait for the next missed ping, which for a daily job came a day later. A reported failure that a successful ping follows at once is alerted too. A failure reported before you paused the monitor no longer alerts after you resume it.
 - **Heartbeat settings in the wrong place.** The API now refuses `cron`, `timezone` and `graceMinutes` outside `config.heartbeat`. They were ignored, and the monitor expected pings at its default interval.
 - **Unsubscribe link in mail apps.** Mail apps that open the unsubscribe link in a browser now show the unsubscribe page instead of an empty one.
 - **Copilot actions someone else already did.** When you confirm a card for an incident that is already acknowledged or resolved, Copilot now says that nothing was changed, and that your resolution summary was not saved.
-- **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
+- **Status page prompt after a reopen.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Incidents that reopen by themselves.** When a monitor fails again and its incident reopens, the outage on your status page is linked to that incident again.
 - **Resolving a reopened incident.** A **Resolve** form that was left open no longer closes an outage that began after you opened it. You are told that the incident opened again.
 - **Reopening an automatic status page incident.** If the same component already has a newer automatic incident, you are now told to update that one. It used to fail with a general error.
 - **Status page feeds and lists.** One hidden control character in an incident no longer breaks the RSS or calendar feed for every subscriber, and open incidents and planned maintenance are no longer pushed out of the list by many newer resolved ones.
-- **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
-- **Elasticsearch connector.** Elasticsearch API keys now work as connector credentials, directly and through a Private Agent. Access tokens keep working; if one is rejected, add `Bearer ` before it. Update the Private Agent to get this fix.
-- **Google Cloud connector.** AI SRE reads all metric points in the time window, up to a limit, so short spikes are no longer missed. A log search that Google Cloud returns in several parts is read to the end or marked as incomplete, instead of reporting no logs.
+- **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that integration for the rest of the investigation.
+- **Elasticsearch integration.** Elasticsearch API keys now work as integration credentials, directly and through a Private Agent. Access tokens keep working; if one is rejected, add `Bearer ` before it. Update the Private Agent to get this fix.
+- **Google Cloud integration.** AI SRE reads all metric points in the time window, up to a limit, so short spikes are no longer missed. A log search that Google Cloud returns in several parts is read to the end or marked as incomplete, instead of reporting no logs.
 - **Authenticator codes.** A two-factor code from your authenticator app works only once. To sign in or change two-factor settings again right away, wait for the next code.
 - **Incidents that group several checks.** An incident now stays open until every check grouped into it has recovered. It used to resolve when the first check recovered, although another was still down. **Activity** shows which check recovered and which one still fails.
 - **Services after an SSL alert.** A service no longer stays **Degraded** after you resolve its SSL expiry incident.
 - **Incident messages.** When a monitor or job has no channels of its own, or none of its alerts were delivered, the **Default policy** channels that were told an incident opened are now also told when it is assigned, acknowledged, resolved or reopened by someone, and when AI SRE has a finding.
 - **Automatic investigations in large outages.** With **Investigate new incidents automatically** on, an incident that opens while your organization already has the maximum AI runs in progress is investigated once a run finishes. Supercheck tries for up to 30 minutes, then says so in the incident's Activity. It was skipped without a note.
-- **Job alerts after a restart.** If a worker stops unexpectedly just after a job run finishes, the run's alert is now sent a few minutes later instead of being lost. In rare cases it can arrive twice.
-- **CloudWatch connector.** AI SRE reads every datapoint in the time window and shows the minimum, maximum and average, with the time of the maximum, so an earlier spike is no longer missed. A result with missing datapoints is marked as incomplete. Update the Private Agent to get this fix there.
+- **Job alerts after a restart.** If a restart on our side happens just after a job run finishes, the run's alert is now sent a few minutes later instead of being lost. In rare cases it can arrive twice.
+- **CloudWatch integration.** AI SRE reads every datapoint in the time window and shows the minimum, maximum and average, with the time of the maximum, so an earlier spike is no longer missed. A result with missing datapoints is marked as incomplete. Update the Private Agent to get this fix there.
 - **Status page maintenance.** A component without monitors no longer goes back to an outage that was resolved while maintenance ran, and no longer stays **Under Maintenance** after overlapping maintenances end or a running window is cancelled.
 - **Synthetic monitors.** A synthetic monitor only runs a test from its own project. If its test is in another project, the check reports that the test was not found.
-- **Monitor URLs in server logs.** Credentials in a monitor's URL are no longer written to the app and worker logs when a check is queued or an SSL check runs.
 - **Copilot replies cut off by a provider error.** When the AI provider fails while Copilot regenerates a reply, the earlier reply stays. A reply that stops halfway is marked as interrupted after a reload, instead of looking finished.
-- **Private Agent connectors.** A search that returns only part of the matching results is now marked as truncated. Update the Private Agent to get this fix.
-- **Connector query errors.** When **Preview data** fails, it now says why, such as a query the source did not accept, refused credentials or an endpoint it could not reach. Searches through a Private Agent name the connection problem too, after you update the Private Agent.
+- **Private Agent integrations.** A search that returns only part of the matching results is now marked as truncated. Update the Private Agent to get this fix.
+- **Integration query errors.** When **Preview data** fails, it now says why, such as a query the source did not accept, refused credentials or an endpoint it could not reach. Searches through a Private Agent name the connection problem too, after you update the Private Agent.
 - **Alerts for jobs that waited but never started.** A job with failure alerts now notifies you when its run is given up after waiting for free capacity, or because its runner could not be reached. It used to fail silently.
 - **k6 reports on phones.** Comparing two k6 reports on a small screen now shows them one below the other.
-- **Finishing project setup.** **Setup is finished** now appears once that is saved. Leaving the page right after the click could bring the setup guide back.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
 - **Connecting an app with a new account.** If you sign up while connecting ChatGPT, Claude or another app, the connection page now offers **Create my workspace** and then continues. It used to stop at "No project to connect".
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
 - **GitHub commit times.** A GitHub search through a Private Agent now covers only the time window under investigation, so older commits no longer appear as evidence. Update the Private Agent to get this fix.
-- **Runs and dashboard speed.** The Runs list and the dashboard's response times stay fast in projects with a long history of runs and monitor checks.
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 - **Reason in down alerts.** Every down alert now says why the monitor is down, such as "Received status code: 500", instead of only "Monitor is down in 1 location". `{{errorMessage}}` in webhook templates is filled for monitors too.
 - **Timeout reason.** A website or HTTP check that runs into its time limit now says "Request timed out after 30 seconds" instead of "canceled".
@@ -243,16 +228,15 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Monitor time range.** The range picked on a monitor's page (24h, 7d or 30d) now stays in the address, so reloading, sharing the link or going back opens the same range.
 - **Editing older monitors.** A monitor saved with an older location rule or a URL that contains credentials can be edited again.
 - **Heartbeat status in the API.** The API and MCP tools show the new status of a heartbeat right after a ping, not a few seconds later.
-- **Deleting a location.** A run that is queued at the moment its location is deleted is no longer lost with the location's queue.
 - **Service health.** A service now shows Healthy, Degraded or Failing from its linked monitors when no incident or alert is open, instead of always Unknown. The API, CLI and MCP show the same.
 - **Deprecated services.** Setting a service to **Deprecated** in Edit now retires its dependencies like Archive does, so its alerts are no longer grouped with neighbouring services.
 - **Linked resource names.** A service keeps showing the name of a linked monitor, job, test, component or k6 run when many newer ones exist, instead of "Unavailable resource".
 - **Incident commander.** Someone made commander of an incident now gets an email.
 - **Incident wording.** Copilot now writes incident numbers as #12 like the rest of the app, the email for a started maintenance says **Under Maintenance** instead of Monitoring, maintenance emails no longer open with a line about an incident, and a note you also posted to a status page says so in **Activity**.
 - **Copilot and resolved incidents.** Copilot no longer offers to acknowledge, assign or resolve an incident that is already resolved.
-- **Cut-off connector results.** A Direct connector search that reaches its row limit is now marked truncated, so a partial result no longer looks complete.
-- **Deleting a Private Agent.** The message for an agent that is still in use now says to delete its connectors, instead of moving them, which is not possible.
-- **Private Agent connector addresses.** A connector with a localhost or cloud metadata address is now refused when you save it, instead of failing when it is used.
+- **Cut-off integration results.** A search of a Direct integration that reaches its row limit is now marked truncated, so a partial result no longer looks complete.
+- **Deleting a Private Agent.** The message for an agent that is still in use now says to delete its integrations, instead of moving them, which is not possible.
+- **Private Agent integration addresses.** An integration with a localhost or cloud metadata address is now refused when you save it, instead of failing when it is used.
 - **Saved query permissions.** Saved queries and alert links now say when your role does not allow a change, instead of showing a general error.
 - **Subscriber messages.** Status page emails, Slack messages, feeds and incident page titles now show the page's public **Headline** instead of its internal **Title**.
 - **Maintenance messages in the page language.** Maintenance reminders and cancellation updates on a status page are now written in the page's language instead of always in English.
@@ -271,10 +255,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Members without a project.** A signed-in member who has no project they can use is now told they have no access, instead of that their session has ended.
 - **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.
 - **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames, members joining, recorder keys being created or revoked, tag changes, notification channels linked to or removed from a monitor, a project's allowed locations, and tests and jobs created or changed through the CLI or API.
-- **Dashboard tab.** Picking **Runs** under **Needs attention** while the page is still loading no longer jumps to **Incidents** a moment later.
 - **Organization page.** When the organization cannot be loaded, the page says why and offers a retry.
-- **Super Admin users list.** Roles are shown in words, such as **Project Admin**, in the list and in the **Role** filter.
-- **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
+- **App on phones.** Status page cards, the requirement form, the organization menu and wide dialogs such as **Select tests** and **Invite member** now fit a phone screen, and names are no longer cut to a letter or two.
 - **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
 - **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
 - **Runs in AI tools.** The MCP `list_runs` tool returns the second and later pages. It answered with an internal error before.
@@ -282,39 +264,34 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Service owners.** The Services list and a service's page now show the person set as **Owner**. The list used to say **Unassigned** when only a person, not an owner team, was set.
 - **Invitations.** The invite dialog and the invitation email no longer say that project editors and project admins can view the organization's other projects. Those projects stay hidden from them, as before.
 - **Delivery history.** Alerts sent to PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io now show that name in the **Provider** column instead of **Webhook**.
-- **Telegram test in project setup.** A test message no longer fails when the chat ID was pasted with a space around it.
 - **Credentials in evidence briefs.** Passwords and tokens in alert messages and run errors are now hidden before an evidence brief is written, as in investigations.
-- **Investigations with a lot of evidence.** An investigation or Copilot answer no longer fails when an incident has a long history and many connectors.
-- **Investigations after a reopen.** A reopened incident is investigated at the time it was reopened. Changes made just before the first outage no longer appear as its likely cause.
-- **Connector evidence in briefs.** An evidence brief always includes results from your connectors, and the count it shows matches what was used.
-- **Cut-off AI answers.** An evidence brief or investigation that the AI could not finish is marked as failed and can be tried again. It used to be saved as if it were complete.
+- **Investigations with a lot of evidence.** An investigation or Copilot answer no longer fails when an incident has a long history and many integrations.
+- **Integration evidence in briefs.** An evidence brief always includes results from your integrations, and the count it shows matches what was used.
 - **Regenerating a Copilot reply.** **Regenerate** is offered on the newest reply only. On an older reply it replaced the newest one.
 - **Deleting a check during an incident.** Deleting one monitor or job no longer resolves an incident while other checks in it are still failing.
 - **Incident screens.** Incident, Trends and service lists show changes sooner, and an open incident refreshes every minute. If your connection drops while you fill in a form, what you typed stays.
-- **Sentry connector.** A search returns only issues seen in the time window under investigation.
-- **Incomplete connector results.** Jira, Confluence and Notion searches, and MCP tool discovery, now say when there is more than was read. Update the Private Agent to get this fix there.
-- **Expired connector credentials.** Testing or searching a connector whose credential has expired now says so.
-- **Saved queries through a Private Agent.** Saved queries up to 5,000 characters and quoted CloudWatch values now work. Update the Private Agent to get this fix. Kubernetes connectors no longer offer saved queries, which could never run.
+- **Sentry integration.** A search returns only issues seen in the time window under investigation.
+- **Incomplete integration results.** Jira, Confluence and Notion searches, and MCP tool discovery, now say when there is more than was read. Update the Private Agent to get this fix there.
+- **Expired integration credentials.** Testing or searching an integration whose credential has expired now says so.
+- **Saved queries through a Private Agent.** Saved queries up to 5,000 characters and quoted CloudWatch values now work. Update the Private Agent to get this fix. Kubernetes integrations no longer offer saved queries, which could never run.
 - **AI SRE over MCP and the API.** Errors now give the real reason, such as an expired token or a missing plan, and a brief is still written from the evidence when the daily AI limit is reached, as in the app.
-- **Results during a short outage.** A test, job or monitor check that finished keeps its result when Supercheck cannot reach its own database for up to a minute. A synthetic check that passed is no longer shown as failed because of it. A k6 run whose report cannot be saved keeps its result and metrics, without the report links.
 - **Emoji and special characters.** Text that is cut in the middle of an emoji no longer makes a request fail or loses a run's details.
 - **Telegram chat IDs.** A Telegram channel whose chat ID was saved as a number, for example through the API, now sends messages.
 - **Synthetic monitor targets.** Changing the test of a synthetic monitor through the API or CLI now also updates its target.
 - **Test titles.** The API refuses a test title that contains only spaces, as the app does.
 - **Evidence briefs without evidence.** A brief for an incident with no evidence no longer shows a confidence score.
-- **Restoring a backup on another server.** `backup.sh --restore` now restores the files into the storage Supercheck uses when the backup had another project name. It keeps the server's own addresses and ports, so a backup from a multi-server setup no longer fails half-way. It also checks the settings before it changes anything.
 - **Error messages in dark mode.** Form errors, error boxes, delete entries in menus and the red border of an invalid field are now easy to read in dark mode. In light mode the red is a little darker.
 - **Empty lists on phones.** Messages such as "No results" now stay in view when a list is wider than the screen. They used to sit outside the visible part.
 - **Lists that look empty.** When your project loads slowly or cannot be loaded, lists now show that they are loading, or an error with a retry. They used to say that you had no tests, monitors or status pages.
 - **Organization members and projects.** When the member or project list cannot be loaded, the **Organization** page now says so and offers a retry. It used to show an empty list and treat an owner as a viewer.
-- **Screen readers and keyboard.** Buttons that show only an icon, such as the page buttons in **Select Tests**, now have a name for screen readers. The search field in **Select Tests** no longer loses focus while you type, and an empty result says so.
+- **Screen readers and keyboard.** Buttons that show only an icon, such as the page buttons in **Select tests**, now have a name for screen readers. The search field in **Select tests** no longer loses focus while you type, and an empty result says so.
 - **Test page.** When a test cannot be loaded, the page now says so and offers a retry, instead of saying that the test does not exist.
 - **Choosing requirements from a document.** A click on the checkbox of a found requirement now selects or clears it. Only a click beside the checkbox worked.
 - **Long text in Copilot.** A long link or ID in a Copilot message now wraps instead of running out of the message. In dark mode, **Load earlier messages** is no longer see-through.
 - **Edits by two people.** When someone else changed a monitor, a requirement or the same status page setting after you opened it, your save is now refused and your text stays. It used to undo their change without a word. `PUT /api/monitors/{id}` offers the same check with `expectedUpdatedAt`.
 - **Invitations to several projects.** An invitation still works when one of its projects has been deleted.
 - **Unsaved status page settings.** What you typed in **Settings** stays when you look at another tab of the status page.
-- **Pages that could not be loaded.** During a short outage, a run or requirement was shown as not existing. The page now says that it could not be loaded. **Try Again** on the error page loads it again; before, it only showed the same error.
+- **Pages that could not be loaded.** During a short outage, a run or requirement was shown as not existing. The page now says that it could not be loaded. **Try again** on the error page loads it again; before, it only showed the same error.
 - **Jobs that stayed on Running.** A job whose run ended while the browser was offline or asleep kept showing **Running** until you reloaded the page. It now updates when the connection is back.
 - **Queued runs in the header.** The number of waiting runs is right again when more than 20 wait.
 - **Editing a status page component.** Saving a component changes only what you edited. It used to write every field back, so it could reset a status that a monitor had set, or undo a change by someone else, while the form was open. Changing a component's monitors also no longer shows it as **Operational** for a moment while an open incident affects it.
@@ -327,28 +304,22 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Refused secret reveals.** When someone without permission tries to reveal a secret, the attempt now shows in the organization's audit log.
 - **Secrets saved through the API.** A secret saved with the project ID in capital letters can now be used by runs.
 - **Renamed notification channels.** A channel renamed through the API or CLI keeps its new name when you open or save it in the app.
-- **App URL in project setup.** Setup no longer moves on with an address that is not valid.
 - **Viewers and requirements.** The requirement form no longer lets viewers fill in a form they cannot save.
 - **Forms and project switches.** When another tab switched the project while a form was open, saving an incident, integration, Private Agent, service, status page, tag or CLI token is now refused with a message. It used to go to the other project.
-- **Who has an incident.** The Command Center names the person who acknowledged an incident, also when it is assigned to someone else, and the assignee is told when somebody else acknowledges it.
+- **Who has an incident.** The assignee of an incident is told when somebody else acknowledges it.
 - **Monitor addresses and ports.** The monitor form refuses a host such as `300.1.1.1` and a port that is not a whole number, instead of saving something else.
 - **Status page created twice.** A double click on the create button no longer makes two status pages.
-- **Plain database errors.** When our database has a problem, the app shows a plain message. Some pages used to show the text of the failed query, without its values.
+- **Plain error messages.** When Supercheck has a problem, the app shows a plain message. Some pages used to show technical text.
 - **Secrets in integration errors.** An error from an integration no longer repeats your credential. A sign-in page returned instead of data now says that the address did not answer with JSON.
 - **Changing an integration's credential.** Saving an empty credential is refused, so a working one is not replaced by nothing.
 - **Failed load tests say why.** The page of a failed k6 test shows the reason at the top, instead of only saying that its logs are not available.
 - **Logs of a crashed load test.** The console log of a k6 run that stopped before its summary, for example because of a syntax error, now opens from the run page, the API, the CLI and MCP.
-- **Unsaved test details.** Leaving a saved test with a changed title, description, priority, type or tags now asks first.
 - **Planned maintenance on status pages.** A maintenance post now starts with "Scheduled Maintenance", in the page's language, instead of "Incident created".
-- **Mobile app and time zones.** A phone with a time zone name that Supercheck does not know now gets alerts. It used to stay at "This phone is not connected yet".
-- **Removed from a project in the mobile app.** The app now leaves a project you were removed from. It used to stay on its old data until you opened the app again.
-- **Alert settings in the mobile app.** Changing several settings quickly on a slow connection no longer loses one of them.
 - **Member access and tags.** Editing a member, test or requirement no longer removes projects or tags that could not be loaded or that a teammate just added.
 - **Status page during a short outage of ours.** Visitors and feed readers no longer hear that your status page or incident does not exist.
 - **Failed loads say so.** Escalation policies, paging, status pages, linked tests and service pickers now show an error with **Retry** instead of looking empty.
 - **Runs that stay "running".** The Playground and a run's page now show the result after a lost connection, or when the run ends while the page opens.
 - **API keys and variables.** A key reads **Expired** as soon as it ends, a file variable's description can be cleared, and a secret that cannot be shown says so.
-- **Deleting a super admin's account.** **Delete account** now also refuses a super admin who has not turned on two-factor authentication. The super admin role has to be removed first.
 
 ### Security
 
