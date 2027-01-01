@@ -10,6 +10,10 @@ On-call pages people one step at a time, until someone acknowledges the incident
 
 When something breaks, one named person is paged. If they don't answer, the next person is. It goes on until someone says "I have it".
 
+<Callout>
+On a self-hosted install, on-call needs Supercheck 1.9.0 or later. The `supercheck on-call` commands need a CLI newer than 0.9.0.
+</Callout>
+
 <Explainer {...onCallExplainer} />
 
 For example, with waits of 5 and 10 minutes:
@@ -237,7 +241,7 @@ The **Alert Settings** of a monitor or job say who its incidents page, under **W
 | **On-call is not in your plan** | Move to a plan that includes on-call |
 | **No escalation policy covers this monitor** | Create a policy, or add the project or the monitor's service to **Used for** |
 | **SEV3 incidents don't page anyone** | Pick another **Severity**, or add this one to **Page for** |
-| **No step of the policy reaches anyone** | Replace people who left and channels that are switched off |
+| **No step of Production reaches anyone** | No step of that policy works. Replace people who left and channels that are switched off |
 | **Nobody is paged without an incident** | Turn on **Open an incident?** |
 | **Nobody is paged: failure alerts are off** | Turn on **Alert on failure** |
 | **An SSL certificate alert opens no incident without a channel** | Select a notification channel that is switched on |
@@ -263,7 +267,7 @@ The **Paging** card on the incident then says why. An incident pages nobody, or 
 
 ## Who can do what
 
-On Supercheck Cloud, on-call needs a paid plan or an active trial. The trial and Plus include 1 schedule and 1 escalation policy for the whole organization. Pro includes up to 50 schedules, and up to 50 escalation policies per project.
+On Supercheck Cloud, on-call needs a paid plan or an active trial. The trial and Plus include 1 schedule and 1 escalation policy for the whole organization. Pro includes up to 50 schedules, and up to 50 escalation policies per project. Self-hosted installs have the same limits as Pro, and [phone calls](#phone-calls) need your own [Twilio account](/docs/app/deployment/self-hosted#optional-configuration).
 
 | Who | Can |
 |---|---|

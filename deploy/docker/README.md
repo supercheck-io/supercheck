@@ -103,7 +103,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `WORKER_LOCATION` | Worker queue mode (`local` for single-server self-hosted, or any enabled Super Admin location code) | `local` |
 | `WORKER_QUEUES` | Comma list of queue consumers: `monitor`, `k6`, `global-playwright`, `global-k6`. Empty starts all for self-hosted and development deployments. Cloud production (`SELF_HOSTED=false`, `NODE_ENV=production`, non-agent) requires an explicit list; use `monitor` for a monitoring-only worker. The private-agent runtime consumes no queues | all for self-hosted |
 
-`docker-compose-external.yml` also needs `REDIS_HOST`, `REDIS_PASSWORD`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For Redis over TLS, set `REDIS_TLS_ENABLED=true` (default `false`); `REDIS_TLS_REJECT_UNAUTHORIZED` (default `true`) checks the server certificate.
+`docker-compose-external.yml` has no defaults for these, so set them all: `DATABASE_URL`, `REDIS_HOST`, `REDIS_PASSWORD`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `SECRET_ENCRYPTION_KEY`, `APP_DOMAIN`, `ACME_EMAIL` and `STATUS_PAGE_DOMAIN`. It always runs Traefik with HTTPS. For Redis over TLS, set `REDIS_TLS_ENABLED=true` (default `false`); `REDIS_TLS_REJECT_UNAUTHORIZED` (default `true`) checks the server certificate.
 
 OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash through OpenRouter instead, set `AI_PROVIDER=openrouter`, `AI_MODEL=deepseek/deepseek-v4.1-flash-1214`, and `OPENROUTER_API_KEY`. `deepseek/deepseek-v4.1-flash-1214` is the default model with OpenRouter. Requests use zero-data-retention routing with data collection denied, and models from any vendor other than Anthropic, OpenAI, Google, xAI, Mistral, Cohere, Amazon, Microsoft and Meta (including DeepSeek) go only to DeepInfra, Fireworks, Together and BaseTen. Set the OpenRouter account privacy setting to zero data retention only. `AI_PROVIDER` must be one of the listed values; anything else disables AI. Provider selection applies to the entire installation.
 
@@ -125,7 +125,7 @@ sudo docker compose up -d
 
 `RUNNING_CAPACITY` and `QUEUED_CAPACITY` are **App-side** settings. The App uses them to gate how many runs can be in `running` and `queued` states before submissions are throttled or rejected. Keep `RUNNING_CAPACITY` aligned with total worker replicas so the gate matches actual execution throughput.
 
-Run at most 4 workers on one server (plan 16 GB of memory and 8 CPUs for them). A run that does not fit in the test sandbox waits until another one ends. For more workers, [add servers](https://supercheck.io/docs/app/deployment/multi-server).
+Run at most 4 workers on one server, or 3 before 1.9.0 (plan 16 GB of memory and 8 CPUs for them). A run that does not fit in the test sandbox waits until another one ends. For more workers, [add servers](https://supercheck.io/docs/app/deployment/multi-server).
 
 For single-server deployments, keep `WORKER_LOCATION=local` so one worker processes all regional queues.
 
