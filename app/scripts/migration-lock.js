@@ -1,11 +1,15 @@
 const { getDatabaseSSLConfig } = require("./db-ssl.js");
 const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_RETRY_DELAY_MS = 2000;
-const LOCK_NOT_AVAILABLE = "55P03";
+/**
+ * The running app was in the way: a lock timeout, or a deadlock with one of its transactions that PostgreSQL ended by
+ * stopping this one. Both pass when everything is rolled back and tried again.
+ */
+const isLockConflict = (err) => err?.code === "55P03" || err?.code === "40P01";
 
-/** For a catch that turns errors into `false`: a lock timeout must reach the caller that rolls back and tries again. */
-function rethrowLockTimeout(err) {
-  if (err?.code === LOCK_NOT_AVAILABLE) throw err;
+/** For a catch that turns errors into `false`: a lock conflict must reach the caller that rolls back and tries again. */
+function rethrowLockConflict(err) {
+  if (isLockConflict(err)) throw err;
 }
 
 /**
@@ -109,6 +113,6 @@ module.exports = {
   acquireMigrationLock,
   releaseMigrationLock,
   withMigrationTimeouts,
-  LOCK_NOT_AVAILABLE,
-  rethrowLockTimeout,
+  isLockConflict,
+  rethrowLockConflict,
 };
