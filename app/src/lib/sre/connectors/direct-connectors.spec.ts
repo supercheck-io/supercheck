@@ -1317,6 +1317,13 @@ describe("direct connectors", () => {
     );
   });
 
+  it("reports a GitLab search without a project as a query mistake", async () => {
+    global.fetch = jest.fn();
+    const connector = createDirectConnector({ ...baseDefinition, type: "gitlab", credential: { secret: "gitlab-token" } });
+    await expect(connector.search({ ...params, query: "deploy" })).rejects.toThrow(ConnectorQueryRejectedError);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it("normalizes GitLab project commits with a read-only private token", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

@@ -433,6 +433,7 @@ describe('MonitorService', () => {
     processMonitorResult: jest.fn().mockResolvedValue(undefined),
     sendNotification: jest.fn().mockResolvedValue(undefined),
     signalRecovery: jest.fn().mockResolvedValue(true),
+    hasOpenPage: jest.fn().mockResolvedValue(false),
     sendSslExpirationNotification: jest.fn().mockResolvedValue(true),
   };
 

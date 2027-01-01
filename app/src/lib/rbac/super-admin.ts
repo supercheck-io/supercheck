@@ -43,6 +43,15 @@ async function loadIsSuperAdmin(userId: string): Promise<boolean> {
 export const isSuperAdmin = cache(loadIsSuperAdmin);
 
 /**
+ * Whether the account has the super admin role at all, even where the role gives no power yet (Cloud without two-factor).
+ * For refusing to delete such an account, so it throws when the role cannot be read.
+ */
+export async function holdsSuperAdminRole(userId: string): Promise<boolean> {
+  const [row] = await db.select({ role: user.role }).from(user).where(eq(user.id, userId)).limit(1);
+  return row?.role === "super_admin";
+}
+
+/**
  * Get all super admin users
  */
 export async function getSuperAdmins(): Promise<

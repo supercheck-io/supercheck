@@ -25,7 +25,8 @@ const mockAllow = { allowed: true, remaining: 1 };
 const mockTestLimit = jest.fn();
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkOnCallWriteRateLimit: jest.fn(async () => mockAllow), checkOnCallTestRateLimit: () => mockTestLimit() }));
 jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: unknown) => config }));
-jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
+let mockMobileApp = true;
+jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => mockMobileApp }));
 jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue("sent") }));
 
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
@@ -714,6 +715,18 @@ it("lists people on call whose phone cannot wake them", async () => {
   const listed = ok(await listOnCallPeople(actor())).people;
   expect(listed.find((person) => person.name === "you")?.emailOnly).toBe(false);
   expect(listed.find((person) => person.name === "sam")?.emailOnly).toBe(true);
+});
+
+it("lists everyone as reached by email only where there is no mobile app", async () => {
+  mockMobileApp = false;
+  try {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    expect(schedule.noPhone.map((person) => person.name).sort()).toEqual(["sam", "you"]);
+    expect(schedule.quietPhone).toEqual([]);
+    expect(new Set(ok(await listOnCallPeople(actor())).people.map((person) => person.emailOnly))).toEqual(new Set([true]));
+  } finally {
+    mockMobileApp = true;
+  }
 });
 
 describe("calendar", () => {

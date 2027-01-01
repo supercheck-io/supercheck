@@ -60,4 +60,12 @@ describe("GET /api/billing/usage for a trial", () => {
     await GET();
     expect(polarUsageService.getSpendingStatus).toHaveBeenLastCalledWith("org_1", undefined, expect.objectContaining({ totalOverageCostCents: 0 }));
   });
+
+  it("counts no overage after a subscription ended, even above the old allowance", async () => {
+    mockPlan.mockResolvedValue({ id: "blocked" });
+    metrics = { ...metrics, playwrightMinutes: { ...counters(90, 0), overage: 90, overageCostCents: 90, percentage: 100 }, totalOverageCostCents: 5000 };
+    const body = await (await GET()).json();
+    expect(body.usage.playwrightMinutes).toEqual({ used: 90, included: 0, overage: 0, overageCostCents: 0, percentage: 0 });
+    expect(polarUsageService.getSpendingStatus).toHaveBeenLastCalledWith("org_1", undefined, expect.objectContaining({ totalOverageCostCents: 0 }));
+  });
 });

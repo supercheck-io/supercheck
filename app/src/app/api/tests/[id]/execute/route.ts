@@ -232,12 +232,12 @@ export async function POST(request: NextRequest, context: ExecuteContext) {
       queuePosition = queueResult.position;
     }
 
-    // Update run status based on actual queue result
+    // The worker can start, or finish, the run before the queue answers: only a run still waiting takes the queue's status.
     try {
       await db
         .update(runs)
         .set({ status: queueStatus })
-        .where(and(eq(runs.id, run.id), inArray(runs.status, ['queued', 'running'])));
+        .where(and(eq(runs.id, run.id), eq(runs.status, "queued")));
     } catch (statusError) {
       console.error(
         `[Test Execute API] Failed to persist admitted run status for ${run.id}:`,

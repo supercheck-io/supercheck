@@ -80,8 +80,8 @@ it("links the run's console log through the access-controlled artifact route, ne
   rows.length = 0;
   rows.push({ id: "r", jobId: "j", testId: null, reportUrl: "s3://b/r/report", logsS3Url: null });
   expect((await (await get()).json()).logsUrl).toBeNull();
-  // A k6 run that ended before its dashboard was written has a log but no served report row: no dead link.
+  // A k6 run that crashed before its summary has a log and no report.
   rows.length = 0;
   rows.push({ id: "r", jobId: "j", testId: null, reportUrl: null, logsS3Url: "http://rustfs:9000/b/r/console.log" });
-  expect((await (await get()).json()).logsUrl).toBeNull();
+  expect(await (await get()).json()).toMatchObject({ logsUrl: "/api/test-results/r/console.log", reportUrl: null });
 });
