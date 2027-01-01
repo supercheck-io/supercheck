@@ -23,7 +23,13 @@ import {
   cloudWatchSummary,
   readCloudWatchMetricData,
 } from './providers/cloudwatch-metrics';
-import { answerList, expectAnswer, UNEXPECTED_ANSWER } from './providers/provider-core';
+import {
+  answerList,
+  expectAnswer,
+  logTime,
+  tempoTraceHasError,
+  UNEXPECTED_ANSWER,
+} from './providers/provider-core';
 import { executeObservabilityProviderJob } from './providers/provider-executor';
 import {
   executeMcpJob,
@@ -437,11 +443,6 @@ function tempoAttributeValue(value: unknown) {
     stringValue(attributeValue.boolValue) ??
     stringValue(attributeValue.arrayValue)
   );
-}
-
-function tempoTraceHasError(trace: unknown) {
-  const serialized = JSON.stringify(trace).toLowerCase();
-  return serialized.includes('"status"') && serialized.includes('error');
 }
 
 function durationSummary(durationMs: unknown) {
@@ -1498,17 +1499,15 @@ async function executeElasticsearch(
         'application',
       ]);
       const level = sourceString(source, ['log.level', 'level', 'severity']);
-      const timestamp = sourceString(source, [
-        '@timestamp',
-        'timestamp',
-        'time',
-      ]);
-      const observedAt = timestamp
-        ? new Date(timestamp)
-        : new Date(spec.timeWindow.end);
-      const safeObservedAt = Number.isNaN(observedAt.getTime())
-        ? spec.timeWindow.end
-        : observedAt.toISOString();
+      const observedAt = logTime(
+        sourceString(source, [
+          timestampField,
+          '@timestamp',
+          'timestamp',
+          'time',
+        ]),
+        new Date(spec.timeWindow.end),
+      ).toISOString();
       const titleLine =
         clip(message, 160, credentialSecrets(job)) ||
         clip(item._id, 160, credentialSecrets(job)) ||
@@ -1536,7 +1535,7 @@ async function executeElasticsearch(
           credentialSecrets(job),
         ),
         evidenceType: 'log',
-        observedAt: safeObservedAt,
+        observedAt,
         resultHash: hashPayload(item),
       };
     }),
@@ -1606,7 +1605,7 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
           Array.isArray(spanSet.spans) ? spanSet.spans : [],
         ),
       ];
-      const spanAttributes = spans
+      const allAttributes = spans
         .flatMap((span) => {
           if (!span || typeof span !== 'object' || Array.isArray(span)) {
             return [];
@@ -1628,8 +1627,8 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
               return key && value ? `${key}=${value}` : null;
             })
             .filter((attribute): attribute is string => Boolean(attribute));
-        })
-        .slice(0, 12);
+        });
+      const spanAttributes = allAttributes.slice(0, 12);
       const duration = durationSummary(item.durationMs);
 
       return {
@@ -1640,7 +1639,7 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
           traceId,
           duration ? `duration ${duration}` : null,
           serviceNames.length ? `services ${serviceNames.join(', ')}` : null,
-          tempoTraceHasError(trace) ? 'error' : null,
+          tempoTraceHasError(trace, allAttributes) ? 'error' : null,
           spanAttributes.length
             ? `attributes ${spanAttributes.join(', ')}`
             : null,

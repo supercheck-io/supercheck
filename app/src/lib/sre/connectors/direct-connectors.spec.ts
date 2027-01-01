@@ -1136,7 +1136,7 @@ describe("direct connectors", () => {
         "https://tempo.example.com/api/traces/4bf92f3577b34da6a3ce929d0e0e4736",
       evidenceType: "trace",
       summary:
-        "4bf92f3577b34da6a3ce929d0e0e4736 · duration 1.24s · services checkout, payments",
+        "4bf92f3577b34da6a3ce929d0e0e4736 · duration 1.24s · services checkout, payments · error · attributes http.status_code=500, status=error",
       metadata: expect.objectContaining({
         severity: "error",
         tags: expect.arrayContaining([
@@ -1593,6 +1593,27 @@ describe("a 200 reply from something other than the provider", () => {
       await expect(connector("tempo").validate()).resolves.toMatchObject({ status: "valid" });
       await expect(connector("tempo").search({ ...search, query: "{}" })).resolves.toEqual([]);
     }
+  });
+
+  it("marks a Tempo trace as failed from its error spans, not from a name with error in it", async () => {
+    const spans = (key: string, stringValue: string) => ({ spanSets: [{ spans: [{ attributes: [{ key, value: { stringValue } }] }] }] });
+    global.fetch = jest.fn(async () => Response.json({
+      traces: [
+        { traceID: "named", rootServiceName: "error-reporter", ...spans("status", "ok") },
+        { traceID: "counted", rootServiceName: "checkout", serviceStats: { checkout: { spanCount: 4, errorCount: 2 } } },
+        { traceID: "matched", rootServiceName: "checkout", ...spans("status", "error") },
+      ],
+    }));
+    const evidence = await connector("tempo").search({ ...search, query: "{}" });
+    expect(evidence.map((item) => item.metadata.severity)).toEqual([undefined, "error", "error"]);
+    expect(evidence[1].summary).toContain("error");
+  });
+
+  it("reads an Elasticsearch time stored as a number", async () => {
+    const at = Date.parse("2026-06-21T10:30:00Z");
+    global.fetch = jest.fn(async () => Response.json({ hits: { hits: [at, at / 1000, "2026-06-21T10:30:00Z"].map((time, index) => ({ _id: String(index), _source: { "@timestamp": time, message: "boom" } })) } }));
+    const evidence = await connector("elasticsearch").search(search);
+    expect(evidence.map((item) => item.metadata.timestamp?.getTime())).toEqual([at, at, at]);
   });
 
   it("leaves tickets created after a past window out of a Jira search", async () => {

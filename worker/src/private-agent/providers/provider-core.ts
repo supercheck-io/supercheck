@@ -439,6 +439,29 @@ export function datadogEventFilter(query: string): Record<string, string> {
   };
 }
 
+/** A log's own time. Elasticsearch also stores dates as epoch milliseconds or seconds. */
+export function logTime(value: string | null, fallback: Date): Date {
+  if (!value) return fallback;
+  const epoch = Number(value);
+  const parsed = new Date(
+    Number.isNaN(epoch) ? value : epoch < 1e11 ? epoch * 1000 : epoch,
+  );
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed;
+}
+
+/** A span that failed, or a service that counted failed spans. A name with "error" in it says nothing. */
+export function tempoTraceHasError(trace: unknown, spanAttributes: string[]) {
+  const stats = field(trace, 'serviceStats');
+  return (
+    spanAttributes.some((attribute) =>
+      /^(?:(?:otel\.)?status(?:_code)?=error|error=true)$/i.test(attribute),
+    ) ||
+    Object.values(isRecord(stats) ? stats : {}).some(
+      (service) => Number(field(service, 'errorCount')) > 0,
+    )
+  );
+}
+
 /** Elasticsearch parameters for newest first. A body in `source` is the only way to skip indexes without the field. */
 export function elasticsearchNewestFirst(timestampField: string) {
   return {

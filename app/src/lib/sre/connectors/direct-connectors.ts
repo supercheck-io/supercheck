@@ -17,6 +17,8 @@ import {
   sentryWindowQuery,
   answerList,
   expectAnswer,
+  logTime,
+  tempoTraceHasError,
   UNEXPECTED_ANSWER,
 } from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
@@ -357,11 +359,6 @@ function tempoAttributeValue(value: unknown) {
     stringValue(attributeValue.boolValue) ??
     stringValue(attributeValue.arrayValue)
   );
-}
-
-function tempoTraceHasError(trace: unknown) {
-  const serialized = JSON.stringify(trace).toLowerCase();
-  return serialized.includes('"status"') && serialized.includes("error");
 }
 
 function durationSummary(durationMs: unknown) {
@@ -1876,14 +1873,15 @@ export class ElasticsearchConnector extends BaseDirectConnector {
         "application",
       ]);
       const level = sourceString(source, ["log.level", "level", "severity"]);
-      const timestamp = sourceString(source, [
-        "@timestamp",
-        "timestamp",
-        "time",
-      ]);
-      const observedAt = timestamp
-        ? new Date(timestamp)
-        : params.timeWindow.end;
+      const observedAt = logTime(
+        sourceString(source, [
+          timestampField,
+          "@timestamp",
+          "timestamp",
+          "time",
+        ]),
+        params.timeWindow.end,
+      );
       const titleLine =
         clipRedacted(message, 160) || item._id || "Elasticsearch log document";
       const sourceUri = `${this.endpointUrl}/${encodeURIComponent(item._index ?? index ?? "_all")}/_doc/${encodeURIComponent(item._id ?? titleLine)}`;
@@ -1906,9 +1904,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
         rawContent: JSON.stringify(source),
         evidenceType: "log",
         metadata: {
-          timestamp: Number.isNaN(observedAt.getTime())
-            ? params.timeWindow.end
-            : observedAt,
+          timestamp: observedAt,
           severity: level ?? severityFromLogLine(message),
           tags: ["elasticsearch", item._index, service].filter(
             (value): value is string => Boolean(value),
@@ -2028,7 +2024,7 @@ export class TempoConnector extends BaseDirectConnector {
           Array.isArray(spanSet.spans) ? spanSet.spans : [],
         ),
       ];
-      const spanAttributes = spans
+      const allAttributes = spans
         .flatMap((span) => {
           if (!span || typeof span !== "object" || Array.isArray(span))
             return [];
@@ -2048,8 +2044,9 @@ export class TempoConnector extends BaseDirectConnector {
               return key && value ? `${key}=${value}` : null;
             })
             .filter((attribute): attribute is string => Boolean(attribute));
-        })
-        .slice(0, 12);
+        });
+      const spanAttributes = allAttributes.slice(0, 12);
+      const hasError = tempoTraceHasError(trace, allAttributes);
       const duration = durationSummary(item.durationMs);
 
       return {
@@ -2061,6 +2058,10 @@ export class TempoConnector extends BaseDirectConnector {
           traceId,
           duration ? `duration ${duration}` : null,
           serviceNames.length ? `services ${serviceNames.join(", ")}` : null,
+          hasError ? "error" : null,
+          spanAttributes.length
+            ? `attributes ${spanAttributes.join(", ")}`
+            : null,
         ]
           .filter(Boolean)
           .join(" · "),
@@ -2079,7 +2080,7 @@ export class TempoConnector extends BaseDirectConnector {
             item.startTimeUnixNano,
             params.timeWindow.end,
           ),
-          severity: tempoTraceHasError(trace) ? "error" : undefined,
+          severity: hasError ? "error" : undefined,
           tags: [
             "tempo",
             "trace",

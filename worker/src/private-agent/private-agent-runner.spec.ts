@@ -997,6 +997,56 @@ describe('private agent connector execution', () => {
     );
   });
 
+  it('marks a Tempo trace as failed from its error spans, not from a name with error in it', async () => {
+    const spans = (key: string, stringValue: string) => ({
+      spanSets: [{ spans: [{ attributes: [{ key, value: { stringValue } }] }] }],
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        traces: [
+          { traceID: 'a', rootServiceName: 'web', ...spans('status', 'ok') },
+          { traceID: 'b', rootTraceName: 'error page', ...spans('status', '') },
+          { traceID: 'c', serviceStats: { api: { errorCount: 2 } } },
+          { traceID: 'd', ...spans('status', 'error') },
+        ],
+      }),
+    });
+    const { evidence } = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: { ...baseJob.jobSpec, connectorType: 'tempo', query: '{}' },
+    });
+    expect(
+      evidence.map(({ summary }) => summary.split(' - ').includes('error')),
+    ).toEqual([false, false, true, true]);
+  });
+
+  it('reads an Elasticsearch time stored as a number', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        hits: {
+          hits: [
+            {
+              _id: '1',
+              _source: {
+                '@timestamp': Date.parse('2026-06-22T09:58:00.000Z'),
+                message: 'boom',
+              },
+            },
+          ],
+        },
+      }),
+    });
+    const { evidence } = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: { ...baseJob.jobSpec, connectorType: 'elasticsearch' },
+    });
+    expect(evidence[0].observedAt).toBe('2026-06-22T09:58:00.000Z');
+  });
+
   it('reads every CloudWatch metric page and marks an unfinished one truncated', async () => {
     const page = (value: number, minute: number, next?: string) =>
       new Response(
