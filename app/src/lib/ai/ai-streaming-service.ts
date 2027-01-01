@@ -4,6 +4,7 @@ import { aiCodeValidator } from "./ai-code-validator";
 import { getRedisConnection } from "@/lib/queue";
 import { isSelfHosted } from "@/lib/feature-flags";
 import { safeErrorFields } from "@/lib/log-safe-error";
+import { endedEarly } from "@/lib/sre/copilot-regeneration";
 import { AI_TOO_LONG_MESSAGE } from "./too-long-message";
 import {
   getActualModelName,
@@ -319,7 +320,9 @@ export class AIStreamingService {
             );
 
             // Checked before the content: the limit can be used up before any text.
-            tooLong = (await result.finishReason) === "length";
+            const finishReason = await result.finishReason;
+            if (endedEarly(finishReason)) throw new Error("AI answer was filtered or broken off by the provider");
+            tooLong = finishReason === "length";
             if (tooLong && !isReport) throw new Error("AI answer was cut at its length limit");
 
             // Check if we got any content
