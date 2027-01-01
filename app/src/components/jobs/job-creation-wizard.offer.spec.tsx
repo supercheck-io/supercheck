@@ -257,6 +257,16 @@ describe.each([
     mockCanCreate = false;
     render(<Wizard />);
     expect(screen.getByRole("button", { name: "Create job" })).toBeDisabled();
+    press("Change what happens when it fails");
+    expect(screen.getByRole("button", { name: "Create job" })).toBeDisabled();
+  });
+
+  it("still offers the settings when only the refresh of the channels failed", () => {
+    mockChannels = { providers: [MAIL], isLoading: false, error: new Error("down") };
+    render(<Wizard />);
+    press("Change what happens when it fails");
+    expect(screen.getByRole("button", { name: "Alerts off" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create job" })).toBeEnabled();
   });
 
   it("starts empty without an offered test, warns only after a try, and sends an unfinished form back from the alert step", async () => {

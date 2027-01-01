@@ -303,7 +303,7 @@ function JobCreationSteps({ offered }: { offered: OfferedTest }) {
               <Button variant="outline" onClick={handleAlertsBack} disabled={isSubmitting}>
                 Back
               </Button>
-              <Button onClick={() => void handleCreateJob(formData)} disabled={isSubmitting || alerts.unknown}>
+              <Button onClick={() => void handleCreateJob(formData)} disabled={isSubmitting || !canCreateJob || alerts.unknown}>
                 {isSubmitting ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (

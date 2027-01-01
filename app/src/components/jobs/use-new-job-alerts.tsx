@@ -86,7 +86,7 @@ export function useNewJobAlerts(draftKey: string, restoreDraft: boolean) {
     settings: state === "loading" && !isFetchedAfterMount ? (
       // An edit made before the channels are known would save none of them.
       <p role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading your channels...</p>
-    ) : state === "failed" ? (
+    ) : state === "failed" && !providers.length ? (
       <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>
     ) : (
       <AlertSettings value={config} onChange={setEdit} context="job" onChannelAdded={refreshChannels} />
