@@ -57,6 +57,14 @@ describe("buildDeterministicPostmortem", () => {
     expect(timeline).toContain("event 39 ");
   });
 
+  it("keeps the template root cause within the section limit, so the draft can be saved", () => {
+    const hypotheses = Array.from({ length: 5 }, (_, i) => ({ title: `h${i} ${"t".repeat(150)}`, state: "validated", rationale: "r".repeat(500) }));
+    const { root_cause } = buildDeterministicPostmortem({ ...ctx, rootCauseSummary: `Pool exhausted ${"c".repeat(1900)}`, hypotheses });
+    expect(root_cause.length).toBeLessThanOrEqual(4000);
+    expect(root_cause).toContain("Pool exhausted");
+    expect(root_cause).toContain("h0 ");
+  });
+
   it("leaves unknown sections empty instead of inventing a cause or writing placeholders", () => {
     const sections = buildDeterministicPostmortem({ ...ctx, serviceName: null, rootCauseSummary: null, hypotheses: [], nextChecks: [], timeline: [] });
     expect(sections).toMatchObject({ impact: "", timeline: "", root_cause: "", contributing_factors: "", follow_ups: "" });

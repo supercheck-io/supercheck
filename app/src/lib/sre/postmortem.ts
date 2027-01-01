@@ -1,5 +1,6 @@
 import type { SrePostmortem } from "@/db/schema";
 import {
+  MAX_POSTMORTEM_SECTION_LENGTH,
   POSTMORTEM_SECTIONS,
   postmortemSectionsSchema,
   type PostmortemSections,
@@ -64,6 +65,10 @@ function boundedBullets(lines: Array<{ text: string; omitted?: number }>) {
   return bullet(withGap()).slice(0, 4000);
 }
 
+/** A longer section could be drafted but never saved again. */
+const clipSection = (text: string) =>
+  text.length > MAX_POSTMORTEM_SECTION_LENGTH ? `${text.slice(0, MAX_POSTMORTEM_SECTION_LENGTH - 1)}…` : text;
+
 // Activity rows that are noise in a post-mortem: briefs are restated by investigations; edits, reassignment and AI that did not start are bookkeeping.
 const SKIPPED_AI_FINDINGS = new Set(["native_evidence_brief", "native_evidence_brief_failed"]);
 const SKIPPED_STATES = new Set(["assigned", "commander_changed", "incident_updated", "triage_skipped"]);
@@ -125,11 +130,11 @@ export function buildDeterministicPostmortem(ctx: PostmortemContext): Postmortem
     ].filter(Boolean).join("\n\n"),
     impact: ctx.serviceName ? `Service affected: ${ctx.serviceName}.` : "",
     timeline: boundedBullets(ctx.timeline.map((event) => ({ text: `${formatPostmortemDate(event.at)}: ${event.label}`, omitted: event.omitted }))),
-    root_cause: ctx.rootCauseSummary
+    root_cause: clipSection(ctx.rootCauseSummary
       ? `${ctx.rootCauseSummary}${ctx.confidenceLabel ? `\n\nAI confidence: ${ctx.confidenceLabel}.` : ""}${
           validated.length > 0 ? `\n\nValidated hypotheses:\n${bullet(validated.map((h) => `${h.title}${h.rationale ? ` - ${h.rationale}` : ""}`))}` : ""
         }`
-      : "",
+      : ""),
     contributing_factors: ruledOut.length > 0 ? `Ruled out during investigation:\n${bullet(ruledOut.map((h) => h.title))}` : "",
     follow_ups: bullet(ctx.nextChecks),
   };
