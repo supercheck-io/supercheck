@@ -42,7 +42,7 @@ export async function createStatusPage(data: CreateStatusPageData, expectedProje
     );
 
     if (!result.ok) {
-      return { success: false, message: result.message };
+      return { success: false, message: result.message, ...(result.field && { field: result.field }) };
     }
     const statusPage = result.data.statusPage;
 
@@ -58,6 +58,7 @@ export async function createStatusPage(data: CreateStatusPageData, expectedProje
         headline: statusPage.headline,
         pageDescription: statusPage.pageDescription,
         subdomain: statusPage.subdomain,
+        address: statusPage.address,
         status: statusPage.status,
         createdAt: statusPage.createdAt,
         updatedAt: statusPage.updatedAt,

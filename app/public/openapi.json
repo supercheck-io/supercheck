@@ -10494,6 +10494,12 @@
                     "minLength": 1,
                     "maxLength": 255
                   },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Name before the status page domain, such as `acme-status`. 3 to 40 lowercase letters, numbers or hyphens. Refused when it is reserved (400), taken, or held for another organization for 30 days after a change or deletion (409). Omit it or send an empty string to use only the generated `subdomain`.",
+                    "example": "acme-status"
+                  },
                   "headline": {
                     "type": "string",
                     "maxLength": 255
@@ -10549,8 +10555,21 @@
               }
             }
           },
+          "409": {
+            "description": "The address is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
           "429": {
-            "description": "Too many concurrent requests",
+            "description": "Too many concurrent requests, or too many address changes in the last hour",
             "content": {
               "application/json": {
                 "schema": {
@@ -10568,9 +10587,6 @@
                 }
               }
             }
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -10834,7 +10850,20 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Custom domain already in use by another status page",
+            "description": "Custom domain or address already in use by another status page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many address changes in the last hour",
             "content": {
               "application/json": {
                 "schema": {
@@ -10852,9 +10881,6 @@
                 }
               }
             }
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -21310,6 +21336,13 @@
           "subdomain": {
             "type": "string"
           },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Chosen address. The page also opens at its `subdomain`."
+          },
           "status": {
             "type": "string"
           },
@@ -24952,6 +24985,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Name before the status page domain, such as `acme-status`. 3 to 40 lowercase letters, numbers or hyphens. Refused when it is reserved (400), taken, or held for another organization for 30 days after a change or deletion (409). An empty string goes back to the generated `subdomain`. The old address keeps opening the page for 30 days.",
+            "example": "acme-status"
           },
           "headline": {
             "type": "string",

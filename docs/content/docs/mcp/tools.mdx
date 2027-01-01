@@ -39,7 +39,7 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `get_monitor` | monitors | `id` | One monitor with `target` (scheme and host only), `status`, `enabled`, `frequencyMinutes`, `locations`, `silentLocations`, `settings` and `alerts`. See [get_run and get_monitor details](#tool-details). No headers, auth, request body, notification channels or heartbeat ping URL |
 | `list_requirements` | requirements | `limit`, `cursor`, `coverageStatus` | `id`, `title`, `priority`, `coverageStatus` (`covered`, `failing`, `missing`), `linkedTestCount`, `updatedAt` |
 | `get_requirement` | requirements | `id` | Description, tags, external ID and link, coverage counts, up to 100 linked tests |
-| `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `customDomain`, `customDomainVerified`, `headline` |
+| `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `address`, `customDomain`, `customDomainVerified`, `headline` |
 | `get_status_page` | status pages | `id` | The page, its components and their monitor IDs. Never subscribers |
 | `list_services` | services | `limit`, `cursor` | `id`, `name`, `description`, `tier`, `environment`, `ownerTeam`, `tags`, `status` |
 | `get_service` | services | `id` | The service, dependencies in both directions, owning teams, repository host, current health |

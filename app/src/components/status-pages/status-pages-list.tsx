@@ -84,6 +84,7 @@ type StatusPage = {
   id: string;
   name: string;
   subdomain: string;
+  address: string | null;
   status: string;
   customDomain: string | null;
   customDomainVerified: boolean | null;
@@ -170,6 +171,7 @@ export default function StatusPagesList() {
     id: string;
     name: string;
     subdomain: string;
+    address: string | null;
     status: string;
     headline: string | null;
     pageDescription: string | null;
@@ -222,6 +224,7 @@ export default function StatusPagesList() {
       queryKey,
       refetchType: 'active',
     });
+    router.push(`/status-pages/${newStatusPageResult.id}?tab=components`);
   };
 
   const handleDeleteClick = (page: StatusPage) => {
@@ -285,6 +288,7 @@ export default function StatusPagesList() {
   const getStatusPagePublicUrl = (page: StatusPage): string => {
     return getPublicStatusPageUrl({
       subdomain: page.subdomain,
+      address: page.address,
       customDomain: page.customDomain,
       customDomainVerified: page.customDomainVerified,
       appUrl,

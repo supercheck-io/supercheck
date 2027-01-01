@@ -3,6 +3,7 @@ import { getAllowedCorsOriginPatterns, isCorsOriginAllowed } from "@/lib/cors";
 import { getMcpAllowedOrigins, getMcpResourceUrl, MCP_RESOURCE_PATH } from "@/lib/mcp/config";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
 import { RELAY_PATH } from "@/lib/analytics/posthog-relay";
+import { addressProblem, RANDOM_SUBDOMAIN_PATTERN } from "@/lib/status-pages/address";
 
 /**
  * Unified proxy for Next.js 16+
@@ -16,7 +17,7 @@ import { RELAY_PATH } from "@/lib/analytics/posthog-relay";
  * - Only applied to /api/* routes for allowed origins
  *
  * Status Page Routing:
- * - Detects UUID subdomains (e.g., f134b5f9f2b048069deaf7cfb924a0b3.supercheck.io)
+ * - Detects UUID subdomains (e.g., f134b5f9f2b048069deaf7cfb924a0b3.supercheck.io) and chosen addresses (acme.supercheck.io)
  * - Detects custom domains (e.g., status.acmecorp.com)
  * - Rewrites to /status/[subdomain] for status page routes
  * - All authentication is handled by layout/route handlers
@@ -126,7 +127,6 @@ function handleCors(request: NextRequest): NextResponse | null {
 // ============================================================================
 
 // Pre-compile regex patterns for performance
-const VALID_SUBDOMAIN_PATTERN = /^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
 const PORT_PATTERN = /:\d+$/;
 const STATUS_HOST_API = /^\/api\/(?:status-pages\/(?:[^/]+\/(?:rss|ical|badge)|unsubscribe(?:\/[^/]+)?)|assets\/status-pages\/.+)\/?$/;
 const IPV4_PATTERN = /^(?:\d{1,3}\.){3}\d{1,3}$/;
@@ -177,7 +177,7 @@ function getStatusPageDomainForRouting(): string | null {
   return cachedStatusPageDomain;
 }
 
-// Extract subdomain from hostname (production only: uuid.supercheck.io)
+// Extract the status page name from hostname (production only: <random or chosen name>.supercheck.io)
 function extractSubdomain(cleanHostname: string): string | null {
   if (!cleanHostname) {
     return null;
@@ -198,9 +198,8 @@ function extractSubdomain(cleanHostname: string): string | null {
 
   const subdomain = cleanHostname.slice(0, -domainSuffix.length);
 
-  // Status pages use generated UUID labels; reserve ordinary service hostnames.
-  // Using pre-compiled regex for performance
-  return VALID_SUBDOMAIN_PATTERN.test(subdomain) ? subdomain : null;
+  // The generated UUID label or a chosen address; ordinary service hostnames are reserved and stay "Not Found".
+  return RANDOM_SUBDOMAIN_PATTERN.test(subdomain) || addressProblem(subdomain) === null ? subdomain : null;
 }
 
 // Exact match only: a prefix check would treat "localhost.evil.com" as the main app.
@@ -341,7 +340,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Try UUID subdomain routing first
+  // Try status page subdomain routing first
   const subdomain = extractSubdomain(hostname);
   if (subdomain) {
     const url = request.nextUrl.clone();
