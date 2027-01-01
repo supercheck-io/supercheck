@@ -10,6 +10,17 @@ export const PING_URL_HIDDEN = (id: string) => `Ping URL not included in machine
 // Heartbeat ping tokens (hb_ + 32 hex) are masked everywhere except a `pingUrl` field the server returned on purpose.
 const cliTokens = (text: string) => text.replace(/(?:sck_(?:live|test|trigger)_|job_)[a-zA-Z0-9]{12,}/g, '[REDACTED]').replace(/\bhb_[0-9a-f]{32}\b/gi, 'hb_[REDACTED]')
 function maskUrl(raw: string): string {
+  // Text before a link can look like the start of one ("[https:](https://..."): go on with the next. A loop, as there can be thousands.
+  for (let at = 0; ;) {
+    const masked = maskParsedUrl(raw.slice(at))
+    if (masked !== null) return raw.slice(0, at) + masked
+    const next = raw.slice(at + 1).search(/https?:/i)
+    if (next < 0) return raw
+    at += next + 1
+  }
+}
+/** Null when this is not a URL. */
+function maskParsedUrl(raw: string): string | null {
   try {
     const url = new URL(raw)
     let changed = false
@@ -19,9 +30,7 @@ function maskUrl(raw: string): string {
     for (const key of [...url.searchParams.keys()]) if (/token|secret|passw|key|sig|credential|auth(?!or(?:s|ity)?$)|code|hash|session/i.test(key) && !measurement(key)) { url.searchParams.set(key, 'REDACTED'); changed = true }
     return changed ? url.toString() : raw
   } catch {
-    // Text before a link can look like the start of one ("[https:](https://..."): go on with the next.
-    const next = raw.slice(1).search(/https?:/i) + 1
-    return next > 0 ? raw.slice(0, next) + maskUrl(raw.slice(next)) : raw
+    return null
   }
 }
 /** Free text (messages, captured output): mask CLI tokens and credentials in any embedded URL, also one without its slashes (https:user:pass@host is valid). */

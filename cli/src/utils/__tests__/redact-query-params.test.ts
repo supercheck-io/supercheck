@@ -44,3 +44,8 @@ it('masks a login behind any scheme, and stays fast on a long dotted or dashed t
   for (const text of ['a.'.repeat(50_000), 'sk-a'.repeat(25_000)]) expect(redactText(text)).toBe(text)
   expect(performance.now() - start).toBeLessThan(1_000)
 })
+
+it('reads past thousands of broken links to the one that holds a credential', () => {
+  const broken = 'http://a:'.repeat(10_000)
+  expect(redactText(`${broken}https://b.example/?api_key=hunter2`)).toBe(`${broken}https://b.example/?api_key=REDACTED`)
+})
