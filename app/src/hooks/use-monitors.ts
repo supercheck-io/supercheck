@@ -1,6 +1,8 @@
+import { useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createDataHook, type PaginatedResponse } from "./lib/create-data-hook";
 import { DASHBOARD_QUERY_KEY } from "./use-dashboard";
+import type { MonitorDay } from "@/lib/monitor-day";
 
 export interface MonitorAlertConfig {
   enabled: boolean;
@@ -100,6 +102,25 @@ const monitorsHook = createDataHook<Monitor, CreateMonitorData, UpdateMonitorDat
   refetchInterval: 15 * 1000,
   singleItemField: "monitor",
 });
+
+/** The last 24 hours of a monitor. Null when they could not be loaded. */
+export type MonitorLast24h = Omit<MonitorDay, "id"> | null;
+
+const last24hHook = createDataHook<Monitor & { last24h?: MonitorLast24h }>({
+  queryKey: MONITORS_QUERY_KEY,
+  endpoint: "/api/monitors",
+  staleTime: 30 * 1000,
+  refetchOnMount: 'always',
+  refetchInterval: 60 * 1000,
+});
+
+/** The bars of the Monitors table by monitor id, apart from the list so the names never wait for them. */
+export function useMonitorsLast24h(enabled: boolean) {
+  const { data, error, isFetched } = last24hHook.useList({ include: "last24h", enabled });
+  const byId = useMemo(() => new Map(data?.data.map((monitor) => [monitor.id, monitor.last24h ?? null])), [data]);
+  // Not `error` alone: without data, each new try clears it, and the dash would turn back into loading.
+  return { byId, failed: isFetched && (!data || error !== null) };
+}
 
 export interface UseMonitorsOptions {
   page?: number;

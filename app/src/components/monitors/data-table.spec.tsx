@@ -54,6 +54,7 @@ describe("monitors DataTable paging", () => {
     expect(screen.getByRole("columnheader", { name: "Created by" })).toHaveClass("hidden", "2xl:table-cell");
     expect(screen.getByRole("cell", { name: "KK" })).toHaveClass("hidden", "2xl:table-cell");
     expect(fillColumnClass({ id: "createdBy", columnDef: { meta: { keepVisible: true } } } as never)).toBeUndefined();
+    expect(fillColumnClass({ id: "createdAt", columnDef: { meta: { wideOnly: true } } } as never)).toBe("hidden min-[1700px]:table-cell");
     // A column's own share wins over the default.
     expect(fillColumnStyle({ column: { columnDef: { meta: { fill: true, fillShare: 12 } } }, getContext: () => ({}) } as never)).toEqual({ width: "12%" });
     // The row menu shrinks to its content.

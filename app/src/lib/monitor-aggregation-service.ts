@@ -451,7 +451,8 @@ async function cycleShapes(input: {
           THEN ${monitorResults.details}->'expectedLocations' END AS e
       ${input.monitorRanges
         ? sql`FROM jsonb_to_recordset(${JSON.stringify(input.monitorRanges)}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
-      JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t`
+      -- OFFSET 0 keeps each range on the (monitor_id, checked_at) index; a plain join also read every grouped row of the monitor.
+      CROSS JOIN LATERAL (SELECT * FROM ${monitorResults} ranged WHERE ranged.monitor_id = g.m AND ranged.checked_at >= g.f AND ranged.checked_at < g.t OFFSET 0) ${monitorResults}`
         : sql`FROM ${monitorResults}`}
       WHERE ${input.base} AND ${monitorResults.executionGroupId} IS NOT NULL${input.margin ? sql` AND (${ranges})` : sql``}
     ),
