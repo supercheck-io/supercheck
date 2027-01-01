@@ -388,16 +388,20 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity,
         -- A window added after the alert went out still covers it: the processor answers in_maintenance, so it only loops.
         and (ah.monitor_id is null or not ${monitorInMaintenanceSql(sql`ah.monitor_id`, sql`coalesce(ah.observed_at, ah.sent_at)`)})
     ), covered as materialized (
-      -- How far the incidents of each source reach, read once for all its alerts: a lookup per alert walked every
-      -- incident of the project again.
-      select s.source_type, s.source_id, s.project_id, e.dedup_key,
+      -- How far the incidents of each source reach, read once for all its alerts. OFFSET 0 reads the alert events of the
+      -- projects first and once: otherwise every incident of a project was read again for each source that alerted.
+      select e.source_type, e.source_id, e.project_id, e.dedup_key,
         max(coalesce(i.last_alert_at, i.created_at)) as last_alert_at,
         max(i.resolved_at) filter (where i.status = 'resolved') as resolved_at
-      from (select distinct organization_id, project_id, source_type, source_id from candidate) s
-      join ${sreAlertEvents} e on e.source_type = s.source_type and e.source_id = s.source_id
+      from (
+        select id, organization_id, project_id, source_type, source_id, dedup_key from ${sreAlertEvents}
+        where project_id = any(array(select distinct project_id from candidate))
+          and (source_type, source_id) in (select source_type, source_id from candidate)
+        offset 0
+      ) e
       join ${sreIncidentAlerts} ia on ia.alert_event_id = e.id
-      join ${sreIncidents} i on i.id = ia.incident_id and i.organization_id = s.organization_id and i.project_id = s.project_id
-      group by s.source_type, s.source_id, s.project_id, e.dedup_key
+      join ${sreIncidents} i on i.id = ia.incident_id and i.organization_id = e.organization_id and i.project_id = e.project_id
+      group by e.source_type, e.source_id, e.project_id, e.dedup_key
     )
     select id, monitor_id as "monitorId", type, fired_at as "firedAt" from (
       select ca.*, row_number() over (partition by ca.project_id order by ca.sent_at) rn
