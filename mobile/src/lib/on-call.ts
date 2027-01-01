@@ -76,7 +76,7 @@ export function stepRows(policy: Policy, nowOn: (scheduleId: string) => Person |
         kind: step.targetType,
       };
     }),
-    ...(policy.repeatCount ? [{ title: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times`, wait: last, kind: "repeat" as const }] : []),
+    ...(policy.onePersonRounds ? [{ title: `Repeat, up to ${policy.onePersonRounds} rounds in all`, wait: last, kind: "repeat" as const }] : policy.repeatCount ? [{ title: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times`, wait: last, kind: "repeat" as const }] : []),
     { title: "Project admins", wait: last, kind: "admins" as const },
   ];
 }

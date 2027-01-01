@@ -466,6 +466,11 @@ describe("the short form", () => {
     const onCall = { targetType: "schedule", targetId: schedule.id, waitMinutes: 5, targetName: project };
     expect(policy).toMatchObject({ name: project, wholeProject: true, repeatCount: 0 });
     expect(policy.steps).toEqual([onCall, { ...onCall, next: true }]);
+    // Two people to page, then only one: the policy says that it goes on with them.
+    expect(policy).not.toHaveProperty("onePersonRounds");
+    await client`DELETE FROM on_call_schedule_members WHERE user_id = ${people.sam}`;
+    expect(ok(await listPolicies(actor())).policies).toMatchObject([{ repeatCount: 0, onePersonRounds: 10 }]);
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule.id}, ${people.sam}, 1)`;
     expect(await counts()).toEqual({ schedules: 1, members: 2, policies: 1, links: 1 });
     expect(ok(await sendTestPage(actor(), policy.id)).people.map((p) => p.name)).toEqual(["you"]);
     expect(await deleteSchedule(actor(), schedule.id)).toMatchObject({ code: "conflict" });

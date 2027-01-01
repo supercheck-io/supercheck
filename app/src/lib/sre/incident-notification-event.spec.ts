@@ -97,6 +97,8 @@ describe("on-call events", () => {
     [{ state: "paging_again" }, "Paging starts again", "The person who acknowledged can no longer be paged for this project.", true],
     [{ state: "paging_held" }, "Paging paused", "Checks are paused or in maintenance.", false],
     [{ state: "hold_expired" }, "Paging stopped", "Checks were paused or in maintenance for too long.", false],
+    [{ state: "admins_told", emailed: 2 }, "Nobody has acknowledged yet", "Paging goes on. Emailing 2 project admins.", true],
+    [{ state: "admins_told", emailed: 0 }, "Nobody has acknowledged yet", "Paging goes on. No project admin could be emailed.", true],
     [{ state: "exhausted", emailed: 2 }, "Nobody acknowledged the pages", "Every step was tried. Emailing 2 project admins.", true],
     [{ state: "exhausted", emailed: 0 }, "Nobody acknowledged the pages", "Every step was tried, and no project admin could be emailed.", true],
   ])("%j", (data, title, body, warning) => {

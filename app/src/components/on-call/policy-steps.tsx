@@ -42,7 +42,7 @@ export function PolicySteps({ policy }: { policy: Policy }) {
           when: index ? after(policy.steps[index - 1]!.waitMinutes) : "At once",
           who: !step.targetName ? "Someone removed" : step.next ? capital(nextPersonText(step.targetName)) : step.targetName,
         })),
-        ...(policy.repeatCount > 0 ? [{ type: "repeat" as const, when: last, who: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times` }] : []),
+        ...(policy.onePersonRounds ? [{ type: "repeat" as const, when: last, who: `Repeat, up to ${policy.onePersonRounds} rounds in all` }] : policy.repeatCount > 0 ? [{ type: "repeat" as const, when: last, who: policy.repeatCount === 1 ? "Repeat once" : `Repeat ${policy.repeatCount} times` }] : []),
         { type: "admins", when: last, who: "Project admins" },
       ]}
     />

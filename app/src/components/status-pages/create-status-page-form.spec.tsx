@@ -63,7 +63,7 @@ describe("the address", () => {
   });
   const title = (value: string) => fireEvent.change(screen.getByLabelText(/Title/), { target: { value } });
   const address = (value: string) => fireEvent.change(screen.getByLabelText("Address"), { target: { value } });
-  const create = () => fireEvent.click(screen.getByRole("button", { name: "Create Status Page" }));
+  const create = () => fireEvent.click(screen.getByRole("button", { name: "Create status page" }));
 
   it("follows the title until it is typed by hand, also after it was emptied", () => {
     show();

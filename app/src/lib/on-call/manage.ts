@@ -30,7 +30,7 @@ import { otherIncidents, type OtherIncident } from "./page-group";
 import { monthlyCallLimit, onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
 import { callsConfigured } from "./phone-provider";
-import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
+import { anchorFor, calendarShifts, handoversBetween, onCallAt, ONE_PERSON_ROUNDS, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { projectsUsing } from "./schedule-use";
 import { lockOrganization, watchShifts } from "./shift-changes";
 import { answerBy, isQuestion, questionOpen } from "./still-needed";
@@ -143,6 +143,8 @@ export type PolicyView = {
   id: string; name: string; repeatCount: number; askAgainMinutes: AskAgainMinutes | null; callUnanswered: boolean; wholeProject: boolean;
   steps: Array<EscalationStep & { targetName: string | null }>;
   services: Array<{ id: string; name: string }>;
+  /** Only while one person is all there is to page in turn: how many times the steps run at most, whatever `repeatCount` is. */
+  onePersonRounds?: number;
 };
 
 /** Schedules reach every project, so only owners and admins change them. */
@@ -470,18 +472,21 @@ export async function removeCover(actor: OnCallActor, scheduleId: string, coverI
 async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<PolicyView[]> {
   if (!rows.length) return [];
   const ids = (type: EscalationStep["targetType"]) => [...new Set(rows.flatMap((row) => row.steps.filter((s) => s.targetType === type).map((s) => s.targetId)))];
-  const [people, schedules, channels, services, project] = await Promise.all([
+  const now = new Date();
+  const [people, schedules, channels, services, project, alone] = await Promise.all([
     names(ids("user")),
     ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.organizationId, actor.organizationId))) : [],
     ids("channel").length ? db.select({ id: notificationProviders.id, name: notificationProviders.name }).from(notificationProviders).where(and(inArray(notificationProviders.id, ids("channel")), eq(notificationProviders.projectId, actor.project.id))) : [],
     db.select({ id: sreServices.id, name: sreServices.name, policyId: sreServices.escalationPolicyId }).from(sreServices).where(and(eq(sreServices.projectId, actor.project.id), inArray(sreServices.escalationPolicyId, rows.map((row) => row.id)))).orderBy(asc(sreServices.name)),
     db.select({ policyId: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
+    Promise.all(rows.map((row) => onlyPerson(row, now))),
   ]);
   const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
-  return rows.map((row) => ({
+  return rows.map((row, index) => ({
     id: row.id, name: row.name, repeatCount: row.repeatCount, askAgainMinutes: row.askAgainMinutes, callUnanswered: row.callUnanswered, wholeProject: project[0]?.policyId === row.id,
     steps: row.steps.map((s) => ({ ...s, targetName: targets.get(s.targetId) ?? null })),
     services: services.filter((service) => service.policyId === row.id).map(({ id, name }) => ({ id, name })),
+    ...(alone[index] && { onePersonRounds: ONE_PERSON_ROUNDS }),
   }));
 }
 

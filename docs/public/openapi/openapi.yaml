@@ -18890,6 +18890,10 @@ components:
           type: boolean
         wholeProject:
           type: boolean
+        onePersonRounds:
+          type: integer
+          description: "Only while one person is all there is to page in turn: how many
+            times the steps run at most, whatever `repeatCount` is."
         steps:
           type: array
           items:

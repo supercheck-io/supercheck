@@ -71,7 +71,7 @@ const TYPES: Record<SearchType, {
     heading: "Requirements",
     all: filtered("requirements", "/requirements"),
     url: getRequirementDetailsPath,
-    badge: pick({ covered: { label: "Covered", tone: "success" }, failing: { label: "Failing", tone: "danger" }, missing: { label: "Missing", tone: "neutral" } }),
+    badge: pick({ covered: { label: "Covered", tone: "success" }, failing: { label: "Failing", tone: "danger" }, missing: { label: "No test yet", tone: "neutral" } }),
   },
   onCall: {
     heading: "On-call schedules",

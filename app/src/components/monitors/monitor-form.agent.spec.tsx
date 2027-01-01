@@ -105,7 +105,7 @@ describe("monitor form on an agent test", () => {
     render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} initialConfig={{ testId: "t1" }} alertConfig={{ enabled: false, notificationProviders: ["c1"], alertOnFailure: true } as never} />);
     expect(screen.getByTestId("alert-settings")).toBeInTheDocument();
     act(() => alertProps.current!.onChange({ ...alertProps.current!.value, enabled: true }));
-    fireEvent.click(screen.getByRole("button", { name: /Update Monitor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Update monitor/ }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.objectContaining({ method: "PUT" })));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ alertConfig: { enabled: true, notificationProviders: ["c1"] }, config: { testId: "t1" } });
   });

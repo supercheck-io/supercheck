@@ -1,4 +1,4 @@
-import { coverSpans, pagingText, shiftText, turnEnd, turns } from "@/lib/on-call";
+import { coverSpans, pagingText, shiftText, stepRows, turnEnd, turns } from "@/lib/on-call";
 import type { OnCall, OnCallSchedule, Paging } from "@/lib/types";
 
 const now = new Date(2026, 11, 25, 12);
@@ -45,6 +45,13 @@ it("says who is alerted, who is next and when", () => {
   expect(pagingText({ ...paging, position: 0, pagedNow: { ...paging.pagedNow!, quiet: true } }, "other", now.getTime())).toBe("Alex was told without an alarm. Sam is next in 3 min.");
   expect(pagingText({ ...paging, status: "exhausted" }, "me", now.getTime())).toContain("nobody acknowledged");
   expect(pagingText({ ...paging, status: "acknowledged" }, "me", now.getTime())).toBe("");
+});
+
+it("says that the steps repeat while one person is all there is to page", () => {
+  const policy = { id: "e", name: "Production", repeatCount: 0, wholeProject: true, services: [], steps: [{ targetType: "schedule" as const, targetId: "s", waitMinutes: 5, targetName: "Payments" }] };
+  const titles = (onePersonRounds?: number) => stepRows({ ...policy, onePersonRounds }, () => undefined, "me").map((row) => row.title);
+  expect(titles()).toEqual(["Payments", "Project admins"]);
+  expect(titles(10)).toEqual(["Payments", "Repeat, up to 10 rounds in all", "Project admins"]);
 });
 
 it("names the person covered for, and time without anyone", () => {

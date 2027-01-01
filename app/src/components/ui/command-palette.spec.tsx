@@ -90,7 +90,7 @@ it("lists what it found above the pages, in the server's order, with states in w
   ]);
   expect(options().slice(0, 10)).toEqual([
     "Z monitor is downSEV2, open", "A monitor is slowSEV4, open", "Monitor pageDown", "Monitor beatLate", "Monitor testsFailed",
-    "Monitor service", "Old monitor serviceDeprecated", "Monitor statusDraft", "Monitor ruleMissing", "Monitor crew",
+    "Monitor service", "Old monitor serviceDeprecated", "Monitor statusDraft", "Monitor ruleNo test yet", "Monitor crew",
   ]);
   expect(headings().slice(0, 7)).toEqual(["Open incidents", "Monitors", "Jobs", "Services", "Status pages", "Requirements", "On-call schedules"]);
   // Today's pages still follow.

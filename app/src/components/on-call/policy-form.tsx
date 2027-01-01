@@ -154,7 +154,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     "Step 1 is paged at once.",
                     "The next step is paged only if nobody acknowledges in the time you set.",
                     "If a step reaches nobody, the next one is paged right away.",
-                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged.",
+                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged, unless only one person can be paged at all.",
                     "Acknowledging or resolving the incident, or lowering its severity, stops all paging.",
                   ]}
                 />

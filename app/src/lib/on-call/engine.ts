@@ -165,12 +165,12 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
 }
 
 /** Nobody acknowledged. `position`: the end of the policy, or null when paging goes on or starts again, so it does not count as a page of a step. `paged`: who is paged again now, so needs no second message; with no other admin nobody is told. */
-async function tellAdmins(tx: Tx, run: Run, position: number | null, paged?: string | null) {
+async function tellAdmins(tx: Tx, run: Run, position: number | null, paged?: string | null, state: "exhausted" | "admins_told" = "exhausted") {
   const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "fallback" as const, position };
   const admins = (await listProjectAdmins(run.organizationId, run.projectId, tx)).filter(({ id }) => id !== paged);
   if (paged && !admins.length) return;
   await tx.insert(onCallDeliveries).values(admins.length ? await messagesTo(admins.map(({ id }) => id), message, tx) : [{ ...message, method: "email", status: "nobody" }]);
-  await note(tx, run.incidentId, { state: "exhausted", emailed: admins.length });
+  await note(tx, run.incidentId, { state, emailed: admins.length });
 }
 
 /** The longest the next step waits for this one's phone page to go out or be tried twice. Longer than a claim, so a page whose app died is sent by another. */
@@ -228,7 +228,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
       if (await roundsOver(due, position, now, tx)) break;
       // One person is on call and did not answer: they are paged again, and the admins hear it already now.
       const alone = position >= due.firstPosition + size ? await onlyPerson(due, now, tx) : null;
-      if (alone && position === due.firstPosition + size) await tellAdmins(tx, due, null, (await firstStep(tx, due, now))?.target.userId);
+      if (alone && position === due.firstPosition + size) await tellAdmins(tx, due, null, (await firstStep(tx, due, now))?.target.userId, "admins_told");
       const step = due.steps[position % size]!;
       const target = await stepTarget(tx, due, position, now);
       const userId = await existing(tx, "user", target.userId);

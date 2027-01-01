@@ -358,10 +358,13 @@ describe("escalation", () => {
       expect(await logged(id)).toEqual([...again].sort());
       expect((await notes(id)).filter(({ state }) => state === "nobody")).toHaveLength(1);
       expect(await run(id)).toMatchObject({ status: "paging" });
+      const ends = async () => (await notes(id)).flatMap(({ state }) => (["admins_told", "exhausted"].includes(state) ? [state] : []));
+      expect(await ends()).toEqual(["admins_told"]);
       // Not so soon after the first message to the admins that the two would go together.
       await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '1 hour' WHERE status = 'sent'`;
       await steps(1);
       expect(await logged(id)).toEqual([...again, "fallback:20:you:sent"].sort());
+      expect(await ends()).toEqual(["admins_told", "exhausted"]);
       expect(await run(id)).toMatchObject({ status: "exhausted" });
     });
 

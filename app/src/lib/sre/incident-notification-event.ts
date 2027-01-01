@@ -96,6 +96,8 @@ export function describeNotificationEvent(
       case "paging_again": return { title: "Paging starts again", body: data.reason === "no_answer" ? `${who || "The person who acknowledged"} did not answer.` : `${who || "The person who acknowledged"} can no longer be paged for this project.`, warning: true };
       case "paging_held": return { title: "Paging paused", body: "Checks are paused or in maintenance.", warning: false };
       case "hold_expired": return { title: "Paging stopped", body: HOLD_EXPIRED_REASON, warning: false };
+      // One person is on call: paging goes on with them.
+      case "admins_told": return { title: "Nobody has acknowledged yet", body: emailed ? `Paging goes on. Emailing ${plural(emailed, "project admin")}.` : "Paging goes on. No project admin could be emailed.", warning: true };
       case "exhausted": return { title: "Nobody acknowledged the pages", body: emailed ? `Every step was tried. Emailing ${plural(emailed, "project admin")}.` : "Every step was tried, and no project admin could be emailed.", warning: true };
     }
   }

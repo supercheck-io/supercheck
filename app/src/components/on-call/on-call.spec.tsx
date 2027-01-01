@@ -495,7 +495,7 @@ describe("policy form", () => {
 
   it("says that one person is paged again, only when a step asks for the next person", async () => {
     show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", { headers: { [PICTURES_HEADER]: "1" } }));
     expect(screen.queryByText(/If only one person can be paged/)).toBeNull();
     await pick("Who step 2 pages", "Next person in Primary");
     expect(screen.getByText(/If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to 10 times\./)).toBeInTheDocument();
@@ -1334,6 +1334,7 @@ describe("steps of a policy", () => {
     expect(steps()).toEqual(["At oncePrimary", "After 5 minSam", "After 10 minRepeat once", "After 10 minProject admins"]);
     expect(steps({ repeatCount: 0 })).toEqual(["At oncePrimary", "After 5 minSam", "After 10 minProject admins"]);
     expect(steps({ repeatCount: 3 })).toContain("After 10 minRepeat 3 times");
+    expect(steps({ repeatCount: 0, onePersonRounds: 10 })).toContain("After 10 minRepeat, up to 10 rounds in all");
   });
   it("names the next person in turn, and someone who was removed", () => {
     expect(steps({ steps: [policy.steps[0]!, { ...policy.steps[0]!, next: true }, { ...policy.steps[1]!, targetName: null }] })).toEqual(expect.arrayContaining(["After 5 minNext person in Primary", "After 5 minSomeone removed"]));

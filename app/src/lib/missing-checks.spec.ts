@@ -22,6 +22,12 @@ it("counts from the creation when no check came in yet", () => {
   expect(isMissingChecks(pending, null, now)).toBe(false);
 });
 
+it("waits again for a monitor that was resumed after a long pause", () => {
+  const resumed = { ...monitor, status: "pending" };
+  expect(isMissingChecks({ ...resumed, updatedAt: ago(5) }, ago(600), now)).toBe(false);
+  expect(isMissingChecks({ ...resumed, updatedAt: ago(20) }, ago(600), now)).toBe(true);
+});
+
 it("leaves out paused, disabled and heartbeat monitors", () => {
   expect(isMissingChecks({ ...monitor, status: "paused" }, ago(600), now)).toBe(false);
   expect(isMissingChecks({ ...monitor, enabled: false }, ago(600), now)).toBe(false);
