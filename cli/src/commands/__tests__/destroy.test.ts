@@ -22,6 +22,8 @@ jest.unstable_mockModule('../../utils/managed.js', () => ({
   managedState: () => { events.push('state'); return { apply: () => managed } },
   deploymentLock: () => { events.push('lock'); return () => { events.push('release') } },
 }))
+// destroy.ts takes its error wording from deploy.ts, which needs far more of the mocked modules.
+jest.unstable_mockModule('../deploy.js', () => ({ deployErrorMessage: (error: { message: string; responseBody?: { error: string; details: string } }) => error.responseBody ? `${error.message}: ${error.responseBody.error}: ${error.responseBody.details}` : error.message }))
 jest.unstable_mockModule('../../utils/resources.js', () => ({
   buildLocalResources: () => [],
   fetchAllPages: async (_client: unknown, path: string) => (path === '/api/jobs' ? [{ id: JOB, name: 'Nightly' }] : []),
@@ -100,6 +102,13 @@ it('reports a schedule-only config once and makes no deletes', async () => {
   await destroyCommand.parseAsync(['node', 'destroy', '--force'])
   expect(deleted).toEqual([])
   expect(logger.warn).toHaveBeenCalledTimes(1)
+})
+
+it('says why the server refused a delete', async () => {
+  config = { project: {}, jobs: [{ id: JOB, name: 'Nightly', tests: [] }] }
+  del.mockRejectedValueOnce(new ApiRequestError('API request failed: DELETE /api/jobs → 409', 409, { error: 'Cannot delete job', details: 'A run is active.' }))
+  await expect(destroyCommand.parseAsync(['node', 'destroy', '--force'])).rejects.toThrow('1 failed')
+  expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('409: Cannot delete job: A run is active.'))
 })
 
 describe('destroy delete order', () => {
