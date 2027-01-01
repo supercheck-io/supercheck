@@ -387,6 +387,14 @@ export async function POST(
       onCall: isSreEnabled() && (await hasOnCall(organizationId)),
     });
 
+    // Someone can have cancelled or answered it since it was read above.
+    const [stillPending] = await db.select({ id: invitation.id }).from(invitation)
+      .where(and(eq(invitation.id, resolvedParams.invitationId), eq(invitation.status, "pending")));
+    if (!stillPending) {
+      await releaseResendReservation(rateLimitResult.reservation); // nothing was sent
+      return NextResponse.json({ error: "Invitation is no longer pending" }, { status: 409 });
+    }
+
     heldReservation = undefined; // from here the provider may have accepted the message: the slot stays counted
     const emailResult = await emailService.sendEmail({
       to: invite.email,
