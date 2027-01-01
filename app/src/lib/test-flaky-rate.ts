@@ -20,19 +20,23 @@ export async function loadTestFlakyStats(
   testIds: string[],
 ): Promise<Map<string, TestFlakyStats>> {
   if (testIds.length === 0) return new Map();
-  // Probes only the requested ids in each run's testRetries instead of expanding every entry.
+  // Reads the retries once per run: the metadata is large and packed, so reading it again for every test is slow.
   const rows = await db.execute<{ test_id: string; runs: number; flaky_runs: number }>(sql`
-    select t.id as test_id,
+    with recent as materialized (
+      select runs.metadata->'testRetries' as retries
+      from runs
+      where runs.project_id = ${projectId}
+        and runs.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
+        and ${liveRunOfLiveJob(runs.jobId)}
+        and jsonb_typeof(runs.metadata->'testRetries') = 'object'
+    )
+    select entry.key as test_id,
            count(*)::int as runs,
-           (count(*) filter (where runs.metadata->'testRetries'->t.id->>'flaky' = 'true'))::int as flaky_runs
-    from runs
-    cross join unnest(array[${sql.join(testIds.map((id) => sql`${id}`), sql`, `)}]::text[]) as t(id)
-    where runs.project_id = ${projectId}
-      and runs.created_at >= now() - make_interval(days => ${FLAKY_WINDOW_DAYS})
-      and ${liveRunOfLiveJob(runs.jobId)}
-      and jsonb_typeof(runs.metadata->'testRetries') = 'object'
-      and runs.metadata->'testRetries' ? t.id
-    group by t.id
+           (count(*) filter (where entry.value->>'flaky' = 'true'))::int as flaky_runs
+    from recent
+    cross join lateral jsonb_each(recent.retries) as entry
+    where entry.key = any(array[${sql.join(testIds.map((id) => sql`${id}`), sql`, `)}]::text[])
+    group by entry.key
   `);
   return new Map(
     rows.map((row) => [row.test_id, { runs: row.runs, flakyRuns: row.flaky_runs }]),
