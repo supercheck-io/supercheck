@@ -159,6 +159,49 @@ export type OpenMonitorIncident = {
   assignee: { id: string; name: string; image: string | null } | null;
 };
 
+const openIncidentColumns = {
+  id: sreIncidents.id,
+  title: sreIncidents.title,
+  severity: sreIncidents.severity,
+  assigneeId: user.id,
+  assigneeName: user.name,
+  assigneeImage: user.image,
+};
+
+const toOpenIncident = (
+  { assigneeId, assigneeName, assigneeImage, ...incident }: Omit<OpenMonitorIncident, "assignee"> & { assigneeId: string | null; assigneeName: string | null; assigneeImage: string | null },
+): OpenMonitorIncident => ({ ...incident, assignee: assigneeId ? { id: assigneeId, name: assigneeName!, image: assigneeImage } : null });
+
+/** Open incidents with an alert from the job, most severe first, then oldest. The caller checks that the person may view incidents. */
+export async function findOpenIncidentsByJob(scope: { organizationId: string; projectId: string }, jobId: string): Promise<OpenMonitorIncident[]> {
+  const rows = await db
+    .select(openIncidentColumns)
+    .from(sreIncidents)
+    .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
+    .where(and(
+      eq(sreIncidents.organizationId, scope.organizationId),
+      eq(sreIncidents.projectId, scope.projectId),
+      ne(sreIncidents.status, "resolved"),
+      // A subquery, so an incident with several alerts of the job counts once.
+      inArray(
+        sreIncidents.id,
+        db
+          .select({ id: sreIncidentAlerts.incidentId })
+          .from(sreIncidentAlerts)
+          .innerJoin(sreAlertEvents, eq(sreAlertEvents.id, sreIncidentAlerts.alertEventId))
+          .where(and(
+            eq(sreAlertEvents.organizationId, scope.organizationId),
+            eq(sreAlertEvents.projectId, scope.projectId),
+            eq(sreAlertEvents.sourceType, "job"),
+            eq(sreAlertEvents.sourceId, jobId),
+            ne(sreIncidentAlerts.role, "red_herring"),
+          )),
+      ),
+    ))
+    .orderBy(sreIncidents.severity, sreIncidents.createdAt);
+  return rows.map(toOpenIncident);
+}
+
 /**
  * Open incidents per monitor, most severe first, then oldest. An incident belongs to a monitor when one of its
  * alerts came from it, or when it lists the monitor or one of its services as affected (a declared incident has no
@@ -200,15 +243,7 @@ export async function findOpenIncidentsByMonitor(
       )),
   ).as("links");
   const rows = await db
-    .select({
-      monitorId: links.monitorId,
-      id: sreIncidents.id,
-      title: sreIncidents.title,
-      severity: sreIncidents.severity,
-      assigneeId: user.id,
-      assigneeName: user.name,
-      assigneeImage: user.image,
-    })
+    .select({ monitorId: links.monitorId, ...openIncidentColumns })
     .from(links)
     .innerJoin(sreIncidents, eq(sreIncidents.id, links.incidentId))
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
@@ -218,9 +253,9 @@ export async function findOpenIncidentsByMonitor(
       ne(sreIncidents.status, "resolved"),
     ))
     .orderBy(sreIncidents.severity, sreIncidents.createdAt);
-  for (const { monitorId, assigneeId, assigneeName, assigneeImage, ...incident } of rows) {
+  for (const { monitorId, ...incident } of rows) {
     const list = byMonitor.get(monitorId!) ?? [];
-    list.push({ ...incident, assignee: assigneeId ? { id: assigneeId, name: assigneeName!, image: assigneeImage } : null });
+    list.push(toOpenIncident(incident));
     byMonitor.set(monitorId!, list);
   }
   return byMonitor;

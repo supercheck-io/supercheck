@@ -41,7 +41,7 @@ export function AIMonitorAnalyzeViewer({
       onClose={onClose}
       content={content}
       isStreaming={isStreaming}
-      title="Monitor Analysis"
+      title="Monitor analysis"
       description={`${monitorName} • ${formatMonitorType(monitorType)}`}
       downloadFilename={`monitor-analysis-${monitorId.substring(0, 8)}.md`}
       loadingMessage="Generating analysis..."

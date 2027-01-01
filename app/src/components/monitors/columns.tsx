@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { MonitorStatusIndicator } from "./monitor-status-indicator";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
 import { Last24hCell } from "./last-24h-cell";
+import { MissingChecksChip } from "./missing-checks-hint";
 import { displayMonitorType, monitorTypes } from "./data";
 import { maskUrlPassword } from "@/lib/mask-url-password";
 import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
@@ -160,21 +161,23 @@ export const columns: ColumnDef<Monitor>[] = [
         : <MonitorStatusIndicator status={statusValue} monitorId={row.original.id} />;
       // Status stays the real up/down during a window; a wrench chip says alerts are muted. It is icon-only, so
       // the cell never wraps (a taller row would change the fitted page size).
-      if (!row.original.inMaintenance || statusValue === "maintenance") return indicator;
       return (
         <div className="flex items-center gap-1">
           {indicator}
-          <TableBadge
-            tone="purple"
-            compact
-            className="px-1.5"
-            role="img"
-            aria-label="In maintenance: alerts muted"
-            title="In maintenance: alerts muted"
-            data-testid="monitor-maintenance-chip"
-          >
-            <Wrench aria-hidden="true" className="h-3.5 w-3.5" />
-          </TableBadge>
+          {row.original.inMaintenance && statusValue !== "maintenance" && (
+            <TableBadge
+              tone="purple"
+              compact
+              className="px-1.5"
+              role="img"
+              aria-label="In maintenance: alerts muted"
+              title="In maintenance: alerts muted"
+              data-testid="monitor-maintenance-chip"
+            >
+              <Wrench aria-hidden="true" className="h-3.5 w-3.5" />
+            </TableBadge>
+          )}
+          <MissingChecksChip monitor={row.original} />
         </div>
       );
     },

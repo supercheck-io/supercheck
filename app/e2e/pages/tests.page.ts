@@ -46,8 +46,8 @@ export class TestsPage extends BasePage {
 
     this.createButton = page
       .locator('[data-testid="create-test-button"]')
-      .or(page.locator('button:has-text("Create Test")'))
-      .or(page.locator('a:has-text("Create Test")'));
+      .or(page.locator('button:has-text("Create test")'))
+      .or(page.locator('a:has-text("Create test")'));
 
     this.searchInput = page
       .locator('[data-testid="search-input"]')

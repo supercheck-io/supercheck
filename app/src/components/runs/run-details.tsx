@@ -1,7 +1,7 @@
 "use client";
 
 import { statusCardsGridClass } from "./status-cards-grid";
-import { useCallback, useEffect, useRef, useState, useMemo } from "react";
+import { useCallback, useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import { runStatuses, triggerTypes } from "./data";
 import { toast } from "sonner";
 import { ReportViewer } from "@/components/shared/report-viewer";
@@ -92,11 +92,14 @@ export function RunDetails({
   run,
   isNotificationView = false,
   back = DEFAULT_BACK,
+  failureLine,
 }: {
   run: RunResponse;
   isNotificationView?: boolean;
   /** Where Back returns to; the page derives it from `?from=`. */
   back?: { href: string; label: string };
+  /** What broke and why, rendered by the page for a failed run. */
+  failureLine?: ReactNode;
 }) {
   const router = useRouter();
   // The relative time and zoned tooltip depend on the viewer's clock and zone: shown after hydration (#418).
@@ -316,6 +319,9 @@ export function RunDetails({
       ? "cancelled"
       : currentStatus;
   const statusInfo = runStatuses.find((s) => s.value === displayStatus);
+  const showFailureLine = Boolean(failureLine) && (displayStatus === "failed" || displayStatus === "error");
+  // The notification report takes what the header above it leaves of the window.
+  const notificationHeight = showFailureLine ? "h-[calc(100vh-270px)] min-h-[400px] md:h-[calc(100vh-356px)]" : "h-[calc(100vh-270px)]";
 	  const isBillingBlocked = isBillingBlockedStatus(currentStatus);
   // A failed run with no report explains itself; billing blocks and cancellations have their own display, and
   // a run with a report keeps the viewer's own load errors (its stored text is the user's test failure).
@@ -705,6 +711,7 @@ export function RunDetails({
           </div>
           ) : null}
         </div>
+        {showFailureLine && failureLine}
       </div>
 
 	      {isBillingBlocked ? (
@@ -721,7 +728,7 @@ export function RunDetails({
 
 	      <div className={`bg-card rounded-lg border overflow-hidden ${isNotificationView ? "" : reportFitClass}`}>
         {isPerformanceRun ? (
-          <div className={isNotificationView ? "h-[calc(100vh-270px)]" : "h-full"}>
+          <div className={isNotificationView ? notificationHeight : "h-full"}>
             <PerformanceTestReport
               runId={run.id}
               failureReason={failureReason}
@@ -747,7 +754,7 @@ export function RunDetails({
               backToUrl={back.href}
               containerClassName={
                 isNotificationView
-                  ? "w-full h-[calc(100vh-270px)] relative"
+                  ? `w-full relative ${notificationHeight}`
                   : "w-full h-full relative"
               }
               iframeClassName="w-full h-full border-0 rounded-lg"
@@ -761,7 +768,7 @@ export function RunDetails({
       <AlertDialog open={showCancelDialog} onOpenChange={setShowCancelDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to cancel this test execution? This action
               cannot be undone and the run will be marked as cancelled.
@@ -769,7 +776,7 @@ export function RunDetails({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isCancelling}>
-              Continue Running
+              Continue running
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
@@ -785,7 +792,7 @@ export function RunDetails({
                   Cancelling...
                 </div>
               ) : (
-                "Cancel Execution"
+                "Cancel execution"
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -796,7 +803,7 @@ export function RunDetails({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Run</AlertDialogTitle>
+            <AlertDialogTitle>Delete run</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the run. This action cannot be
               undone.

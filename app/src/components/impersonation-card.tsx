@@ -67,7 +67,7 @@ export function ImpersonationCard({ collapsed = false }: { collapsed?: boolean }
             className="text-orange-600 hover:text-orange-700 hover:bg-orange-50"
           >
             <User className="h-4 w-4" />
-            <span>Stop Impersonation</span>
+            <span>Stop impersonation</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

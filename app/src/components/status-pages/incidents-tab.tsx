@@ -734,7 +734,7 @@ export function IncidentsTab({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Incident</AlertDialogTitle>
+            <AlertDialogTitle>Delete incident</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete &quot;{deletingIncident?.name}
               &quot;?

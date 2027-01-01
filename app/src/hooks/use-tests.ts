@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createDataHook, type PaginatedResponse, type SingleQueryOptions } from "./lib/create-data-hook";
+import type { TestLastResult } from "@/lib/test-last-result";
 import { DASHBOARD_QUERY_KEY } from "./use-dashboard";
 
 export interface Test {
@@ -25,6 +26,7 @@ export interface Test {
   tags?: Array<{ id: string; name: string; color: string | null }>;
   flakyRuns?: number | null;
   flakyWindowRuns?: number | null;
+  lastResult?: TestLastResult | null;
 }
 
 export interface TestsResponse extends PaginatedResponse<Test> {}
@@ -64,8 +66,8 @@ export interface UseTestsOptions {
   enabled?: boolean;
   /** The list is persisted to localStorage, so keep this false unless scripts are needed on screen. */
   includeScript?: boolean;
-  /** `flaky` adds 30-day flaky counts. Part of the query key, so the app-load prefetch (no include) stays cheap. */
-  include?: "flaky";
+  /** Adds 30-day flaky counts and each test's last result. Part of the query key, so the app-load prefetch (no include) stays cheap. */
+  include?: "flaky,lastResult";
   limit?: number;
   page?: number;
 }

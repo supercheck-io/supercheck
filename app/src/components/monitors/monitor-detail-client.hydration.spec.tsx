@@ -8,8 +8,9 @@ import { MONITOR_HISTORY_KEY, MONITOR_PERMISSIONS_KEY, MONITOR_RESULTS_KEY } fro
 import { LOCATIONS_QUERY_KEY } from "@/hooks/use-locations";
 import { MONITOR_TAGS_QUERY_KEY } from "@/hooks/use-tags";
 import { MAINTENANCE_QUERY_KEY } from "@/hooks/use-maintenance-windows";
+import { MONITOR_WHEN_IT_FAILS_KEY } from "@/hooks/use-monitor-when-it-fails";
 
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1", currentProject: { id: "p1", name: "P", userRole: "project_admin" }, loading: false, error: null }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ projectId: "p1", currentProject: { id: "p1", name: "P", userRole: "project_admin" }, loading: false, error: null }) }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn(), replace: jest.fn() }),
   usePathname: () => "/monitors/m1",
@@ -64,6 +65,7 @@ function restoredCache(monitor: { recentResults?: unknown[] }) {
   const window = { id: "w1", title: "Deploy", state: "active", scope: "monitors", recurrence: "once", timezone: "Asia/Kolkata", occurrenceStartsAt: iso(serverNow - hour), occurrenceEndsAt: iso(serverNow + hour), targets: [{ type: "monitor", id: "m1" }] };
   client.setQueryData([...MAINTENANCE_QUERY_KEY, "p1", "monitorId=m1&state=active"], [window]);
   client.setQueryData([...MONITOR_TAGS_QUERY_KEY, "p1", "m1"], [{ id: "t1", name: "prod", color: "#336699" }]);
+  client.setQueryData([...MONITOR_WHEN_IT_FAILS_KEY, "m1"], { channels: [], services: [{ id: "s1", name: "Checkout service" }], statusPages: [] });
   return client;
 }
 
@@ -85,6 +87,7 @@ async function hydrateLater(monitor: never, clientDelayMs: number) {
     });
     // The restored tag shows once hydrated: proves the seeded cache keys match what the page reads.
     expect(container.textContent).toContain("prod");
+    expect(container.textContent).toContain("Checkout service");
     return onRecoverableError.mock.calls.map((c) => String(c[0]));
   } finally {
     act(() => root?.unmount());

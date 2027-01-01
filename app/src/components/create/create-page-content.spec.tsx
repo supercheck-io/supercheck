@@ -73,7 +73,7 @@ describe("CreatePageContent", () => {
 
   it("describes the AI Endpoint Monitor as what it checks", () => {
     render(<CreatePageContent capabilities={allCapabilities} />);
-    expect(screen.getByText("Check an AI chat API")).toBeInTheDocument();
+    expect(screen.getByText("Check an AI endpoint")).toBeInTheDocument();
     expect(screen.getAllByText("Run scheduled flows")).toHaveLength(1); // the synthetic card only
   });
 

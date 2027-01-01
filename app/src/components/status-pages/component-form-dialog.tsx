@@ -393,7 +393,7 @@ export function ComponentFormDialog({
       <FormSheetContent size="xl">
         <FormSheetHeader>
           <FormSheetTitle>
-            {component ? "Edit Component" : "Add Component"}
+            {component ? "Edit component" : "Add component"}
           </FormSheetTitle>
           <FormSheetDescription>
             {component
@@ -936,7 +936,7 @@ export function ComponentFormDialog({
               {isSubmitting && (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               )}
-              {component ? "Update" : "Add"} Component
+              {component ? "Update" : "Add"} component
             </Button>
           </FormSheetFooter>
         </FormSheetForm>

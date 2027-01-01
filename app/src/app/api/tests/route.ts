@@ -15,6 +15,7 @@ import { validateTestScript, normalizeTestType, parseTestType, isTestTypeOmitted
 import { decodeStoredTestScript, encodeStoredTestScript } from "@/lib/test-script";
 import { loadCreators } from "@/lib/creators";
 import { loadTestFlakyStats } from "@/lib/test-flaky-rate";
+import { loadTestLastResults } from "@/lib/test-last-result";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -153,16 +154,27 @@ export async function GET(request: NextRequest) {
       });
     });
 
-    const creatorOf = await loadCreators(allTests.map((test) => test.createdByUserId));
-    // Only the Tests table asks for flaky stats (?include=flaky); the prefetch and the pickers skip the query.
-    // Best effort: a failed stats query must not take the list down, so its fields are null ("unavailable").
-    let flakyStats: Awaited<ReturnType<typeof loadTestFlakyStats>> | null | undefined;
-    if (searchParams.get("include") === "flaky") {
-      flakyStats = await loadTestFlakyStats(targetProjectId, testIds).catch((error) => {
-        console.error("Error loading flaky stats:", error);
-        return null;
-      });
-    }
+    // Only the Tests table asks for these (?include=flaky,lastResult); the prefetch and the pickers skip the queries.
+    // Best effort: a failed query must not take the list down, so its fields are null ("unavailable").
+    const include = (searchParams.get("include") ?? "").split(",");
+    const optional = <T>(name: string, label: string, load: () => Promise<T>): Promise<T | null> | undefined =>
+      include.includes(name)
+        ? load().catch((error) => {
+            console.error(`Error loading ${label}:`, error);
+            return null;
+          })
+        : undefined;
+    const may = (resource: "job" | "run" | "monitor") => checkPermissionWithContext(resource, "view", context);
+    const [creatorOf, flakyStats, lastResults] = await Promise.all([
+      loadCreators(allTests.map((test) => test.createdByUserId)),
+      optional("flaky", "flaky stats", () => loadTestFlakyStats(targetProjectId, testIds)),
+      optional("lastResult", "last results", () =>
+        loadTestLastResults({ organizationId: context.organizationId, projectId: targetProjectId }, testIds, {
+          viewJobs: may("job"),
+          viewRuns: may("run"),
+          viewMonitors: may("monitor"),
+        })),
+    ]);
 
     // Map the database results to the expected format
     // PERFORMANCE OPTIMIZATION: Only decode scripts when explicitly requested
@@ -189,6 +201,7 @@ export async function GET(request: NextRequest) {
             flakyRuns: flakyStats ? (flakyStats.get(test.id)?.flakyRuns ?? 0) : null,
             flakyWindowRuns: flakyStats ? (flakyStats.get(test.id)?.runs ?? 0) : null,
           }),
+          ...(lastResults !== undefined && { lastResult: lastResults?.get(test.id) ?? null }),
           ...creatorOf(test.createdByUserId),
           createdAt: test.createdAt
             ? new Date(test.createdAt).toISOString()

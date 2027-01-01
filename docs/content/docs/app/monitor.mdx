@@ -91,7 +91,7 @@ Check **When it fails** to see who is told, then select **Create monitor**.
 </Step>
 </Steps>
 
-Everything else is optional and sits under **Advanced**, which shows in one line what is set. A monitor without a **Title** is named after the host of its address, or after its test. **Next: Location Settings** appears when there is more than one location to choose from.
+Everything else is optional and sits under **Advanced**, which shows in one line what is set. A monitor without a **Title** is named after the host of its address, or after its test. **Next: location settings** appears when there is more than one location to choose from.
 
 ## HTTP monitor
 
@@ -300,6 +300,10 @@ Synthetic monitors can only use locations that allow browser execution; others a
 
 If one location has returned no result for three check intervals while the others keep reporting, the monitor page shows **No recent results from &lt;locations&gt;**. The **Location silent** alert notifies your channels once and again when the location reports back; turn it on or off in the monitor's alert settings. The monitor can still show Up while a location is silent.
 
+## When checks stop arriving
+
+A running monitor keeps its last status when its checks stop arriving, so that status can be old. After three check intervals, and at least 15 minutes, a clock icon appears next to the status in the monitor list, and the monitor page shows **No recent check** with the time of the last one. Public status pages use the same limit. Paused monitors are left out, and a [heartbeat](/docs/app/heartbeat) shows **Late** or **Down** instead.
+
 ## Alert configuration
 
 A new monitor starts with alerts on, for failure and recovery, to your project's channels. **When it fails**, on the form, says who is told, which incident opens and who is paged. Select **Change** to edit it, or **Create monitor** to save with the settings as they are.
@@ -320,7 +324,7 @@ If the project has no channel yet and alerts stay on, saving adds your own email
 
 The other settings in this table are under **Advanced**.
 
-Incidents, in the same Alert Settings:
+Incidents, in the same alert settings:
 
 | Setting | What it does | Default |
 |---------|-------------|---------|
@@ -339,6 +343,18 @@ See [How alerts become incidents](/docs/app/investigate/incidents#how-alerts-bec
 The header shows the monitor name, the linked Playwright test ID for synthetic monitors (click to copy), and buttons for **Check now**, Pause, Declare incident, Schedule maintenance, Edit, Delete and **AI Analyze**. While a window covers the monitor, **In maintenance until …** sits under the name.
 
 **Check now** runs a check without waiting for the schedule, for example after a fix. It counts like a scheduled check, and is not offered for heartbeat monitors. `POST /api/monitors/{id}/check` runs it from the API; with an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run. While an incident is open for the monitor, a link to it replaces **Declare incident**.
+
+### When it fails
+
+The line at the bottom of the header says what a failure of this monitor does:
+
+- **Tells:** the notification channels that get the alert
+- **Opens:** the incident and its severity
+- **Pages:** who is on call now, and who is next
+- **Part of:** the service the monitor belongs to
+- **Shown on:** the published status pages that show it, directly or through its service
+
+**Change** opens the alert settings. With alerts off, the line says so and the button is **Turn on alerts**. You see only the parts your role has access to.
 
 ### Delete a monitor
 
@@ -376,7 +392,7 @@ Response times show in ms below 1 s (`360 ms`) and in seconds above (`1.25 s`). 
 
 | Chart | What it shows |
 |-------|---------------|
-| **Availability Overview** | One bar per time slice: up, some failed, down, or a short grey tick where no check counted (paused or in maintenance). Slices before the monitor existed stay blank |
+| **Availability overview** | One bar per time slice: up, some failed, down, or a short grey tick where no check counted (paused or in maintenance). Slices before the monitor existed stay blank |
 | **Response Time** | Average response time of the up checks in each slice. Hover either chart for the slice's uptime, check count and times |
 
 Pick **24h**, **7d** or **30d** above the charts. The range drives both charts and the range metrics, and stays in the page URL (`?range=7d`), so a reload or a shared link keeps it.

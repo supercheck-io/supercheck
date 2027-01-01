@@ -466,6 +466,11 @@ describe("the short form", () => {
     const onCall = { targetType: "schedule", targetId: schedule.id, waitMinutes: 5, targetName: project };
     expect(policy).toMatchObject({ name: project, wholeProject: true, repeatCount: 0 });
     expect(policy.steps).toEqual([onCall, { ...onCall, next: true }]);
+    // Two people to page, then only one: the policy says that it goes on with them.
+    expect(policy).not.toHaveProperty("onePersonRounds");
+    await client`DELETE FROM on_call_schedule_members WHERE user_id = ${people.sam}`;
+    expect(ok(await listPolicies(actor())).policies).toMatchObject([{ repeatCount: 0, onePersonRounds: 10 }]);
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule.id}, ${people.sam}, 1)`;
     expect(await counts()).toEqual({ schedules: 1, members: 2, policies: 1, links: 1 });
     expect(ok(await sendTestPage(actor(), policy.id)).people.map((p) => p.name)).toEqual(["you"]);
     expect(await deleteSchedule(actor(), schedule.id)).toMatchObject({ code: "conflict" });
@@ -633,7 +638,7 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   expect(log.stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: expect.any(Number), people: [{ name: "sam", pages: 1 }, { name: "you", pages: 1 }] });
 });
 
-it("names the next person in turn as next on the incident, and the admins when there is none", async () => {
+it("names the next person in turn as next on the incident, then the one person on call again until the limit", async () => {
   let nextUserId: string | null = null;
   const setUp = async (memberIds: string[]) => {
     for (const table of ["on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules"]) await client.unsafe(`DELETE FROM ${table}`);
@@ -646,10 +651,14 @@ it("names the next person in turn as next on the incident, and the admins when t
   };
   expect(await setUp([people.you, people.sam])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "sam" } });
   expect(nextUserId).toBe(people.sam);
-  expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "admins", name: null } });
-  expect(nextUserId).toBeNull();
+  expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "you" } });
+  expect(nextUserId).toBe(people.you);
+  await client`UPDATE on_call_runs SET position = 19`;
+  await client`UPDATE on_call_deliveries SET position = 18 WHERE kind = 'page'`;
+  const [last] = await client`SELECT incident_id FROM on_call_runs`;
+  expect(ok(await incidentPagingWithNext(actor(), last!.incident_id))).toMatchObject({ paging: { next: { type: "admins", name: null } }, nextUserId: null });
 
-  // Steps that would repeat: with no next person the admins come instead, also after a later step paged someone.
+  // The steps after it are paged again too.
   await client`UPDATE escalation_policies SET repeat_count = 1, steps = steps || ${JSON.stringify([toUser(people.sam)])}::text::jsonb`;
   await client`DELETE FROM on_call_runs`;
   await client`DELETE FROM sre_incidents`;
@@ -658,7 +667,28 @@ it("names the next person in turn as next on the incident, and the admins when t
     await onCallTick();
     await client`UPDATE on_call_runs SET next_step_at = now() WHERE incident_id = ${id}`;
   }
-  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ position: 3, pagedNow: { person: { name: "sam" } }, next: { type: "admins", name: null } });
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ position: 3, pagedNow: { person: { name: "sam" } }, next: { type: "schedule", name: "you" } });
+
+  // Two people, and a step that finds nobody left of them: the admins come instead of a repeat.
+  await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) SELECT ${randomUUID()}, id, ${people.sam}, 1 FROM on_call_schedules`;
+  await client`UPDATE escalation_policies SET steps = jsonb_build_array(steps->0, steps->1, steps->1)`;
+  await client`DELETE FROM on_call_runs`;
+  await client`DELETE FROM sre_incidents`;
+  const two = await incident();
+  for (let i = 0; i < 2; i += 1) {
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() WHERE incident_id = ${two}`;
+  }
+  expect(ok(await incidentPaging(actor(), two)).paging).toMatchObject({ position: 2, next: { type: "admins", name: null } });
+});
+
+it("names the channel or the person of the next step", async () => {
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you), { targetType: "channel", targetId: chat, waitMinutes: 5 }, toUser(people.sam)], wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ next: { type: "channel", name: "ops" } });
+  await client`UPDATE on_call_runs SET position = 2 WHERE incident_id = ${id}`;
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ next: { type: "user", name: "sam" } });
 });
 
 it("explains an expired hold in both page histories without counting a send", async () => {

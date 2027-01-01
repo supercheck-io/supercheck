@@ -82,7 +82,7 @@ const getJobDetail = cache(async (id: string): Promise<{ job: ApiJob; summary: J
 export async function generateMetadata({ params }: JobPageProps): Promise<Metadata> {
   const { id } = await params;
   const detail = await getJobDetail(id);
-  return { title: detail ? `${detail.job.name} | Jobs | Supercheck` : "Job Not Found | Supercheck" };
+  return { title: detail ? `${detail.job.name} | Jobs | Supercheck` : "Job not found | Supercheck" };
 }
 
 export default async function JobDetailPage({ params }: JobPageProps) {

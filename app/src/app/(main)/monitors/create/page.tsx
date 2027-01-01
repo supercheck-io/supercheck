@@ -12,7 +12,7 @@ import { MonitorTypesPopover } from "@/components/monitors/monitor-types-popover
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 
 export const metadata: Metadata = {
-  title: "Create Monitor | Supercheck",
+  title: "Create monitor | Supercheck",
   description: "Create a new monitor for uptime monitoring",
 };
 
@@ -72,7 +72,7 @@ export default async function CreateMonitorPage({ searchParams }: CreateMonitorP
         <Card data-fit-fill className="shadow-sm hover:shadow-md transition-shadow duration-200 m-4 flex-1">
           <CardContent>
             <div className="p-2 mt-4">
-              <PageHeader title="Create Monitor" titleAdornment={<MonitorTypesPopover />} description="Choose what to monitor" icon={NAV.monitors.icon} tone={NAV.monitors.tone} className="mb-6" />
+              <PageHeader title="Create monitor" titleAdornment={<MonitorTypesPopover />} description="Choose what to monitor" icon={NAV.monitors.icon} tone={NAV.monitors.tone} className="mb-6" />
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {monitorTypes.map((type) => (
                   <Link

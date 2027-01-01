@@ -3,9 +3,9 @@ import "server-only";
 import { alias } from "drizzle-orm/pg-core";
 import { and, desc, eq, exists, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 
-import { maintenanceWindows, member, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidentResources, sreIncidents, sreServiceResources, sreServices, statusPageComponentMonitors, statusPageComponents, user } from "@/db/schema";
+import { jobs, maintenanceWindows, member, monitors, onCallRuns, sreAlertEvents, sreIncidentAlerts, sreIncidentResources, sreIncidents, sreServiceResources, sreServices, statusPageComponentMonitors, statusPageComponents, user } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
-import { liveMonitor } from "@/lib/deletion/visibility";
+import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { isCloudHosted } from "@/lib/feature-flags";
 import { channelsOptional } from "@/lib/incident-settings";
 import { failedJobs, jobResults, monitorState, statusPageSummary } from "@/lib/mobile/home";
@@ -25,7 +25,7 @@ import { db } from "@/utils/db";
 
 import { onCallNow } from "./on-call-now";
 import { topLine, type OpenIncident, type Paging, type Part, type TopLineInput } from "./top-line";
-import type { CommandCenter, HealthState, MonitorState, Uptime, WatchedService } from "./types";
+import { HEALTH_ORDER, type CommandCenter, type HealthState, type MonitorState, type ServiceHealthState, type Uptime, type WatchedService } from "./types";
 
 const PART_DEADLINE_MS = 8_000;
 /** For what is read after another part. Both together stay below the browser's own limit. */
@@ -178,7 +178,6 @@ const listServices = (context: AuthContext) =>
     .where(and(eq(sreServices.projectId, context.project.id), eq(sreServices.organizationId, context.organizationId), ne(sreServices.status, "merged")))
     .orderBy(sreServices.name);
 
-const HEALTH_ORDER: HealthState[] = ["failing", "degraded", "watching", "unchecked", "planned", "healthy"];
 const MONITOR_ORDER: MonitorState[] = ["down", "unchecked", "planned", "pending", "paused", "up"];
 const worstFirst = <T extends { state: string }>(rows: T[], order: string[]) => [...rows].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
 
@@ -199,6 +198,29 @@ async function loadServices(context: AuthContext, monitorPart: Promise<Part<Moni
       : found.health;
     return { ...service, monitors: found?.monitorIds.length ?? 0, state };
   });
+}
+
+/**
+ * The state of each service for the Services list, as the Command Center shows it, by service id. `unlinked`: it has no
+ * monitor and no job, so there is nothing to check. Null when it could not be read, also when only the monitors could
+ * not: their last results may be old.
+ */
+export async function getServiceHealthStates(context: AuthContext, now = new Date()): Promise<Record<string, ServiceHealthState> | null> {
+  if (!checkPermissionWithContext("sre_service", "view", context)) return null;
+  const monitorsRead = part("monitors", checkPermissionWithContext("monitor", "view", context), () => loadMonitors(context, now));
+  const [services, withJob, watched] = await Promise.all([
+    part("services", true, () => loadServices(context, monitorsRead)),
+    part("service jobs", true, () =>
+      db.selectDistinct({ id: sreServiceResources.serviceId }).from(sreServiceResources)
+        .innerJoin(jobs, eq(jobs.id, sreServiceResources.resourceId))
+        .where(and(eq(sreServiceResources.resourceType, "job"), eq(jobs.projectId, context.project.id), eq(jobs.organizationId, context.organizationId), liveJob()))),
+    monitorsRead,
+  ]);
+  const list = read(services);
+  const jobLinks = read(withJob);
+  if (!list || !jobLinks || watched === "failed") return null;
+  const hasJob = new Set(jobLinks.map((row) => row.id));
+  return Object.fromEntries(list.map(({ id, monitors: linked, state }) => [id, state === "unchecked" && !linked && !hasJob.has(id) ? "unlinked" : state]));
 }
 
 /** Everything the home page shows for one project, in one answer. */

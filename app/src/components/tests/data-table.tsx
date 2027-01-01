@@ -13,6 +13,7 @@ interface DataTableProps<TData, TValue> {
   data: TData[];
   isLoading?: boolean;
   onRowClick?: (row: Row<TData>) => void;
+  initialSearch?: string;
   meta?: {
     onDeleteTest?: (id: string) => void;
     [key: string]: unknown;
@@ -26,6 +27,8 @@ export function DataTable<TData, TValue>(props: DataTableProps<TData, TValue>) {
     <GenericDataTable
       {...props}
       entityLabel="tests"
+      // Narrow laptops: closer together, so the columns fit the card without a scrollbar.
+      minWidthClassName="min-w-[900px] max-[1400px]:[&_td]:px-1.5 max-[1400px]:[&_th]:px-1.5 max-[1400px]:[&_th_button]:gap-1 max-[1400px]:[&_th_svg]:ml-0"
       initialColumnVisibility={{ id: false, updatedAt: false }}
       meta={{
         globalFilterColumns: [

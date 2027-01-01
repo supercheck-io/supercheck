@@ -187,6 +187,8 @@ export type Policy = {
   id: string; name: string; repeatCount: number; wholeProject: boolean; services: { id: string; name: string }[];
   /** `next`: whoever is next on the schedule, not the person on call. `targetName` is null once the target is gone. */
   steps: { targetType: "schedule" | "user" | "channel"; targetId: string; next?: boolean; waitMinutes: number; targetName: string | null }[];
+  /** Only one person can be paged in turn: the steps run this many times at most. Missing from an older server. */
+  onePersonRounds?: number;
 };
 export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
 export type Calendar = { shifts: CalendarShift[]; handovers: string[] };

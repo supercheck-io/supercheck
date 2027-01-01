@@ -96,7 +96,7 @@ export function LocationSelectionDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>Select Execution Location</DialogTitle>
+          <DialogTitle>Select execution location</DialogTitle>
           <DialogDescription>
             Choose the geographical region where this k6 performance test should
             execute.
@@ -199,7 +199,7 @@ export function LocationSelectionDialog({
               onOpenChange(false);
             }}
           >
-            Run Test
+            Run test
           </Button>
         </DialogFooter>
       </DialogContent>

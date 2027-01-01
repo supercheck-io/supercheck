@@ -267,7 +267,7 @@ export function PlaywrightAnalyticsTab({
                 icon={<PlaywrightLogo width={40} height={40} />}
                 action={
                     <Button asChild>
-                        <Link href="/jobs">View Jobs</Link>
+                        <Link href="/jobs">View jobs</Link>
                     </Button>
                 }
             />
@@ -373,7 +373,7 @@ export function PlaywrightAnalyticsTab({
                         <CardHeader className="pb-2">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
                                 <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
-                                Run Frequency
+                                Run frequency
                             </CardTitle>
                             <CardDescription>Daily test run distribution</CardDescription>
                         </CardHeader>
@@ -413,7 +413,7 @@ export function PlaywrightAnalyticsTab({
                             <CardHeader className="pb-2">
                                 <CardTitle className="flex items-center gap-2 text-base font-semibold">
                                     <Timer className="h-4 w-4 text-muted-foreground shrink-0" />
-                                    Execution Time Trend
+                                    Execution time trend
                                 </CardTitle>
                                 <CardDescription>Test duration over time{latestRunsNote(data.chartData.length, data.stats.totalRuns)}</CardDescription>
                             </CardHeader>
@@ -468,7 +468,7 @@ export function PlaywrightAnalyticsTab({
                             <CardHeader className="pb-2">
                                 <CardTitle className="flex items-center gap-2 text-base font-semibold">
                                     <Timer className="h-4 w-4 text-muted-foreground shrink-0" />
-                                    Execution Time Trend
+                                    Execution time trend
                                 </CardTitle>
                                 <CardDescription>Test duration over time</CardDescription>
                             </CardHeader>

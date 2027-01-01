@@ -11,7 +11,7 @@ let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
-jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: unknown) => config }));
+jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: { broken?: boolean }) => { if (config.broken) throw new Error("cannot be read"); return config; } }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(true), sendToProvider: jest.fn().mockResolvedValue(true), buildIncidentUrl: () => "https://example.test" }));
 jest.mock("@/lib/email-service", () => ({ EmailService: class { sendEmail = jest.fn().mockResolvedValue({ success: true }); } }));
 jest.mock("@/lib/email-renderer", () => ({ renderIncidentUpdateEmail: jest.fn(async () => ({ subject: "s", html: "h", text: "t" })), renderOnCallNoticeEmail: jest.fn() }));
@@ -168,9 +168,50 @@ describe("for the app", () => {
     expect(await whoIsPagedFor(actor(), { severity: "sev2", serviceId: otherService })).toMatchObject({ ok: false, code: "not_found" });
   });
 
+  it("names who is paged next only when asked, past steps that reach nobody new", async () => {
+    const id = await policy("Project", [["schedule", schedule], ["user", sam], ["user", left], ["channel", off], ["channel", chat]]);
+    await forProject(id);
+    const ask = (extra = {}) => whoIsPagedFor(actor(), { severity: "sev2", ...extra });
+    const first = { paged: true, policy: { id, name: "Project" }, target: "Primary on-call", person: "Sam" };
+    expect(await ask()).toEqual({ ok: true, who: first });
+    expect(await ask({ next: "true" })).toEqual({ ok: true, who: { ...first, next: "ops" } });
+
+    // A later channel that cannot be read does not hide who is paged first.
+    const broken = randomUUID();
+    await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${broken}, ${org}, ${project}, 'broken', 'slack', '{"broken":true}'::jsonb, true)`;
+    await client`UPDATE escalation_policies SET steps = jsonb_set(steps, '{4,targetId}', to_jsonb(${broken}::text)) WHERE id = ${id}`;
+    expect(await ask({ next: "true" })).toEqual({ ok: true, who: first });
+
+    // "The next person in turn" on the same schedule.
+    const ana = randomUUID();
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${ana}, 'Ana', ${`${ana}@example.test`}, true, now(), now())`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${ana}, 'org_admin', now())`;
+    const turns = randomUUID();
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${turns}, ${org}, 'Turns', 'UTC', 'daily', '09:00', '2026-01-01')`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${turns}, ${sam}, 0), (${randomUUID()}, ${turns}, ${ana}, 1)`;
+    const step = { targetType: "schedule", targetId: turns, waitMinutes: 5 };
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([step, { ...step, next: true }])}::text::jsonb WHERE id = ${id}`;
+    const turn = await ask({ next: "true" });
+    if (!turn.ok || !turn.who.paged) throw new Error("expected someone");
+    expect([turn.who.person, turn.who.next].sort()).toEqual(["Ana", "Sam"]);
+
+    await client`UPDATE escalation_policies SET steps = ${JSON.stringify([step])}::text::jsonb WHERE id = ${id}`;
+    expect(await ask({ next: "true" })).not.toHaveProperty("who.next");
+
+    // The next one is whoever is on call once the first wait is over, not now.
+    const handsOver = randomUUID();
+    await client`INSERT INTO on_call_schedules (id, organization_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${handsOver}, ${org}, 'Hands over', 'UTC', 'daily', '00:00', '2026-01-01')`;
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${handsOver}, ${sam}, now() - interval '1 hour', now() + interval '10 minutes'), (${randomUUID()}, ${handsOver}, ${ana}, now() + interval '10 minutes', now() + interval '1 day')`;
+    const afterWait = (waitMinutes: number) => client`UPDATE escalation_policies SET steps = ${JSON.stringify([{ targetType: "channel", targetId: chat, waitMinutes }, { targetType: "schedule", targetId: handsOver, waitMinutes: 5 }])}::text::jsonb WHERE id = ${id}`;
+    await afterWait(5);
+    expect(await ask({ next: "true" })).toMatchObject({ who: { target: "ops", next: "Sam" } });
+    await afterWait(15);
+    expect(await ask({ next: "true" })).toMatchObject({ who: { target: "ops", next: "Ana" } });
+  });
+
   it("refuses a role that may not see incidents, and bad input", async () => {
     expect(await whoIsPagedFor(actor("nobody"), { severity: "sev2" })).toMatchObject({ ok: false, code: "forbidden" });
-    for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", monitorId: monitor, serviceId: service }, { severity: "sev1", projectId: otherProject }]) {
+    for (const query of [{}, { severity: "sev9" }, { severity: "sev1", monitorId: "x" }, { severity: "sev1", monitorId: monitor, jobId: monitor }, { severity: "sev1", monitorId: monitor, serviceId: service }, { severity: "sev1", projectId: otherProject }, { severity: "sev1", next: "1" }]) {
       expect(await whoIsPagedFor(actor(), query)).toMatchObject({ ok: false, code: "invalid" });
     }
   });

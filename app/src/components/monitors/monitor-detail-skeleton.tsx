@@ -82,6 +82,8 @@ export function MonitorDetailSkeleton() {
             <GroupPlaceholder title="Current" hint />
             <GroupPlaceholder />
           </div>
+          {/* The "When it fails" line: one row on desktop, its parts under each other on a phone. */}
+          <Skeleton className="mt-3 h-[330px] sm:h-[186px] xl:h-[62px]" />
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,min(46%,38rem))] lg:grid-rows-[minmax(22rem,1fr)]">
@@ -108,7 +110,7 @@ export function MonitorDetailSkeleton() {
               <Card className="flex h-full flex-col overflow-hidden shadow-sm">
                 <CardHeader className="flex-shrink-0">
                   <CardTitle className="text-lg font-semibold">
-                    Recent Check Results
+                    Recent check results
                   </CardTitle>
                   <CardDescription>Loading checks…</CardDescription>
                 </CardHeader>

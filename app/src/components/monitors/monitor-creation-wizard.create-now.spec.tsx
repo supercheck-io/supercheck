@@ -92,7 +92,7 @@ describe.each([[1], [2]])("with %i location(s)", (count) => {
 
     render(<MonitorCreationWizard />);
     await press("Next");
-    if (count === 2 && type !== "heartbeat") await press("Next: Alert Settings");
+    if (count === 2 && type !== "heartbeat") await press("Next: alert settings");
     await screen.findByText("Team mail");
     await press(type === "mcp_server" ? "Save and test" : "Create monitor");
     await waitFor(() => expect(posts("/api/monitors")).toHaveLength(1));

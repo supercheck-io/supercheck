@@ -1,7 +1,7 @@
 import { Metadata } from "next/types";
 
 export const metadata: Metadata = {
-  title: "Create Test | Supercheck",
+  title: "Create test | Supercheck",
   description: "Create a new test",
 };
 

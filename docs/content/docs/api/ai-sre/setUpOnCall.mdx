@@ -13,7 +13,9 @@ _openapi:
       - content: Creates a schedule and an escalation policy for the whole project,
           together or not at all. The policy pages whoever is on call, then the
           next person in turn after `waitMinutes`, then the project admins after
-          `waitMinutes` more. Both get the project's name. Refused when the
+          `waitMinutes` more. With one person, that person is paged again every
+          `waitMinutes`, up to 10 pages, and the other project admins are told
+          after the first wait. Both get the project's name. Refused when the
           project already has an escalation policy. Organization owners and
           admins only.
 ---

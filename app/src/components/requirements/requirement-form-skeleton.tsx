@@ -7,7 +7,7 @@ export function RequirementFormSkeleton() {
             <Card className="flex-1">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
                     <div>
-                        <CardTitle>Edit Requirement</CardTitle>
+                        <CardTitle>Edit requirement</CardTitle>
                         <CardDescription className="mt-2">
                             Update requirement details
                         </CardDescription>

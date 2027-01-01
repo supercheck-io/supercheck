@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { monitorResults, monitors } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveMonitor } from "@/lib/deletion/visibility";
-import { loadReport } from "@/lib/mobile/report-failure";
+import { loadReport } from "@/lib/report-failure";
 import { screenshotUrl } from "@/lib/mobile/run";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";

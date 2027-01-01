@@ -5,7 +5,7 @@ import { AccessPausedProvider } from "@/components/subscription-guard";
 const useMonitorsMock = jest.fn();
 const mockLast24h = jest.fn((_enabled: boolean): { byId: Map<string, unknown>; failed: boolean } => ({ byId: new Map(), failed: false }));
 jest.mock("@/hooks/use-monitors", () => ({ useMonitors: () => useMonitorsMock(), useMonitorsLast24h: (enabled: boolean) => mockLast24h(enabled) }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 let mockRole = "project_editor";
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("./columns", () => ({ columns: [] }));

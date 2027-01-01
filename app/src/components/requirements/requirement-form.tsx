@@ -378,7 +378,7 @@ export function RequirementForm({
                         description:
                             mode === "create"
                                 ? "Open it, fix what failed, and save again."
-                                : "Click Save Changes again to retry the tags.",
+                                : "Click Save changes again to retry the tags.",
                     }
                 );
                 // Open the saved requirement so a retry does not create a duplicate.
@@ -441,7 +441,7 @@ export function RequirementForm({
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
                     <div>
                         <CardTitle>
-                            {mode === "create" ? "Create New Requirement" : "Edit Requirement"}
+                            {mode === "create" ? "Create requirement" : "Edit requirement"}
                         </CardTitle>
                         <CardDescription className="mt-2">
                             {mode === "create"
@@ -539,7 +539,7 @@ export function RequirementForm({
                                         {/* External Links */}
                                         <div className="space-y-4 p-4 border rounded-lg bg-muted/20">
                                             <div>
-                                                <h4 className="font-medium text-sm">External Link</h4>
+                                                <h4 className="font-medium text-sm">External link</h4>
                                                 <p className="text-xs text-muted-foreground mt-1">
                                                     Link to specific tickets or issues in other systems
                                                 </p>
@@ -626,7 +626,7 @@ export function RequirementForm({
                                     <TestSelector
                                         selectedTests={selectedTests}
                                         onTestsSelected={setSelectedTests}
-                                        buttonLabel="Link Tests"
+                                        buttonLabel="Link tests"
                                         emptyStateMessage="No tests linked"
                                         required={false}
                                         hideExecutionOrder={true}
@@ -745,8 +745,8 @@ export function RequirementForm({
                                         : !linkedTestsReady && !linkedTestsFailed
                                             ? "Loading linked tests..."
                                         : mode === "create"
-                                            ? "Create Requirement"
-                                            : "Save Changes"}
+                                            ? "Create requirement"
+                                            : "Save changes"}
                                 </Button>
                             </div>
                         </form>

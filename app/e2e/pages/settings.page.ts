@@ -70,7 +70,7 @@ export class SettingsPage extends BasePage {
 
     this.apiKeysLink = page
       .locator('a[href*="api-keys"]')
-      .or(page.locator('button:has-text("API Keys")'));
+      .or(page.locator('button:has-text("API keys")'));
 
     this.saveButton = page
       .locator('[data-testid="save-settings-button"]')
@@ -196,7 +196,7 @@ export class ApiKeysPage extends BasePage {
 
     this.createButton = page
       .locator('[data-testid="create-api-key-button"]')
-      .or(page.locator('button:has-text("Create API Key")'))
+      .or(page.locator('button:has-text("Create API key")'))
       .or(page.locator('button:has-text("New Key")'));
 
     this.keysTable = page
@@ -380,7 +380,7 @@ export class VariablesPage extends BasePage {
     this.createButton = page
       .locator('[data-testid="create-variable-button"]')
       .or(page.locator('button:has-text("Create Variable")'))
-      .or(page.locator('button:has-text("Add Variable")'));
+      .or(page.locator('button:has-text("Add variable")'));
 
     this.variablesTable = page
       .locator('[data-testid="variables-table"]')

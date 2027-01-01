@@ -17,6 +17,8 @@ jest.mock("@/lib/services/subscription-service", () => ({
 }));
 const mockLoadStats = jest.fn();
 jest.mock("@/lib/test-flaky-rate", () => ({ loadTestFlakyStats: (...a: unknown[]) => mockLoadStats(...a) }));
+const mockLoadResults = jest.fn();
+jest.mock("@/lib/test-last-result", () => ({ loadTestLastResults: (...a: unknown[]) => mockLoadResults(...a) }));
 const mockSelect = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: (...a: unknown[]) => mockSelect(...a) } }));
 
@@ -27,6 +29,7 @@ const query = (result: unknown[]) => {
   return q;
 };
 
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { GET } from "./route";
 
 const rows = [
@@ -38,6 +41,7 @@ mockSelect.mockImplementation(() => query([[{ count: 2 }], rows, []][dbCall++ % 
 beforeEach(() => {
   dbCall = 0;
   mockLoadStats.mockReset();
+  mockLoadResults.mockReset();
 });
 
 const list = async (search = "") => (await GET(new NextRequest(`http://localhost/api/tests${search}`))).json();
@@ -70,6 +74,36 @@ describe("GET /api/tests flaky stats", () => {
     expect(body.data).toHaveLength(2);
     expect(pairs(body)).toEqual([[null, null], [null, null]]);
     expect(log).toHaveBeenCalledWith("Error loading flaky stats:", expect.any(Error));
+    log.mockRestore();
+  });
+});
+
+describe("GET /api/tests last results", () => {
+  const result = { jobs: ["Nightly"], monitors: [], used: true, latest: null };
+
+  it("adds them only when asked, for what the viewer may see", async () => {
+    mockLoadResults.mockResolvedValue(new Map([["t1", result]]));
+    mockLoadStats.mockResolvedValue(new Map());
+    jest.mocked(checkPermissionWithContext).mockImplementation((resource) => resource !== "run");
+
+    const body = await list("?include=flaky,lastResult");
+
+    jest.mocked(checkPermissionWithContext).mockImplementation(() => true);
+    expect(mockLoadResults).toHaveBeenCalledWith({ organizationId: "org-1", projectId: "project-1" }, ["t1", "t2"], { viewJobs: true, viewRuns: false, viewMonitors: true });
+    expect(body.data.map((test: { lastResult: unknown }) => test.lastResult)).toEqual([result, null]);
+    expect(body.data[0]).toHaveProperty("flakyRuns", 0);
+  });
+
+  it.each(["", "?include=flaky"])("does not change the answer to %p", async (search) => {
+    mockLoadStats.mockResolvedValue(new Map());
+    expect((await list(search)).data[0]).not.toHaveProperty("lastResult");
+    expect(mockLoadResults).not.toHaveBeenCalled();
+  });
+
+  it("keeps the list when they cannot be loaded", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockLoadResults.mockRejectedValue(new Error("boom"));
+    expect((await list("?include=lastResult")).data.map((test: { lastResult: unknown }) => test.lastResult)).toEqual([null, null]);
     log.mockRestore();
   });
 });

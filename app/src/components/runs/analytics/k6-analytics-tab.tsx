@@ -580,7 +580,7 @@ export function K6AnalyticsTab({
                 icon={<K6Logo size={40} />}
                 action={
                     <Button asChild>
-                        <Link href="/jobs">View Jobs</Link>
+                        <Link href="/jobs">View jobs</Link>
                     </Button>
                 }
             />
@@ -681,7 +681,7 @@ export function K6AnalyticsTab({
 
             {/* Response Time Trend Chart */}
             <K6TrendCard
-                title="Response Time Trend"
+                title="Response time trend"
                 description={`P95 response time per run${latestNote}`}
                 emptyMessage="No response time data for the selected runs"
                 icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
@@ -695,7 +695,7 @@ export function K6AnalyticsTab({
 
             {/* Request Rate Trend Chart */}
             <K6TrendCard
-                title="Request Rate Trend"
+                title="Request rate trend"
                 description={`Requests per second per run${latestNote}`}
                 emptyMessage="No request rate data for the selected runs"
                 icon={<TrendingUp className="h-4 w-4 text-muted-foreground" />}
@@ -715,7 +715,7 @@ export function K6AnalyticsTab({
                             <div>
                                 <DialogTitle className="flex items-center gap-2">
                                     <ArrowRightLeft className="h-4 w-4 text-muted-foreground shrink-0" />
-                                    Run Comparison
+                                    Run comparison
                                 </DialogTitle>
                                 <DialogDescription>Compare metrics between two runs</DialogDescription>
                             </div>
@@ -732,12 +732,12 @@ export function K6AnalyticsTab({
                                         {showReportsView ? (
                                             <>
                                                 <ArrowLeft className="h-4 w-4" />
-                                                Back to Metrics
+                                                Back to metrics
                                             </>
                                         ) : (
                                             <>
                                                 <K6Logo className="h-4 w-4" />
-                                                View k6 Reports
+                                                View k6 reports
                                             </>
                                         )}
                                     </Button>

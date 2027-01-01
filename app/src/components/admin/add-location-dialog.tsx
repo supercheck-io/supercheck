@@ -124,7 +124,7 @@ export function AddLocationDialog({
           className="flex max-h-[calc(100dvh-2rem)] flex-col"
         >
           <DialogHeader className="shrink-0 px-6 pb-4 pt-6 text-left">
-            <DialogTitle>Add Location</DialogTitle>
+            <DialogTitle>Add location</DialogTitle>
             <DialogDescription>
               Create a new execution location. Workers with a matching{" "}
               <code className="rounded bg-muted px-1 text-xs">
@@ -340,7 +340,7 @@ export function AddLocationDialog({
               className="w-full sm:w-auto sm:min-w-28"
               disabled={createLocation.isPending}
             >
-              {createLocation.isPending ? "Creating…" : "Create Location"}
+              {createLocation.isPending ? "Creating…" : "Create location"}
             </Button>
           </DialogFooter>
         </form>

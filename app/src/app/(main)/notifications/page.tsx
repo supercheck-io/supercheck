@@ -370,7 +370,7 @@ function NotificationsPage() {
             >
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Delete Notification Channel</AlertDialogTitle>
+                  <AlertDialogTitle>Delete notification channel</AlertDialogTitle>
                   <AlertDialogDescription>
                     Are you sure you want to delete &quot;
                     {deletingProvider?.name || deletingProvider?.type}

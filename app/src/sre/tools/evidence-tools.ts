@@ -9,6 +9,7 @@ import {
 } from "@/lib/sre/connectors";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
+import { DEFAULT_LOOKBACK_MINUTES } from "@/lib/sre/native-evidence-collector";
 import { nearAlertFirst, NOTABLE_CONFIDENCE } from "@/lib/sre/near-alert-first";
 import { db } from "@/utils/db";
 
@@ -113,7 +114,10 @@ export async function listStoredSreEvidence(input: StoredSreEvidenceQuery) {
     // Then what the alert was about: isNotable in SQL.
     const notable = or(ne(sreEvidenceItems.severity, "sev4"), gte(sreEvidenceItems.confidence, String(NOTABLE_CONFIDENCE)));
     const alertAt = sql`(select greatest(max(alert.observed_at), max(incident.reopened_at)) from sre_incidents incident left join sre_evidence_items alert on alert.incident_id = incident.id and alert.source_type = 'native' and alert.citation_query like 'sre_alert_events.id%' where incident.id = ${input.incidentId})`;
-    const [first, ...nearest] = nearAlertFirst(notable, sreEvidenceItems.observedAt, alertAt);
+    const [failures, ...nearest] = nearAlertFirst(notable, sreEvidenceItems.observedAt, alertAt);
+    // After a reopen, what was collected for the earlier outage only fills the room that is left.
+    const earlierOutage = sql`(${sreEvidenceItems.observedAt} < (select reopened_at - make_interval(mins => ${DEFAULT_LOOKBACK_MINUTES}) from sre_incidents where id = ${input.incidentId})) is true`;
+    const first = sql`${earlierOutage}, ${failures}`;
     // One of each monitor or job at a time, so many failures of one do not push out another.
     const source = sql`coalesce(${sreEvidenceItems.metadata}->>'sourceId', ${sreEvidenceItems.metadata}->>'monitorId', ${sreEvidenceItems.metadata}->>'jobId')`;
     // Its alert comes after its first failure, and its configuration after the second, as in the brief.

@@ -8,7 +8,7 @@ export default function NotFound() {
         <div className="space-y-2">
           <AlertCircle className="h-16 w-16 text-gray-400 mx-auto" />
           <h1 className="text-3xl font-semibold text-gray-900 dark:text-gray-100">
-            Status Page Not Found
+            Status page not found
           </h1>
           <p className="text-gray-600 dark:text-gray-400">
             The status page you&#39;re looking for doesn&#39;t exist or has been

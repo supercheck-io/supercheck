@@ -261,7 +261,7 @@ const RemoveMemberConfirmDialog = ({
             disabled={offCall.isFetching}
             className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
           >
-            Remove Member
+            Remove member
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -510,12 +510,12 @@ const CancelInvitationConfirmDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep Invitation</AlertDialogCancel>
+          <AlertDialogCancel>Keep invitation</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
             className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
           >
-            Cancel Invitation
+            Cancel invitation
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

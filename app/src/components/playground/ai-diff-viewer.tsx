@@ -302,7 +302,7 @@ export function AIDiffViewer({
                 <Sparkles className="h-4 w-4 text-ai" />
               </div>
               <DialogTitle className="text-base font-semibold flex items-center gap-2 leading-snug">
-                Supercheck AI - Fix Review
+                Supercheck AI - Fix review
                 {isStreaming && (
                   <Loader2 className="h-4 w-4 animate-spin text-purple-500" />
                 )}
@@ -418,7 +418,7 @@ export function AIDiffViewer({
                 className={acceptButtonClasses}
               >
                 <Check className="h-4 w-4 mr-1" />
-                Accept & Apply
+                Accept & apply
               </Button>
             </div>
           </div>

@@ -201,7 +201,7 @@ export const createColumns = (
         if (run.trigger === "schedule") {
           return (
             <div
-              className="flex w-[150px] items-center gap-2 text-sm text-muted-foreground"
+              className="flex max-w-[230px] items-center gap-2 text-sm text-muted-foreground"
               title={run.cronSchedule ? `${run.cronSchedule} (UTC)` : undefined}
             >
               <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />

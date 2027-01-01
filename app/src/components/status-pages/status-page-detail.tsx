@@ -300,11 +300,11 @@ export function StatusPageDetail({
             <div className="flex items-center gap-3 mb-2 flex-wrap">
               <h1 className="min-w-0 max-w-full break-words text-xl sm:text-2xl font-semibold">{statusPage.name}</h1>
               <Badge
-                className={`text-xs px-2 py-1 rounded-md capitalize ${getStatusBadgeColor(
+                className={`text-xs px-2 py-1 rounded-md ${getStatusBadgeColor(
                   statusPage.status
                 )}`}
               >
-                {statusPage.status}
+                {statusPage.status.charAt(0).toUpperCase() + statusPage.status.slice(1)}
               </Badge>
               <StatusPageInfoPopover />
             </div>

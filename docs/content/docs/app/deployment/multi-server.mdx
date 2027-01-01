@@ -147,7 +147,14 @@ sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
 sudo bash setup-k3s.sh --check-worker    # Supercheck 1.9.0 or later
 ```
 
-The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. On 1.8.1 and earlier, leave it out and run a test instead. Confirm the entry shows **Active**, then run a monitor or k6 test against it. Playwright tests use a shared queue and run on any worker.
+The last command checks that the worker can start tests and prints the firewall rule to add if one blocks it. On 1.8.1 and earlier, leave it out. Confirm the entry shows **Active**, then run a k6 test in the new location. HTTP, ping and port monitors also run when a firewall blocks tests, so they do not prove that tests can start. Playwright tests use a shared queue and run on any worker.
+
+If the k6 test cannot start on 1.8.1 or earlier and the server uses `ufw`, add the rule on the worker server:
+
+```bash
+subnet=$(sudo docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' supercheck-worker_default)
+sudo ufw allow from "$subnet" to any port 6443 proto tcp
+```
 
 </Step>
 </Steps>

@@ -24,6 +24,7 @@ import { useCallSetup, useOnCallPeople, useOnCallSave, useSchedules, type Person
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { personName } from "@/components/on-call/format";
+import { ONE_PERSON_ROUNDS } from "@/lib/on-call/rotation";
 import { isPagingWebhook } from "@/lib/sre/paging-webhook";
 import { cn } from "@/lib/utils";
 
@@ -153,7 +154,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     "Step 1 is paged at once.",
                     "The next step is paged only if nobody acknowledges in the time you set.",
                     "If a step reaches nobody, the next one is paged right away.",
-                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged.",
+                    "Next person in a schedule: whoever has the next turn and was not paged yet. With nobody left, the steps do not repeat and the project admins are paged, unless only one person can be paged at all.",
                     "Acknowledging or resolving the incident, or lowering its severity, stops all paging.",
                   ]}
                 />
@@ -195,6 +196,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                   <span>then page the project admins.</span>
                 </li>
               </ol>
+              {steps.some((step) => step.target.startsWith("next:")) && <p className="text-xs text-muted-foreground">If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to {ONE_PERSON_ROUNDS} times. The project admins are told after the first round and at the end.</p>}
               {targetsFailed && <InlineErrorState message="Some people, schedules or channels could not be loaded." onRetry={retryTargets} />}
               <Button type="button" variant="outline" size="sm" disabled={steps.length >= MAX_STEPS} onClick={() => { const key = nextKey.current++; setSteps((list) => [...list, { key, target: "", wait: "5" }]); }}><Plus className="h-4 w-4" />Step</Button>
               {steps.length >= MAX_STEPS && <span className="ml-2 text-xs text-muted-foreground">A policy has at most {MAX_STEPS} steps.</span>}

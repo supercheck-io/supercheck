@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MonitorForm } from "./monitor-form";
 
 let testType = "agent";
@@ -49,6 +49,7 @@ async function openAlertsOnCreate() {
 describe("monitor form on an agent test", () => {
   beforeEach(() => {
     alertProps.current = undefined;
+    mockParams.set("tab", "alerts");
   });
 
   it("defaults a new monitor to 3 failures and sev3 and shows the agent warning", async () => {
@@ -81,18 +82,31 @@ describe("monitor form on an agent test", () => {
   });
 
   it("leaves a stored monitor untouched on edit", async () => {
+    mockParams.delete("tab");
     render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} alertConfig={{ enabled: true, failureThreshold: 1 } as never} />);
-    fireEvent.click(screen.getByRole("button", { name: /Configure Alerts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Configure alerts/ }));
     await screen.findByTestId("alert-settings");
     expect(alertProps.current?.value.failureThreshold).toBe(1);
     expect(alertProps.current?.value.incidentSeverity).toBeUndefined();
   });
 
   it("keeps 1 failure for a stored monitor that has no alert settings", async () => {
+    mockParams.delete("tab");
     render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} alertConfig={null} />);
-    fireEvent.click(screen.getByRole("button", { name: /Configure Alerts/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Configure alerts/ }));
     await screen.findByTestId("alert-settings");
     expect(alertProps.current?.value.failureThreshold).toBe(1);
     expect(alertProps.current?.sourceId).toBe("m1");
+  });
+
+  it("opens a saved monitor on its alert settings with ?tab=alerts, and saves from there", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    global.fetch = fetchMock as never;
+    render(<MonitorForm {...props} editMode id="m1" initialData={{ type: "synthetic_test", syntheticConfig_testId: "t1" } as never} initialConfig={{ testId: "t1" }} alertConfig={{ enabled: false, notificationProviders: ["c1"], alertOnFailure: true } as never} />);
+    expect(screen.getByTestId("alert-settings")).toBeInTheDocument();
+    act(() => alertProps.current!.onChange({ ...alertProps.current!.value, enabled: true }));
+    fireEvent.click(screen.getByRole("button", { name: /Update monitor/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.objectContaining({ method: "PUT" })));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ alertConfig: { enabled: true, notificationProviders: ["c1"] }, config: { testId: "t1" } });
   });
 });

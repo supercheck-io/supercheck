@@ -77,7 +77,7 @@ describe("monitor form tags", () => {
     const picker = await screen.findByRole("button", { name: "Tags: api" });
     expect(picker).toBeEnabled();
     fireEvent.click(picker);
-    fireEvent.click(screen.getByRole("button", { name: /Update Monitor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Update monitor/ }));
 
     await waitFor(() => expect(mockSave).toHaveBeenCalledWith({ monitorId: "m1", from: ["t-api"], to: ["t-api", "t-prod"] }));
     expect(global.fetch).toHaveBeenCalledWith("/api/monitors/m1", expect.objectContaining({ method: "PUT" }));
@@ -115,7 +115,7 @@ describe("monitor form tags", () => {
     mockMonitorTags = { data: [orphan], isFetchedAfterMount: true, isSuccess: true };
     renderEdit();
     fireEvent.click(await screen.findByRole("button", { name: "Tags: legacy" }));
-    fireEvent.click(screen.getByRole("button", { name: /Update Monitor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Update monitor/ }));
     await waitFor(() => expect(mockSave).toHaveBeenCalledWith({ monitorId: "m1", from: ["t-old"], to: ["t-old", "t-prod"] }));
   });
 
@@ -124,7 +124,7 @@ describe("monitor form tags", () => {
     mockSave.mockRejectedValueOnce(new Error("One or more tags no longer exist"));
     renderEdit();
     fireEvent.click(await screen.findByRole("button", { name: "Tags: none" }));
-    fireEvent.click(screen.getByRole("button", { name: /Update Monitor/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Update monitor/ }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/monitors/m1"));
     expect(toast.error).toHaveBeenCalledWith("Monitor saved, but its tags could not be saved", {
@@ -158,7 +158,7 @@ describe("monitor form saves over what it loaded", () => {
     openAdvanced();
     fireEvent.click(await screen.findByRole("button", { name: "Tags: api" }));
     const save = async () => {
-      const button = screen.getByRole("button", { name: /Update Monitor/ });
+      const button = screen.getByRole("button", { name: /Update monitor/ });
       await waitFor(() => expect(button).toBeEnabled());
       fireEvent.click(button);
     };

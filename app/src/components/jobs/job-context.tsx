@@ -354,7 +354,7 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
                 <>
                   {jobName}: {toastMessage}{" "}
                   <Link href={runHref(runId, currentPageFrom())} className="underline font-medium">
-                    View Run Report
+                    View run report
                   </Link>
                 </>
               ),
@@ -673,7 +673,7 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
                 ? "All tests executed successfully."
                 : "One or more tests did not complete successfully."}{" "}
               <Link href={runHref(runId, currentPageFrom())} className="underline font-medium">
-                View Run Report
+                View run report
               </Link>
             </>
           ),

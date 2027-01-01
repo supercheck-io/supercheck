@@ -559,7 +559,7 @@ export function PerformanceTestReport({
     return (
       <>
         <K6Logo width={36} height={36} />
-        <h2 className="text-xl font-semibold">k6 Performance Report</h2>
+        <h2 className="text-xl font-semibold">k6 performance report</h2>
       </>
     );
   }, []);
@@ -622,7 +622,7 @@ export function PerformanceTestReport({
               link.click();
               document.body.removeChild(link);
             }}
-            title="Download JSON Summary"
+            title="Download JSON summary"
           >
             <Download className={`h-4 w-4 ${ACTION_ICON.download}`} />
           </Button>

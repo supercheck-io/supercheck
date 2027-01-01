@@ -136,7 +136,7 @@ export function BanUserDialog({
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-destructive/10">
               <UserX className="h-4 w-4 text-destructive" />
             </div>
-            <span>Ban User</span>
+            <span>Ban user</span>
           </DialogTitle>
           <DialogDescription className="pt-1.5 break-words">
             You are about to ban{" "}
@@ -227,7 +227,7 @@ export function BanUserDialog({
             ) : (
               <>
                 <UserX className="mr-2 h-4 w-4" />
-                Ban User
+                Ban user
               </>
             )}
           </Button>

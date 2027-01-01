@@ -31,7 +31,7 @@ describe("RecordButton", () => {
   it("shows the instance URL to paste on any origin other than app.supercheck.io", async () => {
     render(<RecordButton projectId="project-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record browser test" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Install Supercheck Recorder" });
     expect(dialog).toBeVisible();
@@ -52,12 +52,12 @@ describe("RecordButton", () => {
     installRecorderApi(api);
 
     render(<RecordButton projectId="project-1" testName="Checkout" />);
-    fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record browser test" }));
 
     await waitFor(() => expect(api.storeRecordingContext).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: "project-1", testName: "Checkout" }),
     ));
-    expect(await screen.findByRole("dialog", { name: "Start Recording" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Start recording" })).toBeVisible();
   });
 
   it("reports a failed hand-off instead of claiming the extension is missing", async () => {
@@ -69,7 +69,7 @@ describe("RecordButton", () => {
     installRecorderApi(api);
 
     render(<RecordButton projectId="project-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record browser test" }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Invalid recording context"));
     expect(screen.queryByRole("dialog", { name: "Install Supercheck Recorder" })).toBeNull();
@@ -85,7 +85,7 @@ describe("RecordButton", () => {
 
     render(<RecordButton projectId="" />);
 
-    expect(screen.getByRole("button", { name: "Record Browser Test" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Record browser test" })).toBeDisabled();
   });
 
   it("shows the refresh dialog when the content script reports an updated extension", async () => {
@@ -101,6 +101,6 @@ describe("RecordButton", () => {
       source: window,
     }));
 
-    expect(await screen.findByRole("dialog", { name: "Page Refresh Required" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Page refresh required" })).toBeVisible();
   });
 });

@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TableBadge } from "@/components/ui/table-badge";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useOnCallPeople, useOnCallSave, type Person, type Policy, type Schedule } from "@/hooks/use-on-call";
-import { anchorFor, shiftsBetween } from "@/lib/on-call/rotation";
+import { anchorFor, ONE_PERSON_ROUNDS, shiftsBetween } from "@/lib/on-call/rotation";
 import { useSession } from "@/utils/auth-client";
 
 const ADVANCED = "/on-call?tab=schedules";
@@ -134,7 +134,7 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
               <Label htmlFor="os-wait">3. If nobody answers in</Label>
               <div className="flex items-center gap-2 text-sm">
                 <Input id="os-wait" type="number" inputMode="numeric" min={1} max={1440} className="w-20 shrink-0" value={wait} onChange={(event) => setWait(event.target.value)} />
-                <span>minutes, also page the next person in turn.</span>
+                <span>minutes, {members.length === 1 ? `page ${members[0]!.id === currentUserId ? "you" : "them"} again.` : "also page the next person in turn."}</span>
               </div>
             </div>
             {!blocker && (
@@ -142,9 +142,9 @@ function SetupForm({ projectName, onClose, onSaved }: { projectName: string; onC
                 <PhoneCall className="h-4 w-4" />
                 <AlertTitle className="leading-snug">If {projectName} breaks now</AlertTitle>
                 <AlertDescription>
-                  {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once. If nobody answers in {waitText}, {members[1]
-                    ? `${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin is paged.`
-                    : "every project admin is paged. Add a second person to have a backup."}
+                  {personName(members[0], currentUserId)} {members[0]!.id === currentUserId ? "are" : "is"} paged at once{members[1]
+                    ? `. If nobody answers in ${waitText}, ${members[1].id === currentUserId ? "you are" : `${members[1].name} is`} paged too. After ${waitText} more, every project admin is paged.`
+                    : `, then again every ${waitText} until someone acknowledges, up to ${ONE_PERSON_ROUNDS} pages. After the first ${waitText}, the other project admins are told too. Add a second person to have a backup.`}
                 </AlertDescription>
               </Alert>
             )}
@@ -183,6 +183,8 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
   const you = now?.person.id === currentUserId;
   const onlyEmail = now && schedule.noPhone.some((person) => person.id === now.person.id);
   const wait = formatDuration(policy.steps[0]!.waitMinutes);
+  // As paging counts them: without people who lost access, with whoever covers now.
+  const reachable = new Set([...schedule.members.filter(({ id }) => !schedule.unavailable.some((person) => person.id === id)), ...(now ? [now.person] : [])].map(({ id }) => id));
 
   if (sent) {
     return (
@@ -198,8 +200,9 @@ export function OnCallTest({ policy, schedule, projectName }: { policy: Policy; 
               label="Who is paged, in order"
               steps={[
                 { type: "schedule", when: "At once", who: "Whoever is on call" },
-                ...(schedule.members.length > 1 ? [{ type: "schedule" as const, when: `After ${wait}`, who: "The next person in turn" }] : []),
-                { type: "admins", when: schedule.members.length > 1 ? `After ${wait} more` : `After ${wait}`, who: "Every project admin" },
+                ...(reachable.size > 1
+                  ? [{ type: "schedule" as const, when: `After ${wait}`, who: "The next person in turn" }, { type: "admins" as const, when: `After ${wait} more`, who: "Every project admin" }]
+                  : [{ type: "repeat" as const, when: `Every ${wait}`, who: `The same person again, up to ${ONE_PERSON_ROUNDS} pages` }, { type: "admins" as const, when: `After ${wait}`, who: "The other project admins" }]),
               ]}
             />
           </div>

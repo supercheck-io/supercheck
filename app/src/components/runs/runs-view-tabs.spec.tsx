@@ -80,7 +80,7 @@ describe.each(["k6", "playwright"])("%s project switching", (view) => {
     fireEvent.click(await screen.findByText("Load jobs"));
     expect(screen.getByTestId("selection")).toHaveTextContent("project-a");
     if (view === "k6") {
-      fireEvent.click(screen.getByText("Compare Runs"));
+      fireEvent.click(screen.getByText("Compare runs"));
       expect(screen.getByTestId("compare")).toHaveTextContent("true");
     }
     mockProjectId = "project-b";

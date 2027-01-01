@@ -394,7 +394,7 @@ export class NotificationChannelsPage extends BasePage {
 
     this.addChannelButton = page
       .locator('[data-testid="add-channel-button"]')
-      .or(page.locator('button:has-text("Add Channel")'))
+      .or(page.locator('button:has-text("Add channel")'))
       .or(page.locator('button:has-text("Add")'));
 
     this.channelCards = page

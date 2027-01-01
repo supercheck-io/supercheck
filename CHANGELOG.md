@@ -10,9 +10,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
+- **What broke in a failed run.** The page of a failed run now names the first test that failed and how many did, why, the line in its script and whether it passed the time before. It links to the job's open incident and has **Open test** and **Run again**.
 - **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Each project chooses which severities page someone. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. On-call is available in the app, the `supercheck on-call` commands and MCP.
-- **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. You can use that step in your own escalation policies too.
+- **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. With one person, they are paged again until someone acknowledges, up to 10 pages. You can use that step in your own escalation policies too.
 - **See who will be paged.** The alert settings of a monitor or job now say who its incidents page first, or why nobody is paged. **Severity** shows which level **Auto** gives.
+- **When it fails, on a monitor's page.** One line now says which channels a failure tells, which incident it opens, who is on call now and next, and which service and status pages use the monitor.
 - **See why nobody was paged.** When an incident pages nobody, its **Paging** card now says why, for example because its severity is not paged or no escalation policy covers it. The mobile app, `supercheck incident paging`, the API and MCP say the same.
 - **Runbook link.** Add the address of your fix-it steps to a monitor or job, under **Advanced** in its alert settings. **Open runbook** then appears in alerts, on-call pages and on the incident.
 - **Setup emails.** When you sign up for a Supercheck Cloud trial, you can turn off setup reminders and tips.
@@ -22,13 +24,18 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Check now on a monitor's page.** Run a check without waiting for the schedule, for example after a fix. When an incident is already open for the monitor, the page shows it, with who has it, in place of **Declare incident**.
 - **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule. With an API key on Supercheck Cloud, it runs at most as often as your plan lets a monitor run.
 - **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
+- **Monitors without a recent check.** The monitor list and the monitor page now say so when a running monitor has had no check for three intervals, and at least 15 minutes. Its status can be old then.
 - **Inviting several people.** **Invite Member** now takes several email addresses at once, with one role for all of them, and shows the result for each. On Supercheck Cloud it also shows how many member seats are used before you send.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 - **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 - **Last 24 hours in the monitor list.** Each monitor now shows one bar per hour and its uptime, so you can see which ones had trouble without opening them. Hide the column under **View**.
+- **Search by name.** Type two or more letters in **Search** (Cmd+K or Ctrl+K) to find open incidents, monitors, tests, jobs, services, status pages, requirements and on-call schedules. Monitors are also found by their address.
+- **Last result on the Tests list.** A new column shows whether each test passed or failed the last time a job or monitor ran it, and how long ago. It opens that run, names the jobs that use the test, and says **Not scheduled** when nothing runs it.
+- **Health on the Services list.** A new column shows how each service is doing now, in the same words as the Command Center. **Active** is no longer green, because it only says that a service is in use.
 
 ### Changed
 
+- **Plainer words.** The Incidents page says when nothing is open, job schedules read like **Daily at 09:00 and 17:00 UTC**, a requirement without a test says **No test yet**, and buttons and titles use one style, such as **Create job**.
 - **Keyboard and screen readers.** Monitors, requirements and a job's tests open from the list with **Enter**, a file variable can be added without a mouse, and menus, locations and form errors have names a screen reader can say. **Enter** in the tag search now picks the highlighted tag; choose **Create tag** to add a new one with a similar name.
 - **Typed forms ask first.** The variable, status update, component, integration and service forms now ask before **Escape** or a click outside drops what you typed.
 - **One name for each thing.** What the app called connectors are now **Integrations**, and the assistant is **Copilot** on every screen.

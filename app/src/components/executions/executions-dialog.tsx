@@ -283,7 +283,7 @@ export function ExecutionsDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-4xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl">Parallel Executions</DialogTitle>
+            <DialogTitle className="text-xl">Parallel executions</DialogTitle>
           </DialogHeader>
 
           {loading ? (
@@ -383,7 +383,7 @@ export function ExecutionsDialog({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel Execution?</AlertDialogTitle>
+            <AlertDialogTitle>Cancel execution?</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to cancel this execution? This action cannot
               be undone and the run will be marked as cancelled.
@@ -391,7 +391,7 @@ export function ExecutionsDialog({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={(e) => e.stopPropagation()}>
-              Continue Running
+              Continue running
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
@@ -400,7 +400,7 @@ export function ExecutionsDialog({
               }}
               className="bg-destructive hover:bg-destructive/90"
             >
-              Cancel Execution
+              Cancel execution
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
