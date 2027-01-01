@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, isNull, lt, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, not, sql } from "drizzle-orm";
 
-import { jobs, k6PerformanceRuns, projects, reports, runs, tests } from "@/db/schema";
+import { jobTests, jobs, k6PerformanceRuns, projects, reports, runs, tests } from "@/db/schema";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { hasPermissionForUser, requireAuth } from "@/lib/rbac/middleware";
 import { loadReport, readableError } from "@/lib/report-failure";
@@ -114,7 +114,12 @@ async function readRunFailure(runId: string): Promise<RunFailure | null> {
   const timedOut = TIMED_OUT.test(run.errorDetails ?? "");
   const failed = timedOut ? [] : statuses.filter(([id, status]) => status === "failed" && !notRun.includes(id));
   const single = typeof metadata?.testId === "string" ? metadata.testId : null;
-  const testId = failure?.testId ?? run.k6TestId ?? failed[0]?.[0] ?? single;
+  // Stored results are sorted by id, so which of several failed first comes from the order of the job.
+  const several = !failure?.testId && run.jobId && failed.length > 1 ? failed.map(([id]) => id).filter(isUuid) : [];
+  const [first] = several.length
+    ? await db.select({ id: jobTests.testId }).from(jobTests).where(and(eq(jobTests.jobId, run.jobId!), inArray(jobTests.testId, several))).orderBy(asc(jobTests.orderPosition)).limit(1)
+    : [];
+  const testId = failure?.testId ?? run.k6TestId ?? first?.id ?? failed[0]?.[0] ?? single;
   const count = { failed: failed.length, total: executedTestCount(testStatusesOf(run.metadata), notRun) ?? 0 };
 
   const [test, previous, incidents] = await Promise.all([

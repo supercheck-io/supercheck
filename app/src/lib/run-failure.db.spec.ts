@@ -160,6 +160,15 @@ it("still names the failed test when its report cannot be read, and does not gue
   expect(await loadRunFailure(run)).toMatchObject({ title: "Search", count: { failed: 1, total: 2 }, reason: null, line: null, test: { id: search } });
 });
 
+it("names the first of several failed tests in the order of the job when there is no report", async () => {
+  const job = await addJob();
+  // The stored results come back sorted by id, so the job has them the other way round.
+  const order = [pay, search].sort().reverse();
+  for (const [position, id] of order.entries()) await client`INSERT INTO job_tests (job_id, test_case_id, order_position) VALUES (${job}, ${id}, ${position})`;
+  const run = await addRun(job, "failed", { error: "x", metadata: { testStatuses: { [pay]: "failed", [search]: "failed" } } });
+  expect(await loadRunFailure(run)).toMatchObject({ count: { failed: 2, total: 2 }, test: { id: order[0] } });
+});
+
 it("has no test to open when it was deleted or is another project's", async () => {
   const run = await addRun(await addJob(), "failed", { report: true });
   for (const testId of [randomUUID(), foreign]) {
