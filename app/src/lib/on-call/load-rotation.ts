@@ -4,7 +4,7 @@ import { onCallDeliveries, onCallOverrides, onCallScheduleMembers, onCallSchedul
 import { db } from "@/utils/db";
 
 import { pageablePeople, type ProjectScope } from "./people";
-import { onCallAt, pagingOrder, type Rotation } from "./rotation";
+import { onCallAt, ONE_PERSON_ROUNDS, pagingOrder, type Rotation } from "./rotation";
 
 /** Longer than any shift, so cover that ended during the current one still says when it really began. */
 const PAST_COVER_MS = 8 * 86_400_000;
@@ -85,8 +85,29 @@ export async function pagedThisRound(run: RoundRun, position: number, executor: 
 }
 
 /** Whether the round before `position` had a step with no next person. Another round would page the same people again, so the project admins are next. */
-export async function noNextPerson(run: RoundRun, position: number, executor: Pick<typeof db, "select"> = db): Promise<boolean> {
+async function noNextPerson(run: RoundRun, position: number, executor: Pick<typeof db, "select">): Promise<boolean> {
   const size = run.steps.length;
-  if (position <= run.firstPosition || position % size !== 0 || !run.steps.some((step) => step.next)) return false;
+  if (!run.steps.some((step) => step.next)) return false;
   return (await roundPages(run, position - size, position, executor)).some((page) => page.status === "nobody" && run.steps[page.step % size]!.next);
+}
+
+type RepeatingRun = RoundRun & Pick<typeof onCallRuns.$inferSelect, "organizationId" | "projectId" | "repeatCount">;
+
+/** The one person who can be paged at `at` by every schedule whose next person a step asks for; null when there are more, or nobody. */
+export async function onlyPerson(run: RepeatingRun, at: Date, executor: Pick<typeof db, "select"> = db): Promise<string | null> {
+  const people = new Set<string>();
+  for (const scheduleId of new Set(run.steps.flatMap((step) => (step.next ? [step.targetId] : [])))) {
+    const rotation = await loadRotation(run, scheduleId, at, executor);
+    for (const id of rotation ? pagingOrder(rotation, at) : []) people.add(id);
+  }
+  return people.size === 1 ? [...people][0]! : null;
+}
+
+/** Whether paging ends before `position`: a round of steps is over and no other follows. */
+export async function roundsOver(run: RepeatingRun, position: number, at: Date, executor: Pick<typeof db, "select"> = db): Promise<boolean> {
+  const taken = position - run.firstPosition;
+  if (taken <= 0 || taken % run.steps.length !== 0) return false;
+  const rounds = taken / run.steps.length;
+  if (await onlyPerson(run, at, executor)) return rounds >= ONE_PERSON_ROUNDS;
+  return rounds > run.repeatCount || (await noNextPerson(run, position, executor));
 }

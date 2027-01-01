@@ -78,7 +78,7 @@ Open **Respond → On-call** and select **Set up on-call**. Add who takes turns,
 <Step>
 ### Select Save and test
 
-This creates a schedule and an escalation policy for the whole project. It pages the person on call, then the next person in turn, then the project admins. With one person, it pages the project admins next.
+This creates a schedule and an escalation policy for the whole project. It pages the person on call, then the next person in turn, then the project admins. With one person, that person is paged again after each wait until someone acknowledges, up to 10 pages. The other project admins are told after the first wait, and all of them when paging stops.
 </Step>
 <Step>
 ### Send a test page
@@ -102,7 +102,7 @@ Open **Respond → On-call → Schedules** and select **New schedule**, or choos
 
 Open **Escalation policies** and select **New policy**. Add up to 5 steps. Each step pages a schedule, a person or a notification channel. Paging-service webhooks cannot be a step.
 
-After a schedule step, a later step can page the **Next person in** that schedule: the next person in turn not paged yet. Someone covering is paged first, and the person they cover for comes last. If nobody is left, steps do not repeat and the project admins are paged.
+After a schedule step, a later step can page the **Next person in** that schedule: the next person in turn not paged yet. Someone covering is paged first, and the person they cover for comes last. If nobody is left, steps do not repeat and the project admins are paged. If only one person in the schedule can be paged, all steps repeat until someone acknowledges, up to 10 times, whatever number of repeats you choose. The other project admins are told after the first round, and all of them at the end.
 
 Set the wait before the next step, from 1 to 1,440 minutes. If a step reaches nobody, the next step is paged right away. After the last step, all steps repeat once. Choose 0 to 5 repeats.
 

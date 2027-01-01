@@ -628,7 +628,7 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   expect(log.stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: expect.any(Number), people: [{ name: "sam", pages: 1 }, { name: "you", pages: 1 }] });
 });
 
-it("names the next person in turn as next on the incident, and the admins when there is none", async () => {
+it("names the next person in turn as next on the incident, then the one person on call again until the limit", async () => {
   const setUp = async (memberIds: string[]) => {
     for (const table of ["on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules"]) await client.unsafe(`DELETE FROM ${table}`);
     ok(await setUpOnCall(actor(), { timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, memberIds, waitMinutes: 5 }));
@@ -638,9 +638,13 @@ it("names the next person in turn as next on the incident, and the admins when t
     return ok(await incidentPaging(actor(), id)).paging;
   };
   expect(await setUp([people.you, people.sam])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "sam" } });
-  expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "admins", name: null } });
+  expect(await setUp([people.you])).toMatchObject({ pagedNow: { person: { name: "you" } }, next: { type: "schedule", name: "you" } });
+  await client`UPDATE on_call_runs SET position = 19`;
+  await client`UPDATE on_call_deliveries SET position = 18 WHERE kind = 'page'`;
+  const [last] = await client`SELECT incident_id FROM on_call_runs`;
+  expect(ok(await incidentPaging(actor(), last!.incident_id)).paging).toMatchObject({ next: { type: "admins", name: null } });
 
-  // Steps that would repeat: with no next person the admins come instead, also after a later step paged someone.
+  // The steps after it are paged again too.
   await client`UPDATE escalation_policies SET repeat_count = 1, steps = steps || ${JSON.stringify([toUser(people.sam)])}::text::jsonb`;
   await client`DELETE FROM on_call_runs`;
   await client`DELETE FROM sre_incidents`;
@@ -649,7 +653,28 @@ it("names the next person in turn as next on the incident, and the admins when t
     await onCallTick();
     await client`UPDATE on_call_runs SET next_step_at = now() WHERE incident_id = ${id}`;
   }
-  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ position: 3, pagedNow: { person: { name: "sam" } }, next: { type: "admins", name: null } });
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ position: 3, pagedNow: { person: { name: "sam" } }, next: { type: "schedule", name: "you" } });
+
+  // Two people, and a step that finds nobody left of them: the admins come instead of a repeat.
+  await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) SELECT ${randomUUID()}, id, ${people.sam}, 1 FROM on_call_schedules`;
+  await client`UPDATE escalation_policies SET steps = jsonb_build_array(steps->0, steps->1, steps->1)`;
+  await client`DELETE FROM on_call_runs`;
+  await client`DELETE FROM sre_incidents`;
+  const two = await incident();
+  for (let i = 0; i < 2; i += 1) {
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() WHERE incident_id = ${two}`;
+  }
+  expect(ok(await incidentPaging(actor(), two)).paging).toMatchObject({ position: 2, next: { type: "admins", name: null } });
+});
+
+it("names the channel or the person of the next step", async () => {
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you), { targetType: "channel", targetId: chat, waitMinutes: 5 }, toUser(people.sam)], wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ next: { type: "channel", name: "ops" } });
+  await client`UPDATE on_call_runs SET position = 2 WHERE incident_id = ${id}`;
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ next: { type: "user", name: "sam" } });
 });
 
 it("explains an expired hold in both page histories without counting a send", async () => {
