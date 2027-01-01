@@ -40,8 +40,8 @@ export const ADDRESS_TAKEN_MESSAGE = "This address is taken. Try another one.";
 /** Why a name can't be an address, or null. `alsoReserved`: names only the server knows, such as its own host name. */
 export function addressProblem(name: string, alsoReserved: readonly string[] = []): string | null {
   if (name.length < ADDRESS_MIN_LENGTH || name.length > ADDRESS_MAX_LENGTH || !ADDRESS_PATTERN.test(name)) return ADDRESS_FORMAT_MESSAGE;
-  // "xn--" and its like are encoded names: a browser can show them as other letters.
-  if (name.slice(2, 4) === "--" || RANDOM_SUBDOMAIN_PATTERN.test(name)) return ADDRESS_RESERVED_MESSAGE;
+  // "xn--" and its like are encoded names: a browser can show them as other letters. Elsewhere "--" only hides a reserved word.
+  if (name.includes("--") || RANDOM_SUBDOMAIN_PATTERN.test(name)) return ADDRESS_RESERVED_MESSAGE;
   if (RESERVED_ADDRESSES.has(name) || SIGN_IN_WORDS.test(name) || name.replaceAll("-", "").includes("supercheck") || alsoReserved.includes(name)) return ADDRESS_RESERVED_MESSAGE;
   // "app-support" looks as official as "app" and "support" do.
   if (name.split("-").every((part) => RESERVED_ADDRESSES.has(part))) return ADDRESS_RESERVED_MESSAGE;

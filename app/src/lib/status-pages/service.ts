@@ -405,7 +405,7 @@ async function refuseAddress(ctx: StatusPageServiceContext, address: string) {
     ? addressRefusal(address)
     : "Addresses need a public status page domain. Set STATUS_PAGE_DOMAIN first.";
   if (message) return { ...fail("validation", message), field: "address" as const };
-  if (await keepsTooManyAddresses(ctx.organizationId)) {
+  if (await keepsTooManyAddresses(ctx.organizationId, address)) {
     return { ...fail("forbidden", "Your organization has too many addresses without a published page. Publish one of those pages, or try again in some days."), field: "address" as const };
   }
   return refuseAddressChange(ctx);

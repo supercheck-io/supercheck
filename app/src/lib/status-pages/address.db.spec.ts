@@ -269,6 +269,7 @@ it("lets one organization keep only so many names without a published page", asy
     SELECT 'held-' || replace(${page.id}::text, '-', '') || n, ${page.id}, ${hoarder.organizationId}, now() FROM generate_series(1, ${ADDRESS_UNUSED_LIMIT - 1}) n`;
   expect(await move(hoarder, page.id, fresh())).toMatchObject({ ok: true });
   expect(await move(hoarder, page.id, fresh())).toMatchObject({ ok: false, code: "forbidden", field: "address" });
+  expect(await move(hoarder, page.id, page.address!)).toMatchObject({ ok: true });
   expect(await create(hoarder, fresh())).toMatchObject({ ok: false, code: "forbidden", field: "address" });
   expect(await create(hoarder)).toMatchObject({ ok: true });
   expect(await move(hoarder, page.id, "")).toMatchObject({ ok: true });

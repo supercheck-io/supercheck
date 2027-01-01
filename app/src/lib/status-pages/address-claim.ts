@@ -46,11 +46,14 @@ export async function confirmAddressClaim(tx: Tx, name: string, organizationId: 
   if (subdomain) throw new AddressTakenError();
 }
 
-/** Whether the organization already keeps too many names without showing a page at them, which would block others. */
-export async function keepsTooManyAddresses(organizationId: string): Promise<boolean> {
+/**
+ * Whether the organization keeps too many names without showing a page at them, which would block others. Taking back
+ * `name` from its own hold adds none. shortcut: two claims at once can pass it by one; count under a lock if that matters.
+ */
+export async function keepsTooManyAddresses(organizationId: string, name: string): Promise<boolean> {
   const [row] = await db.execute<{ unused: number }>(sql`
     SELECT (SELECT count(*) FROM status_pages WHERE organization_id = ${organizationId} AND address IS NOT NULL AND status <> 'published')::int
-         + (SELECT count(*) FROM status_page_released_addresses WHERE organization_id = ${organizationId} AND released_at >= ${holdStart})::int AS unused`);
+         + (SELECT count(*) FROM status_page_released_addresses WHERE organization_id = ${organizationId} AND address <> ${name} AND released_at >= ${holdStart})::int AS unused`);
   return row.unused >= ADDRESS_UNUSED_LIMIT;
 }
 

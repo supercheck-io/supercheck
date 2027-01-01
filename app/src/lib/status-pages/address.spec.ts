@@ -1,7 +1,7 @@
 import { ADDRESS_FORMAT_MESSAGE, ADDRESS_RESERVED_MESSAGE, addressAlternatives, addressFromTitle, addressProblem, canChooseAddress } from "./address";
 
 describe("addressProblem", () => {
-  it.each(["app-login", "acme-login", "sign-in-acme", "verify-acme", "super-check", "billing-support", "trust-center-login", "status-app"])("keeps back %s, which looks like ours or like a sign-in page", (name) =>
+  it.each(["app-login", "acme-login", "sign-in-acme", "verify-acme", "super-check", "billing-support", "billing--support", "trust-center-login", "status-app"])("keeps back %s, which looks like ours or like a sign-in page", (name) =>
     expect(addressProblem(name)).toBe(ADDRESS_RESERVED_MESSAGE),
   );
   it.each(["acme-status", "acme-api", "acme-security", "loginext", "status-acme"])("lets a company name stand next to a common word: %s", (name) => expect(addressProblem(name)).toBeNull());
