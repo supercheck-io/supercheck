@@ -249,6 +249,20 @@ describe('executeAiEndpointCheck', () => {
     expect((await run()).details.errorMessage).toBe('Reply was cut off');
   });
 
+  it('says when the URL answers with a web page', async () => {
+    handler = (res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html>Sign in</html>');
+    };
+    expect(await run()).toMatchObject({
+      status: 'down',
+      details: {
+        errorMessage:
+          'Answered with a web page, not an AI reply. Check the URL',
+      },
+    });
+  });
+
   it('reports an empty reply', async () => {
     handler = sse(usage + 'data: [DONE]\n\n');
     expect((await run()).details.errorMessage).toBe('Empty reply');

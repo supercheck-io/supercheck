@@ -60,6 +60,7 @@ interface Outcome {
   text: string;
   done: boolean;
   cutOff: boolean;
+  webPage?: boolean;
   timedOut?: 'first' | 'total';
   firstTokenMs?: number;
   ai: Partial<NonNullable<MonitorResultDetails['ai']>>;
@@ -173,6 +174,13 @@ async function consume(
     return out;
   }
 
+  const contentType = String(response.headers?.['content-type'] ?? '');
+  if (contentType.includes('text/html')) {
+    stream.destroy();
+    out.webPage = true;
+    return out;
+  }
+
   const elapsed = () => Number(process.hrtime.bigint() - startedAt) / 1e6;
   const timers: NodeJS.Timeout[] = [];
   timers.push(
@@ -195,11 +203,7 @@ async function consume(
   );
 
   try {
-    if (
-      String(response.headers?.['content-type'] ?? '').includes(
-        'application/json',
-      )
-    ) {
+    if (contentType.includes('application/json')) {
       // A non-streamed reply (or a JSON error with status 200).
       const body = parseJson(await readAll(stream, MAX_STREAM_BYTES));
       if (body) applyPayload(body, out, startedAt);
@@ -285,6 +289,8 @@ function judge(
       : 'unknown';
     return down(`Error inside a 200 reply: ${reason}`);
   }
+  if (out.webPage)
+    return down('Answered with a web page, not an AI reply. Check the URL');
   if (!out.done || out.cutOff) return down('Reply was cut off');
   if (!out.text.trim()) {
     return down(
