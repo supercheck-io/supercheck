@@ -44,7 +44,11 @@ export async function whoIsPaged(scope: { organizationId: string; projectId: str
     // Comes after a step that pages whoever is on call: when there is nobody, there is no next person either.
     if (step.next && !first) continue;
     const { reachable, userId } = step.targetType === "channel"
-      ? { reachable: await pageableChannel(scope.organizationId, scope.projectId, step.targetId), userId: step.targetId }
+      ? {
+          // A later channel that cannot be read must not hide who is paged first.
+          reachable: await pageableChannel(scope.organizationId, scope.projectId, step.targetId).catch((error: unknown) => { if (first) return null; throw error; }),
+          userId: step.targetId,
+        }
       : await resolveTarget(db, scope, step, now, paged);
     // A later step can name the person or channel that was just paged.
     if (!reachable || !userId || paged.includes(userId)) continue;

@@ -21,7 +21,7 @@ export type MonitorWhenItFails = {
 };
 type Scope = { organizationId: string; projectId: string };
 
-/** The linked channels, as the worker reads them: a link can be added without changing the monitor's alert settings. */
+/** The linked channels, from the rows the worker sends by. */
 async function linkedChannels(scope: Scope, monitorId: string) {
   const rows = await db
     .select({ id: notificationProviders.id, name: notificationProviders.name, isEnabled: notificationProviders.isEnabled, config: notificationProviders.config })

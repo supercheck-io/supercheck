@@ -11,7 +11,7 @@ let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
-jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: unknown) => config }));
+jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: { broken?: boolean }) => { if (config.broken) throw new Error("cannot be read"); return config; } }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(true), sendToProvider: jest.fn().mockResolvedValue(true), buildIncidentUrl: () => "https://example.test" }));
 jest.mock("@/lib/email-service", () => ({ EmailService: class { sendEmail = jest.fn().mockResolvedValue({ success: true }); } }));
 jest.mock("@/lib/email-renderer", () => ({ renderIncidentUpdateEmail: jest.fn(async () => ({ subject: "s", html: "h", text: "t" })), renderOnCallNoticeEmail: jest.fn() }));
@@ -175,6 +175,12 @@ describe("for the app", () => {
     const first = { paged: true, policy: { id, name: "Project" }, target: "Primary on-call", person: "Sam" };
     expect(await ask()).toEqual({ ok: true, who: first });
     expect(await ask({ next: "true" })).toEqual({ ok: true, who: { ...first, next: "ops" } });
+
+    // A later channel that cannot be read does not hide who is paged first.
+    const broken = randomUUID();
+    await client`INSERT INTO notification_providers (id, organization_id, project_id, name, type, config, is_enabled) VALUES (${broken}, ${org}, ${project}, 'broken', 'slack', '{"broken":true}'::jsonb, true)`;
+    await client`UPDATE escalation_policies SET steps = jsonb_set(steps, '{4,targetId}', to_jsonb(${broken}::text)) WHERE id = ${id}`;
+    expect(await ask({ next: "true" })).toEqual({ ok: true, who: first });
 
     // "The next person in turn" on the same schedule.
     const ana = randomUUID();

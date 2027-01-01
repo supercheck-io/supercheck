@@ -31,7 +31,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
   canConfigureOnCall?: boolean;
   sourceId?: string;
   action?: ReactNode;
-  /** For a page that fits the window: one line from `xl` up. Long values are cut off, so the height never changes, and it names who is paged next. */
+  /** For a page that fits the window: one line from `xl` up. Long values are cut off, so they never change the height, and it names who is paged next. */
   oneLine?: boolean;
   /** The person may not see the channels, or the incidents and who is paged: those parts are left out, and nothing is said about them. */
   hideChannels?: boolean;
@@ -47,8 +47,10 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
     ? (config.incidentSeverity ?? alertSeverity("monitor_failure"))
     : undefined;
   const loading = !known && state === "loading";
+  // With incidents off nobody is paged, whatever the channels: no part that goes away again once they are there.
+  const mayPage = loading && !(oneLine && !incidentsEnabled(config));
   // Asked while the channels still load, so the line fills in once instead of growing twice.
-  const paged = useWhoIsPaged(hideIncidents ? undefined : severity ?? (loading ? (config.incidentSeverity ?? alertSeverity("monitor_failure")) : undefined), { monitorId: sourceId, ...(oneLine && { next: "true" as const }) });
+  const paged = useWhoIsPaged(hideIncidents ? undefined : severity ?? (mayPage ? (config.incidentSeverity ?? alertSeverity("monitor_failure")) : undefined), { monitorId: sourceId, ...(oneLine && { next: "true" as const }) });
   const who = paged.data?.who;
 
   const alerting = Boolean(config.enabled && config.alertOnFailure !== false);
@@ -92,7 +94,7 @@ export function WhenItFails({ config, channels, state, newEmail, mayNotAddChanne
               {value(!known ? (state === "loading" ? "Checking..." : "Could not load your channels. Reload the page to try again") : told.length ? names(told) : noAlerts)}
             </IconFact>}
             {!hideIncidents && (known || loading) && <IconFact icon={Siren} tone="text-respond" label="Opens" className={oneLine ? "xl:shrink-0" : undefined}>{loading ? "Checking..." : severity ? `${severity.toUpperCase()} incident` : "No incident"}</IconFact>}
-            {!hideIncidents && (severity || loading) && !(who && !who.paged && who.reason === "not_in_plan") && (
+            {!hideIncidents && (severity || mayPage) && !(who && !who.paged && who.reason === "not_in_plan") && (
               <IconFact icon={who && !who.paged ? PhoneOff : PhoneCall} tone={who && !who.paged ? "text-warning" : "text-respond"} label="Pages">{loading ? "Checking..." : !fix ? value(pages) : <span className={oneLine ? "flex gap-1 [&>a]:shrink-0" : undefined}>{value(`${pages}.`)} <PoliciesLink href={who?.paged === false && who.reason === "no_policy" ? "/on-call" : undefined}>{fix}</PoliciesLink></span>}</IconFact>
             )}
           </>

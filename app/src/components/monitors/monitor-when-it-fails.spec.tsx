@@ -99,6 +99,14 @@ it("leaves out every part the person may not see", () => {
   expect(mockPaged).toHaveBeenLastCalledWith(undefined, expect.anything());
 });
 
+it("does not ask who is paged, or keep room for it, while it loads with incidents off", () => {
+  answer = { isError: false };
+  show({ alertConfig: { enabled: true, alertOnFailure: true, incidentEnabled: false } as never });
+  expect(part("Tells")).toBe("Checking...");
+  expect(part("Pages")).toBeNull();
+  expect(mockPaged).toHaveBeenLastCalledWith(undefined, expect.anything());
+});
+
 it("keeps every part in place while it loads, and says when it could not", () => {
   answer = { isError: false };
   const { rerender } = show();
