@@ -8,6 +8,7 @@ import { eq, and, ne } from 'drizzle-orm';
 import { projectRoleExceedsOrgRole, resolveEffectiveProjectRole } from '@/lib/rbac/effective-project-role';
 import { checkRolePermissions } from '@/lib/rbac/permissions';
 import { hasSuperAdminPower } from '@/lib/rbac/super-admin-power';
+import { isCredentialOwnerActive } from '@/lib/security/credential-owner';
 import { logAuditEvent } from '@/lib/audit-logger';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -20,16 +21,17 @@ const ROLE_ABOVE_ORG_ROLE_MESSAGE = "This role is higher than the member's organ
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** The caller's access was read before the locks: hold it now, so someone who was just demoted or removed changes nobody. */
+/** The caller's access was read before the locks: hold it now, so someone who was just demoted, removed or suspended changes nobody. */
 async function stillManagesMembers(tx: Tx, userId: string, organizationId: string, projectId: string): Promise<boolean> {
   const [inOrganization] = await tx.select({ role: member.role }).from(member)
     .where(and(eq(member.userId, userId), eq(member.organizationId, organizationId))).for("share");
   const [inProject] = await tx.select({ role: projectMembers.role }).from(projectMembers)
     .where(and(eq(projectMembers.userId, userId), eq(projectMembers.projectId, projectId))).for("share");
+  const [person] = await tx.select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled, banned: user.banned, banExpires: user.banExpires })
+    .from(user).where(eq(user.id, userId)).for("share");
+  if (!isCredentialOwnerActive(person)) return false;
   const role = resolveEffectiveProjectRole(inOrganization?.role, inProject?.role);
-  if (role && checkRolePermissions(role, { project: ["manage_members"] })) return true;
-  const [person] = await tx.select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled }).from(user).where(eq(user.id, userId)).for("share");
-  return hasSuperAdminPower(person?.role, person?.twoFactorEnabled);
+  return Boolean(role && checkRolePermissions(role, { project: ["manage_members"] })) || hasSuperAdminPower(person.role, person.twoFactorEnabled);
 }
 
 /**

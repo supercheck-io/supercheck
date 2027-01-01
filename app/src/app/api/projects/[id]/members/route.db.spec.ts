@@ -98,6 +98,8 @@ describe.each(Object.entries(CALLS))("who may %s a project member", (_name, { be
     ["organization admin who is removed", "org_admin", null, null, () => `DELETE FROM member WHERE user_id = '${actorId}'`, 404],
     ["project admin who is made an editor of the project", "project_admin", "project_admin", null, () => `UPDATE project_members SET role = 'project_editor' WHERE user_id = '${actorId}'`, 403],
     ["project admin who is taken off the project", "project_admin", "project_admin", null, () => `DELETE FROM project_members WHERE user_id = '${actorId}'`, 403],
+    ["organization admin who is suspended", "org_admin", null, null, () => `UPDATE "user" SET banned = true WHERE id = '${actorId}'`, 403],
+    ["super admin who is suspended", null, null, "super_admin", () => `UPDATE "user" SET banned = true WHERE id = '${actorId}'`, 403],
     ["super admin who is demoted", null, null, "super_admin", () => `UPDATE "user" SET role = 'project_viewer' WHERE id = '${actorId}'`, 404],
   ])("refuses an %s before the change is written", async (_actor, orgRole, projectRole, userRole, end, refused) => {
     await setUp(orgRole, projectRole, userRole);
