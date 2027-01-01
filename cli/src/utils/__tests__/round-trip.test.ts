@@ -258,4 +258,16 @@ describe('texts that the dashboard and the API accept', () => {
     pullTests(tests as never, dir, again)
     expect(again.files).toEqual([])
   })
+
+  it('ignores the spaces the server trims, and an empty text it stores as unset', () => {
+    const local = [
+      { id: MONITOR_ID, type: 'monitor' as const, name: 'API', definition: { type: 'http_request', description: '', alertConfig: { enabled: true, customMessage: 'Call Sam.\n' } } },
+      { id: REQ_ID, type: 'variable' as const, name: 'URL', definition: { key: 'URL', value: 'x', description: '' } },
+    ]
+    const remote = [
+      { id: MONITOR_ID, type: 'monitor' as const, name: 'API', raw: { type: 'http_request', description: null, alertConfig: { enabled: true, customMessage: 'Call Sam.' } } },
+      { id: REQ_ID, type: 'variable' as const, name: 'URL', raw: { key: 'URL', value: 'x', description: null } },
+    ]
+    expect(reconcile(local, remote).flatMap((change) => change.details ?? [change.action])).toEqual(['no-change', 'no-change'])
+  })
 })
