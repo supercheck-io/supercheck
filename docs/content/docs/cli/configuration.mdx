@@ -16,7 +16,7 @@ Both files can also be `.js` or `.mjs`; the CLI looks for `.ts`, then `.js`, the
 Never put tokens in config files. The CLI rejects configs containing `sck_live_*`, `sck_trigger_*` or `sck_test_*` patterns.
 </Callout>
 
-Unknown keys in typed sections fail `config validate` and sync, except in `alertConfig`, where they only warn. Provider `config` maps accept any keys.
+Unknown keys in typed sections fail `config validate` and sync, except in `alertConfig`, where they only warn. Provider `config` maps accept any keys. A `defaults` section has no effect and only warns: set the timeout and locations on each monitor.
 
 ## Full example
 

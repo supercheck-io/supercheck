@@ -30,6 +30,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **`defaults` in the config.** Nothing ever used `defaults.runLocation` and `defaults.timeout`. The CLI now says so; the config still loads.
 - **Terminal control characters.** Names from the server are printed without terminal control characters.
 - **`upgrade --json`.** Only the JSON is printed on stdout. What the package manager prints goes to stderr.
 - **Ctrl+C during `deploy`.** The change in progress is finished and saved before the CLI stops, so the next deploy continues where this one ended. Before, that deploy stopped with `UNMANAGED_RESOURCE`. Press Ctrl+C again to stop at once.
