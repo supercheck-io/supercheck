@@ -71,6 +71,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Testing a channel.** A test email now names addresses that were skipped because they cannot receive mail, instead of counting them as sent. A failed Telegram test shows the status when Telegram is down.
 - **Phone alerts that were missed.** When a phone alert has to be sent again, one that keeps failing no longer holds up the others or the warning that a phone is about to be signed out.
 - **Unsubscribing from a closed status page.** Someone who unsubscribes while the closing message is going out no longer gets it.
 - **Busy channels.** When Slack, Discord, Teams, Telegram or a webhook is busy or has a short error, an incident message is now sent again up to two times. Before, that message was lost.
