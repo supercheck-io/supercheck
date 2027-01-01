@@ -47,6 +47,9 @@ import {
   SubscriptionAccessDeniedError,
 } from "@/lib/services/subscription-service";
 import { generateProxyUrl } from "@/lib/asset-proxy";
+import { checkStatusPageAddressChangeRateLimit } from "@/lib/session-security";
+import { ADDRESS_FORMAT_MESSAGE, ADDRESS_TAKEN_MESSAGE, canChooseAddress, firstStatusPageName } from "./address";
+import { addressRefusal, AddressTakenError, confirmAddressClaim, isAddressConflict, keepsTooManyAddresses } from "./address-claim";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
 import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { getSystemMessages } from "@/lib/status-page-system-messages";
@@ -76,7 +79,7 @@ export type ServiceErrorCode =
 
 export type ServiceResult<T> =
   | { ok: true; data: T }
-  | { ok: false; code: ServiceErrorCode; message: string };
+  | { ok: false; code: ServiceErrorCode; message: string; field?: "address" };
 
 const fail = (code: ServiceErrorCode, message: string): { ok: false; code: ServiceErrorCode; message: string } => ({
   ok: false,
@@ -109,6 +112,8 @@ export function httpStatusForServiceError(code: ServiceErrorCode): number {
 
 export const createStatusPageSchema = z.object({
   name: z.string().trim().min(1, "Title is required").max(255),
+  /** Without one, the page is reached by its random subdomain only. */
+  address: z.string().max(255, ADDRESS_FORMAT_MESSAGE).optional(),
   headline: z.string().max(255).optional(),
   pageDescription: z.string().max(2000, "Description too long").optional(),
 });
@@ -125,6 +130,8 @@ const hexColor = z
 /** Settings fields (everything the settings form can change, without the page id). */
 export const statusPageSettingsFieldsSchema = z.object({
   name: z.string().trim().min(1, "Title is required").max(255, "Title is too long").optional(),
+  /** Empty goes back to the random subdomain. Checked against the rules only when it changes. */
+  address: z.string().max(255, ADDRESS_FORMAT_MESSAGE).optional(),
   headline: z.string().max(255, "Headline too long").trim().optional(),
   pageDescription: z.string().max(2000, "Description too long").trim().optional(),
   supportUrl: statusPageSupportContactSchema.optional(),
@@ -390,6 +397,25 @@ class TooManyDraftsError extends Error {}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+const addressTaken = () => ({ ...fail("conflict", ADDRESS_TAKEN_MESSAGE), field: "address" as const });
+
+/** Everything about a new address that can be refused before writing it. Whether it is taken shows in the write. */
+async function refuseAddress(ctx: StatusPageServiceContext, address: string) {
+  const message = canChooseAddress(getEffectiveStatusPageDomain())
+    ? addressRefusal(address)
+    : "Addresses need a public status page domain. Set STATUS_PAGE_DOMAIN first.";
+  if (message) return { ...fail("validation", message), field: "address" as const };
+  if (await keepsTooManyAddresses(ctx.organizationId, address)) {
+    return { ...fail("forbidden", "Your organization has too many addresses without a published page. Publish one of those pages, or try again in some days."), field: "address" as const };
+  }
+  return refuseAddressChange(ctx);
+}
+
+async function refuseAddressChange(ctx: StatusPageServiceContext) {
+  if ((await checkStatusPageAddressChangeRateLimit(ctx.organizationId)).allowed) return null;
+  return { ...fail("busy", "Too many address changes. Try again in an hour."), field: "address" as const };
+}
+
 export async function createStatusPage(
   ctx: StatusPageServiceContext,
   input: unknown,
@@ -403,8 +429,11 @@ export async function createStatusPage(
 
   // Subdomain is always server-generated; it is never accepted from a client.
   const subdomain = randomUUID().replace(/-/g, "");
+  const address = validatedData.address || null;
 
   try {
+    const refused = address && (await refuseAddress(ctx, address));
+    if (refused) return refused;
     // Drafts take no plan slot, so total pages are bounded separately at a multiple of the plan's cap.
     let planCap: number | undefined;
     const outcome = await insertWithinPlanLimit({
@@ -441,6 +470,7 @@ export async function createStatusPage(
               projectId,
               name: validatedData.name,
               subdomain,
+              address,
               headline: validatedData.headline || null,
               pageDescription: validatedData.pageDescription || null,
               status: "draft",
@@ -449,10 +479,11 @@ export async function createStatusPage(
               updatedAt: now,
             })
             .returning();
+          if (address) await confirmAddressClaim(executor as Tx, address, organizationId);
           return created;
         };
-        if (!within) return insertPage(outer);
-        const run = (tx: Tx) => within(tx, () => insertPage(tx));
+        if (!within && !address) return insertPage(outer);
+        const run = (tx: Tx) => (within ? within(tx, () => insertPage(tx)) : insertPage(tx));
         return outer === db ? db.transaction(run) : run(outer as Tx);
       },
     });
@@ -477,6 +508,7 @@ export async function createStatusPage(
         projectId,
         projectName: ctx.projectName,
         subdomain: statusPage.subdomain,
+        address,
       },
       success: true,
     });
@@ -484,6 +516,7 @@ export async function createStatusPage(
     return { ok: true, data: { statusPage } };
   } catch (dbError) {
     if (dbError instanceof FirstPageExistsError) return fail("conflict", "This project already has a status page.");
+    if (dbError instanceof AddressTakenError || isAddressConflict(dbError)) return addressTaken();
     if (dbError instanceof PlanLimitBusyError) return fail("busy", "Too many concurrent requests. Please retry shortly.");
     if (dbError instanceof MonitorUnavailableError || isDeletingError(dbError)) return fail("validation", MONITORS_UNAVAILABLE);
     if (dbError instanceof TooManyDraftsError) {
@@ -497,6 +530,8 @@ export async function createStatusPage(
 
 class FirstPageExistsError extends Error {}
 
+type FoundFirstPage = FirstStatusPage & { address: string | null };
+
 export interface FirstStatusPage {
   id: string;
   /** Made by someone else, or changed since it was made here: a person must look at it before it goes public. */
@@ -504,9 +539,9 @@ export interface FirstStatusPage {
 }
 
 /** The page the setup step made here, else any other draft of the project. */
-async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, executor: Pick<Tx, "execute">): Promise<FirstStatusPage | null> {
-  const [page] = await executor.execute<{ id: string; own: boolean; as_made: boolean }>(sql`
-    SELECT s.id, s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY} AS own,
+async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, executor: Pick<Tx, "execute">): Promise<FoundFirstPage | null> {
+  const [page] = await executor.execute<{ id: string; address: string | null; own: boolean; as_made: boolean }>(sql`
+    SELECT s.id, s.address, s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY} AS own,
       -- Every save of the page moves updated_at. A component's also moves with its status, so its text is compared.
       s.created_by_user_id = ${ctx.userId} AND s.updated_at = s.created_at AND
       (SELECT coalesce(bool_and(c.description IS NULL AND c.name = (SELECT m.name FROM monitors m WHERE m.id = ${monitorId}) AND (SELECT array_agg(l.monitor_id) FROM status_page_component_monitors l WHERE l.component_id = c.id) IS NOT DISTINCT FROM ARRAY[${monitorId}::uuid]), false)
@@ -516,26 +551,28 @@ async function findFirstStatusPage(ctx: StatusPageServiceContext, monitorId: str
       AND (s.status = 'draft' OR (s.status = 'published' AND s.id::text = p.draft->'created'->>${FIRST_STATUS_PAGE_KEY}))
     ORDER BY own DESC NULLS LAST, s.created_at
     LIMIT 1`);
-  return page ? { id: page.id, review: !(page.own && page.as_made) } : null;
+  return page ? { id: page.id, address: page.address, review: !(page.own && page.as_made) } : null;
 }
 
 /**
  * The status page of the setup step: the one it made before, or a new draft that shows the first site. Page, component
  * and the note of which page it is are saved together under a lock per project, so two tabs get the same page.
  */
-export async function getOrCreateFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string): Promise<ServiceResult<FirstStatusPage>> {
+export async function getOrCreateFirstStatusPage(ctx: StatusPageServiceContext, monitorId: string, address?: string): Promise<ServiceResult<FirstStatusPage>> {
   try {
     const [monitor] = await db
       .select({ name: monitors.name, target: monitors.target })
       .from(monitors)
       .where(and(eq(monitors.id, monitorId), eq(monitors.organizationId, ctx.organizationId), eq(monitors.projectId, ctx.projectId), liveMonitor()));
     if (!monitor) return fail("validation", MONITORS_UNAVAILABLE);
+    // Another tab may have made it with another address than the one on this screen.
+    const existing = ({ id, review, address: has }: FoundFirstPage): FirstStatusPage => ({ id, review: review || (address !== undefined && (address || null) !== has) });
     let page = await findFirstStatusPage(ctx, monitorId, db);
-    if (page) return { ok: true, data: page };
+    if (page) return { ok: true, data: existing(page) };
 
     let component: ComponentRow | undefined;
-    const name = `${new URL(monitor.target).host.replace(/^www\./i, "")} status`;
-    const made = await createStatusPage(ctx, { name }, async (tx, insertPage) => {
+    const name = firstStatusPageName(monitor.target);
+    const made = await createStatusPage(ctx, { name, address }, async (tx, insertPage) => {
       await acquireXactLock(tx, `first-status-page:${ctx.projectId}`);
       page = await findFirstStatusPage(ctx, monitorId, tx);
       if (page) throw new FirstPageExistsError();
@@ -544,7 +581,7 @@ export async function getOrCreateFirstStatusPage(ctx: StatusPageServiceContext, 
       await rememberCreated(tx, ctx.organizationId, ctx.projectId, FIRST_STATUS_PAGE_KEY, created.id);
       return created;
     });
-    if (page) return { ok: true, data: page };
+    if (page) return { ok: true, data: existing(page) };
     if (!made.ok) return made;
     const id = made.data.statusPage.id;
     await logAuditEvent({
@@ -598,6 +635,14 @@ export async function updateStatusPageSettings(
       ...settings,
       updatedAt: new Date(),
     };
+
+    const newAddress = settings.address === undefined ? undefined : settings.address || null;
+    const addressChanged = newAddress !== undefined && newAddress !== statusPage.address;
+    if (newAddress !== undefined) updatePayload.address = newAddress;
+    if (addressChanged) {
+      const refused = newAddress ? await refuseAddress(ctx, newAddress) : await refuseAddressChange(ctx);
+      if (refused) return refused;
+    }
 
     // Set when a new hostname is being claimed; the release and uniqueness check run in the update transaction.
     let claimDomain: string | undefined;
@@ -713,6 +758,8 @@ export async function updateStatusPageSettings(
         if (changedMeanwhile) throw new StaleSettingsError();
       }
 
+      // Read before the domain lookups: written again, it would undo a change someone else saved meanwhile.
+      if (!addressChanged) delete updatePayload.address;
       const updated = await tx
         .update(statusPages)
         .set(updatePayload)
@@ -720,6 +767,7 @@ export async function updateStatusPageSettings(
         .returning({ id: statusPages.id });
       // The page was deleted meanwhile, for example while the DNS lookup ran: roll the release back too.
       if (!updated.length) throw new StatusPageGoneError();
+      if (addressChanged && newAddress) await confirmAddressClaim(tx, newAddress, organizationId);
     });
 
     // The page that lost the hostname gets its own audit row; the claimant's org is on the settings event below.
@@ -742,6 +790,17 @@ export async function updateStatusPageSettings(
       void removeCustomHostnameQuietly(statusPage.customDomain); // never throws; don't make the save wait on Cloudflare
     }
 
+    if (addressChanged) {
+      await logAuditEvent({
+        userId,
+        action: "status_page_address_changed",
+        resource: "status_page",
+        resourceId: statusPageId,
+        metadata: { organizationId, projectId, from: statusPage.address, to: newAddress },
+        success: true,
+      });
+    }
+
     await logAuditEvent({
       userId,
       action: "status_page_settings_updated",
@@ -757,6 +816,7 @@ export async function updateStatusPageSettings(
 
     return { ok: true, data: null };
   } catch (error) {
+    if (error instanceof AddressTakenError || isAddressConflict(error)) return addressTaken();
     console.error("Error updating status page settings:", error);
 
     if (error instanceof StatusPageGoneError) return fail("not_found", "Status page not found or access denied");
