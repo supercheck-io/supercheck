@@ -28,9 +28,9 @@ export async function GET() {
     }
 
     const metrics = await polarUsageService.getUsageMetrics(organizationId);
-    const usage = await withTrialUsage(organizationId, metrics);
-    // Reuse the metrics above instead of computing the same usage a second time. A trial has no overage,
-    // so its spending must not come from stale paid counters.
+    const usage = await withPlanUsage(organizationId, metrics);
+    // Reuse the metrics above instead of computing the same usage a second time. A trial or an ended subscription
+    // has no overage, so its spending must not come from stale paid counters.
     const spendingStatus = await polarUsageService.getSpendingStatus(organizationId, undefined, usage);
 
     return NextResponse.json({
@@ -67,19 +67,22 @@ export async function GET() {
   }
 }
 
-/** A trial is metered by its own entitlement, not the billing counters: report the same figures as /api/billing/current. */
-async function withTrialUsage(organizationId: string, metrics: UsageMetrics): Promise<UsageMetrics> {
+/**
+ * Usage as /api/billing/current reports it. A trial is metered by its own entitlement, not the billing counters. An
+ * ended subscription has no allowances, so its old counters are not overage: they would show a reached cap.
+ */
+async function withPlanUsage(organizationId: string, metrics: UsageMetrics): Promise<UsageMetrics> {
   const plan = await subscriptionService.getOrganizationPlanSafe(organizationId);
-  if (plan.id !== "trial") return metrics;
-  const trial = await subscriptionService.getUsageSafe(organizationId);
+  if (plan.id !== "trial" && plan.id !== "blocked") return metrics;
+  const counters = plan.id === "trial" ? await subscriptionService.getUsageSafe(organizationId) : metrics;
   const pct = (used: number, included: number) => (included > 0 ? Math.min(100, Math.floor((used / included) * 100)) : 0);
   const row = (t: { used: number; included: number }) => ({ used: t.used, included: t.included, overage: 0, overageCostCents: 0, percentage: pct(t.used, t.included) });
   return {
     ...metrics,
-    playwrightMinutes: row(trial.playwrightMinutes),
-    k6VuMinutes: row(trial.k6VuMinutes),
-    aiCredits: row(trial.aiCredits),
-    sreInvestigations: row(trial.sreInvestigations),
+    playwrightMinutes: row(counters.playwrightMinutes),
+    k6VuMinutes: row(counters.k6VuMinutes),
+    aiCredits: row(counters.aiCredits),
+    sreInvestigations: row(counters.sreInvestigations),
     totalOverageCostCents: 0,
   };
 }

@@ -1,9 +1,11 @@
 /** @jest-environment node */
 const mockSession = jest.fn();
 jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
-const mockFlags = { impersonated: false, superAdmin: false, fresh: true, allowed: true };
+const mockFlags = { impersonated: false, fresh: true, allowed: true };
+const mockUser = jest.fn();
+jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => mockUser() }) }) }) } }));
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: async () => mockFlags.impersonated }));
-jest.mock("@/lib/rbac/super-admin", () => ({ isSuperAdmin: async () => mockFlags.superAdmin }));
 jest.mock("@/lib/deletion/reauth", () => ({
   isFreshSession: async () => mockFlags.fresh,
   reauthRequiredResponse: () => Response.json({ code: "reauth_required" }, { status: 403 }),
@@ -23,7 +25,8 @@ const remove = (body: unknown = {}, headers = {}) =>
   DELETE(new NextRequest("http://localhost/api/me/account", { method: "DELETE", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }));
 
 beforeEach(() => {
-  Object.assign(mockFlags, { impersonated: false, superAdmin: false, fresh: true, allowed: true });
+  Object.assign(mockFlags, { impersonated: false, fresh: true, allowed: true });
+  mockUser.mockReset().mockReturnValue([{ role: "user", twoFactorEnabled: false }]);
   mockSession.mockResolvedValue({ user: { id: "me", email: "me@example.com" } });
   mockSoleOwned.mockResolvedValue(null);
   mockDelete.mockReset().mockResolvedValue({ ok: true });
@@ -33,6 +36,11 @@ it("shows what goes with the account and what stops it", async () => {
   expect(await (await GET()).json()).toEqual({ email: "me@example.com", organizations: [{ id: "o1", name: "Solo" }], blocked: null });
   mockSoleOwned.mockResolvedValue({ id: "o2", name: "Team" });
   expect((await (await GET()).json()).blocked).toContain("only owner of Team");
+});
+
+it("says that a super admin has to give up the role first, also without two-factor", async () => {
+  mockUser.mockReturnValue([{ role: "super_admin", twoFactorEnabled: false }]);
+  expect((await (await GET()).json()).blocked).toContain("Remove its super admin role first");
 });
 
 it("is not there on a self-hosted server", async () => {
@@ -56,7 +64,9 @@ it.each([
   ["an impersonating admin", 403, () => { mockFlags.impersonated = true; }, {}],
   ["an old sign-in", 403, () => { mockFlags.fresh = false; }, {}],
   ["too many attempts", 429, () => { mockFlags.allowed = false; }, {}],
-  ["a super admin", 409, () => { mockFlags.superAdmin = true; }, {}],
+  ["a super admin", 409, () => mockUser.mockReturnValue([{ role: "super_admin", twoFactorEnabled: true }]), {}],
+  ["a super admin without two-factor", 409, () => mockUser.mockReturnValue([{ role: "super_admin", twoFactorEnabled: false }]), {}],
+  ["someone whose role cannot be read", 500, () => mockUser.mockImplementation(() => { throw new Error("database unavailable"); }), {}],
   ["the only owner of a team", 409, () => mockSoleOwned.mockResolvedValue({ id: "o2", name: "Team" }), {}],
 ])("refuses %s", async (_name, status, arrange, headers) => {
   arrange();
