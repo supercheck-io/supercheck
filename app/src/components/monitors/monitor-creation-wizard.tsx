@@ -73,7 +73,8 @@ const OLD_DEFAULTS = [
 
 export function MonitorCreationWizard() {
   const hydrated = useHydrated();
-  const type = useSearchParams()?.get("type") || "http_request";
+  const searchParams = useSearchParams();
+  const type = searchParams?.get("type") || "http_request";
   if (!hydrated) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -81,8 +82,8 @@ export function MonitorCreationWizard() {
       </div>
     );
   }
-  // The Create menu can switch the type while the wizard is open: start over.
-  return <MonitorCreationWizardContent key={type} />;
+  // The Create menu and the browser history can switch the type or the handed-over test while the wizard is open: start over.
+  return <MonitorCreationWizardContent key={`${type}:${searchParams?.get("fromTest") ?? ""}`} />;
 }
 
 function MonitorCreationWizardContent() {
@@ -118,7 +119,7 @@ function MonitorCreationWizardContent() {
       if (saved) {
         try {
           // An explicit hand-off ("Monitor this") wins over an older draft for another target.
-          const handoff = draftForHandoff(JSON.parse(saved), searchParams?.get("url"));
+          const handoff = draftForHandoff(JSON.parse(saved), searchParams?.get("url"), searchParams?.get("fromTest"));
           const draft = draftForUiType(handoff, searchParams?.get("type") || "http_request");
           if (!draft) sessionStorage.removeItem(STORAGE_KEYS.MONITOR_DATA);
           return draft;
@@ -181,6 +182,7 @@ function MonitorCreationWizardContent() {
     if (!monitor && typeof window !== "undefined") {
       sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
       sessionStorage.removeItem(STORAGE_KEYS.LOCATION);
+      if (saved) sessionStorage.removeItem(alertDraftKey);
     }
     return { monitor, api: monitor ? getInitialApiData() : undefined, dropped: saved && !monitor };
   });
@@ -192,12 +194,13 @@ function MonitorCreationWizardContent() {
   );
   // Null until someone changes the alert step: until then the defaults follow the channels of the project.
   const [alertEdit, setAlertEdit] = useState<AlertEdit | null>(getInitialAlertEdit);
-  const { providers, isLoading: channelsLoading, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
+  const { providers, isLoading: channelsLoading, isFetching: channelsFetching, isFetchedAfterMount: channelsFetched, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
   const { currentProject } = useProjectContext();
   const mayAddChannel = canCreateNotifications(normalizeRole(currentProject?.userRole));
   const session = useSession();
   const myEmail = session.data?.user?.email;
-  const channelsState = channelsLoading || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
+  // An empty list can be an old copy: someone may have added a channel since.
+  const channelsState = channelsLoading || (!providers.length && channelsFetching) || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
   const isMcp = searchParams?.get("type") === "mcp_server";
   /** Off for an http:// target, although the switch may still be on. */
   const sslChecked = (form: FormValues | undefined, payload: Record<string, unknown> | undefined) =>
@@ -253,13 +256,14 @@ function MonitorCreationWizardContent() {
       if (monitorData) {
         sessionStorage.setItem(
           STORAGE_KEYS.MONITOR_DATA,
-          JSON.stringify(monitorData)
+          // The test it started from, so a refresh keeps the draft after another test is picked.
+          JSON.stringify({ ...monitorData, fromTest: searchParams?.get("fromTest") ?? undefined })
         );
       }
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [monitorData, STORAGE_KEYS]);
+  }, [monitorData, searchParams, STORAGE_KEYS]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !isMountedRef.current) return;
@@ -649,10 +653,11 @@ function MonitorCreationWizardContent() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {channelsState === "loading" ? (
+          {/* Stays open while the list is read again after a channel was added here. */}
+          {channelsState === "loading" && !channelsFetched ? (
             // An edit made before the channels are known would save none of them.
             <p role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading your channels...</p>
-          ) : (
+          ) : channelsState === "failed" && !providers.length ? null : (
           <AlertSettings
             value={alertConfig}
             onChange={(config) =>
@@ -680,7 +685,7 @@ function MonitorCreationWizardContent() {
             sslCheckEnabled={sslChecked(monitorData, apiData)}
           />
           )}
-          {channelsState === "failed" && channelsUnknown && (
+          {channelsState === "failed" && (channelsUnknown || !providers.length) && (
             <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>
           )}
           <div className="flex justify-end gap-4 pt-4">

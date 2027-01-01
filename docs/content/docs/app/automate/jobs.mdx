@@ -24,7 +24,7 @@ Creating or editing a job requires an active trial or paid plan.
 <Step>
 ### Open the form
 
-Open **Jobs** and select **Create job**, or use **Create → Job → Playwright Job**.
+Open **Jobs** and select **Create job**, or use **Create → Job → Playwright Job**. Right after you save a new test, **Run it on a schedule** opens the form with that test, a title and a daily schedule filled in.
 </Step>
 <Step>
 ### Name it
@@ -43,7 +43,7 @@ Tests for the same browser run in the order you select them, so put critical tes
 
 ### Schedule
 
-Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule empty for manual runs. Schedules are five-field cron expressions (minute, hour, day of month, month, day of week) in UTC. The CLI and API accept any cron that can run, down to one minute.
+Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule empty for manual runs. Schedules are five-field cron expressions (minute, hour, day of month, month, day of week) in UTC. Below the picker, one line says the same time in your own time zone and when the job runs next. Where the clocks change, your local time moves with them. The CLI and API accept any cron that can run, down to one minute.
 
 <Accordions>
 <Accordion title="Common cron examples" id="cron-examples">
@@ -59,6 +59,8 @@ Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule emp
 </Accordions>
 
 ### Alerts
+
+A new job starts with alerts on for failures and timeouts, to your project's channels. **When it fails**, on the form, says who is told, which incident opens and who is paged. Select **Change** to edit it, or **Create job** to save with the settings as they are. If the project has no channel yet, saving adds your own email address as the first one.
 
 ![Alert Configuration](/screenshots/create-job-alerts-config.webp)
 

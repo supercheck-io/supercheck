@@ -16,12 +16,13 @@ import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-stat
 import { Button } from "@/components/ui/button";
 import { useTestPermissions } from "@/hooks/use-rbac-permissions";
 import { NAV } from "@/lib/nav-areas";
+import { SavedTestOffer } from "./saved-test-offer";
 import { Plus } from "lucide-react";
 
 // GET /api/tests returns at most this many rows and the list has no pagination.
 const TESTS_LIST_CAP = 200;
 
-export default function Tests() {
+export default function Tests({ savedTestId }: { savedTestId?: string }) {
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -35,6 +36,7 @@ export default function Tests() {
   const {
     tests: rawTests,
     isLoading,
+    isFetching,
     isRestoring,
     error,
     invalidate,
@@ -103,6 +105,9 @@ export default function Tests() {
         actions={isEmpty ? undefined : createButton}
       />
       <ListCapNote count={tests.length} cap={TESTS_LIST_CAP} />
+      {savedTestId && (
+        <SavedTestOffer test={tests.find(({ id }) => id === savedTestId)} loading={isLoading || isFetching} onClose={() => router.replace("/tests")} />
+      )}
       {isEmpty ? (
         <DashboardEmptyState
           className="min-h-[420px]"

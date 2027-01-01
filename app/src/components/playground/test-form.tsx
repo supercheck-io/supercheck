@@ -602,8 +602,8 @@ export function TestForm({
 
             toast.success("Test saved successfully.");
 
-            // Navigate to the tests page with the test ID
-            router.push("/tests/");
+            // The list offers to run the new test on a schedule
+            router.push(`/tests?saved=${result.id}`);
           } else {
             console.error("Failed to save test:", result.error);
             const errorMessage = parseValidationErrors(

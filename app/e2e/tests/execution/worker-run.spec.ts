@@ -169,6 +169,8 @@ export default function () {
       })
       .toEqual(expect.any(String));
     cleanup.add(`test ${id}`, () => deleteTest(request, id as string));
+    await expect(page.getByRole('region', { name: 'Test saved' })).toContainText(title);
+    await expect(page.getByRole('link', { name: 'Run it on a schedule' })).toHaveAttribute('href', `/jobs/create/playwright?test=${id}`);
 
     await page.goto(`/playground/${id}`);
     await expect(page.getByPlaceholder('Enter test title')).toHaveValue(title);

@@ -34,3 +34,24 @@ it.each([
   rerender(line(false));
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+describe("for a job", () => {
+  const mail = { id: "c1", name: "Mail", isEnabled: true };
+  const broken = { id: "c2", name: "Chat", isEnabled: true, configUnavailable: true };
+  const line = (config: object) => {
+    render(<WhenItFails context="job" config={{ notificationProviders: ["c1"], ...config }} channels={[mail, broken]} state="ready" />);
+    return screen.getByRole("region", { name: "When it fails" });
+  };
+
+  it("opens no incident with alerts off, even when incidents are on", () => {
+    expect(line({ enabled: false, incidentEnabled: true })).toHaveTextContent("Failure alerts are off for this job");
+  });
+
+  it("does not show a timeout alert as what a failure does", () => {
+    expect(line({ enabled: true, alertOnFailure: false, alertOnTimeout: true })).toHaveTextContent("Nobody is told");
+  });
+
+  it("tells nobody when one selected channel cannot be read", () => {
+    expect(line({ enabled: true, alertOnFailure: true, notificationProviders: ["c1", "c2"] })).toHaveTextContent("Nobody is told");
+  });
+});
