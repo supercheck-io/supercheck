@@ -1,5 +1,5 @@
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
-import { addressFromTitle, canChooseAddress, firstStatusPageName } from "@/lib/status-pages/address";
+import { canChooseAddress, firstStatusPageName, suggestedAddress } from "@/lib/status-pages/address";
 import "server-only";
 
 import { and, eq, sql } from "drizzle-orm";
@@ -129,7 +129,7 @@ export async function getFirstSteps(ctx: ProjectPermissionContext): Promise<Firs
     ...(canPublish ? { statusPage: {
             done: ticks.published,
             ...(watched && !ticks.published && !ticks.has_page && canChooseAddress(getEffectiveStatusPageDomain())
-              ? { newAddress: addressFromTitle(firstStatusPageName(watched.monitor.target)) }
+              ? { newAddress: suggestedAddress(firstStatusPageName(watched.monitor.target)) }
               : {}),
           } } : {}),
   };

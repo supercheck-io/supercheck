@@ -118,19 +118,26 @@ function OnCallStep({ step }: StepProps<"onCall">) {
   );
 }
 
-function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"statusPage"> & { monitor: FirstSteps["monitor"] }) {
+type StatusPageStepProps = StepProps<"statusPage"> & {
+  monitor: FirstSteps["monitor"];
+  /** What the person typed or sent. Kept outside the step, which goes away when it closes. */
+  typed: string | undefined;
+  setTyped: (address: string) => void;
+};
+
+function StatusPageStep({ projectId, step, refresh, monitor, typed, setTyped }: StatusPageStepProps) {
   const router = useRouter();
   const { busy, run, error } = useAction();
   const [review, setReview] = useState<string | null>(null);
   const { statusPageDomain } = useAppConfig();
-  /** Kept once shown: when the page exists but could not be published, `newAddress` is gone and the typed address still counts. */
-  const [offered] = useState(step.newAddress !== undefined);
-  const [address, setAddress] = useState(step.newAddress ?? "");
+  /** When the page exists but could not be published, `newAddress` is gone and the address sent still counts. */
+  const address = typed ?? step.newAddress;
   const [addressError, setAddressError] = useState<string>();
   /** The page, made now if there is none. Words about the address go to its field. */
   const prepare = async () => {
     setAddressError(undefined);
-    const page = await firstStatusPage(monitor!.id, projectId, offered ? address : undefined);
+    if (address !== undefined) setTyped(address);
+    const page = await firstStatusPage(monitor!.id, projectId, address);
     if (!page.success && page.field) setAddressError(page.message);
     return page;
   };
@@ -183,14 +190,14 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   return (
     <>
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
-      {offered && !review ? (
+      {address !== undefined && !review ? (
         <div className="max-w-md text-foreground">
           <AddressField
             id="first-page-address"
             domain={statusPageDomain}
             value={address}
             onChange={(value) => {
-              setAddress(value);
+              setTyped(value);
               setAddressError(undefined);
             }}
             error={addressError}
@@ -224,6 +231,7 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
     void queryClient.invalidateQueries({ queryKey: FIRST_STEPS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: STATUS_PAGES_QUERY_KEY });
   };
+  const [typedAddress, setTypedAddress] = useState<string>();
   const shared = { projectId, refresh };
   const rows = [
     steps.alert && { key: "alert", ...NAV.notifications, title: "Send a test alert", done: steps.alert.done, body: <AlertStep {...shared} step={steps.alert} /> },
@@ -234,7 +242,7 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
       ...NAV.statusPages,
       title: "Publish a status page",
       done: steps.statusPage.done,
-      body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} />,
+      body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} typed={typedAddress} setTyped={setTypedAddress} />,
     },
   ].filter((row) => row !== undefined);
   // The first open step at the start; after that the person decides, so a step does not close when it ticks.

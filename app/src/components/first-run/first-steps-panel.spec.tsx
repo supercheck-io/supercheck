@@ -203,6 +203,15 @@ describe("the steps", () => {
     expect(publishStatusPage).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a typed address while another step is open", async () => {
+    steps.statusPage = { done: false, newAddress: "shop-example-status" };
+    renderPanel();
+    fireEvent.change(within(await open("Publish a status page")).getByLabelText("Address"), { target: { value: "shop" } });
+    await open("Invite your team");
+    expect(screen.queryByLabelText("Address")).toBeNull();
+    expect(within(await open("Publish a status page")).getByLabelText("Address")).toHaveValue("shop");
+  });
+
   it("previews without publishing", async () => {
     renderPanel();
     fireEvent.click(within(await open("Publish a status page")).getByRole("button", { name: "Preview" }));

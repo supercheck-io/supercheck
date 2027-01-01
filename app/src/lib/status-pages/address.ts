@@ -21,7 +21,7 @@ const RESERVED_ADDRESSES = new Set(
   owner partner partners password pay payment payments ping pop pop3 portal postmaster preprod press preview pricing privacy prod
   production proxy public qa queue recorder register registry relay report reports root runner sales sandbox search secure security send server
   service services settings shop signin sign-in signup sign-up site smtp socket sso stage staging static stats status
-  status1 status2 status-page status-pages statuspage store subscribe subscriptions support sys system team teams terms
+  status1 status2 status-page status-pages statuspage store subscribe subscriptions super support sys system team teams terms
   test testing tools track trust uat unsubscribe update updates upload uploads user users vpn verify watch web webhook webhooks webmaster
   websocket wiki worker workers ws wpad www www1 www2`.split(/\s+/),
 );
@@ -67,6 +67,12 @@ export function addressAlternatives(name: string): string[] {
   return ["status", "2", "3", "4", "5"]
     .map((end) => `${base.slice(0, ADDRESS_MAX_LENGTH - end.length - 1).replace(/-+$/, "")}-${end}`)
     .filter((candidate) => addressProblem(candidate) === null);
+}
+
+/** An address for a page with this title that the form accepts as it is, or "". */
+export function suggestedAddress(title: string): string {
+  const name = addressFromTitle(title);
+  return [name, ...addressAlternatives(name)].find((candidate) => addressProblem(candidate) === null) ?? "";
 }
 
 /** Chosen addresses need a real domain to live under; a self-hosted install without one keeps its local links. */

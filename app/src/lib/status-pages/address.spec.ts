@@ -1,10 +1,10 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { ADDRESS_FORMAT_MESSAGE, ADDRESS_RESERVED_MESSAGE, addressAlternatives, addressFromTitle, addressProblem, canChooseAddress } from "./address";
+import { ADDRESS_FORMAT_MESSAGE, ADDRESS_RESERVED_MESSAGE, addressAlternatives, addressFromTitle, addressProblem, canChooseAddress, suggestedAddress } from "./address";
 
 describe("addressProblem", () => {
-  it.each(["app-login", "acme-login", "sign-in-acme", "verify-acme", "super-check", "billing-support", "billing--support", "trust-center-login", "status-app"])("keeps back %s, which looks like ours or like a sign-in page", (name) =>
+  it.each(["app-login", "acme-login", "sign-in-acme", "verify-acme", "super-check", "super-admin", "billing-support", "billing--support", "trust-center-login", "status-app"])("keeps back %s, which looks like ours or like a sign-in page", (name) =>
     expect(addressProblem(name)).toBe(ADDRESS_RESERVED_MESSAGE),
   );
   it.each(["acme-status", "acme-api", "acme-security", "loginext", "status-acme"])("lets a company name stand next to a common word: %s", (name) => expect(addressProblem(name)).toBeNull());
@@ -36,6 +36,12 @@ it("offers alternatives that are valid addresses themselves, also for the longes
     expect(names.length).toBeGreaterThan(0);
     for (const candidate of names) expect(addressProblem(candidate)).toBeNull();
   }
+});
+
+it("suggests only an address that can be used", () => {
+  expect(suggestedAddress("acme.example status")).toBe("acme-example-status");
+  expect(suggestedAddress("app.dev status")).toBe("app-dev-status-2");
+  expect(suggestedAddress("日本")).toBe("");
 });
 
 it("keeps the pages next to status pages back, since the address would open those", () => {
