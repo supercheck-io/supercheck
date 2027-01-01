@@ -63,6 +63,23 @@ describe("active incidents", () => {
     expect(heading).toBe(day(daysAgo(5)));
   });
 
+  it("lists past maintenance on the day it ran, not the day it was announced, and cancelled maintenance on the day it was cancelled", () => {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-US", { weekday: "long", year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(d);
+    const maintenance = (over: Record<string, unknown>) => incident({ status: "resolved", impact: "none", createdAt: daysAgo(20), ...over });
+    render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(200) }} components={[component]} incidents={[
+      maintenance({ id: "ran", name: "DB upgrade", scheduledFor: daysAgo(5), scheduledUntil: daysAgo(4), resolvedAt: daysAgo(4) }),
+      maintenance({ id: "cancelled", name: "Cable move", scheduledFor: daysAgo(-3), scheduledUntil: daysAgo(-4), resolvedAt: daysAgo(10) }),
+    ]} idOrSubdomain="page" />);
+    const heading = (name: string) => screen.getByText(name).closest(".pb-5")?.querySelector("h3")?.textContent;
+    expect(heading("DB upgrade")).toBe(day(daysAgo(5)));
+    expect(heading("Cable move")).toBe(day(daysAgo(10)));
+  });
+
+  it("lists an outage from before the page was made, added to it later", () => {
+    render(<PublicStatusPage statusPage={page} components={[component]} incidents={[incident({ status: "resolved", createdAt: daysAgo(3), resolvedAt: daysAgo(2.9) })]} idOrSubdomain="page" />);
+    expect(screen.getByText("Login failures")).toBeInTheDocument();
+  });
+
   it("never says all systems operational while a non-maintenance incident is open", () => {
     render(<PublicStatusPage statusPage={page} components={[component]} incidents={[incident({ impact: "critical" })]} idOrSubdomain="page" />);
     expect(screen.queryByText(t.allSystemsOperational)).not.toBeInTheDocument();
