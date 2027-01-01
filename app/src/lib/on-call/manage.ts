@@ -111,7 +111,7 @@ export const settingsSchema = z.strictObject({ severities: severities.nullable()
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = Pick<typeof db, "select">;
-type Person = { id: string; name: string };
+type Person = { id: string; name: string; /** Only in answers to the web pages: see `addPictures`. */ image?: string };
 type ScheduleRow = typeof onCallSchedules.$inferSelect;
 type PolicyRow = typeof escalationPolicies.$inferSelect;
 
@@ -896,8 +896,18 @@ export type IncidentPaging = {
   pages: PageView[];
 };
 
+type IncidentPagingResult = { paging: IncidentPaging | null; notPaged: NotPaged | null };
+
 /** The incident's newest page run; `paging` is null when there is none. `notPaged` says why nobody was paged, when that is known. */
-export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null; notPaged: NotPaged | null }>> {
+export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<IncidentPagingResult>> {
+  const result = await incidentPagingWithNext(actor, incidentId);
+  if (!result.ok) return result;
+  const { nextUserId: _nextUserId, ...answer } = result;
+  return answer;
+}
+
+/** The same with the id of the person paged next, which the command line, MCP and the phone are not sent. */
+export async function incidentPagingWithNext(actor: OnCallActor, incidentId: string): Promise<OnCallResult<IncidentPagingResult & { nextUserId: string | null }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const [run] = await db.select().from(onCallRuns)
@@ -906,9 +916,10 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
   if (!incident) return fail("not_found", "Incident not found");
   const notPaged = await whyNotPaged(incidentId, run);
-  if (!run) return { ok: true, paging: null, notPaged };
+  if (!run) return { ok: true, paging: null, notPaged, nextUserId: null };
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100, run.openedAt.getTime() === incident.openedAt.getTime());
   let next: IncidentPaging["next"] = null;
+  let nextUserId: string | null = null;
   const [asked] = run.askedAt
     ? await db.select({ id: user.id, name: user.name, until: sql<Date>`(SELECT ${answerBy} FROM on_call_runs r WHERE r.id = ${run.id}::uuid)`.mapWith(onCallRuns.askedAt) }).from(sreIncidents).innerJoin(user, eq(user.id, sreIncidents.acknowledgedByUserId)).where(and(eq(sreIncidents.id, incidentId), questionOpen(sql`${run.id}::uuid`))).limit(1)
     : [];
@@ -920,10 +931,12 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     let target: string | null = null;
     if (upcoming?.targetType === "schedule") {
       const { userId } = await scheduleTarget(run, upcoming, new Date(Math.max(at.getTime(), Date.now())), upcoming.next ? await pagedThisRound(run, run.position) : []);
+      nextUserId = userId ?? null;
       target = userId ? ((await names([userId])).get(userId) ?? null) : null;
       // No next person and no step after it: the admins are paged then.
       if (upcoming.next && !userId && (steps + 1) % run.steps.length === 0) upcoming = null;
     } else if (upcoming?.targetType === "user") {
+      nextUserId = upcoming.targetId;
       target = (await names([upcoming.targetId])).get(upcoming.targetId) ?? null;
     } else if (upcoming) {
       const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, upcoming.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
@@ -936,7 +949,7 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);
-  return { ok: true, paging: { status, runId: run.id, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged };
+  return { ok: true, paging: { status, runId: run.id, position: steps && run.position, pagedNow, ...(asked ? { question: { person: { id: asked.id, name: asked.name } } } : {}), next, pages: list, ...(others.length ? { others } : {}) }, notPaged, nextUserId };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";

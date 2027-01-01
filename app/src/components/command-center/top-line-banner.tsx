@@ -10,6 +10,7 @@ import { CLOUD_STATUS_LINK } from "@/components/sidebar-help-menu";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-cell";
 import { sentence } from "@/lib/command-center/format";
+import type { CommandCenter } from "@/lib/command-center/types";
 import type { TopLine, TopLineAction, TopLineKind, TopLineTone } from "@/lib/command-center/top-line";
 import { cn } from "@/lib/utils";
 import { RunAgainButton } from "./run-again-button";
@@ -64,8 +65,8 @@ function ActionButton({ action, main, setupHref, onAcknowledged }: { action: Top
 }
 
 /** The one sentence that says if something needs you: what, how long, who has it, and what to do. */
-export function TopLineBanner({ line, now, userId, setupHref = "/monitors/create?type=website", retry }: {
-  line: TopLine; now: number; userId: string | null; setupHref?: string;
+export function TopLineBanner({ line, pictures, now, userId, setupHref = "/monitors/create?type=website", retry }: {
+  line: TopLine; pictures?: CommandCenter["pagerPictures"]; now: number; userId: string | null; setupHref?: string;
   /** Shown while the page gets no answer. */
   retry?: { busy: boolean; run: () => void };
 }) {
@@ -95,7 +96,7 @@ export function TopLineBanner({ line, now, userId, setupHref = "/monitors/create
         <ul aria-label="Who has it" className="space-y-2 max-sm:w-full">
           {line.pager!.map((person, index) => (
             <li key={index} className="flex items-center gap-2.5 text-sm">
-              <UserAvatar name={person.name} userId={person.id} className="h-8 w-8" />
+              <UserAvatar name={person.name} userId={pictures?.[index]?.userId ?? person.id} image={pictures?.[index]?.image} className="h-8 w-8" />
               <span className="min-w-0">
                 <span className="block truncate font-medium">{person.id !== null && person.id === userId ? "You" : person.name}</span>
                 <span className="block text-muted-foreground">{sentence(person.note, now)}</span>

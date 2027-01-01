@@ -908,3 +908,18 @@ it("tells the phone that it works only when the web would say so", async () => {
   await addMonitor("Search");
   expect((await getMobileHome(context(), NOW)).works).toBe(false);
 });
+
+it("shows the pictures of who was paged and who is next on the web, and adds nothing to the phone's answer", async () => {
+  const picture = "/avatars/notionists-03.svg";
+  await mockDatabase.update(schema.user).set({ image: picture }).where(eq(schema.user.id, sam));
+  const incident = await addIncident("Checkout fails");
+  await page(incident, me);
+  const [home, phone] = [await load(), await getMobileHome(context(), NOW)];
+  expect(home.line.pager!.map((person) => person.name)).toEqual(["Me", "Sam Ortiz"]);
+  expect(home.pagerPictures).toEqual([{ userId: me, image: null }, { userId: sam, image: picture }]);
+  expect(JSON.stringify(phone)).not.toMatch(/image|picture|nextUserId/i);
+  expect(phone.line).toEqual(home.line);
+
+  await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: ago(1), acknowledgedByUserId: sam, assigneeUserId: sam }).where(eq(schema.sreIncidents.id, incident));
+  expect((await load()).pagerPictures).toEqual([{ userId: sam, image: picture }]);
+});
