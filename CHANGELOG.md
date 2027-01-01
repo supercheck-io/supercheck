@@ -271,6 +271,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Sign-up after a lost connection.** The sign-up form shows an error and can be sent again. It used to hang.
 - **Sign-up and sign-in buttons.** The first click on **Create account** or **Sign in** after correcting a field now works. It used to be ignored.
 - **Removed members.** Someone who is removed from an organization while signed in is told that access is denied, instead of getting a server error.
+- **Refused secret reveals.** When someone without permission tries to reveal a secret, the attempt now shows in the organization's audit log.
+- **Secrets saved through the API.** A secret saved with the project ID in capital letters can now be used by runs.
 - **Renamed notification channels.** A channel renamed through the API or CLI keeps its new name when you open or save it in the app.
 - **App URL in project setup.** Setup no longer moves on with an address that is not valid.
 - **Viewers and requirements.** The requirement form no longer lets viewers fill in a form they cannot save.

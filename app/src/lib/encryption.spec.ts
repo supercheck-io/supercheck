@@ -83,6 +83,13 @@ describe('Encryption', () => {
       }).toThrow();
     });
 
+    it('reads a value written with the project id in another case, as the database treats both as one project', () => {
+      const projectId = '93ce4a2e-7846-5b60-b753-1ab3563f0fce';
+
+      expect(decryptValue(encryptValue('secret', projectId.toUpperCase()), projectId)).toBe('secret');
+      expect(decryptValue(encryptValue('secret', projectId), projectId.toUpperCase())).toBe('secret');
+    });
+
     it('should throw for unsupported format', () => {
       expect(() => {
         decryptValue('not-encrypted', 'project-123');
