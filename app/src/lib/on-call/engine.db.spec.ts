@@ -317,6 +317,8 @@ describe("escalation", () => {
     const steps = async (count: number) => {
       for (let i = 0; i < count; i += 1) { await waitOver(); await onCallTick(); }
     };
+    /** Messages written together have no order among them. */
+    const logged = async (id: string) => (await log(id)).sort();
 
     it.each([[0, "sam", "priya"], [1, "priya", "you"], [2, "you", "sam"], [3, "sam", "priya"]])("is paged in week %i of the rotation, then the admins", async (weeks, first, second) => {
       await rotation([people.sam, people.priya, people.you], { weeks });
@@ -343,27 +345,92 @@ describe("escalation", () => {
       expect(await log(id)).toEqual(["page:0:priya:sent", "page:1:you:sent"]);
     });
 
-    it.each([[0], [2]])("with one person goes to the admins at once instead of paging them again (%i repeats)", async (repeats) => {
+    it.each([[0], [2]])("with one person pages them again until the limit, and the other admins after the first page and at the end (%i repeats)", async (repeats) => {
       await rotation([people.sam], { repeats });
       const id = await incident();
       await onCallTick();
       await steps(1);
-      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "fallback:" + 2 * (repeats + 1) + ":you:sent"]);
+      const first = ["page:0:sam:sent", "page:1:null:nobody", "fallback:null:you:sent", "page:2:sam:sent"];
+      expect(await logged(id)).toEqual([...first].sort());
+      expect(await run(id)).toMatchObject({ status: "paging", position: 3 });
+      await steps(8);
+      const again = [...first, ...[4, 6, 8, 10, 12, 14, 16, 18].map((position) => `page:${position}:sam:sent`)];
+      expect(await logged(id)).toEqual([...again].sort());
+      expect((await notes(id)).filter(({ state }) => state === "nobody")).toHaveLength(1);
+      expect(await run(id)).toMatchObject({ status: "paging" });
+      // Not so soon after the first message to the admins that the two would go together.
+      await client`UPDATE on_call_deliveries SET sent_at = sent_at - interval '1 hour' WHERE status = 'sent'`;
+      await steps(1);
+      expect(await logged(id)).toEqual([...again, "fallback:20:you:sent"].sort());
       expect(await run(id)).toMatchObject({ status: "exhausted" });
     });
 
-    it.each([[0], [2]])("takes the steps after it when there is no next person, then the admins (%i repeats)", async (repeats) => {
-      await rotation([people.sam], { repeats, extra: [user(people.priya)] });
+    it("with one person stops as soon as they acknowledge", async () => {
+      await rotation([people.sam]);
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      const before = await log(id);
+      expect(before).toContain("page:4:sam:sent");
+      await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${id}`;
+      await steps(2);
+      expect(await log(id)).toEqual(before);
+      expect(await run(id)).toMatchObject({ status: "acknowledged" });
+    });
+
+    it("sends the one person no second message when they are the only admin too", async () => {
+      await rotation([people.you]);
+      const id = await incident();
+      await onCallTick();
+      await steps(1);
+      expect(await log(id)).toEqual(["page:0:you:sent", "page:1:null:nobody", "page:2:you:sent"]);
+      await steps(9);
+      expect((await log(id)).at(-1)).toBe("fallback:20:you:sent");
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    it("sends an admin whom the first step pages again no second message", async () => {
+      const schedule = await rotation([people.sam]);
+      const onCall: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5 };
+      await client`UPDATE escalation_policies SET steps = ${JSON.stringify([user(people.you), onCall, { ...onCall, next: true }])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      expect(await log(id)).toEqual(["page:0:you:sent", "page:1:sam:sent", "page:2:null:nobody", "page:3:you:sent"]);
+    });
+
+    it("pages the steps after it again too while one person is on call", async () => {
+      await rotation([people.sam], { extra: [user(people.priya)] });
       const id = await incident();
       await onCallTick();
       await steps(1);
       const before = ["page:0:sam:sent", "page:1:null:nobody", "page:2:priya:sent"];
       expect(await log(id)).toEqual(before);
-      await steps(1);
-      expect(await log(id)).toEqual([...before, `fallback:${3 * (repeats + 1)}:you:sent`]);
+      await steps(2);
+      expect(await logged(id)).toEqual([...before, "fallback:null:you:sent", "page:3:sam:sent", "page:5:priya:sent"].sort());
     });
 
-    it("passes over a next person who lost access, and goes to the admins when nobody else is left", async () => {
+    it("pages someone added while the one person was paged again, then keeps to the repeats of the policy", async () => {
+      const schedule = await rotation([people.sam], { repeats: 1 });
+      const id = await incident();
+      await onCallTick();
+      await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.priya}, 1)`;
+      await steps(4);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:priya:sent", "page:2:sam:sent", "page:3:priya:sent", "fallback:4:you:sent"]);
+    });
+
+    it.each([[0], [2]])("with two people goes to the admins at once when a step finds nobody left (%i repeats)", async (repeats) => {
+      const schedule = await rotation([people.sam, people.priya], { repeats });
+      const last: Step = { targetType: "schedule", targetId: schedule, waitMinutes: 5, next: true };
+      await client`UPDATE escalation_policies SET steps = steps || ${JSON.stringify([last])}::text::jsonb`;
+      const id = await incident();
+      await onCallTick();
+      await steps(2);
+      expect(await log(id)).toEqual(["page:0:sam:sent", "page:1:priya:sent", "page:2:null:nobody", `fallback:${3 * (repeats + 1)}:you:sent`]);
+      expect(await run(id)).toMatchObject({ status: "exhausted" });
+    });
+
+    it("passes over a next person who lost access, and pages the one person again when nobody else is left", async () => {
       await rotation([people.sam, people.priya, people.you]);
       await client`UPDATE "user" SET banned = true WHERE id = ${people.priya}`;
       const id = await incident();
@@ -377,7 +444,7 @@ describe("escalation", () => {
       await onCallTick();
       await waitOver();
       await onCallTick();
-      expect(await log(two)).toEqual(["page:0:sam:sent", "page:1:null:nobody", "fallback:2:you:sent"]);
+      expect(await logged(two)).toEqual(["fallback:null:you:sent", "page:0:sam:sent", "page:1:null:nobody", "page:2:sam:sent"]);
     });
 
     it("never pages the same person twice in a row when the turn changes between the steps", async () => {

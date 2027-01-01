@@ -6,6 +6,7 @@ import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
 import { dayPart, inMinutes, logTime, shiftRange, shiftStart, timeLeft } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
+import { OnCallTest } from "./on-call-setup";
 import { OnCallTabs } from "./on-call-tabs";
 import { methodText, PageLogPanel, PageStatus } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
@@ -490,6 +491,14 @@ describe("policy form", () => {
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Who step 1 pages" }), { key: "Enter" });
     await screen.findByRole("option", { name: "Primary" });
     expect(screen.queryByRole("option", { name: "Next person in Primary" })).toBeNull();
+  });
+
+  it("says that one person is paged again, only when a step asks for the next person", async () => {
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/on-call/schedules", undefined));
+    expect(screen.queryByText(/If only one person can be paged/)).toBeNull();
+    await pick("Who step 2 pages", "Next person in Primary");
+    expect(screen.getByText(/If only one person can be paged in the schedules that page a next person, all steps repeat until someone acknowledges, up to 10 times\./)).toBeInTheDocument();
   });
 
   it("an added step must have a target before it can be saved", async () => {
@@ -1083,7 +1092,7 @@ describe("setting up on-call", () => {
     expect(screen.getByRole("link", { name: "Advanced settings" })).toHaveAttribute("href", "/on-call?tab=schedules");
     fireEvent.click(screen.getByRole("button", { name: "Set up on-call" }));
     const preview = (await screen.findByText("If Storefront breaks now")).parentElement!;
-    expect(preview).toHaveTextContent("You are paged at once. If nobody answers in 5 min, every project admin is paged. Add a second person to have a backup.");
+    expect(preview).toHaveTextContent("You are paged at once, then again every 5 min until someone acknowledges, up to 10 pages. After the first 5 min, the other project admins are told too. Add a second person to have a backup.");
     await pick("1. People who take turns", "Sam");
     expect(preview).toHaveTextContent("If nobody answers in 5 min, Sam is paged too. After 5 min more, every project admin is paged.");
     expect(screen.getByText(/^First turn, until/)).toBeInTheDocument();
@@ -1108,6 +1117,34 @@ describe("setting up on-call", () => {
     expect(screen.queryByRole("combobox", { name: "Weekday the turn changes" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
     await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/setup", body: expect.objectContaining({ rotation: "daily", handoffWeekday: null, memberIds: ["sam", "me"] }) }]));
+  });
+
+  it("says after the test that one person is paged again, and asks how long to wait for that", async () => {
+    nothing();
+    const { unmount } = tabs();
+    fireEvent.click(await screen.findByRole("button", { name: "Set up on-call" }));
+    await screen.findByText("If Storefront breaks now");
+    expect(screen.getByText("minutes, page you again.")).toBeInTheDocument();
+    await pick("1. People who take turns", "Sam");
+    expect(screen.getByText("minutes, also page the next person in turn.")).toBeInTheDocument();
+    unmount();
+
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    show(<OnCallTest policy={made} schedule={{ ...schedule, members: [me], next: null }} projectName="Storefront" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
+    await screen.findByRole("heading", { name: "You are on call" });
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "Every 5 minThe same person again, up to 10 pages", "After 5 minThe other project admins"]));
+  });
+
+  it.each<[string, Partial<Schedule>, string]>([
+    ["one of two people cannot be paged", { unavailable: [sam] }, "Every 5 minThe same person again, up to 10 pages"],
+    ["someone covers for the one person", { members: [me], onCallNow: { ...schedule.onCallNow!, person: sam, cover: true } }, "After 5 minThe next person in turn"],
+  ])("says who is paged after the test when %s", async (_, over, text) => {
+    replies["POST /api/on-call/policies/pol-1/test"] = { people: [me] };
+    show(<OnCallTest policy={made} schedule={{ ...schedule, ...over }} projectName="Storefront" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
+    await screen.findByRole("heading", { name: "Who is paged, in order" });
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toContain(text);
   });
 
   it("leads from the saved form to the test step", async () => {

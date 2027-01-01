@@ -25,7 +25,7 @@ import { db } from "@/utils/db";
 
 import { escalateRun, passRun, type ShownPaging } from "./engine";
 import { isUpdate, quietUntil } from "./flapping";
-import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
+import { loadRotation, onlyPerson, pagedThisRound, roundsOver, scheduleTarget } from "./load-rotation";
 import { otherIncidents, type OtherIncident } from "./page-group";
 import { monthlyCallLimit, onCallLimit, type OnCallLimit } from "./plan";
 import { canRespond, listResponders, messagesTo, pageablePeople, pageablePerson, usersWithCallNumber } from "./people";
@@ -606,7 +606,7 @@ export async function createPolicy(actor: OnCallActor, input: unknown): Promise<
   });
 }
 
-/** A project's first on-call: a schedule and a policy for the whole project, saved together or not at all. Whoever is on call is paged first, then the next person in turn, then the project admins. */
+/** A project's first on-call: a schedule and a policy for the whole project, saved together or not at all. Whoever is on call is paged first, then the next person in turn, then the project admins. One person is paged again until someone acknowledges or the limit. */
 export async function setUpOnCall(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView; policy: PolicyView }>> {
   const parsed = setUpInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
@@ -926,25 +926,27 @@ export async function incidentPagingWithNext(actor: OnCallActor, incidentId: str
   const steps = asked ? 0 : run.position - run.firstPosition;
   const at = asked ? asked.until : run.nextStepAt;
   if (run.status === "paging" || asked) {
-    let upcoming = steps < run.steps.length * (run.repeatCount + 1) && (asked || !(await noNextPerson(run, run.position))) ? run.steps[steps % run.steps.length]! : null;
-    let target: string | null = null;
-    if (upcoming?.targetType === "schedule") {
-      const { userId } = await scheduleTarget(run, upcoming, new Date(Math.max(at.getTime(), Date.now())), upcoming.next ? await pagedThisRound(run, run.position) : []);
-      nextUserId = userId ?? null;
-      target = userId ? ((await names([userId])).get(userId) ?? null) : null;
-      // No next person and no step after it: the admins are paged then.
-      if (upcoming.next && !userId && (steps + 1) % run.steps.length === 0) upcoming = null;
-    } else if (upcoming?.targetType === "user") {
-      nextUserId = upcoming.targetId;
-      target = (await names([upcoming.targetId])).get(upcoming.targetId) ?? null;
-    } else if (upcoming) {
-      const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, upcoming.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
-      target = channel?.name ?? null;
+    const due = new Date(Math.max(at.getTime(), Date.now()));
+    let upcoming = asked || !(await roundsOver(run, run.position, due)) ? run.steps[steps % run.steps.length]! : null;
+    const targetOf = async (step: EscalationStep, paged: string[]): Promise<{ userId: string | null; name: string | null }> => {
+      if (step.targetType === "channel") {
+        const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, step.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
+        return { userId: null, name: channel?.name ?? null };
+      }
+      const userId = (step.targetType === "user" ? step.targetId : (await scheduleTarget(run, step, due, paged)).userId) ?? null;
+      return { userId, name: userId ? ((await names([userId])).get(userId) ?? null) : null };
+    };
+    let target = upcoming && (await targetOf(upcoming, upcoming.next ? await pagedThisRound(run, run.position) : []));
+    // No next person and no step after it: the one person on call is paged again, or else the admins are.
+    if (upcoming?.next && !target?.userId && (steps + 1) % run.steps.length === 0) {
+      upcoming = (await onlyPerson(run, due)) && !(await roundsOver(run, run.position + 1, due)) ? run.steps[0]! : null;
+      target = upcoming && (await targetOf(upcoming, []));
     }
+    nextUserId = target?.userId ?? null;
     const told = !asked && run.position === 0 ? list.find((page) => page.quiet)?.person : undefined;
-    next = { at: (told && (await quietUntil(run.id, told.id))) || at, type: upcoming?.targetType ?? "admins", name: target };
+    next = { at: (told && (await quietUntil(run.id, told.id))) || at, type: upcoming?.targetType ?? "admins", name: target?.name ?? null };
   }
-  const pagedNow = run.status === "paging" ? (list.find((page) => page.kind !== "question" && page.method !== "call" && (page.status === "sent" || page.status === "pending") && (!run.restartedAt || page.at >= run.restartedAt)) ?? null) : null;
+  const pagedNow = run.status === "paging" ? (list.find((page) => page.kind !== "question" && page.kind !== "fallback" && page.method !== "call" && (page.status === "sent" || page.status === "pending") && (!run.restartedAt || page.at >= run.restartedAt)) ?? null) : null;
   // Reopened since: what became of the earlier pages says nothing about now.
   const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
   const others = await otherIncidents({ ...scopeOf(actor), userId: actor.userId }, run.id);

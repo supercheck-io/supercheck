@@ -279,9 +279,9 @@ describe("a check that keeps failing and passing", () => {
     expect((await emails(id)).at(-1)).toBe("page:2:you:sent");
   });
 
-  it("goes to the admins after a round without a next person, also when it failed again since", async () => {
+  it.each([[0], [1]])("goes on paging the one person on call after a round, also when it failed again since (%i repeats)", async (repeats) => {
     const { onCall, next } = await turns(people.you);
-    await policy([onCall, next, user(people.sam)], 1);
+    await policy([onCall, next, user(people.sam)], repeats);
     const web = await check();
     const id = await web.fail();
     await onCallTick();
@@ -292,7 +292,21 @@ describe("a check that keeps failing and passing", () => {
     await after(1);
     expect(await emails(id)).toEqual(["page:0:you:sent", "page:1:null:nobody", "page:2:sam:sent", "page:2:sam:sent"]);
     await after(4);
-    expect((await emails(id)).slice(4)).toEqual(["fallback:6:priya:sent"]);
+    expect((await emails(id)).slice(4).sort()).toEqual(["fallback:null:priya:sent", "page:3:you:sent"]);
+  });
+
+  it("does not start the count of pages again when the wait of the one person on call ended while the check passed", async () => {
+    const { onCall, next } = await turns(people.you);
+    await policy([onCall, next, user(people.sam)], 0);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(5);
+    await web.recover();
+    await after(6);
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect((await emails(id)).slice(3).sort()).toEqual(["fallback:null:priya:sent", "page:3:you:sent"]);
   });
 
   it("keeps the deadline of the step, and says how often it failed", async () => {

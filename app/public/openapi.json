@@ -19410,7 +19410,7 @@
                         "next": {
                           "type": "boolean",
                           "const": true,
-                          "description": "Only on a schedule step, after a step that pages the same schedule: page the next person in turn who was not paged since the first step. With nobody left, the remaining steps run once and the steps do not repeat."
+                          "description": "Only on a schedule step, after a step that pages the same schedule: page the next person in turn who was not paged since the first step. With only one person to page in all schedules that have such a step, all steps repeat until someone acknowledges, up to 10 times, whatever `repeatCount` is. With more people but nobody left, the remaining steps run once and the steps do not repeat."
                         }
                       },
                       "required": [
@@ -19654,7 +19654,7 @@
                         "next": {
                           "type": "boolean",
                           "const": true,
-                          "description": "Only on a schedule step, after a step that pages the same schedule: page the next person in turn who was not paged since the first step. With nobody left, the remaining steps run once and the steps do not repeat."
+                          "description": "Only on a schedule step, after a step that pages the same schedule: page the next person in turn who was not paged since the first step. With only one person to page in all schedules that have such a step, all steps repeat until someone acknowledges, up to 10 times, whatever `repeatCount` is. With more people but nobody left, the remaining steps run once and the steps do not repeat."
                         }
                       },
                       "required": [
@@ -19933,7 +19933,7 @@
       "post": {
         "operationId": "setUpOnCall",
         "summary": "Set up on-call for a project",
-        "description": "Creates a schedule and an escalation policy for the whole project, together or not at all. The policy pages whoever is on call, then the next person in turn after `waitMinutes`, then the project admins after `waitMinutes` more. Both get the project's name. Refused when the project already has an escalation policy. Organization owners and admins only.",
+        "description": "Creates a schedule and an escalation policy for the whole project, together or not at all. The policy pages whoever is on call, then the next person in turn after `waitMinutes`, then the project admins after `waitMinutes` more. With one person, that person is paged again every `waitMinutes`, up to 10 pages, and the other project admins are told after the first wait. Both get the project's name. Refused when the project already has an escalation policy. Organization owners and admins only.",
         "tags": [
           "AI SRE"
         ],

@@ -16,12 +16,12 @@ import { db } from "@/utils/db";
 
 import { makeCalls } from "./calls";
 import { isUpdate, lastRun, quietUntil, type LastRun } from "./flapping";
-import { loadRotation, noNextPerson, pagedThisRound, scheduleTarget } from "./load-rotation";
+import { loadRotation, onlyPerson, pagedThisRound, roundsOver, scheduleTarget } from "./load-rotation";
 import { afterSend, claimAdminMessages, claimGroupRing, claimHandledPages, claimPages, claimQuestions, joinedTo, LEASE_SECONDS, ownClaim, releaseEmails, ringAgainAt, type Batch } from "./page-group";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { canRespond, listResponders, messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
-import { onCallAt, shiftsBetween } from "./rotation";
+import { onCallAt, ONE_PERSON_ROUNDS, shiftsBetween } from "./rotation";
 import { hasOnCall } from "./plan";
 import { projectsUsing } from "./schedule-use";
 import { incidentsToPage, isQuestion, MAX_AGE_DAYS, messageNeeded, openedAt, runFresh, runStillNeeded, stepHeld, stepStillRuns, stillNeeded } from "./still-needed";
@@ -164,10 +164,11 @@ async function goOn(tx: Tx, run: Run, last: LastRun, now: Date): Promise<boolean
   return true;
 }
 
-/** Nobody acknowledged. `position`: the end of the policy, or null when paging starts again, so it does not count as a page of a step. */
-async function tellAdmins(tx: Tx, run: Run, position: number | null) {
+/** Nobody acknowledged. `position`: the end of the policy, or null when paging goes on or starts again, so it does not count as a page of a step. `paged`: who is paged again now, so needs no second message; with no other admin nobody is told. */
+async function tellAdmins(tx: Tx, run: Run, position: number | null, paged?: string | null) {
   const message = { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "fallback" as const, position };
-  const admins = await listProjectAdmins(run.organizationId, run.projectId, tx);
+  const admins = (await listProjectAdmins(run.organizationId, run.projectId, tx)).filter(({ id }) => id !== paged);
+  if (paged && !admins.length) return;
   await tx.insert(onCallDeliveries).values(admins.length ? await messagesTo(admins.map(({ id }) => id), message, tx) : [{ ...message, method: "email", status: "nobody" }]);
   await note(tx, run.incidentId, { state: "exhausted", emailed: admins.length });
 }
@@ -214,21 +215,27 @@ async function takeStep(skip: string[]): Promise<boolean> {
       const before = await lastRun(tx, due.id);
       if (before && (await keepQuiet(tx, due, before, now))) return true;
       // The last wait ended while the check passed: the admins hear it now, and paging starts again.
-      const over = before?.goOn && !before.waiting && before.position === due.steps.length * (due.repeatCount + 1);
+      const over = before?.goOn && !before.waiting && before.position === due.steps.length * ((await onlyPerson(due, now, tx)) ? ONE_PERSON_ROUNDS : due.repeatCount + 1);
       if (before?.goOn && !over && (await goOn(tx, due, before, now))) return true;
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
       // When nobody can be rung again, they are told below.
       if (over && (await firstStep(tx, due, now))) await tellAdmins(tx, due, null);
     }
-    const last = due.firstPosition + due.steps.length * (due.repeatCount + 1);
-    for (let position = due.position, tried = 0; position < last && tried < due.steps.length; position += 1, tried += 1) {
-      if (await noNextPerson(due, position, tx)) break;
-      const step = due.steps[position % due.steps.length]!;
+    const size = due.steps.length;
+    let position = due.position;
+    for (let tried = 0; tried < size; position += 1, tried += 1) {
+      if (await roundsOver(due, position, now, tx)) break;
+      // One person is on call and did not answer: they are paged again, and the admins hear it already now.
+      const alone = position >= due.firstPosition + size ? await onlyPerson(due, now, tx) : null;
+      if (alone && position === due.firstPosition + size) await tellAdmins(tx, due, null, (await firstStep(tx, due, now))?.target.userId);
+      const step = due.steps[position % size]!;
       const target = await stepTarget(tx, due, position, now);
       const userId = await existing(tx, "user", target.userId);
       const channelId = await existing(tx, "notification_providers", target.channelId);
       const reachable = target.reachable && Boolean(userId ?? channelId);
+      // Said once, in the first round, that there is no next person.
+      if (alone && step.next && !reachable) continue;
       // Someone passed the held page to this same person already.
       if (!(reachable && userId && (await alreadyPaged(tx, due.id, position, userId)))) {
         const message = { ...ids, kind: "page" as const, position, scheduleId: target.scheduleId };
@@ -236,7 +243,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
           reachable && userId ? await messagesTo([userId], message, tx)
             : [{ ...message, userId, channelId, method: step.targetType === "channel" ? "chat" : "email", status: reachable ? "pending" : "nobody" }],
         );
-        await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % due.steps.length) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
+        await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % size) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
       }
       if (!reachable) continue;
       await tx.update(onCallRuns).set({ position: position + 1, nextStepAt: waitFrom(step.waitMinutes) }).where(eq(onCallRuns.id, due.id));
@@ -244,6 +251,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
     }
 
     // Nobody acknowledged, or no step reaches anyone.
+    const last = Math.max(position, due.firstPosition + size * (due.repeatCount + 1));
     await tellAdmins(tx, due, last);
     await tx.update(onCallRuns).set({ status: "exhausted", position: last, endedAt: sql`now()` }).where(eq(onCallRuns.id, due.id));
     return true;
