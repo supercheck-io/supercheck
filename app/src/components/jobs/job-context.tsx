@@ -284,9 +284,9 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
         // The late result of an earlier run says nothing about the one that is active now.
         if (!activeRun || activeRun.runId === runId) {
           setJobStatus(jobId, payload.status);
-          // Only a cancelled run ends in "error" here: it is no result, so the row shows what the server says.
+          // Only a cancelled or interrupted run ends in "error" here: it is no result, so the row shows what the server says.
           if (status === "error")
-            setJobStatuses(({ [jobId]: _cancelled, ...others }) => others);
+            setJobStatuses(({ [jobId]: _stopped, ...others }) => others);
         }
         // Every finished job run (scheduled, other tab or this one) changes the list's Last Run and the job page.
         // Active queries only: every project run ends here, and hidden caches refetch when they mount.
@@ -349,8 +349,8 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
 	              toastMessage = formatBillingBlockedMessage(payload.errorDetails);
 	            } else if (isError) {
               toastType = "info";
-              toastTitle = "Job run cancelled";
-              toastMessage = "The run was stopped before it finished.";
+              toastTitle = "Job run stopped";
+              toastMessage = "The run was cancelled or interrupted before it finished.";
             }
 
             toast[toastType](toastTitle, {

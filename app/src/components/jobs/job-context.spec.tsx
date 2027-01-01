@@ -47,14 +47,14 @@ it("leaves job caches alone for a playground run", () => {
   expect(invalidate).not.toHaveBeenCalledWith({ queryKey: RUNS_QUERY_KEY });
 });
 
-it("shows the job's own status again after a run is cancelled", () => {
+it("shows the job's own status again after a run is cancelled or interrupted", () => {
   const view = render(<QueryClientProvider client={new QueryClient()}><JobProvider><JobStatusDisplay jobId="j-1" dbStatus="passed" /></JobProvider></QueryClientProvider>);
 
   send({ runId: "r-c", jobId: "j-1", status: "running", hasJobId: true });
   expect(screen.getByText("Running")).toBeInTheDocument();
   send({ runId: "r-c", jobId: "j-1", status: "error", hasJobId: true });
   expect(screen.getByText("Passed")).toBeInTheDocument();
-  expect(toast.info).toHaveBeenCalledWith("Job run cancelled", expect.anything());
+  expect(toast.info).toHaveBeenCalledWith("Job run stopped", expect.anything());
   view.unmount();
 });
 
