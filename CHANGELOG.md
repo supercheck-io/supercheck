@@ -324,6 +324,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Failed loads say so.** Escalation policies, paging, status pages, linked tests and service pickers now show an error with **Retry** instead of looking empty.
 - **Runs that stay "running".** The Playground and a run's page now show the result after a lost connection, or when the run ends while the page opens.
 - **API keys and variables.** A key reads **Expired** as soon as it ends, a file variable's description can be cleared, and a secret that cannot be shown says so.
+- **Long addresses in a failed run.** When a failed run has no report, a long address in its reason now wraps instead of running off the page.
 
 ### Security
 
