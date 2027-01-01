@@ -194,12 +194,13 @@ function MonitorCreationWizardContent() {
   );
   // Null until someone changes the alert step: until then the defaults follow the channels of the project.
   const [alertEdit, setAlertEdit] = useState<AlertEdit | null>(getInitialAlertEdit);
-  const { providers, isLoading: channelsLoading, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
+  const { providers, isLoading: channelsLoading, isFetching: channelsFetching, isFetchedAfterMount: channelsFetched, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
   const { currentProject } = useProjectContext();
   const mayAddChannel = canCreateNotifications(normalizeRole(currentProject?.userRole));
   const session = useSession();
   const myEmail = session.data?.user?.email;
-  const channelsState = channelsLoading || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
+  // An empty list can be an old copy: someone may have added a channel since.
+  const channelsState = channelsLoading || (!providers.length && channelsFetching) || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
   const isMcp = searchParams?.get("type") === "mcp_server";
   /** Off for an http:// target, although the switch may still be on. */
   const sslChecked = (form: FormValues | undefined, payload: Record<string, unknown> | undefined) =>
@@ -652,10 +653,11 @@ function MonitorCreationWizardContent() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {channelsState === "loading" ? (
+          {/* Stays open while the list is read again after a channel was added here. */}
+          {channelsState === "loading" && !channelsFetched ? (
             // An edit made before the channels are known would save none of them.
             <p role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading your channels...</p>
-          ) : (
+          ) : channelsState === "failed" && !providers.length ? null : (
           <AlertSettings
             value={alertConfig}
             onChange={(config) =>
@@ -683,7 +685,7 @@ function MonitorCreationWizardContent() {
             sslCheckEnabled={sslChecked(monitorData, apiData)}
           />
           )}
-          {channelsState === "failed" && channelsUnknown && (
+          {channelsState === "failed" && (channelsUnknown || !providers.length) && (
             <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>
           )}
           <div className="flex justify-end gap-4 pt-4">

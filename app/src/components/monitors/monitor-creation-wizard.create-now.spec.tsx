@@ -16,7 +16,7 @@ let mockSslSaved = true;
 let mockMayAdd = true;
 let mockSession: { data: unknown; isPending?: boolean };
 let mockLocations = [{ code: "eu" }];
-let mockChannels: { providers: Channel[]; isLoading: boolean; error: Error | null };
+let mockChannels: { providers: Channel[]; isLoading: boolean; error: Error | null; isFetching?: boolean; isFetchedAfterMount?: boolean };
 let mockWho: { data?: { who: object }; isError?: boolean };
 const mockAsked = jest.fn();
 const mockPush = jest.fn();
@@ -233,6 +233,29 @@ it("does not save without channels from the last step when the list could not be
   await press("Next");
   expect(await screen.findByText(/Could not load your channels. Reload/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Create monitor" })).toBeDisabled();
+  expect(screen.queryByRole("switch", { name: "Enable Alerts" })).toBeNull();
+});
+
+it("waits for the running fetch before it names an email for a project without a channel", async () => {
+  mockChannels = { providers: [], isLoading: false, error: null, isFetching: true, isFetchedAfterMount: false };
+  const view = render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Checking...");
+  expect(screen.queryByText("me@example.com")).toBeNull();
+  expect(screen.getByRole("button", { name: "Create now" })).toBeDisabled();
+  mockChannels = { providers: [EMAIL], isLoading: false, error: null, isFetching: false, isFetchedAfterMount: true };
+  view.rerender(<MonitorCreationWizard />);
+  expect((await createNow()).alertConfig.notificationProviders).toEqual([EMAIL.id]);
+  expect(posts("/api/notification-providers")).toHaveLength(0);
+});
+
+it("keeps the alert settings open while the list is read again after a channel was added there", async () => {
+  mockChannels = { providers: [], isLoading: false, error: null, isFetching: false, isFetchedAfterMount: true };
+  const view = render(<MonitorCreationWizard />);
+  await press("Change");
+  expect(await screen.findByRole("switch", { name: "Enable Alerts" })).toBeInTheDocument();
+  mockChannels = { ...mockChannels, isFetching: true };
+  view.rerender(<MonitorCreationWizard />);
+  expect(screen.getByRole("switch", { name: "Enable Alerts" })).toBeInTheDocument();
 });
 
 it("offers no alert settings to edit before the channels are known", async () => {
