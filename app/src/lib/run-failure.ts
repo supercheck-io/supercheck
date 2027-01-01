@@ -10,6 +10,7 @@ import { RUN_REPORT_ENTITY_TYPES, runHasReport } from "@/lib/run-report";
 import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { findOpenIncidentsByJob, type OpenMonitorIncident } from "@/lib/sre/incident-resources";
 import { detectTimeoutError, getTimeoutErrorMessages } from "@/lib/timeout-utils";
+import { executedTestCount } from "@/lib/run-test-count";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
@@ -20,7 +21,7 @@ const TIMED_OUT = /^Execution timed out after \d+ms$/;
 export type RunFailure = {
   /** The first test that failed; null when the run failed as a whole, or it is not known. */
   title: string | null;
-  /** Failed tests of all tests, when there were several. */
+  /** Failed tests of those that ran, when there were several; counted like the run's Tests Executed. */
   count: { failed: number; total: number } | null;
   /** One line; null when it could not be read. */
   reason: string | null;
@@ -49,6 +50,11 @@ function firstLine(text: string | null | undefined): string | null {
 function testStatusesOf(metadata: unknown): Record<string, unknown> {
   const statuses = (metadata as { testStatuses?: unknown } | null)?.testStatuses;
   return statuses && typeof statuses === "object" && !Array.isArray(statuses) ? (statuses as Record<string, unknown>) : {};
+}
+
+function testsNotRunOf(metadata: unknown): unknown[] {
+  const ids = (metadata as { testsNotRun?: unknown } | null)?.testsNotRun;
+  return Array.isArray(ids) ? ids : [];
 }
 
 /**
@@ -102,12 +108,12 @@ async function readRunFailure(runId: string): Promise<RunFailure | null> {
 
   // Without its report, a job run still knows which of its tests failed.
   const statuses = Object.entries(testStatusesOf(run.metadata));
-  const failed = statuses.filter(([, status]) => status === "failed");
+  // A script without a test is stored as failed, but it did not run.
+  const notRun = testsNotRunOf(run.metadata);
+  const failed = statuses.filter(([id, status]) => status === "failed" && !notRun.includes(id));
   const single = typeof metadata?.testId === "string" ? metadata.testId : null;
   const testId = failure?.testId ?? run.k6TestId ?? failed[0]?.[0] ?? single;
-  const count = report?.counts.failed
-    ? { failed: report.counts.failed, total: Object.values(report.counts).reduce((sum, n) => sum + n, 0) }
-    : { failed: failed.length, total: statuses.length };
+  const count = { failed: failed.length, total: executedTestCount(testStatusesOf(run.metadata), notRun) ?? 0 };
 
   const [test, previous, incidents] = await Promise.all([
     testId && isUuid(testId)
@@ -146,10 +152,13 @@ async function previousResult(run: { jobId: string | null; projectId: string; cr
       lt(runs.createdAt, run.createdAt),
       inArray(runs.status, ["passed", "failed", "error"]),
       not(runSaysNothingSql()),
+      // A k6 job can have another test now than it had then.
+      run.k6TestId ? inArray(runs.id, db.select({ id: k6PerformanceRuns.runId }).from(k6PerformanceRuns).where(eq(k6PerformanceRuns.testId, run.k6TestId))) : undefined,
     ))
     .orderBy(desc(runs.createdAt))
     .limit(1);
   // A Playwright job has one result per test; a k6 job or a single test has the run's own.
+  if (testsNotRunOf(earlier?.metadata).includes(testId)) return null;
   const status = run.jobId && !run.k6TestId ? testStatusesOf(earlier?.metadata)[testId] : earlier?.status;
   return status === "passed" || status === "failed" ? status : null;
 }

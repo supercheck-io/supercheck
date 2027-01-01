@@ -84,7 +84,7 @@ it("names the failed test, why, where, and that it passed before", async () => {
   const run = await addRun(job, "failed", { report: true, metadata: { testStatuses: { [pay]: "failed", [search]: "passed" } } });
   mockReport.mockResolvedValue(report(1));
   expect(await loadRunFailure(run)).toEqual({
-    title: "Pays with a card", count: { failed: 1, total: 5 }, reason: "button is disabled", line: 42, test: { id: pay, title: "Checkout" },
+    title: "Pays with a card", count: { failed: 1, total: 2 }, reason: "button is disabled", line: 42, test: { id: pay, title: "Checkout" },
     previous: "passed", incidents: [], runAgain: { jobId: job, jobName: `Nightly ${job}` },
   });
 });
@@ -92,10 +92,11 @@ it("names the failed test, why, where, and that it passed before", async () => {
 it("counts several failures, names the first, and shortens a very long error", async () => {
   const job = await addJob();
   await addRun(job, "failed", { metadata: { testStatuses: { [pay]: "failed" } } });
-  const run = await addRun(job, "failed", { report: true });
+  // Counted like Tests Executed: saved tests, not the five inside them that the report lists.
+  const run = await addRun(job, "failed", { report: true, metadata: { testStatuses: { [pay]: "failed", [search]: "failed", [foreign]: "passed" } } });
   mockReport.mockResolvedValue(report(3, { message: "x".repeat(5000) }));
   const failure = await loadRunFailure(run);
-  expect(failure).toMatchObject({ title: "Pays with a card", count: { failed: 3, total: 5 }, previous: "failed" });
+  expect(failure).toMatchObject({ title: "Pays with a card", count: { failed: 2, total: 3 }, previous: "failed" });
   expect(failure!.reason).toHaveLength(301);
 });
 
@@ -148,15 +149,35 @@ it("has no test to open when it was deleted or is another project's", async () =
 
 it("names the missed threshold of a k6 run and never reads a Playwright report for it", async () => {
   const job = await addJob("k6");
-  const addK6 = async (status: string, error?: string) => {
+  const addK6 = async (status: string, error?: string, test = search) => {
     const run = await addRun(job, status, { error, report: true });
-    await client`INSERT INTO k6_performance_runs (id, test_id, job_id, run_id, organization_id, project_id, status, started_at) VALUES (${randomUUID()}, ${search}, ${job}, ${run}, ${org}, ${project}, ${status}, now())`;
+    await client`INSERT INTO k6_performance_runs (id, test_id, job_id, run_id, organization_id, project_id, status, started_at) VALUES (${randomUUID()}, ${test}, ${job}, ${run}, ${org}, ${project}, ${status}, now())`;
     return run;
   };
   await addK6("passed");
+  await addK6("failed", undefined, pay); // the job ran another test then
   const run = await addK6("failed", "1 threshold crossed: http_req_duration p(95)<500. See the report for details.");
   expect(await loadRunFailure(run)).toMatchObject({ title: "Search", count: null, reason: "1 threshold crossed: http_req_duration p(95)<500.", previous: "passed", test: { id: search } });
   expect(mockReport).not.toHaveBeenCalled();
+  const other = await addJob("k6");
+  await client`UPDATE k6_performance_runs SET job_id = ${other} WHERE run_id = ${run}`;
+  await client`UPDATE runs SET job_id = ${other} WHERE id = ${run}`;
+  expect(await loadRunFailure(run)).toMatchObject({ previous: null });
+});
+
+it("does not take a script without a test for a failed one", async () => {
+  const job = await addJob();
+  const empty = { testStatuses: { [pay]: "passed", [search]: "failed" }, testsNotRun: [search] };
+  const first = await addRun(job, "failed", { report: true, error: "No test found in the script of: Search", metadata: empty });
+  mockReport.mockResolvedValue(report(0));
+  expect(await loadRunFailure(first)).toMatchObject({ title: null, count: null, test: null, reason: "No test found in the script of: Search" });
+  // With a real failure beside it, only what ran counts.
+  const second = await addRun(job, "failed", { metadata: { testStatuses: { [search]: "failed", [pay]: "failed", [foreign]: "passed" }, testsNotRun: [search] } });
+  expect(await loadRunFailure(second)).toMatchObject({ title: "Checkout", count: { failed: 1, total: 2 }, previous: "passed" });
+  // It did not run before, so it did not fail before.
+  const third = await addRun(job, "failed", { metadata: { testStatuses: { [search]: "failed" } } });
+  await client`UPDATE runs SET metadata = ${JSON.stringify(empty)}::text::jsonb WHERE id = ${second}`;
+  expect(await loadRunFailure(third)).toMatchObject({ title: "Search", previous: null });
 });
 
 it("knows a single test run by its test, and offers no job to run again", async () => {

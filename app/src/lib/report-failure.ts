@@ -18,7 +18,12 @@ const MAX_MESSAGE_LENGTH = 1200;
 const SCREENSHOT_PATH = /^data\/[a-f0-9]{40,64}\.png$/;
 // The worker names a script after its saved test: `<id>.spec.ts`, in a job with its place in front (`001-<id>.spec.ts`).
 const SCRIPT_TEST_ID = /^(?:\d+-)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.agent)?\.spec\.ts$/i;
-const SCRIPT_LINE = /\.spec\.ts:(\d{1,7}):\d/;
+const FRAME_LINE = /^(\d{1,7}):\d+\)?$/;
+const MAX_ERRORS = 10;
+/** A stack is at the end of its error. */
+const MAX_STACK_LENGTH = 16_384;
+/** For the whole download: a page waits for it. */
+const READ_TIMEOUT_MS = 8_000;
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
 export type ReportFailure = { title: string; message: string | null; /** Path below the report, or null. */ screenshot: string | null; /** Where in the script it failed. */ line: number | null; /** The saved test whose script it is. */ testId: string | null; /** The only test in its script. */ alone: boolean };
@@ -76,6 +81,23 @@ export function readableError(raw: string): string | null {
   return text.length > MAX_MESSAGE_LENGTH ? `${text.slice(0, MAX_MESSAGE_LENGTH)}…` : text;
 }
 
+type ReportError = NonNullable<ReportResult["errors"]>[number];
+const textOf = (error: ReportError | undefined) => (typeof error === "string" ? error : error?.message);
+
+/** Where in its own script a test failed, from the stack; a test that hit its time limit has it in a later error. */
+function lineOf(errors: ReportError[], fileName: string | undefined): number | null {
+  if (!fileName) return null;
+  for (const error of errors.slice(0, MAX_ERRORS)) {
+    for (const raw of (textOf(error) ?? "").slice(-MAX_STACK_LENGTH).replace(ANSI, "").split("\n")) {
+      const frame = raw.trim();
+      const at = frame.startsWith("at ") ? frame.lastIndexOf(`/${fileName}:`) : -1;
+      const line = at < 0 ? null : FRAME_LINE.exec(frame.slice(at + fileName.length + 2));
+      if (line) return Number(line[1]);
+    }
+  }
+  return null;
+}
+
 const STATUS: Record<string, ReportTestStatus> = { unexpected: "failed", flaky: "flaky", expected: "passed", skipped: "skipped" };
 const ORDER: ReportTestStatus[] = ["failed", "flaky", "passed", "skipped"];
 
@@ -100,19 +122,17 @@ export function parseReport(html: string): RunReport | null {
         detail ??= JSON.parse(read(`${file.fileId}.json`) ?? "{}") as { tests?: ReportTest[] };
         // The last attempt is the one that decided the outcome.
         const result = (detail.tests?.find((candidate) => candidate.testId === test.testId) ?? test).results?.at(-1);
-        const errors = (result?.errors ?? []).map((error) => (typeof error === "string" ? error : error?.message) ?? "");
-        const message = errors[0];
+        const message = textOf(result?.errors?.[0]);
+        const fileName = file.fileName?.split("/").pop();
         const screenshot = result?.attachments?.findLast(
           (item) => item.contentType === "image/png" && item.name === "screenshot" && SCREENSHOT_PATH.test(item.path ?? ""),
         )?.path;
-        // A test that hit its time limit says where in a later error.
-        const line = errors.map((error) => SCRIPT_LINE.exec(error)?.[1]).find(Boolean);
         failure = failures.push({
           title,
           message: message ? readableError(message) : null,
           screenshot: screenshot ?? null,
-          line: line ? Number(line) : null,
-          testId: SCRIPT_TEST_ID.exec(file.fileName?.split("/").pop() ?? "")?.[1] ?? null,
+          line: lineOf(result?.errors ?? [], fileName),
+          testId: SCRIPT_TEST_ID.exec(fileName ?? "")?.[1] ?? null,
           alone: file.tests!.length === 1,
         }) - 1;
       }
@@ -152,16 +172,27 @@ async function readStoredReport(storedUrl: string): Promise<Stored | null> {
   try {
     const [bucket, ...key] = new URL(storedUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (!bucket || key.at(-1) !== "index.html") return { report: null };
-    const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key.join("/") }));
+    const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
+    const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key.join("/") }), { abortSignal: deadline });
     if (!object.Body) return null;
     if ((object.ContentLength ?? Infinity) > MAX_REPORT_BYTES) {
       (object.Body as { destroy?: () => void }).destroy?.();
       return { report: null };
     }
-    const html = await object.Body.transformToString();
+    const body = object.Body as typeof object.Body & { destroy?: () => void };
+    // The client's own signal and timeouts do not end a body that keeps sending a few bytes.
+    const expired = new Promise<never>((_, reject) => {
+      const stop = () => {
+        reject(deadline.reason);
+        body.destroy?.();
+      };
+      if (deadline.aborted) stop();
+      else deadline.addEventListener("abort", stop, { once: true });
+    });
+    const html = await Promise.race([body.transformToString(), expired]);
     try {
       // A copy: a short piece of a long text keeps all of it in memory.
-    return { report: structuredClone(parseReport(html)) };
+      return { report: structuredClone(parseReport(html)) };
     } catch (error) {
       // It will not parse next time either, so it is not read again.
       console.warn("Could not parse a stored report:", error instanceof Error ? error.name : "Unknown error");

@@ -76,3 +76,11 @@ it("says that it is loading", () => {
   expect(screen.getByRole("region", { name: "Why this run failed" })).toHaveAttribute("aria-busy", "true");
   expect(screen.getByText("Reading the report")).toBeInTheDocument();
 });
+
+it.each([true, false])("keeps the same room on a phone while it loads (buttons: %s)", async (actions) => {
+  render(<RunFailureLineSkeleton actions={actions} />);
+  await show({}, actions);
+  const [loading, loaded] = screen.getAllByRole("region", { name: "Why this run failed" });
+  expect(loaded.className).toBe(loading.className);
+  expect(loading).toHaveClass(actions ? "min-h-48.5" : "min-h-37.5");
+});

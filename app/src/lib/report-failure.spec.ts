@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { deflateRawSync } from "node:zlib";
 const mockSend = jest.fn();
 jest.mock("@/lib/s3-proxy", () => ({ getS3Client: () => ({ send: mockSend }) }));
@@ -109,6 +111,32 @@ it("finds the line of a test that hit its time limit in its second error", () =>
   expect(parsed.failures[0]).toMatchObject({ message: "Test timeout of 200ms exceeded.", line: 7 });
 });
 
+const failureWith = (errors: unknown[]) => {
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors }] }];
+  return parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName: "pay.spec.ts", tests }] }, "f1.json": { tests } })))!.failures[0]!;
+};
+
+it.each([
+  ["a file name in the message", "Error: see pay.spec.ts:99:1 and /tmp/pay.spec.ts:98:1"],
+  ["a frame of another file", "Error: no\n    at /tmp/tests/other.spec.ts:5:1\n    at /tmp/tests/repay.spec.ts:6:1"],
+  ["a frame without a position", "Error: no\n    at /tmp/tests/pay.spec.ts:5"],
+])("gives no line for %s", (_name, message) => {
+  expect(failureWith([{ message }]).line).toBeNull();
+});
+
+it("takes the first frame of the test's own file, with or without a function name", () => {
+  expect(failureWith([{ message: "Error: pay.spec.ts:99:1\n    at run (/tmp/lib.ts:1:1)\n    at pay (/tmp/tests/pay.spec.ts:12:3)\n    at /tmp/tests/pay.spec.ts:20:3" }]).line).toBe(12);
+});
+
+it("looks at a few errors and at the end of each only", () => {
+  const frame = "    at /tmp/tests/pay.spec.ts:7:3";
+  const none = { message: "Error: no" };
+  expect(failureWith([...Array(9).fill(none), { message: frame }]).line).toBe(7);
+  expect(failureWith([...Array(10).fill(none), { message: frame }]).line).toBeNull();
+  expect(failureWith([{ message: `${"x".repeat(50_000)}\n${frame}` }]).line).toBe(7);
+  expect(failureWith([{ message: `${frame}\n${"x".repeat(50_000)}` }]).line).toBeNull();
+});
+
 it("shortens an error to what a phone can show", () => {
   expect(readableError("x".repeat(2000))).toHaveLength(1201);
   expect(readableError("   at spec.ts:1")).toBeNull();
@@ -137,4 +165,35 @@ it("does not download a report again that can never be parsed", async () => {
   expect(await loadReport(url)).toBeNull();
   expect(await loadReport(url)).toBeNull();
   expect(mockSend).toHaveBeenCalledTimes(1);
+});
+
+it("gives up on a storage that keeps sending, and tries again the next time", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const deadline = new AbortController();
+  const timeout = jest.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const destroy = jest.fn();
+  mockSend.mockReset().mockResolvedValue({ ContentLength: 13, Body: { transformToString: () => new Promise(() => undefined), destroy } });
+  const url = "http://storage/reports/slow/index.html";
+  const reading = loadReport(url);
+  await new Promise(setImmediate);
+  expect(mockSend.mock.calls[0][1]).toEqual({ abortSignal: deadline.signal });
+  deadline.abort(new Error("late"));
+  expect(await reading).toBeNull();
+  expect(destroy).toHaveBeenCalledTimes(1);
+  await loadReport(url);
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  timeout.mockRestore();
+});
+
+it("does not keep a huge error in memory for its first lines", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  const heap = () => { gc(); return process.memoryUsage().heapUsed; };
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors: [{ message: "x".repeat(8_000_000) }] }] }];
+  const html = report(zip({ "report.json": { files: [{ fileId: "f1", tests }] }, "f1.json": { tests: [] } }));
+  mockSend.mockReset().mockResolvedValue({ ContentLength: 13, Body: { transformToString: async () => html } });
+  const before = heap();
+  for (let i = 0; i < 4; i += 1) expect((await loadReport(`http://storage/reports/huge-${i}/index.html`))?.failures[0]?.message).toHaveLength(1201);
+  // Four whole messages would be 32 MB.
+  expect(heap() - before).toBeLessThan(8_000_000);
 });

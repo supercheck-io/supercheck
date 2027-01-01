@@ -9,13 +9,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ACTION_ICON } from "@/lib/action-icons";
 import { loadRunFailure } from "@/lib/run-failure";
 
-function Line({ busy, facts, actions }: { busy?: boolean; facts: ReactNode; actions?: ReactNode }) {
+function Line({ busy, buttons, facts, actions }: { busy?: boolean; /** The view has buttons, whether or not this run has any. */ buttons: boolean; facts: ReactNode; actions?: ReactNode }) {
   return (
     <section
       aria-label="Why this run failed"
       aria-busy={busy}
       data-testid="run-failure-line"
-      className="mt-3 flex flex-col gap-3 rounded-lg border border-failure/30 bg-failure/5 px-3 py-2 md:flex-row md:items-center md:gap-x-6"
+      // On a phone: room for three facts (and the buttons), so the report stays where it is when the line fills in.
+      className={`mt-3 flex flex-col gap-3 rounded-lg border border-failure/30 bg-failure/5 px-3 py-2 md:min-h-0 md:flex-row md:items-center md:gap-x-6 ${buttons ? "min-h-48.5" : "min-h-37.5"}`}
     >
       {/* Two lines of text at most beside each other, so the report keeps its height. */}
       <dl className="flex min-w-0 flex-1 flex-col gap-3 md:min-h-14 md:flex-row md:items-center md:gap-x-6">{facts}</dl>
@@ -28,6 +29,7 @@ export function RunFailureLineSkeleton({ actions = true }: { actions?: boolean }
   return (
     <Line
       busy
+      buttons={actions}
       facts={
         <>
           <IconFact icon={CircleX} tone="text-failure" label="What broke" className="md:w-1/4"><Skeleton className="my-0.5 h-4 w-full max-w-48" /></IconFact>
@@ -52,6 +54,7 @@ export async function RunFailureLine({ runId, actions = true }: { runId: string;
   const who = incident && `${incident.assignee?.name ?? "Nobody"} has it`;
   return (
     <Line
+      buttons={actions}
       facts={
         <>
           <IconFact icon={CircleX} tone="text-failure" label={<>What broke{count && <>, {count.failed} of {count.total}<span className="sr-only"> tests failed</span></>}</>} className="md:max-w-1/4">
