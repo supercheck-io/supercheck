@@ -26,6 +26,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 - **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 - **Last 24 hours in the monitor list.** Each monitor now shows one bar per hour and its uptime, so you can see which ones had trouble without opening them. Hide the column under **View**.
+- **Search by name.** Type two or more letters in **Search** (Cmd+K or Ctrl+K) to find open incidents, monitors, tests, jobs, services, status pages, requirements and on-call schedules. Monitors are also found by their address.
 
 ### Changed
 

@@ -27,6 +27,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { DataTable } from "@/components/sre/data-table/data-table";
@@ -78,9 +79,11 @@ export function ServiceCatalog({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const linkedSearch = useLinkedSearch();
   // The view lives in the URL (`?view=map`) so it survives a reload and the back button.
   const view = searchParams.get("view") === "map" ? "map" : "list";
   const handleViewChange = (value: string) => {
+    linkedSearch.done();
     const params = new URLSearchParams(searchParams.toString());
     if (value === "map") params.set("view", "map");
     else params.delete("view");
@@ -266,8 +269,10 @@ export function ServiceCatalog({
           <DataTable
             columns={columns}
             data={services}
-            // Archived services are reachable through the Status filter, not shown by default.
-            initialColumnFilters={ACTIVE_ONLY}
+            key={linkedSearch.key}
+            initialSearch={linkedSearch.text}
+            // Archived services are reachable through the Status filter or a search link, not shown by default.
+            initialColumnFilters={linkedSearch.text ? undefined : ACTIVE_ONLY}
             onRowClick={handleRowClick}
             renderToolbar={(table) => (
               <ServicesToolbar table={table} />

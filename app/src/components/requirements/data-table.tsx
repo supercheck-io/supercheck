@@ -46,6 +46,8 @@ interface DataTableProps<TData, TValue> {
     data: TData[];
     isLoading?: boolean;
     onRowClick?: (row: Row<TData>) => void;
+    /** Text the search field starts with. */
+    initialSearch?: string;
     meta?: {
         onDeleteRequirement?: (id: string) => void;
         onEditRequirement?: (id: string) => void;
@@ -86,6 +88,7 @@ export function DataTable<TData, TValue>({
     data,
     isLoading,
     onRowClick,
+    initialSearch = "",
     meta,
 }: DataTableProps<TData, TValue>) {
     const { canCreateRequirement } = useRequirementPermissions();
@@ -100,7 +103,7 @@ export function DataTable<TData, TValue>({
         []
     );
     const [sorting, setSorting] = React.useState<SortingState>([]);
-    const [globalFilter, setGlobalFilter] = React.useState("");
+    const [globalFilter, setGlobalFilter] = React.useState(initialSearch);
     const [mounted, setMounted] = React.useState(false);
     const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length);
 

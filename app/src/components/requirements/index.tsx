@@ -63,6 +63,7 @@ import { K6Logo } from "@/components/logo/k6-logo";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import { useRequirements, useRequirement, useRequirementMutations, type Requirement as ApiRequirement, REQUIREMENT_LINKED_TESTS_QUERY_KEY } from "@/hooks/use-requirements";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useTags } from "@/hooks/use-tags";
 import { useRequirementPermissions } from "@/hooks/use-rbac-permissions";
 
@@ -119,6 +120,13 @@ export default function RequirementsPage() {
 
 
     const [activeTab, setActiveTab] = useState("requirements");
+    const linkedSearch = useLinkedSearch();
+    // A search link lands on the list, also from the Documents tab.
+    const [shownSearch, setShownSearch] = useState(linkedSearch.key);
+    if (linkedSearch.key !== shownSearch) {
+        setShownSearch(linkedSearch.key);
+        setActiveTab("requirements");
+    }
     const { data: stats } = useRequirementsStats();
 
     const isMounted = useSyncExternalStore(
@@ -266,7 +274,7 @@ export default function RequirementsPage() {
     return (
         <div className="w-full max-w-full space-y-4 overflow-x-hidden">
             {/* Tabs sit beside the title, as on Runs, so the table keeps the page height. */}
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <Tabs value={activeTab} onValueChange={(tab) => { linkedSearch.done(); setActiveTab(tab); }} className="w-full">
                 <PageHeader
                     title="Requirements"
                     icon={NAV.requirements.icon}
@@ -306,6 +314,8 @@ export default function RequirementsPage() {
                     ) : (<>
                     <ListCapNote count={requirements.length} cap={REQUIREMENTS_LIST_CAP} />
                     <DataTable
+                        key={linkedSearch.key}
+                        initialSearch={linkedSearch.text}
                         columns={columns}
                         data={requirements}
                         isLoading={isLoading}

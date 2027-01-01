@@ -52,6 +52,8 @@ interface DataTableProps<TData, TValue> {
   hideToolbar?: boolean;
   hidePagination?: boolean;
   pageSize?: number;
+  /** Text the search field starts with. */
+  initialSearch?: string;
 }
 
 // Define the extended meta type locally
@@ -69,6 +71,7 @@ export function DataTable<TData, TValue>({
   hideToolbar = false,
   hidePagination = false,
   pageSize,
+  initialSearch = "",
 }: DataTableProps<TData, TValue>) {
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, pageSize);
@@ -79,7 +82,7 @@ export function DataTable<TData, TValue>({
   });
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
   const [sorting, setSorting] = React.useState<SortingState>([]);
-  const [globalFilter, setGlobalFilter] = React.useState("");
+  const [globalFilter, setGlobalFilter] = React.useState(initialSearch);
 
   const queryClient = useQueryClient();
 

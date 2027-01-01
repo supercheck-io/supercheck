@@ -8,6 +8,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Test } from "./schema";
 import { Row } from "@tanstack/react-table";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useTests } from "@/hooks/use-tests";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import { PageHeader } from "@/components/shared/page-header";
@@ -30,6 +31,7 @@ export default function Tests({ savedTestId }: { savedTestId?: string }) {
   );
   const router = useRouter();
   const { canCreateTest } = useTestPermissions();
+  const linkedSearch = useLinkedSearch();
 
   // Use React Query hook for tests data (cached, handles loading/error)
   // This ensures cache key matches DataPrefetcher for instant renders
@@ -122,6 +124,8 @@ export default function Tests({ savedTestId }: { savedTestId?: string }) {
         />
       ) : (
         <DataTable
+          key={linkedSearch.key}
+          initialSearch={linkedSearch.text}
           columns={columns}
           data={tests}
           isLoading={isLoading}

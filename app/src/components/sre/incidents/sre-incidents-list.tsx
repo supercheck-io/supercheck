@@ -49,6 +49,8 @@ type SreIncidentsListProps = {
   /** Reloads the list after a failed load. */
   onRetry?: () => void;
   retrying?: boolean;
+  /** Text the search field starts with. */
+  initialSearch?: string;
 };
 
 type QuickFilter = "active" | "mine" | "unassigned" | "all";
@@ -258,10 +260,11 @@ export function SreIncidentsList({
   loadingScope = false,
   onRetry,
   retrying = false,
+  initialSearch = "",
 }: SreIncidentsListProps) {
   const router = useRouter();
   const isMobile = useIsMobile();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const deferredSearch = useDeferredValue(search);
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("active");

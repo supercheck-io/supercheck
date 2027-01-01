@@ -5,15 +5,8 @@ import { useRouter } from "next/navigation";
 import { useSidebar } from "@/components/ui/sidebar";
 import { SearchIcon } from "lucide-react";
 
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@/components/ui/command";
+import { CommandGroup, CommandItem } from "@/components/ui/command";
+import { CommandPalette } from "@/components/ui/command-palette";
 import {
   Dialog,
   DialogContent,
@@ -188,51 +181,42 @@ export function CommandSearch({
             Use the command menu to navigate to different parts of the
             application, or use the shortcuts.
           </DialogDescription>
-          <Command className="rounded-lg border-0 shadow-md">
-            <CommandInput placeholder="Jump to a page or action..." />
-            <CommandList>
-              <CommandEmpty>No results found.</CommandEmpty>
-
-              {COMMAND_NAV_SECTIONS.map(({ heading, items }) => {
-                const visible = items.filter((item) => !item.gate || allowed[item.gate]);
-                if (visible.length === 0) return null;
-                return (
-                  <CommandGroup key={heading || "home"} heading={heading || undefined}>
-                    {visible.map(({ id, url }) => {
-                      const { title, icon: Icon, tone } = NAV[id];
-                      return (
-                        <CommandItem key={id} value={`${heading} ${title}`.trim()} keywords={KEYWORDS[id]} onSelect={() => go(url)}>
-                          <Icon className={`mr-2 h-4 w-4 ${AREA_TEXT[tone]}`} />
-                          <span>{title}</span>
-                        </CommandItem>
-                      );
-                    })}
-                  </CommandGroup>
-                );
-              })}
-
-              {CREATE_GROUPS.map(({ id, heading }) => {
-                const visible = createActionsFor(id).filter(
-                  (action) => !action.gate || createCapabilities[CAPABILITY_FLAG[action.gate]],
-                );
-                if (visible.length === 0) return null;
-                return (
-                  <CommandGroup key={id} heading={heading}>
-                    {visible.map(({ id: actionId, title, url, icon: Icon, text }) => (
-                      <CommandItem key={actionId} value={`${heading} ${title}`} keywords={KEYWORDS[actionId] ?? (actionId.startsWith("monitor-") ? ["uptime"] : undefined)} onSelect={() => go(url)}>
-                        <Icon className={`mr-2 h-4 w-4 ${text}`} />
+          <CommandPalette go={go}>
+            {COMMAND_NAV_SECTIONS.map(({ heading, items }) => {
+              const visible = items.filter((item) => !item.gate || allowed[item.gate]);
+              if (visible.length === 0) return null;
+              return (
+                <CommandGroup key={heading || "home"} heading={heading || undefined}>
+                  {visible.map(({ id, url }) => {
+                    const { title, icon: Icon, tone } = NAV[id];
+                    return (
+                      <CommandItem key={id} value={`${heading} ${title}`.trim()} keywords={KEYWORDS[id]} onSelect={() => go(url)}>
+                        <Icon className={`mr-2 h-4 w-4 ${AREA_TEXT[tone]}`} />
                         <span>{title}</span>
                       </CommandItem>
-                    ))}
-                  </CommandGroup>
-                );
-              })}
-            </CommandList>
-            <div className="flex justify-end items-center px-4 py-2 border-t text-xs text-muted-foreground select-none">
-              <span className="mr-4">↑↓ Navigate</span>
-              <span>↩ Select</span>
-            </div>
-          </Command>
+                    );
+                  })}
+                </CommandGroup>
+              );
+            })}
+
+            {CREATE_GROUPS.map(({ id, heading }) => {
+              const visible = createActionsFor(id).filter(
+                (action) => !action.gate || createCapabilities[CAPABILITY_FLAG[action.gate]],
+              );
+              if (visible.length === 0) return null;
+              return (
+                <CommandGroup key={id} heading={heading}>
+                  {visible.map(({ id: actionId, title, url, icon: Icon, text }) => (
+                    <CommandItem key={actionId} value={`${heading} ${title}`} keywords={KEYWORDS[actionId] ?? (actionId.startsWith("monitor-") ? ["uptime"] : undefined)} onSelect={() => go(url)}>
+                      <Icon className={`mr-2 h-4 w-4 ${text}`} />
+                      <span>{title}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              );
+            })}
+          </CommandPalette>
         </DialogContent>
       </Dialog>
     </div>
