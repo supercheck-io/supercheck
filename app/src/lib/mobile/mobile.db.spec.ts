@@ -17,7 +17,8 @@ jest.mock("@/utils/db", () => ({
 // The real better-auth instance eagerly binds the DB at import time.
 jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/session", () => ({}));
-jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
+let mockAppEnabled = true;
+jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => mockAppEnabled }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: async () => undefined }));
 jest.mock("@/lib/sre/incident-notifier", () => ({ ...jest.requireActual("@/lib/sre/incident-notifier"), notifyIncidentEvent: async () => undefined }));
 jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
@@ -34,6 +35,7 @@ jest.mock("@/lib/mobile/push-client", () => ({
 }));
 
 import { PATCH as saveDevice } from "@/app/api/mobile/device/route";
+import { GET as home } from "@/app/api/mobile/home/route";
 import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
@@ -228,6 +230,16 @@ describe("devices", () => {
     const phone = await addPhone(owner);
     mockSession.mockResolvedValue({ user: { id: owner, name: "Owner", email: "o@example.com" }, session: { token: phone.session.token } });
     expect(await requireMobileDevice()).toMatchObject({ device: { id: phone.device.id }, user: { id: owner } });
+
+    // Turned off on this server since: the phone is signed out, so it cannot look connected while nothing rings it.
+    mockAppEnabled = false;
+    try {
+      // Home asks all the time, so a phone left open finds out too.
+      expect((await home()).status).toBe(401);
+    } finally {
+      mockAppEnabled = true;
+    }
+    expect(await listDevices(owner)).toEqual([]);
   });
 
   it("moves a push token to the phone that registers it last and keeps that phone signed in", async () => {

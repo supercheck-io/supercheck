@@ -26265,7 +26265,7 @@
           },
           "emailOnly": {
             "type": "boolean",
-            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always true on a self-hosted server, which the mobile app does not work with."
+            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always true on a self-hosted server where the mobile app is turned off."
           }
         },
         "required": [
@@ -26361,7 +26361,7 @@
             "items": {
               "$ref": "#/components/schemas/OnCallPerson"
             },
-            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only. Everyone on a self-hosted server, which the mobile app does not work with."
+            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only. Everyone on a self-hosted server where the mobile app is turned off."
           },
           "quietPhone": {
             "type": "array",

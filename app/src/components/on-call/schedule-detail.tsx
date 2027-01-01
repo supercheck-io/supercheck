@@ -91,7 +91,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
   const router = useRouter();
   const query = useSchedule(id);
   const { save, pending } = useOnCallSave();
-  const { isSelfHosted } = useAppConfig();
+  const { isMobileAppEnabled } = useAppConfig();
   const currentUserId = useSession().data?.user?.id;
   const [open, setOpen] = useState<"edit" | "cover" | "delete" | null>(null);
   const [removing, setRemoving] = useState<Schedule["covers"][number] | null>(null);
@@ -138,7 +138,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
           {schedule.noPhone.length > 0 && (
             <Alert variant="warning">
               <BellOff className="h-4 w-4" />
-              <AlertDescription>{schedule.noPhone.map((member) => personName(member, currentUserId)).join(", ")} can only be paged by email. {emailOnlyText(isSelfHosted)}</AlertDescription>
+              <AlertDescription>{schedule.noPhone.map((member) => personName(member, currentUserId)).join(", ")} can only be paged by email. {emailOnlyText(isMobileAppEnabled)}</AlertDescription>
             </Alert>
           )}
           {schedule.quietPhone.length > 0 && (

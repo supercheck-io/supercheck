@@ -11,7 +11,7 @@ import catalog from "./billing/plan-catalog.json";
  * This ensures cloud deployments work by default without extra configuration.
  */
 
-const isExplicitlyEnabled = (value?: string): boolean => {
+export const isExplicitlyEnabled = (value?: string): boolean => {
   const normalized = value?.trim().toLowerCase();
   return normalized === "true" || normalized === "1";
 };

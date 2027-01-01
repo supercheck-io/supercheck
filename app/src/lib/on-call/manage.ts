@@ -121,7 +121,7 @@ export type ScheduleView = {
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
   /** Still listed or covering, but no longer able to work on incidents in any project. Someone else is on call in their turn. */
   unavailable: Person[];
-  /** On the schedule without the app on a phone, so an email is all they get: everyone on a self-hosted server, which the app does not work with. */
+  /** On the schedule without the app on a phone, so an email is all they get: everyone on a server where the app is turned off. */
   noPhone: Person[];
   /** Those with the app on a phone that silent mode or Do Not Disturb can still mute. */
   quietPhone: Person[];
