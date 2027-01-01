@@ -58,12 +58,14 @@ export function Last24hCell({ monitor, status }: { monitor: Monitor; status: unk
     .map((bar) => ({ bar, count: day.bars.filter((b) => b === bar).length }))
     .filter(({ count }) => count > 0)
     .map(({ bar, count }) => `${count} ${BARS[bar].label}`);
+  const maintenanceOnly = day.checks === 0 && day.bars.includes("maintenance");
   const details = [
     status === "down" && monitor.lastStatusChangeAt && downSince(monitor),
-    day.uptime === null ? "No checks in the last 24 hours" : `${formatUptime(day.uptime)} uptime in the last 24 hours`,
+    day.uptime === null ? (maintenanceOnly ? "In maintenance, no checks counted" : "No checks in the last 24 hours") : `${formatUptime(day.uptime)} uptime in the last 24 hours`,
     day.checks > 0 && `${day.failed.toLocaleString("en-US")} of ${day.checks.toLocaleString("en-US")} checks failed`,
-    day.avgResponseMs !== null && `Average response ${formatResponseTime(day.avgResponseMs)}`,
-    day.checks > 0 && `Hours: ${hours.join(", ")}`,
+    // A heartbeat's time is how long the job ran; without a counted check, the average is of checks during maintenance.
+    day.checks > 0 && monitor.type !== "heartbeat" && day.avgResponseMs !== null && `Average response ${formatResponseTime(day.avgResponseMs)}`,
+    (day.checks > 0 || maintenanceOnly) && `Hours: ${hours.join(", ")}`,
   ].filter((line): line is string => Boolean(line));
 
   return (

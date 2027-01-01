@@ -76,10 +76,10 @@ it("shows the monitors before their last 24 hours, and keeps them when those fai
   mockLast24h.mockReturnValueOnce({ byId: new Map(), failed: true });
   view.rerender(<MonitorsList />);
   expect(screen.getByTestId("table")).toHaveTextContent('[["m1",null],["m2",null]]');
-  // A later try failed: known bars stay, and a monitor that is new since then shows the dash, not loading.
+  // A later try failed: old bars would look current, so every monitor shows the dash.
   mockLast24h.mockReturnValueOnce({ byId: new Map([["m1", { uptime: 100 }]]), failed: true });
   view.rerender(<MonitorsList />);
-  expect(screen.getByTestId("table")).toHaveTextContent('[["m1",{"uptime":100}],["m2",null]]');
+  expect(screen.getByTestId("table")).toHaveTextContent('[["m1",null],["m2",null]]');
 });
 
 it("does not ask for the last 24 hours before there are monitors", () => {

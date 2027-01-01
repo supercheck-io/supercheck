@@ -44,7 +44,7 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   const { monitors, isLoading, isRestoring, error, refetch } = useMonitors();
   const last24h = useMonitorsLast24h(monitors.length > 0);
   const rows = useMemo(
-    () => monitors.map((monitor) => ({ ...monitor, last24h: last24h.byId.has(monitor.id) ? last24h.byId.get(monitor.id) : last24h.failed ? null : undefined })),
+    () => monitors.map((monitor) => ({ ...monitor, last24h: last24h.failed ? null : last24h.byId.get(monitor.id) })),
     [monitors, last24h.byId, last24h.failed],
   );
   

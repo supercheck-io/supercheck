@@ -70,7 +70,7 @@ it("shows the uptime of a resumed monitor that waits for its first check", () =>
 });
 
 it("uses the state a heartbeat's badge shows, and has no response time for it", () => {
-  const last24h = { uptime: 50, checks: 2, failed: 1, avgResponseMs: null, bars: bars("up", "down") };
+  const last24h = { uptime: 50, checks: 2, failed: 1, avgResponseMs: 90_000, bars: bars("up", "down") };
   show({ type: "heartbeat", status: "pending", heartbeat: { state: "down" } as Monitor["heartbeat"], lastStatusChangeAt: null, last24h });
   expect(screen.getByText("Down")).toBeInTheDocument();
   expect(screen.queryByText(/Average response/)).toBeNull();
@@ -80,6 +80,11 @@ it("names maintenance in words, and still shows the uptime", () => {
   show({ status: "up", inMaintenance: true, last24h: { ...full, uptime: 100, failed: 0, bars: bars("up", "maintenance") } });
   expect(screen.getByText("100.00% up")).toBeInTheDocument();
   expect(screen.getByText(/Hours: 1 up, 1 maintenance, 22 no checks/)).toBeInTheDocument();
+});
+
+it("says maintenance, not missing checks, when no check counted because of it, without an average", () => {
+  show({ inMaintenance: true, last24h: { ...empty, avgResponseMs: 120, bars: Array<DayBar>(24).fill("maintenance") } });
+  expect(screen.getByText("In maintenance, no checks counted. Hours: 24 maintenance.")).toHaveClass("sr-only");
 });
 
 it("holds its place while loading and shows a dash when the bars could not be loaded", () => {
