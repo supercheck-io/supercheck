@@ -23,7 +23,7 @@ import {
   cloudWatchSummary,
   readCloudWatchMetricData,
 } from './providers/cloudwatch-metrics';
-import { expectAnswer, UNEXPECTED_ANSWER } from './providers/provider-core';
+import { answerList, expectAnswer, UNEXPECTED_ANSWER } from './providers/provider-core';
 import { executeObservabilityProviderJob } from './providers/provider-executor';
 import {
   executeMcpJob,
@@ -872,9 +872,7 @@ async function executeGitHub(
       'X-GitHub-Api-Version': '2022-11-28',
     },
   );
-  const items = Array.isArray((payload as { items?: unknown[] }).items)
-    ? ((payload as { items: unknown[] }).items as GitHubCommit[])
-    : [];
+  const items = answerList(payload, 'items') as GitHubCommit[];
   const committedAt = (item: GitHubCommit) =>
     item.commit?.committer?.date ?? item.commit?.author?.date;
   const inWindow = items.filter((item) => {
@@ -1158,7 +1156,7 @@ async function executeSentry(
     secretFromCredential(job),
     spec.budget.maxSeconds * 1000,
   );
-  const issues = Array.isArray(payload) ? payload : [];
+  const issues = answerList(payload);
 
   return bounded(
     issues.map((issue) => {
@@ -1242,9 +1240,7 @@ async function executeDatadog(
     spec.budget.maxSeconds * 1000,
     datadogHeaders(job),
   );
-  const events = Array.isArray((payload as { events?: unknown[] }).events)
-    ? (payload as { events: unknown[] }).events
-    : [];
+  const events = answerList(payload, 'events');
 
   return bounded(
     events.map((event) => {

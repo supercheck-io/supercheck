@@ -14,6 +14,7 @@ import {
   looksLikeStructuredQuery,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
+import { answerList } from "./provider-core";
 
 const FIELDS =
   "summary,status,priority,issuetype,labels,created,updated,description";
@@ -113,15 +114,13 @@ export class JiraConnector extends KnowledgeConnector {
     url.searchParams.set("maxResults", String(limit + 1));
     url.searchParams.set("fields", FIELDS);
 
-    const payload = (await knowledgeRequest({
+    const payload = await knowledgeRequest({
       provider: "Jira",
       url: url.toString(),
       headers,
       timeoutMs: this.timeoutMs(params),
-    })) as { issues?: unknown };
-    const issues = Array.isArray(payload.issues)
-      ? (payload.issues as JiraIssue[])
-      : [];
+    });
+    const issues = answerList(payload, "issues") as JiraIssue[];
 
     return this.capped(issues, limit)
       .filter(

@@ -1448,6 +1448,36 @@ describe('private agent connector execution', () => {
     );
   });
 
+  it.each([
+    ['github', 'repo:acme/checkout'],
+    ['sentry', 'is:unresolved'],
+    ['datadog', '*'],
+    ['jira', 'checkout'],
+    ['confluence', 'checkout'],
+  ] as const)(
+    'does not read a gateway denial from %s as nothing found',
+    async (connectorType, query) => {
+      global.fetch = jest.fn(async () =>
+        Response.json({ error: 'Access denied' }),
+      ) as unknown as typeof fetch;
+      await expect(
+        executePrivateAgentConnectorJob({
+          ...baseJob,
+          credential: {
+            credentialType: 'api_key',
+            value: { secret: 's', apiKey: 'a', applicationKey: 'b' },
+          },
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType,
+            endpointUrl: 'https://source.internal',
+            query,
+          },
+        }),
+      ).rejects.toThrow('Check the URL and access');
+    },
+  );
+
   it('keeps sending a finished result while the app restarts', async () => {
     jest.useFakeTimers({
       doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],

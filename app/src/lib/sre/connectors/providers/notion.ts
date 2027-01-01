@@ -12,6 +12,7 @@ import {
   truncateText,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
+import { answerList } from "./provider-core";
 
 const NOTION_API = "https://api.notion.com";
 const NOTION_VERSION = "2022-06-28";
@@ -139,7 +140,7 @@ export class NotionConnector extends KnowledgeConnector {
       .replace(/\b(?:type|source):\S+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    const payload = (await knowledgeRequest({
+    const payload = await knowledgeRequest({
       provider: "Notion",
       url: `${NOTION_API}/v1/search`,
       method: "POST",
@@ -151,9 +152,9 @@ export class NotionConnector extends KnowledgeConnector {
         sort: { direction: "descending", timestamp: "last_edited_time" },
         page_size: limit + 1,
       },
-    })) as { results?: unknown };
+    });
     const pages = this.capped(
-      Array.isArray(payload.results) ? (payload.results as NotionPage[]) : [],
+      answerList(payload, "results") as NotionPage[],
       limit,
     );
 

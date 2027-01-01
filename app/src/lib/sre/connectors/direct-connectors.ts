@@ -15,6 +15,7 @@ import {
   elasticsearchNewestFirst,
   isPartialAnswer,
   sentryWindowQuery,
+  answerList,
   expectAnswer,
   UNEXPECTED_ANSWER,
 } from "./providers/provider-core";
@@ -573,7 +574,7 @@ export class GitHubConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
       headers: { "X-GitHub-Api-Version": "2022-11-28" },
-    });
+    }).then((payload) => expectAnswer("githubRateLimit", payload));
   }
 
   async search(
@@ -592,9 +593,7 @@ export class GitHubConnector extends BaseDirectConnector {
       },
     });
 
-    const items = Array.isArray((payload as { items?: unknown[] }).items)
-      ? (payload as { items: unknown[] }).items
-      : [];
+    const items = answerList(payload, "items");
     const inWindow = items.filter((item) => {
       const commit = item as {
         commit?: {
@@ -701,7 +700,7 @@ export class GitLabConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/user`,
       timeoutMs: this.timeoutMs(),
       headers: { "PRIVATE-TOKEN": token },
-    });
+    }).then((payload) => expectAnswer("gitlabUser", payload));
   }
 
   async search(
@@ -732,7 +731,7 @@ export class GitLabConnector extends BaseDirectConnector {
       timeoutMs: this.timeoutMs(params),
       headers: { "PRIVATE-TOKEN": token },
     });
-    const commits = Array.isArray(payload) ? payload : [];
+    const commits = answerList(payload);
 
     return this.capped(commits, params.budget.maxRows, commits.length >= 100).map((item) => {
       const commit = item as {
@@ -821,7 +820,7 @@ export class PagerDutyConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/incidents?limit=1&total=false`,
       timeoutMs: this.timeoutMs(),
       headers: this.headers(),
-    });
+    }).then((payload) => answerList(payload, "incidents"));
   }
 
   async search(
@@ -859,11 +858,7 @@ export class PagerDutyConnector extends BaseDirectConnector {
       timeoutMs: this.timeoutMs(params),
       headers: this.headers(),
     });
-    const incidents = Array.isArray(
-      (payload as { incidents?: unknown[] }).incidents,
-    )
-      ? (payload as { incidents: unknown[] }).incidents
-      : [];
+    const incidents = answerList(payload, "incidents");
     const terms = params.query
       .toLowerCase()
       .split(/\s+/)
@@ -1387,7 +1382,7 @@ export class SentryConnector extends BaseDirectConnector {
       url: `${this.endpointUrl}/issues/?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
-    });
+    }).then((payload) => answerList(payload));
   }
 
   async search(
@@ -1406,7 +1401,7 @@ export class SentryConnector extends BaseDirectConnector {
       secret: this.secret(),
       timeoutMs: this.timeoutMs(params),
     });
-    const issues = Array.isArray(payload) ? payload : [];
+    const issues = answerList(payload);
 
     return this.capped(issues, limit).map((issue) => {
       const item = issue as {
@@ -1522,9 +1517,12 @@ export class DatadogConnector extends BaseDirectConnector {
     if (!this.endpointUrl) throw new Error("Datadog endpoint URL is required");
     // /api/v1/validate checks only the API key; the events read used by search needs both keys.
     const end = Math.floor(Date.now() / 1000);
-    return this.datadogFetch(
-      `${this.endpointUrl}/api/v1/events?start=${end - 60}&end=${end}`,
-      this.timeoutMs(),
+    return answerList(
+      await this.datadogFetch(
+        `${this.endpointUrl}/api/v1/events?start=${end - 60}&end=${end}`,
+        this.timeoutMs(),
+      ),
+      "events",
     );
   }
 
@@ -1554,9 +1552,7 @@ export class DatadogConnector extends BaseDirectConnector {
     }
 
     const payload = await this.datadogFetch(url.toString(), this.timeoutMs(params));
-    const events = Array.isArray((payload as { events?: unknown[] }).events)
-      ? (payload as { events: unknown[] }).events
-      : [];
+    const events = answerList(payload, "events");
 
     return this.capped(events, params.budget.maxRows).map((event) => {
       const item = event as {

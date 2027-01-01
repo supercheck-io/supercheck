@@ -1526,7 +1526,7 @@ describe("a 200 reply from something other than the provider", () => {
       id: "c1", type, riskLevel: "low", permissionLevel: "read", sideEffectLevel: "none",
       surfaces: [], evidenceTypes: [], requires: [], status: "valid", scopedServiceIds: ["s1"],
       defaultTimeWindowMinutes: 60, outputLimits: { maxRows: 5, maxBytes: 10_000, maxSeconds: 5 },
-      endpointUrl: "https://source.example.com", credential: { secret: "s", apiKey: "a" },
+      endpointUrl: "https://source.example.com", credential: { secret: "s", apiKey: "a", applicationKey: "b" },
     });
   const search: ConnectorSearchParams = {
     query: "up", serviceId: "s1", filters: { namespace: "shop" },
@@ -1544,6 +1544,25 @@ describe("a 200 reply from something other than the provider", () => {
       await expect(connector(type).search(search)).rejects.toThrow("Check the URL and access");
     },
   );
+
+  it.each([
+    ["github", "repo:acme/checkout"],
+    ["gitlab", "project:acme/checkout"],
+    ["sentry", "is:unresolved"],
+    ["pagerduty", "*"],
+    ["datadog", "*"],
+    ["jira", "checkout"],
+    ["confluence", "checkout"],
+    ["notion", "checkout"],
+  ] as const)("does not read a gateway denial from %s as nothing found", async (type, query) => {
+    global.fetch = jest.fn(async () => Response.json({ error: "Access denied" }));
+    await expect(connector(type).search({ ...search, query })).rejects.toThrow("Check the URL and access");
+  });
+
+  it.each(["github", "gitlab", "sentry", "pagerduty", "datadog"] as const)("does not pass the %s connection test on a gateway denial", async (type) => {
+    global.fetch = jest.fn(async () => Response.json({ error: "Access denied" }));
+    await expect(connector(type).validate()).resolves.not.toMatchObject({ status: "valid" });
+  });
 
   it("fails CloudWatch validation and search on a sign-in page", async () => {
     global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));

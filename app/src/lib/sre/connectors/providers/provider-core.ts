@@ -532,6 +532,8 @@ const ANSWER_SHAPES = {
     Array.isArray(field(field(body, 'data'), 'result')) ||
     (field(body, 'status') === 'success' && isRecord(field(body, 'data'))),
   list: (body: unknown) => Array.isArray(body),
+  githubRateLimit: (body: unknown) => isRecord(field(body, 'resources')),
+  gitlabUser: (body: unknown) => typeof field(body, 'username') === 'string',
   kubernetesVersion: (body: unknown) =>
     typeof field(body, 'gitVersion') === 'string' ||
     typeof field(body, 'major') === 'string',
@@ -553,4 +555,11 @@ const ANSWER_SHAPES = {
 export function expectAnswer(shape: keyof typeof ANSWER_SHAPES, body: unknown) {
   if (!ANSWER_SHAPES[shape](body)) throw new Error(UNEXPECTED_ANSWER);
   return body;
+}
+
+/** The list in an answer. An answer without one is an error, or a denial would read as "nothing found". */
+export function answerList(body: unknown, key?: string): unknown[] {
+  const list = key ? field(body, key) : body;
+  if (!Array.isArray(list)) throw new Error(UNEXPECTED_ANSWER);
+  return list;
 }

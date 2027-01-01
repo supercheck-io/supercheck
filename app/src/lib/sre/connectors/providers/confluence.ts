@@ -16,6 +16,7 @@ import {
   stripSearchHighlights,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
+import { answerList } from "./provider-core";
 
 type ConfluenceHit = {
   content?: {
@@ -141,9 +142,9 @@ export class ConfluenceConnector extends KnowledgeConnector {
       url: url.toString(),
       headers,
       timeoutMs,
-    })) as { results?: unknown; _links?: { base?: string } };
+    })) as { _links?: { base?: string } };
     const hits = this.capped(
-      Array.isArray(payload.results) ? (payload.results as ConfluenceHit[]) : [],
+      answerList(payload, "results") as ConfluenceHit[],
       limit,
     );
     const base = sameOriginBase(payload._links?.base, endpoint);
