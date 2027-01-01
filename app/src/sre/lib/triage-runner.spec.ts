@@ -151,6 +151,19 @@ describe("incident triage admission", () => {
     expect(stored.agentStateSnapshot.summary).toBe(text);
   });
 
+  it("says that a triage that reached its step limit is partial", async () => {
+    (db.insert as jest.Mock).mockReturnValue({ values: () => ({ returning: async () => [{ id: "run-1" }] }) });
+    (runSreAgent as jest.Mock).mockResolvedValue({ text: "Likely the database.", modelId: "m", finishReason: "stop", usage: {}, stepLimitReached: true });
+    const set = jest.fn(() => ({ where: () => ({ returning: async () => [{ id: "x" }] }) }));
+    const values = jest.fn();
+    (db as unknown as { transaction: unknown }).transaction = async (cb: (tx: unknown) => unknown) => cb({ update: () => ({ set }), insert: () => ({ values }) });
+    const summary = "Partial: step limit reached. Likely the database.";
+    await expect(runSreIncidentTriage(input)).resolves.toMatchObject({ success: true, summary });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ rootCauseHypothesis: summary, agentStateSnapshot: expect.objectContaining({ summary, stepLimitReached: true }) }));
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ eventData: expect.objectContaining({ summary, partial: true }) }));
+    expect(runSreAgent).toHaveBeenCalledWith(expect.objectContaining({ finalStepNotice: expect.stringContaining("was not checked") }));
+  });
+
   it("stores the token usage of a triage run that hit its output limit", async () => {
     const values = jest.fn((row: unknown) => Object.assign(Promise.resolve(row), { returning: async () => [{ id: "run-1" }] }));
     (db.insert as jest.Mock).mockReturnValue({ values });
