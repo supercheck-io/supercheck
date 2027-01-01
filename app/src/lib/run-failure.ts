@@ -110,8 +110,9 @@ async function readRunFailure(runId: string): Promise<RunFailure | null> {
   const statuses = Object.entries(testStatusesOf(run.metadata));
   // A script without a test is stored as failed, but it did not run.
   const notRun = testsNotRunOf(run.metadata);
-  // A script that the run's time limit cut off is stored as failed too, while no test in the report failed.
-  const failed = report?.counts.failed === 0 ? [] : statuses.filter(([id, status]) => status === "failed" && !notRun.includes(id));
+  // A script that the run's time limit cut off is stored as failed too, and cannot be told from one that did fail.
+  const timedOut = TIMED_OUT.test(run.errorDetails ?? "");
+  const failed = timedOut ? [] : statuses.filter(([id, status]) => status === "failed" && !notRun.includes(id));
   const single = typeof metadata?.testId === "string" ? metadata.testId : null;
   const testId = failure?.testId ?? run.k6TestId ?? failed[0]?.[0] ?? single;
   const count = { failed: failed.length, total: executedTestCount(testStatusesOf(run.metadata), notRun) ?? 0 };
@@ -127,7 +128,6 @@ async function readRunFailure(runId: string): Promise<RunFailure | null> {
   // A report that is there but cannot be read: other stored text may be about something else than the tests.
   const unreadable = hasReport && !isPerformance && !report;
   const stored = firstLine(publicRunFailureReason(run.status, run.errorDetails, hasReport));
-  const timedOut = TIMED_OUT.test(run.errorDetails ?? "");
   return {
     title: failure?.title ?? test?.title ?? null,
     count: count.failed && count.total > 1 ? count : null,
