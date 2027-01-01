@@ -18,6 +18,9 @@ jest.mock("@/utils/db", () => ({
 jest.mock("./send-incident-notifications", () => ({ sendIncidentNotifications: jest.fn() }));
 jest.mock("./send-webhook-notifications", () => ({ sendWebhookNotifications: jest.fn() }));
 jest.mock("./send-slack-notifications", () => ({ sendSlackNotifications: jest.fn() }));
+const mockEmail = jest.fn();
+jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: (...args: unknown[]) => mockEmail(...args) }) } }));
+import { notifyStatusPageClosed } from "./notify-status-page-closed";
 import { enqueuePendingDeliveries, MAX_QUEUED_DELIVERIES } from "./delivery-worker";
 
 const name = `delivery_order_${randomUUID().replaceAll("-", "")}`;
@@ -118,3 +121,33 @@ it("picks deliveries quickly before the table statistics know about them", async
   // About 1 s, most of it inserting the rows. A query that joins the pending rows to themselves takes longer than this limit.
   expect(Date.now() - started).toBeLessThan(8000);
 }, 60000);
+
+it("does not send the closing message to someone who unsubscribed while it was going out", async () => {
+  const event = await postIncident(3);
+  const [{ pageId }] = await mockDatabase.select({ pageId: schema.incidents.statusPageId }).from(schema.statusPageNotificationEvents)
+    .innerJoin(schema.incidents, eq(schema.incidents.id, schema.statusPageNotificationEvents.incidentId)).where(eq(schema.statusPageNotificationEvents.id, event));
+  const subscribers = schema.statusPageSubscribers;
+  const sentTo: string[] = [];
+  const env = process.env.SECRET_ENCRYPTION_KEY;
+  process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+  const log = jest.spyOn(console, "log").mockImplementation(() => {});
+  mockEmail.mockImplementation(async ({ to }: { to: string }) => {
+    sentTo.push(to);
+    // The other two are still waiting: one of them leaves now.
+    if (sentTo.length === 1) {
+      const [next] = await mockDatabase.select({ id: subscribers.id, email: subscribers.email }).from(subscribers).where(eq(subscribers.statusPageId, pageId)).then((rows) => rows.filter((row) => row.email !== to));
+      await mockDatabase.update(subscribers).set({ purgeAt: new Date(Date.now() + 86_400_000) }).where(eq(subscribers.id, next.id));
+      left = next.email;
+    }
+    return { success: true };
+  });
+  let left: string | null = null;
+  try {
+    await notifyStatusPageClosed(pageId);
+  } finally {
+    log.mockRestore();
+    process.env.SECRET_ENCRYPTION_KEY = env;
+  }
+  expect(sentTo).toHaveLength(2);
+  expect(sentTo).not.toContain(left);
+});
