@@ -231,7 +231,8 @@ async function takeStep(skip: string[]): Promise<boolean> {
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
       // When nobody can be rung again, they are told below.
-      if (over && (await firstStep(tx, due, now))) await tellAdmins(tx, due, null);
+      const first = over ? await firstStep(tx, due, now) : undefined;
+      if (first) await tellAdmins(tx, due, null, first.target.userId);
     }
     const size = due.steps.length;
     let position = due.position;

@@ -444,7 +444,7 @@ describe("a check that keeps failing and passing", () => {
     expect(await run(id)).toMatchObject({ status: "exhausted" });
   });
 
-  it("still rings the first person when they are a project admin too", async () => {
+  it("rings the first person once when they are the only project admin too", async () => {
     await addPhone(people.priya);
     await policy([user(people.priya, 5)]);
     const web = await check();
@@ -455,9 +455,9 @@ describe("a check that keeps failing and passing", () => {
     await after(0.4);
     await web.fail();
     await onCallTick();
-    expect((await log(id)).slice(2).sort()).toEqual(["fallback:null:priya:email:sent", "fallback:null:priya:push:sent", "page:0:priya:email:sent", "page:0:priya:push:sent"]);
+    expect((await log(id)).slice(2).sort()).toEqual(["page:0:priya:email:sent", "page:0:priya:push:sent"]);
     const stats = await pageLog(reader);
-    expect(stats.ok && stats.stats.people[0]!.pages).toBe(3);
+    expect(stats.ok && stats.stats.people[0]!.pages).toBe(2);
   });
 
   it("tells the admins once when nobody can be rung again", async () => {
@@ -616,6 +616,22 @@ describe("a check that keeps failing and passing", () => {
     await onCallTick();
     expect(await run(id)).toMatchObject({ status: "paging", position: 1 });
     expect(mockMail.mock.calls.map(([mail]) => mail.to).sort()).toEqual(["priya@example.test", "you@example.test"]);
+  });
+
+  it("tells an admin who is paged first only once when it starts again", async () => {
+    await policy([user(people.priya), user(people.sam, 30)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(5);
+    await web.recover();
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
+    await after(1);
+    mockMail.mockClear();
+    await web.fail();
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "paging", position: 1 });
+    expect(mockMail.mock.calls.map(([mail]) => mail.to)).toEqual(["priya@example.test"]);
   });
 
   it("rings once for several checks that fail again together", async () => {
