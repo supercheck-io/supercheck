@@ -34,6 +34,7 @@ import type { SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { requireAuthContext } from "@/lib/auth-context";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { PATCH } from "./route";
 
 const patch = (status: string) =>
@@ -141,6 +142,13 @@ describe("schedule is reconciled to the committed state", () => {
     expect((await patch("pending")).status).toBe(200);
     expect(scheduleMonitor).toHaveBeenCalledWith(expect.objectContaining({ monitorId: expect.any(String), frequencyMinutes: 5 }), expect.any(AbortSignal));
     expect(deleteScheduledMonitor).not.toHaveBeenCalled();
+  });
+
+  it("records the status a resume was stored with, not the one asked for", async () => {
+    stored("paused");
+    useDb({ ...base, status: "pending" }, { ...base, status: "pending", scheduledJobId: null });
+    expect((await patch("up")).status).toBe(200);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "monitor_resumed", metadata: expect.objectContaining({ previousStatus: "paused", newStatus: "pending" }) }));
   });
 
   it("follows the committed row when a concurrent resume committed after this pause", async () => {
