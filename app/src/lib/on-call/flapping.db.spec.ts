@@ -602,6 +602,22 @@ describe("a check that keeps failing and passing", () => {
     expect(await log(id)).toEqual(["page:0:sam:email:sent", "page:1:you:email:sent"]);
   });
 
+  it("starts again when the person of the last step can no longer be paged while it waits", async () => {
+    await policy([user(people.you), user(people.sam, 30)]);
+    const web = await check();
+    const id = await web.fail();
+    await onCallTick();
+    await after(5);
+    await web.recover();
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
+    await after(1);
+    mockMail.mockClear();
+    expect(await web.fail()).toBe(id);
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "paging", position: 1 });
+    expect(mockMail.mock.calls.map(([mail]) => mail.to).sort()).toEqual(["priya@example.test", "you@example.test"]);
+  });
+
   it("rings once for several checks that fail again together", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 30)]);

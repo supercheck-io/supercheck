@@ -228,9 +228,10 @@ async function takeStep(skip: string[]): Promise<boolean> {
     if (due.position === 0) {
       const before = await lastRun(tx, due.id);
       if (before && (await keepQuiet(tx, due, before, now))) return true;
-      // The last wait ended while the check passed: the admins hear it now, and paging starts again.
-      const over = before?.goOn && !before.waiting && (await nobodyLeft(tx, due, before.position, now));
-      if (before?.goOn && !over && (await goOn(tx, due, before, now))) return true;
+      if (before?.goOn && (await goOn(tx, due, before, now))) return true;
+      // The last wait ended while the check passed, or its person can no longer be paged: the admins hear it now, and paging starts again.
+      const over = before?.goOn && (await nobodyLeft(tx, due, before.position, now));
+      if (over) due.position = 0;
       // It rings from here: an update that comes later would cut the alarm off.
       await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, due.id), isNull(onCallDeliveries.position), eq(onCallDeliveries.status, "pending")));
       // When nobody can be rung again, they are told below.
