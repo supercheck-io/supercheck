@@ -99,6 +99,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Heartbeat schedules.** When a heartbeat with a cron schedule misses a ping, the alert now names that schedule. It named the longest gap of the schedule, such as "3 days" for a job that runs on weekdays.
 - **Redirects with accents.** A redirect to an address with letters such as `é`, which the server sends as they are, is now followed to the right page. The monitor got a 404 and was shown as down.
 - **Request body.** A monitor now sends the body exactly as you typed it.
+- **Alert message of a monitor.** It is now kept exactly as you typed it. Parts such as `${...}` were removed without notice.
 - **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
 - **Integration keys.** When you change an integration's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.
 - **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
