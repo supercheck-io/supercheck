@@ -2,12 +2,15 @@ import { act, renderHook } from "@testing-library/react";
 import { useKeptFilters } from "./use-kept-filters";
 
 let mockPath = "/monitors";
+let mockScope = "p1:anna";
+jest.mock("./use-draft-scope", () => ({ useDraftScope: () => mockScope }));
 jest.mock("next/navigation", () => ({ usePathname: () => mockPath }));
 const clean = { search: "", columns: [], sorting: [] };
 const open = (initial: Parameters<typeof useKeptFilters>[1] = clean, enabled = true) => renderHook(() => useKeptFilters(enabled, initial));
 
 beforeEach(() => {
   mockPath = "/monitors";
+  mockScope = "p1:anna";
   window.history.replaceState({ __NA: true }, "", "/monitors");
   const list = open();
   act(() => {
@@ -40,4 +43,9 @@ it("lets the search of a link go first, without the filters that were kept", () 
 it("leaves the filters of a page's main list alone when another table is shown", () => {
   expect(open(clean, false).result.current).toMatchObject(clean);
   expect(window.history.state.listFilters.search).toBe("checkout");
+});
+
+it.each(["p2:anna", "p1:ben"])("starts clean in another project and for another person (%s)", (scope) => {
+  mockScope = scope;
+  expect(open().result.current).toMatchObject(clean);
 });

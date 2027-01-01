@@ -64,7 +64,8 @@ export function DataTableTagFilter<TData, TValue>({
     return newFacets;
   }, [column, facetedRows]);
 
-  const selectedTags = availableTags.filter((tag) => selectedValues.has(tag.name));
+  // A kept filter can name a tag that is gone by now: it still filters, so it still shows.
+  const selectedTags = [...selectedValues].map((name) => availableTags.find((tag) => tag.name === name) ?? { id: name, name, color: null });
 
   return (
     <Popover>

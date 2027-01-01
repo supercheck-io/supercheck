@@ -53,7 +53,7 @@ jest.mock("@/components/sre/services/service-form-dialog", () => ({ ServiceFormD
 jest.mock("@/components/sre/services/service-map", () => ({ ServiceMap: () => null }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("@/components/jobs/job-context", () => ({ useJobContext: () => ({}) }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: null }) }));
 jest.mock("@/hooks/use-rbac-permissions", () => ({
   useTestPermissions: () => ({}), useJobPermissions: () => ({}), useRequirementPermissions: () => ({}),
 }));

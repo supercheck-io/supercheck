@@ -18,6 +18,7 @@ import { Test } from "./schema";
 import { useJobPermissions } from "@/hooks/use-rbac-permissions";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { useDraftScope } from "@/hooks/use-draft-scope";
 import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
@@ -48,8 +49,9 @@ export function JobCreationWizardK6() {
 
 function JobCreationStepsK6({ offered }: { offered: OfferedTest }) {
   const openedProjectId = useOpenedProjectId();
-  // Drafts are per project, so a draft from another project never seeds this one.
-  const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
+  const draftScope = useDraftScope();
+  // Drafts are per project and person, so one never seeds another.
+  const draftKey = useCallback((name: string) => `${name}:${draftScope}`, [draftScope]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();

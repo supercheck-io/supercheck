@@ -8,7 +8,7 @@ import {
   OLD_SERVER_STATUS_PAGE_MESSAGE,
   statusPageToDefinition,
   toApiSettings,
-  validateStatusPageDefinition,
+  assertComponentsClear, validateStatusPageDefinition,
 } from '../status-pages.js'
 import { reconcile } from '../reconcile.js'
 import { assertReferencesResolvable } from '../../commands/deploy.js'
@@ -312,11 +312,24 @@ describe('stable diffs', () => {
 
   it('stops when a deleted component has a namesake that may be another one, and goes on when it is clear', () => {
     const api = (...ids: (string | undefined)[]) => ids.map((id) => ({ ...(id ? { id } : {}), name: 'API' }))
-    const check = (local: unknown[], remote: unknown[]) => () => validateStatusPageDefinition({ components: local }, 'P', { components: remote })
+    const check = (local: unknown[], remote: unknown[]) => () => assertComponentsClear(local as never, remote as never, 'P')
     expect(check(api('a1', 'a2'), api('a1', 'a3'))).toThrow('no longer on the page')
     expect(check(api('a1'), api('b1', 'b2'))).toThrow('supercheck pull')
+    expect(check(api('a1', 'a2'), api('b1'))).toThrow('no longer on the page')
     for (const [local, remote] of [[api('a1', 'a2'), api('a1')], [api('a1', 'a2'), api('b1', 'b2')], [api('a1'), api('b1')], [api('a1', 'a2'), api('a1', 'a2')], [api(undefined), api('b1')]])
       expect(check(local, remote)).not.toThrow()
+  })
+
+  it('checks a page for replaced components only when it is written, and again on the list read just before', async () => {
+    const components = [{ id: 'a1', name: 'API' }, { id: 'a2', name: 'API' }]
+    const raw = { components: [{ id: 'a1', name: 'API' }, { id: 'a3', name: 'API' }] }
+    const plan = (action: string) => () => assertReferencesResolvable([{ type: 'statusPage', name: 'P', action, local: { type: 'statusPage', name: 'P', definition: { components } }, remote: { raw } } as never], { resolve: resolveMonitor as never })
+    expect(plan('update')).toThrow('no longer on the page')
+    expect(plan('no-change')).not.toThrow()
+
+    const { client, calls } = fakeClient({ remoteComponents: [{ id: 'a1', name: 'API', position: 0, monitorIds: [] }, { id: 'a3', name: 'API', position: 1, monitorIds: [] }] })
+    await expect(applyStatusPage(client, { action: 'update', id: PAGE, name: 'P', definition: { name: 'P', components }, remote: { name: 'P' }, deleteMissing: false, resolveMonitor })).rejects.toThrow('no longer on the page')
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([])
   })
 
   it('remote-only components are a note without --delete and a change with it', () => {

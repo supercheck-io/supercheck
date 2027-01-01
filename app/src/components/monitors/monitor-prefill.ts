@@ -31,10 +31,11 @@ export function monitorPrefill(params: Pick<URLSearchParams, "get"> | null | und
  * A saved wizard draft yields to an explicit hand-off for another target, so "Monitor this"
  * and "Use it as a monitor" never open an older, unrelated draft. Returns the draft to restore, or undefined.
  */
-export function draftForHandoff<T extends { target?: unknown; fromTest?: unknown }>(draft: T | undefined, handoffUrl: string | null | undefined, handoffTestId?: string | null): T | undefined {
+export function draftForHandoff<T extends { target?: unknown; fromTest?: unknown; handoffUrl?: unknown }>(draft: T | undefined, handoffUrl: string | null | undefined, handoffTestId?: string | null): T | undefined {
   if (!draft) return undefined;
   if (handoffTestId && draft.fromTest !== handoffTestId) return undefined;
-  return handoffUrl && draft.target !== handoffUrl ? undefined : draft;
+  // The target may have been edited since it was handed over.
+  return handoffUrl && draft.target !== handoffUrl && draft.handoffUrl !== handoffUrl ? undefined : draft;
 }
 
 /** A draft only carries over to the same UI type. AI Endpoint and HTTP monitors share the stored type. */

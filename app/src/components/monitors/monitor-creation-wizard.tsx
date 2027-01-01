@@ -36,6 +36,7 @@ import { canConfigureOnCall, canCreateNotifications } from "@/lib/rbac/client-pe
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useSession } from "@/utils/auth-client";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useDraftScope } from "@/hooks/use-draft-scope";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
@@ -51,11 +52,11 @@ type AlertEdit = Omit<AlertConfig, "failureThreshold" | "incidentSeverity"> & {
 };
 
 // Drafts are per project, so a draft from another project never seeds this one.
-const storageKeys = (projectId: string | undefined) => ({
-  MONITOR_DATA: `monitor-draft-data:${projectId}`,
-  API_DATA: `monitor-draft-api:${projectId}`,
-  LOCATION: `monitor-draft-location:${projectId}`,
-  ALERT: `monitor-draft-alert:${projectId}`,
+const storageKeys = (scope: string | undefined) => ({
+  MONITOR_DATA: `monitor-draft-data:${scope}`,
+  API_DATA: `monitor-draft-api:${scope}`,
+  LOCATION: `monitor-draft-location:${scope}`,
+  ALERT: `monitor-draft-alert:${scope}`,
 });
 
 /**
@@ -88,7 +89,8 @@ export function MonitorCreationWizard() {
 
 function MonitorCreationWizardContent() {
   const openedProjectId = useOpenedProjectId();
-  const STORAGE_KEYS = useMemo(() => storageKeys(openedProjectId), [openedProjectId]);
+  const draftScope = useDraftScope();
+  const STORAGE_KEYS = useMemo(() => storageKeys(draftScope), [draftScope]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const saveMonitorTags = useSaveMonitorTags();
@@ -237,8 +239,8 @@ function MonitorCreationWizardContent() {
   // Never save as "nobody is told" only because the list could not be read.
   const channelsUnknown = channelsState === "loading" || (channelsState === "failed" && alertConfig.enabled && !alertConfig.notificationProviders?.length);
   const [isCreating, setIsCreating] = useState(false);
-  // A draft timer still running must not bring the created monitor back.
-  const isCreatedRef = useRef(false);
+  // A draft timer still running must not bring a created or cancelled monitor back.
+  const isFinishedRef = useRef(false);
   // Cleanup on unmount - only if not creating
   useEffect(() => {
     isMountedRef.current = true;
@@ -252,12 +254,12 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current) return;
 
     const timeoutId = setTimeout(() => {
-      if (isCreatedRef.current) return;
+      if (isFinishedRef.current) return;
       if (monitorData) {
         sessionStorage.setItem(
           STORAGE_KEYS.MONITOR_DATA,
           // The test it started from, so a refresh keeps the draft after another test is picked.
-          JSON.stringify({ ...monitorData, fromTest: searchParams?.get("fromTest") ?? undefined })
+          JSON.stringify({ ...monitorData, fromTest: searchParams?.get("fromTest") ?? undefined, handoffUrl: searchParams?.get("url") ?? undefined })
         );
       }
     }, 300);
@@ -269,7 +271,7 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current) return;
 
     const timeoutId = setTimeout(() => {
-      if (isCreatedRef.current) return;
+      if (isFinishedRef.current) return;
       if (apiData) {
         sessionStorage.setItem(STORAGE_KEYS.API_DATA, JSON.stringify(apiData));
       }
@@ -282,7 +284,7 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current) return;
 
     const timeoutId = setTimeout(() => {
-      if (isCreatedRef.current) return;
+      if (isFinishedRef.current) return;
       sessionStorage.setItem(
         STORAGE_KEYS.LOCATION,
         JSON.stringify(locationConfig)
@@ -296,7 +298,7 @@ function MonitorCreationWizardContent() {
     if (typeof window === "undefined" || !isMountedRef.current || !alertEdit) return;
 
     const timeoutId = setTimeout(() => {
-      if (isCreatedRef.current) return;
+      if (isFinishedRef.current) return;
       sessionStorage.setItem(alertDraftKey, JSON.stringify({ ...alertEdit, edited: true }));
     }, 300);
 
@@ -377,8 +379,8 @@ function MonitorCreationWizardContent() {
 
   /** A reload of the first step. The payload of an earlier, valid version goes, as in handleChangeAlerts. */
   const keepTyped = (formData: FormValues) => {
-    if (isCreatedRef.current) return;
-    sessionStorage.setItem(STORAGE_KEYS.MONITOR_DATA, JSON.stringify({ ...formData, fromTest: searchParams?.get("fromTest") ?? undefined }));
+    if (isFinishedRef.current) return;
+    sessionStorage.setItem(STORAGE_KEYS.MONITOR_DATA, JSON.stringify({ ...formData, fromTest: searchParams?.get("fromTest") ?? undefined, handoffUrl: searchParams?.get("url") ?? undefined }));
     sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
   };
 
@@ -425,6 +427,8 @@ function MonitorCreationWizardContent() {
   };
 
   const handleCancel = () => {
+    isFinishedRef.current = true;
+    clearDraft();
     router.push("/monitors");
   };
 
@@ -548,7 +552,7 @@ function MonitorCreationWizardContent() {
         }
 
         // Clear draft data
-        isCreatedRef.current = true;
+        isFinishedRef.current = true;
         clearDraft();
 
         // Invalidate Monitors cache to ensure fresh data on monitors page

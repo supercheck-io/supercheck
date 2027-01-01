@@ -229,6 +229,24 @@ export function compareComponents(local: unknown, remote: unknown): string[] {
 }
 
 /**
+ * Stops before a write when a component was deleted on the page and its name does not say which one replaced it: matching
+ * by name would then overwrite a component that may belong to something else.
+ */
+export function assertComponentsClear(components: Rec[], remoteComponents: Rec[], page: string): void {
+  const remoteIds = new Set(remoteComponents.map((component) => component.id))
+  const localIds = new Set(components.map((component) => component.id))
+  for (const component of components) {
+    if (component.id === undefined || remoteIds.has(component.id)) continue
+    const sameName = (item: Rec) => String(item.name).trim() === String(component.name).trim()
+    const here = components.filter(sameName)
+    const unclaimed = remoteComponents.filter((item) => sameName(item) && !localIds.has(item.id))
+    if (unclaimed.length > 0 && (here.some((item) => remoteIds.has(item.id)) || unclaimed.length !== here.length)) {
+      throw new CLIError(`Status page "${page}" has a component "${String(component.name).trim()}" with ID ${String(component.id)}, which is no longer on the page, and it is unclear which component of that name replaced it. Run \`supercheck pull\` to get the current ones.`, ExitCode.ConfigError)
+    }
+  }
+}
+
+/**
  * Validate status page definitions before any write. Throws a ConfigError describing the first problem.
  * `remote` is the page's stored API record on deploy (null for a new page), so publishing may keep existing remote
  * components. Offline validation passes none: a page with an id may already have components, a page without one is new.
@@ -253,20 +271,6 @@ export function validateStatusPageDefinition(definition: Rec, name: string, remo
     })
   }
   const remoteComponents = remote?.components
-  if (Array.isArray(components) && Array.isArray(remoteComponents)) {
-    const remoteIds = new Set(remoteComponents.map((component: Rec) => component.id))
-    const localIds = new Set(components.map((component: Rec) => component.id))
-    for (const component of components as Rec[]) {
-      if (component.id === undefined || remoteIds.has(component.id)) continue
-      // Deleted on the page. Another one of its name may be new and belong to something else.
-      const sameName = (item: Rec) => String(item.name).trim() === String(component.name).trim()
-      const here = components.filter(sameName)
-      const unclaimed = remoteComponents.filter((item: Rec) => sameName(item) && !localIds.has(item.id))
-      if (unclaimed.length > 0 && (here.some((item: Rec) => remoteIds.has(item.id)) || unclaimed.length > here.length)) {
-        throw new CLIError(`Status page "${name}" has a component "${String(component.name).trim()}" with ID ${String(component.id)}, which is no longer on the page, and it is unclear which component of that name replaced it. Run \`supercheck pull\` to get the current ones.`, ExitCode.ConfigError)
-      }
-    }
-  }
   const hasRemoteComponents = Array.isArray(remoteComponents) && remoteComponents.length > 0
   const missingComponents =
     components === undefined && (remote === undefined ? !definition.id : remote?.status !== 'published' && !hasRemoteComponents)
@@ -381,6 +385,8 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
         const { data } = await call(() => client.get<Rec>(`/api/status-pages/${encodeURIComponent(pageId)}/components`))
         remoteComponents = normalizeRemoteComponents(((data as Rec).components ?? []) as Rec[])
       }
+      // Again on the fresh list: the page may have changed while the deploy waited for a yes.
+      assertComponentsClear(components as unknown as Rec[], remoteComponents as unknown as Rec[], opts.name)
       const { pairs, unmatchedRemote } = matchComponents(components, remoteComponents)
       for (const { local, remote } of pairs) {
         if (!remote) {
