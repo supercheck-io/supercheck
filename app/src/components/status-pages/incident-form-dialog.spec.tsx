@@ -35,7 +35,7 @@ it("from an SRE incident: picks a page without a post yet and links the new post
   expect(screen.queryByRole("option", { name: "Public status" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("option", { name: "Enterprise status" }));
   fireEvent.click(screen.getByLabelText("API on sp-2"));
-  fireEvent.change(screen.getByLabelText("Initial Message *"), { target: { value: "Investigating" } });
+  fireEvent.change(screen.getByLabelText("Initial message *"), { target: { value: "Investigating" } });
   fireEvent.click(screen.getByRole("button", { name: "Post status update" }));
   await waitFor(() => expect(onSuccess).toHaveBeenCalled());
   expect(createIncident).toHaveBeenCalledWith(expect.objectContaining({ statusPageId: "sp-2", sreIncidentId: "sre-1", name: "Checkout errors", affectedComponentIds: ["sp-2-api"] }));
@@ -50,7 +50,7 @@ it("starts with notify subscribers off for a new post, and sends true once ticke
   expect(notify).toBeChecked();
   fireEvent.change(screen.getByLabelText("Title *"), { target: { value: "Checkout down" } });
   fireEvent.click(screen.getByLabelText("API"));
-  fireEvent.change(screen.getByLabelText("Initial Message *"), { target: { value: "Investigating" } });
+  fireEvent.change(screen.getByLabelText("Initial message *"), { target: { value: "Investigating" } });
   fireEvent.click(screen.getByRole("button", { name: "Post status update" }));
   await waitFor(() => expect(createIncident).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true })));
 });
@@ -80,7 +80,7 @@ it("shows a failed component load with a retry, not as a page without components
 
 it("says why an empty title cannot be posted", async () => {
   render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} statusPageId="sp-1" components={[{ id: "c-1", name: "API" }]} />);
-  fireEvent.change(screen.getByLabelText("Initial Message *"), { target: { value: "Investigating" } });
+  fireEvent.change(screen.getByLabelText("Initial message *"), { target: { value: "Investigating" } });
   fireEvent.click(screen.getByLabelText("API"));
   fireEvent.click(screen.getByRole("button", { name: "Post status update" }));
   expect(await screen.findByText("Title is required")).toBeInTheDocument();

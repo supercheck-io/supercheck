@@ -60,7 +60,7 @@ test.describe('Incident on several status pages @incidents @status-pages', () =>
       await expect(page.getByRole('option', { name: first.name })).toHaveCount(0);
       await page.getByRole('option', { name: second.name }).click();
       await dialog.getByLabel(second.componentName, { exact: true }).click();
-      await dialog.getByLabel('Initial Message *').fill('Enterprise customers may see checkout errors.');
+      await dialog.getByLabel('Initial message *').fill('Enterprise customers may see checkout errors.');
       await dialog.getByRole('button', { name: 'Post status update', exact: true }).click();
       await expect(dialog).toBeHidden();
       await expect(posts.getByRole('link', { name: second.name })).toBeVisible();

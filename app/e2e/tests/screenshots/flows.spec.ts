@@ -55,7 +55,7 @@ test('new status update', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'New status update' }).click();
   const dialog = page.getByRole('dialog', { name: 'New status update' });
   await dialog.getByLabel('Title *').fill('Degraded checkout performance');
-  await dialog.getByLabel('Initial Message *').fill('We are investigating slow checkout requests.');
+  await dialog.getByLabel('Initial message *').fill('We are investigating slow checkout requests.');
   await frame('dialog');
 });
 

@@ -394,7 +394,7 @@ export function IncidentFormDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="body">Initial Message *</Label>
+              <Label htmlFor="body">Initial message *</Label>
               <Textarea
                 id="body"
                 placeholder="We are investigating..."
@@ -542,7 +542,7 @@ export function IncidentFormDialog({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label id="affected-components-label">
-                  Affected Components *
+                  Affected components *
                 </Label>
                 <span className="text-xs text-muted-foreground">
                   {affectedComponentIds.length} selected
