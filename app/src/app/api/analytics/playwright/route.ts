@@ -1,4 +1,4 @@
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runCancelledSql, runSaysNothingSql } from "@/lib/run-status-filter";
 import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql, runTimeSql } from "@/lib/run-metrics";
 import { localBucketStarts, validTimeZone } from "@/lib/monitor-aggregation-service";
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
@@ -132,7 +132,7 @@ export async function GET(request: NextRequest) {
           // Over every run in the period like the other tiles, not just the 100 listed below.
           p95DurationMs: sql<number | null>`percentile_disc(0.95) WITHIN GROUP (ORDER BY ${runs.durationMs}) FILTER (WHERE ${runs.durationMs} > 0)`,
           passedRuns: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
-          notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
+          notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runSaysNothingSql()} THEN 1 ELSE 0 END)`,
           inFlightRuns: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...IN_FLIGHT_RUN_STATUSES])} THEN 1 ELSE 0 END)`,
           cancelledRuns: sql<number>`SUM(CASE WHEN ${runCancelledSql} THEN 1 ELSE 0 END)`,
           totalDurationMs: sql<number>`SUM(COALESCE(${runs.durationMs}, 0))`,
@@ -154,7 +154,7 @@ export async function GET(request: NextRequest) {
           count: count(),
           passed: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
           // every terminal non-passed outcome (failed, error, blocked)
-          failed: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
+          failed: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runSaysNothingSql()} THEN 1 ELSE 0 END)`,
           cancelled: sql<number>`SUM(CASE WHEN ${runCancelledSql} THEN 1 ELSE 0 END)`,
         })
         .from(runs)

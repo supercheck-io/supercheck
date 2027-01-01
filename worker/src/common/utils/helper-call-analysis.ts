@@ -504,7 +504,7 @@ function collectHelperCallsWithRegex(
     const passedOnPattern = new RegExp(
       '\\b' +
         escapedName +
-        '\\b(?!\\s*(?:\\(|=(?!=)))(?<=(?:[=(,[:?>]|globalThis\\.|\\breturn\\b)\\s*' +
+        '\\b(?!\\s*(?:\\(|=(?!=)))(?<=(?:[=({,[:?>]|globalThis\\.|\\breturn\\b)\\s*' +
         escapedName +
         ')',
     );
