@@ -472,6 +472,27 @@ describe("incident alerts", () => {
     expect(sentTo()[0].data.targetId).toBe(incident.id);
   });
 
+  it("sends the other alerts of a sweep when one of them always fails", async () => {
+    const bad = (await addPhone(owner)).device.pushToken;
+    const good = (await addPhone(outsider)).device.pushToken;
+    const soon = await addPhone(outsider);
+    await mockDatabase.update(schema.session).set({ expiresAt: new Date(Date.now() + 2 * 86_400_000) }).where(eq(schema.session.id, soon.session.id));
+    await mockDatabase.update(schema.mobileDevices).set({ projectLevels: { [other.projectId]: "off" } }).where(eq(schema.mobileDevices.id, soon.device.id));
+    const opened = async (incident: { id: string }) => mockDatabase.insert(schema.sreIncidentTimelineEvents).values({
+      incidentId: incident.id, eventType: "state_change", eventData: { state: "manual_incident_created" }, createdAt: new Date(Date.now() - 5 * 60_000),
+    });
+    await opened(await addIncident());
+    await opened(await addIncident({ organizationId: other.id, projectId: other.projectId }));
+    mockSend.mockImplementation(async (messages: PushMessage[]) => {
+      if (messages.some((message) => message.to === bad)) throw new Error("Expo push send failed: 400");
+      return messages.map((_, i) => ({ ok: true, id: `t${i}` }));
+    });
+    // The sweep still reports the failure.
+    await expect(sweepMobileAlerts()).rejects.toThrow("400");
+    const reached = sentTo().filter((message) => message.to !== bad).map((message) => [message.to, message.data.kind]);
+    expect(reached.sort()).toEqual([[good, "incident"], [soon.device.pushToken, "notice"]].sort());
+  });
+
   it("does not ring a phone that has just signed in for an incident of yesterday", async () => {
     await addPhone(owner);
     const incident = await addIncident();

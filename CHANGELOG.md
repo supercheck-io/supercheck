@@ -71,6 +71,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Phone alerts that were missed.** When a phone alert has to be sent again, one that keeps failing no longer holds up the others or the warning that a phone is about to be signed out.
 - **Unsubscribing from a closed status page.** Someone who unsubscribes while the closing message is going out no longer gets it.
 - **Busy channels.** When Slack, Discord, Teams, Telegram or a webhook is busy or has a short error, an incident message is now sent again up to two times. Before, that message was lost.
 - **Long titles with emoji.** A title or message that is too long is no longer cut in the middle of an emoji, which left broken text in chat, webhook and email messages and on phones.
