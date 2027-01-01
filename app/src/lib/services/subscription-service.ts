@@ -4,7 +4,7 @@
  */
 
 import { db } from "@/utils/db";
-import { organization, planLimits, usageEvents, type SubscriptionPlan } from "@/db/schema";
+import { billingSettings, organization, planLimits, usageEvents, type SubscriptionPlan } from "@/db/schema";
 import { and, eq, gte, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { isPolarEnabled, getPolarConfig } from "@/lib/feature-flags";
 import { POLAR_API_VERSION } from "@/lib/billing/polar-client";
@@ -708,6 +708,10 @@ export class SubscriptionService {
       );
     }
 
+    if (data.subscriptionPlan === "plus" || data.subscriptionPlan === "pro") {
+      await this.forgetUsageAlertsOfOtherPlan(organizationId, data.subscriptionPlan, database);
+    }
+
     await database
       .update(organization)
       .set({
@@ -732,6 +736,30 @@ export class SubscriptionService {
         })
         .catch(() => undefined);
     }
+  }
+
+  /**
+   * A switch between Plus and Pro keeps the period and its usage but changes the allowances, so the usage alerts already
+   * sent say nothing about the new ones. Spending alerts (negative keys) are remembered per cap and stay.
+   * Call before the new plan is stored: the stored plan tells whether this is a switch.
+   */
+  private async forgetUsageAlertsOfOtherPlan(
+    organizationId: string,
+    plan: "plus" | "pro",
+    database: Pick<typeof db, "update">,
+  ) {
+    await database
+      .update(billingSettings)
+      .set({
+        notificationsSentThisPeriod: sql`(SELECT COALESCE(jsonb_agg(key), '[]'::jsonb) FROM jsonb_array_elements(${billingSettings.notificationsSentThisPeriod}) AS key WHERE key::int < 0)`,
+        // Makes the next scan check this organization even when it has no new usage.
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(billingSettings.organizationId, organizationId),
+        sql`jsonb_typeof(${billingSettings.notificationsSentThisPeriod}) = 'array'`,
+        sql`EXISTS (SELECT 1 FROM ${organization} WHERE ${organization.id} = ${organizationId} AND ${organization.subscriptionPlan} IN ('plus', 'pro') AND ${organization.subscriptionPlan} <> ${plan})`,
+      ));
   }
 
   /**

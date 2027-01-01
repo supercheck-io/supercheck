@@ -7,7 +7,7 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, or, sql } from 'drizzle-orm';
 import {
   closeSmtpTransport,
   sendMailToRecipients,
@@ -155,7 +155,7 @@ export class HardStopNotificationService implements OnApplicationShutdown {
         }
       }
 
-      // Get org admins and owners
+      // Get org admins and owners, except suspended accounts (same rule as the app's usage emails)
       const adminMembers = await this.db
         .select({
           email: schema.user.email,
@@ -166,6 +166,10 @@ export class HardStopNotificationService implements OnApplicationShutdown {
           and(
             eq(schema.member.organizationId, organizationId),
             inArray(schema.member.role, ['org_owner', 'org_admin']),
+            or(
+              sql`${schema.user.banned} IS NOT TRUE`,
+              sql`${schema.user.banExpires} <= now()`,
+            ),
           ),
         );
 

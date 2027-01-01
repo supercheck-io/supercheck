@@ -1304,6 +1304,41 @@ describe("2026-10 webhook payloads through the real handlers", () => {
       expect((await org()).subscriptionPlan).toBe("pro");
     });
 
+    it.each([["an upgrade", "prod_plus", "prod_pro"], ["a downgrade", "prod_pro", "prod_plus"]])(
+      "sends usage alerts again for the new allowance after %s in the same period, and only then", async (_name, before, after) => {
+        const on = (product: string) => subscription({ product_id: product, product: { id: product } });
+        const sent = async () => (await mockDatabase.select().from(schema.billingSettings).where(eq(schema.billingSettings.organizationId, orgId)))[0]?.notificationsSentThisPeriod;
+        await deliver(handleSubscriptionActive, "subscription.active", on(before), "2026-10-01T00:00:01Z");
+        // 80% and 100% of Playwright, 90% of k6, and a spending alert for the $70 cap (remembered per cap already).
+        const keys = [80, 100, 1090, -70002];
+        await mockDatabase.insert(schema.billingSettings).values([
+          { organizationId: orgId, notificationsSentThisPeriod: keys },
+          { organizationId: otherOrgId, notificationsSentThisPeriod: keys },
+        ]);
+
+        await deliver(handleSubscriptionUpdated, "subscription.updated", on(before), "2026-10-02T00:00:00Z");
+        expect(await sent()).toEqual(keys);
+
+        await deliver(handleSubscriptionUpdated, "subscription.updated", on(after), "2026-10-03T00:00:00Z");
+        expect(await sent()).toEqual([-70002]);
+        const [other] = await mockDatabase.select().from(schema.billingSettings).where(eq(schema.billingSettings.organizationId, otherOrgId));
+        expect(other.notificationsSentThisPeriod).toEqual(keys);
+
+        // Alerts sent for the new plan are remembered again.
+        await mockDatabase.update(schema.billingSettings).set({ notificationsSentThisPeriod: [-70002, 80] }).where(eq(schema.billingSettings.organizationId, orgId));
+        await deliver(handleSubscriptionUpdated, "subscription.updated", on(after), "2026-10-04T00:00:00Z");
+        expect(await sent()).toEqual([-70002, 80]);
+      });
+
+    it("changes plan when no usage alert was sent this period", async () => {
+      await deliver(handleSubscriptionActive, "subscription.active", subscription(), "2026-10-01T00:00:01Z");
+      await mockDatabase.insert(schema.billingSettings).values({ organizationId: orgId });
+      await deliver(handleSubscriptionUpdated, "subscription.updated", subscription({ product_id: "prod_plus", product: { id: "prod_plus" } }), "2026-10-03T00:00:00Z");
+      expect((await org()).subscriptionPlan).toBe("plus");
+      const [settings] = await mockDatabase.select().from(schema.billingSettings).where(eq(schema.billingSettings.organizationId, orgId));
+      expect(settings.notificationsSentThisPeriod).toBeNull();
+    });
+
     it("keeps the current plan until a scheduled downgrade takes effect", async () => {
       await deliver(
         handleSubscriptionActive,

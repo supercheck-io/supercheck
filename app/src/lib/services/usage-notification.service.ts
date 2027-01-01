@@ -14,7 +14,7 @@ import {
   usageNotifications
 } from "@/db/schema";
 import { user } from "@/db/schema/auth";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, or, sql } from "drizzle-orm";
 import { EmailService } from "@/lib/email-service";
 import { renderUsageNotificationEmail } from "@/lib/email-renderer";
 import { billingSettingsService } from "./billing-settings.service";
@@ -53,6 +53,9 @@ interface NotificationResult {
   error?: string;
   recipients?: string[];
 }
+
+/** Largest amount the history columns (numeric(10, 4)) hold. The email itself always names the real amount. */
+const MAX_HISTORY_AMOUNT = 999_999.9999;
 
 class UsageNotificationService {
   private emailService = EmailService.getInstance();
@@ -364,25 +367,7 @@ class UsageNotificationService {
       const successCount = sendResults.filter((r) => r.success).length;
       const failedEmails = sendResults.filter((r) => !r.success).map((r) => r.email);
 
-      // Record notification in database
-      const [notification] = await db.insert(usageNotifications).values({
-        organizationId,
-        notificationType,
-        resourceType,
-        usageAmount: usageAmount.toString(),
-        usageLimit: usageLimit.toString(),
-        usagePercentage,
-        currentSpendingCents: currentSpendingDollars ? Math.round(currentSpendingDollars * 100) : null,
-        spendingLimitCents: spendingLimitDollars ? Math.round(spendingLimitDollars * 100) : null,
-        sentTo: recipients,
-        deliveryStatus: successCount > 0 ? "sent" : "failed",
-        deliveryError: failedEmails.length > 0 ? `Failed for: ${failedEmails.join(", ")}` : null,
-        billingPeriodStart: periodStart || new Date(),
-        billingPeriodEnd: periodEnd || new Date(),
-        sentAt: new Date(),
-      }).returning();
-
-      // Mark notification as sent in billing settings
+      // Remember it before writing the history: a failed history entry must not send the same email on every scan.
       const thresholdKey =
         notificationThresholdKey ?? this.getThresholdKey(notificationType);
       if (thresholdKey && successCount > 0) {
@@ -399,6 +384,24 @@ class UsageNotificationService {
           spendingLimitDollars === undefined ? undefined : Math.round(spendingLimitDollars * 100),
         );
       }
+
+      // Record notification in database
+      const [notification] = await db.insert(usageNotifications).values({
+        organizationId,
+        notificationType,
+        resourceType,
+        usageAmount: Math.min(usageAmount, MAX_HISTORY_AMOUNT).toString(),
+        usageLimit: Math.min(usageLimit, MAX_HISTORY_AMOUNT).toString(),
+        usagePercentage,
+        currentSpendingCents: currentSpendingDollars ? Math.round(currentSpendingDollars * 100) : null,
+        spendingLimitCents: spendingLimitDollars ? Math.round(spendingLimitDollars * 100) : null,
+        sentTo: recipients,
+        deliveryStatus: successCount > 0 ? "sent" : "failed",
+        deliveryError: failedEmails.length > 0 ? `Failed for: ${failedEmails.join(", ")}` : null,
+        billingPeriodStart: periodStart || new Date(),
+        billingPeriodEnd: periodEnd || new Date(),
+        sentAt: new Date(),
+      }).returning();
 
       console.log(
         `[UsageNotification] Sent ${notificationType} notification to ${successCount}/${recipients.length} recipients for org ${organizationId}`
@@ -433,7 +436,7 @@ class UsageNotificationService {
       customEmails.forEach((email) => recipients.add(email));
     }
 
-    // Always include org admins and owners
+    // Always include org admins and owners, except suspended accounts: they can no longer see the organization.
     const adminMembers = await db
       .select({
         email: user.email,
@@ -443,7 +446,8 @@ class UsageNotificationService {
       .where(
         and(
           eq(member.organizationId, organizationId),
-          inArray(member.role, ["org_owner", "org_admin"])
+          inArray(member.role, ["org_owner", "org_admin"]),
+          or(sql`${user.banned} IS NOT TRUE`, sql`${user.banExpires} <= now()`)
         )
       );
 
