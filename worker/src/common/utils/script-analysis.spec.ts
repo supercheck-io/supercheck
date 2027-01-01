@@ -228,6 +228,30 @@ describe('script-analysis', () => {
       expect(Object.keys(result).sort()).toEqual(['CONFIG', 'DATA', 'UNUSED']);
     });
 
+    it.each([
+      "getFile('USERS_' + region)",
+      'getFile(`USERS_${region}`)',
+      "readFile('USERS_' + region, 'utf8')",
+      "globalThis.getFile('USERS_' + region)",
+    ])(
+      'should return full map for a key put together in TypeScript: %s',
+      (call) => {
+        const files = { USERS_EU: {}, USERS_US: {} };
+        const typed = `const region: string = 'EU'; const users = ${call};`;
+        expect(filterFileVariablesToUsedKeys(files, [typed])).toEqual(files);
+      },
+    );
+
+    it.each(["getFile('USERS_EU')", 'readFile( `USERS_EU` , "utf8")'])(
+      'should still keep only the named file in TypeScript: %s',
+      (call) => {
+        const typed = `const region: string = 'EU'; const users = ${call};`;
+        expect(
+          filterFileVariablesToUsedKeys({ USERS_EU: 1, USERS_US: 2 }, [typed]),
+        ).toEqual({ USERS_EU: 1 });
+      },
+    );
+
     it('should return full map when multiple scripts contain mixed literal and dynamic keys', () => {
       const scripts = [`getFile('CONFIG');`, `getFile(dynamicVar);`];
       const result = filterFileVariablesToUsedKeys(allFiles, scripts);

@@ -97,6 +97,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Channels in use.** A notification channel that an incident or on-call policy uses can no longer be deleted by accident.
 - **On-call setup says what really happens.** After **Send test page** it now says that the page is on its way and when to expect it, not that it was sent. It no longer tells people to sign in to the phone app, which is not in the app stores yet. A self-hosted server now also warns when only email can reach the person on call.
 - **New projects in the switcher.** A project you create or rename now shows in the project switcher right away, without a reload.
+- **Files in TypeScript tests.** A TypeScript test that puts the name of a file variable together, such as `getFile('USERS_' + region)`, now finds the file. It failed because the file was missing.
 - **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
 - **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
 - **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
