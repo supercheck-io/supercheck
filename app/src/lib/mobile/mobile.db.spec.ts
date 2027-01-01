@@ -35,6 +35,7 @@ jest.mock("@/lib/mobile/push-client", () => ({
 }));
 
 import { PATCH as saveDevice } from "@/app/api/mobile/device/route";
+import { GET as home } from "@/app/api/mobile/home/route";
 import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
@@ -233,7 +234,8 @@ describe("devices", () => {
     // Turned off on this server since: the phone is signed out, so it cannot look connected while nothing rings it.
     mockAppEnabled = false;
     try {
-      expect(await requireMobileDevice()).toMatchObject({ status: 401 });
+      // Home asks all the time, so a phone left open finds out too.
+      expect((await home()).status).toBe(401);
     } finally {
       mockAppEnabled = true;
     }

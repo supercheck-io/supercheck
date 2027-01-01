@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useEffect, type ReactNode } from "react";
 
+import { redirectSystemPath } from "@/app/+native-intent";
 import SettingsScreen from "@/app/settings";
 import SignInScreen from "@/app/sign-in";
 import { ToastProvider } from "@/components/toast";
@@ -74,6 +75,27 @@ describe("Settings on a person's own server", () => {
     startSession(own);
     await openWebPage("/report/run/r1");
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(`${OWN}/report/run/r1`);
+  });
+
+  it("opens a link of another server in the browser, and never looks it up on this one", () => {
+    const page = "/incidents/0190a1b2-0000-7000-8000-000000000001";
+    startSession(own);
+    expect(redirectSystemPath({ path: `https://app.supercheck.io${page}`, initial: true })).toBe("/");
+    expect(redirectSystemPath({ path: `https://app.supercheck.io${page}`, initial: false })).toBeNull();
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(`https://app.supercheck.io${page}`);
+    expect(redirectSystemPath({ path: `${OWN}${page}`, initial: false })).toMatch(/^\/open\/incident\//);
+    expect(redirectSystemPath({ path: `supercheck:/${page}`, initial: false })).toMatch(/^\/open\/incident\//);
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not take a proxy's refusal for a sign-out", async () => {
+    startSession(own);
+    fetchMock.mockImplementation(async (_url: string, options?: { method?: string }) => ({ ok: false, status: options?.method === "DELETE" ? 403 : 500, text: async () => "<html>Forbidden</html>" }));
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("Sign out without the server?")).toBeTruthy();
+    expect(getSession()).toEqual(own);
   });
 
   it("lets a phone leave a server that is gone, and says what that leaves behind", async () => {

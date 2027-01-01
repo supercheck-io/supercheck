@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { SERVER_URL } from "@/lib/config";
 import { deleteSecure, readSecure, writeSecure } from "@/lib/secure-store";
 
-/** `server`: the person's own server. Missing on the one this build signs in to. */
+/** `server`: where it was given, and the only place it may go. Missing in a session from before the app knew more than one. */
 export type Session = { cookie: { name: string; value: string }; deviceId: string; server?: string };
 
 /** What this phone remembers besides the session. Alert settings live on the server. */
@@ -32,13 +32,16 @@ function set(next: Partial<State>) {
 
 export const getSession = () => state.session;
 export const serverOf = (session: Session | null) => session?.server ?? SERVER_URL;
+/** The server of the last sign-in, also after it ended. */
+export const lastServer = () => state.ownServer ?? SERVER_URL;
 export const getPreferences = () => state.preferences;
 
 export function startSession(session: Session) {
+  const ownServer = serverOf(session) === SERVER_URL ? null : serverOf(session);
   writeSecure(SESSION_KEY, session);
-  if (session.server) writeSecure(OWN_SERVER_KEY, session.server);
+  if (ownServer) writeSecure(OWN_SERVER_KEY, ownServer);
   else void deleteSecure(OWN_SERVER_KEY);
-  set({ session, endedByServer: false, ownServer: session.server ?? null });
+  set({ session, endedByServer: false, ownServer });
 }
 
 /** Forgets the session on this phone. `endedByServer`: the server no longer accepts it. */

@@ -14,6 +14,7 @@ import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, Dot, Heading, List, Row, SwitchRow, Txt } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { SERVER_URL } from "@/lib/config";
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { minuteOfDay, shiftTime } from "@/lib/format";
 import { ALERT_LEVEL } from "@/lib/labels";
@@ -58,13 +59,13 @@ export default function SettingsScreen() {
         await api("/api/mobile/device", { method: "DELETE" });
       } catch (error) {
         // Already signed out on the server. Any other failure would leave this phone ringing, so it is shown.
-        if (!(error instanceof ApiError && (error.status === 401 || error.status === 403))) throw error;
+        if (!(error instanceof ApiError && (error.status === 401 || error.code === "NOT_A_PHONE"))) throw error;
       }
       await endSession();
     },
     onError: (error) => {
       // Their own server may be gone for good, and only one can be signed in to: the sheet then offers to leave without it.
-      if (session?.server) return;
+      if (server !== SERVER_URL) return;
       setSheet(null);
       toast.failed(error);
     },

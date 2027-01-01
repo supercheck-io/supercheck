@@ -28,9 +28,13 @@ export function MobileAuthorize({ codeChallenge, state, userEmail }: { codeChall
       });
       const body = (await response.json().catch(() => ({}))) as { redirect_to?: string; error?: string };
       if (response.ok && body.redirect_to) {
-        setAppUrl(body.redirect_to);
+        // Which server this code is from (RFC 9207): another server may have sent the person here with the app's own request,
+        // and the app must not hand the code back to that one.
+        const url = new URL(body.redirect_to);
+        url.searchParams.set("iss", window.location.origin);
+        setAppUrl(url.href);
         setPhase("done");
-        window.location.assign(body.redirect_to);
+        window.location.assign(url.href);
         return;
       }
       setError(ERROR_COPY[body.error ?? ""] ?? "Something went wrong. Try again.");

@@ -35,7 +35,7 @@ The app is for the person who gets the alert. It reads, and it offers the few ac
 ## App side
 
 - `src/lib/api.ts` is the only place that calls the server. A 401 signs out; a lost connection never does.
-- The server's address belongs to the session (`serverOf` in `src/lib/session.ts`). Never combine the session with another address: `api(..., { server })` leaves the session out.
+- The server's address belongs to the session (`serverOf` in `src/lib/session.ts`). Never combine the session with another address: `api(..., { server })` leaves the session out. `readCode` in `src/lib/sign-in.ts` refuses a sign-in code of another server (`iss`); without that, a hostile server could pass a sign-in on to Supercheck Cloud and take the session.
 - Say "all clear" only when data was loaded and says so. Offline and failed states show what is known and how old it is.
 - An action that failed must say so. This matters most for **Acknowledge** on a notification, where nobody is looking at the app.
 - Import each icon from its own file through `src/components/icons.ts`.
