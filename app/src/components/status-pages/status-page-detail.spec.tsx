@@ -15,6 +15,7 @@ jest.mock("@/actions/publish-status-page", () => ({
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: true }) }));
 
 jest.mock("next/navigation", () => ({
+  usePathname: () => "/status-pages/page-1",
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));

@@ -34,6 +34,7 @@ import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
 import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
+import { useKeptFilters } from "@/hooks/use-kept-filters";
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -151,7 +152,7 @@ export function DataTable<TData, TValue>({
   emptyMessage = "No results.",
   initialSorting = [],
   initialColumnFilters = [],
-  initialSearch = "",
+  initialSearch,
   initialColumnVisibility = { updatedAt: false },
   skeletonColumns = 5,
   onRowPrefetch,
@@ -169,11 +170,9 @@ export function DataTable<TData, TValue>({
   React.useEffect(() => {
     setColumnVisibility(JSON.parse(visibilityKey) as VisibilityState);
   }, [visibilityKey]);
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    initialColumnFilters,
-  );
-  const [sorting, setSorting] = React.useState<SortingState>(initialSorting);
-  const [globalFilter, setGlobalFilter] = React.useState(initialSearch);
+  // Only the main list of a page gets a search from a link, so a page's other tables do not take its filters.
+  const { search: globalFilter, setSearch: setGlobalFilter, columns: columnFilters, setColumns: setColumnFilters, sorting, setSorting } =
+    useKeptFilters(initialSearch !== undefined, { search: initialSearch ?? "", columns: initialColumnFilters, sorting: initialSorting });
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, fixedPageSize, minFitRows);
 
@@ -217,7 +216,7 @@ export function DataTable<TData, TValue>({
         setSorting(updaterOrValue);
       }
     },
-    [mounted],
+    [mounted, setSorting],
   );
 
   const safeSetColumnFilters = React.useCallback(
@@ -230,7 +229,7 @@ export function DataTable<TData, TValue>({
         setColumnFilters(updaterOrValue);
       }
     },
-    [mounted],
+    [mounted, setColumnFilters],
   );
 
   const safeSetColumnVisibility = React.useCallback(
@@ -252,7 +251,7 @@ export function DataTable<TData, TValue>({
         setGlobalFilter(updaterOrValue);
       }
     },
-    [mounted],
+    [mounted, setGlobalFilter],
   );
 
   const table = useReactTable({

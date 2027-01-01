@@ -56,6 +56,8 @@ const service: SreServiceListItem = {
 
 describe("ServiceCatalog", () => {
   beforeEach(() => {
+    // Each test is a new visit: the list keeps its filters with the history entry.
+    window.history.replaceState(null, "", "/services");
     mockPush.mockClear();
     mockReplace.mockReset();
     mockSearch = "";

@@ -337,6 +337,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Runs that stay "running".** The Playground and a run's page now show the result after a lost connection, or when the run ends while the page opens.
 - **API keys and variables.** A key reads **Expired** as soon as it ends, a file variable's description can be cleared, and a secret that cannot be shown says so.
 - **Long addresses in a failed run.** When a failed run has no report, a long address in its reason now wraps instead of running off the page.
+- **Filters stay when you go back.** Open a monitor, test, job or service from a filtered list and go back: the search, filters and sorting are as you left them.
 
 ### Security
 

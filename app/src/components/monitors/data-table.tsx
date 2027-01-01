@@ -32,6 +32,7 @@ import {
 
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { useFitPagination } from "@/hooks/use-fit-page-size";
+import { useKeptFilters } from "@/hooks/use-kept-filters";
 import { DataTableToolbar } from "./data-table-toolbar";
 import { openRowOnKey } from "@/components/sre/data-table/data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
@@ -80,9 +81,8 @@ export function DataTable<TData, TValue>({
     id: false,
     updatedAt: false,
   });
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([]);
-  const [sorting, setSorting] = React.useState<SortingState>([]);
-  const [globalFilter, setGlobalFilter] = React.useState(initialSearch);
+  const { search: globalFilter, setSearch: setGlobalFilter, columns: columnFilters, setColumns: setColumnFilters, sorting, setSorting } =
+    useKeptFilters(true, { search: initialSearch, columns: [], sorting: [] });
 
   const queryClient = useQueryClient();
 
@@ -115,13 +115,13 @@ export function DataTable<TData, TValue>({
     if (mounted) {
       setSorting(value);
     }
-  }, [mounted]);
+  }, [mounted, setSorting]);
 
   const safeSetColumnFilters = React.useCallback((value: ColumnFiltersState | ((old: ColumnFiltersState) => ColumnFiltersState)) => {
     if (mounted) {
       setColumnFilters(value);
     }
-  }, [mounted]);
+  }, [mounted, setColumnFilters]);
 
   const safeSetColumnVisibility = React.useCallback((value: VisibilityState | ((old: VisibilityState) => VisibilityState)) => {
     if (mounted) {
@@ -133,7 +133,7 @@ export function DataTable<TData, TValue>({
     if (mounted) {
       setGlobalFilter(value);
     }
-  }, [mounted]);
+  }, [mounted, setGlobalFilter]);
 
   const table = useReactTable({
     autoResetPageIndex: false,

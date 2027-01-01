@@ -173,3 +173,13 @@ it("keeps its key when it is done, so the open list is not reset", () => {
   act(() => result.current.done());
   expect(result.current).toMatchObject({ text: "", key });
 });
+
+it("leaves the filters of the list in the history entry when the link's search leaves the address", () => {
+  window.history.replaceState({ listFilters: { search: "x" } }, "", "/monitors?q=checkout");
+  mockSearch = "q=checkout";
+  const { result } = renderHook(() => useLinkedSearch());
+  expect(window.location.search).toBe("");
+  expect(window.history.state.listFilters).toEqual({ search: "x" });
+  act(() => result.current.done());
+  expect(window.history.state.listFilters).toBeUndefined();
+});

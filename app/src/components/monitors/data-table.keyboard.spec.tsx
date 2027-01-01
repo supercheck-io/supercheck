@@ -8,7 +8,8 @@ import { statusPageColumns } from "./status-page-columns";
 const mockPush = jest.fn();
 const onRowClick = jest.fn();
 let mockRole = "project_editor";
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush, refresh: jest.fn() }) }));
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/", useRouter: () => ({ push: mockPush, refresh: jest.fn() }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("@/actions/delete-monitor", () => ({ deleteMonitor: jest.fn() }));
 
