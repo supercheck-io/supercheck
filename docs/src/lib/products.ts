@@ -311,7 +311,7 @@ export const products: Product[] = [
     capabilities: [
       {
         title: "Read-only by design",
-        body: "Supercheck recommends checks and fixes. It does not change your infrastructure. A full investigation starts when you select Run investigation; or for every new incident, if a project admin turns that on.",
+        body: "Supercheck recommends checks and fixes. It does not change your infrastructure. A full investigation starts when you select Run investigation, or by itself for new SEV1 and SEV2 incidents if a project admin turns that on.",
       },
       {
         title: "Cited findings",
