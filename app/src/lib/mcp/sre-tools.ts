@@ -249,7 +249,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       const targets = serviceIds || monitorIds ? { serviceIds: serviceIds ?? [], monitorIds: monitorIds ?? [] } : undefined;
       return windowOut(await updateMaintenanceWindow(windowActor(), id, { ...input, ...(targets ? { targets } : {}) }, "mcp"));
     });
-  tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs permission to delete monitors. Refused while the window has an open status page post: delete or cancel it in Supercheck instead." + UNTRUSTED,
+  tool("delete_maintenance_window", "Delete a maintenance window that is not active. Needs permission to delete monitors. Refused while the window has an open status page post or is a repeating window still shown there: delete or cancel it in Supercheck instead." + UNTRUSTED,
     { resource: "monitor", action: "delete", scope: MCP_INCIDENTS_WRITE_SCOPE, destructive: true },
     { id: idArg },
     async ({ id }) => {
