@@ -270,14 +270,22 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
       }> = [];
 
       for (const run of activeRuns) {
+        const unfinishedCallback =
+          !!run.callbackHeartbeatAt && !run.callbackFinishedAt;
+        const staleCallback =
+          unfinishedCallback &&
+          (run.callbackRevokedAt ||
+            run.callbackHeartbeatAt!.getTime() <= now.getTime() - 120_000);
         if (
           run.status === 'queued' &&
           run.errorDetails !== RUN_CANCELLATION_MARKER
         ) {
-          // Orphaned queued run: sweep only when no queue job or execution remains.
+          // Orphaned queued run: sweep only when no queue job or execution remains. A job whose dead worker still
+          // holds the run is redelivered for ever without starting, so it does not count.
           if (
             (await this.isWaitingForCapacity(run.id)) ||
-            (await this.isBullMqJobActive(run.id, run.location)) ||
+            (!staleCallback &&
+              (await this.isBullMqJobActive(run.id, run.location))) ||
             (await this.containerExecutorService.hasActiveExecution(run.id))
           ) {
             continue;
@@ -302,12 +310,6 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
         }
 
         const ageMs = now.getTime() - referenceTime.getTime();
-        const unfinishedCallback =
-          !!run.callbackHeartbeatAt && !run.callbackFinishedAt;
-        const staleCallback =
-          unfinishedCallback &&
-          (run.callbackRevokedAt ||
-            run.callbackHeartbeatAt!.getTime() <= now.getTime() - 120_000);
         if (unfinishedCallback && !staleCallback) continue;
 
         // If a run has been "running" for longer than threshold + buffer, it's likely stuck
