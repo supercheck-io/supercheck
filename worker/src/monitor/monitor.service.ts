@@ -157,7 +157,10 @@ const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 /** Decodes with the charset of the Content-Type header, else the one the page names itself; UTF-8 without a known one. */
 function decodeBody(body: Buffer, contentType: unknown): string {
   const type = typeof contentType === 'string' ? contentType : '';
+  const bom = body.toString('hex', 0, 2);
   const charset =
+    // Like a browser: a UTF-16 byte order mark wins over everything else.
+    (bom === 'fffe' ? 'utf-16le' : bom === 'feff' ? 'utf-16be' : undefined) ??
     /(?:^|;)\s*charset\s*=\s*["']?([^\s;"']+)/i.exec(type)?.[1] ??
     // Like a browser: in the first 1024 bytes, and never UTF-16, since the tag itself could be read.
     (!type || /html/i.test(type)

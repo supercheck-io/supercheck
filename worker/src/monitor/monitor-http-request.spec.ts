@@ -72,6 +72,14 @@ const pages: Record<string, [contentType: string, body: Buffer]> = {
     ),
   ],
   '/meta-utf16': ['text/html', Buffer.from('<meta charset=utf-16>Verfügbar')],
+  '/utf16le': [
+    'text/html',
+    Buffer.from('\ufeffVerfügbar', 'utf16le'),
+  ],
+  '/utf16be-over-header': [
+    'text/html; charset=utf-8',
+    Buffer.from('\ufeffVerfügbar', 'utf16le').swap16(),
+  ],
   '/meta-after-header': [
     'text/html; charset=utf-8',
     Buffer.from('<meta charset="iso-8859-1">Verfügbar'),
@@ -291,6 +299,8 @@ describe('response body charset', () => {
     ['/meta', 'Verfügbar', 36],
     ['/meta-http-equiv', 'Verfügbar', 83],
     ['/meta-utf16', 'Verfügbar', 31],
+    ['/utf16le', 'Verfügbar', 20],
+    ['/utf16be-over-header', 'Verfügbar', 20],
     ['/meta-after-header', 'Verfügbar', 37],
     ['/meta-in-json', 'Verfügbar', 47],
   ])('%s matches the keyword %s', async (path, keywordInBody, size) => {
