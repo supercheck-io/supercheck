@@ -477,6 +477,61 @@ it("logs a delivery failure when the endpoint answers with a non-2xx status", as
   expect(mockWarn).toHaveBeenCalledWith(expect.objectContaining({ error: "HTTP 404" }), "Incident notification delivery failed");
 });
 
+describe("a channel that is busy for a moment", () => {
+  const url = "https://discord.com/api/webhooks/1/x";
+  const busy = { ok: false, status: 429, headers: new Headers({ "retry-after": "2" }) };
+  const resolved = { ...base, event: "resolved" as const, assigneeUserId: null };
+  const channels = (...hooks: string[]) => selectQueue.push([{ ...incident, assigneeUserId: null }], people, [{ sourceType: "job", sourceId: "job-1" }],
+    hooks.map((discordWebhookUrl, i) => ({ id: `p${i}`, type: "discord", config: { discordWebhookUrl } })));
+  const urls = () => fetchPublicEndpoint.mock.calls.map(([to]) => to);
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    fetchPublicEndpoint.mockReset().mockResolvedValue({ ok: true });
+  });
+
+  it("gets the message after the wait it asked for, and the other channel gets it once", async () => {
+    fetchPublicEndpoint.mockImplementationOnce(async () => busy);
+    channels(url, `${url}2`);
+    const result = notifyIncidentEvent(resolved);
+    await jest.advanceTimersByTimeAsync(1_900);
+    expect(urls()).toEqual([url, `${url}2`]);
+    await jest.advanceTimersByTimeAsync(200);
+    await expect(result).resolves.toBe(true);
+    expect(urls()).toEqual([url, `${url}2`, url]);
+    expect(mockWarn).not.toHaveBeenCalled();
+  });
+
+  it("is given up after three tries, and a later event may try again", async () => {
+    fetchPublicEndpoint.mockResolvedValue({ ok: false, status: 500 });
+    channels(url);
+    const result = notifyIncidentEvent(resolved);
+    await jest.advanceTimersByTimeAsync(60_000);
+    await expect(result).resolves.toBe(false);
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(3);
+    expect(redisEval).toHaveBeenCalled();
+  });
+
+  it("never waits longer than ten seconds", async () => {
+    fetchPublicEndpoint.mockResolvedValueOnce({ ...busy, headers: new Headers({ "retry-after": "3600" }) });
+    channels(url);
+    const result = notifyIncidentEvent(resolved);
+    await jest.advanceTimersByTimeAsync(10_100);
+    await expect(result).resolves.toBe(true);
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([["a refusal", async () => ({ ok: false, status: 400 })], ["a dropped connection, which may have taken the message", async () => { throw new Error("socket hang up"); }]])("is not tried again after %s", async (_why, answer) => {
+    fetchPublicEndpoint.mockImplementation(answer);
+    channels(url);
+    const result = notifyIncidentEvent(resolved);
+    await jest.advanceTimersByTimeAsync(60_000);
+    await expect(result).resolves.toBe(false);
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
+  });
+});
+
 it("never cuts an emoji in half in a message that is too long", async () => {
   const configs: [string, Record<string, string>][] = [
     ["slack", { webhookUrl: "https://hooks.slack.com/services/T/B/x" }],
@@ -801,7 +856,7 @@ describe("event dedupe key release", () => {
   const source = [{ sourceType: "monitor", sourceId: "mon-1" }];
 
   it("releases the key when every provider failed", async () => {
-    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 500 });
+    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 400 });
     selectQueue.push([{ ...incident, assigneeUserId: null }], people, source, [discord]);
     await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
     const token = redisSet.mock.calls[0][1];
@@ -809,7 +864,7 @@ describe("event dedupe key release", () => {
   });
 
   it("releases only with the claim token so another owner's key survives", async () => {
-    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 500 });
+    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 400 });
     selectQueue.push([{ ...incident, assigneeUserId: null }], people, source, [discord]);
     await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
     const [script, , , token] = redisEval.mock.calls[0];
@@ -819,7 +874,7 @@ describe("event dedupe key release", () => {
   });
 
   it("keeps the key when every provider failed but a participant email already went out", async () => {
-    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 500 });
+    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 400 });
     selectQueue.push([incident], people, source, [discord]);
     await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: "assignee", actorUserId: null });
     expect(sendEmailToMultiple).toHaveBeenCalled();
@@ -828,7 +883,7 @@ describe("event dedupe key release", () => {
 
   it("retries the release when Redis errors, so a failed reminder is not suppressed for the dedupe window", async () => {
     redisEval.mockRejectedValueOnce(new Error("redis down")).mockResolvedValueOnce(1);
-    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 500 });
+    fetchPublicEndpoint.mockResolvedValueOnce({ ok: false, status: 400 });
     selectQueue.push([{ ...incident, assigneeUserId: null }], people, source, [discord]);
     await notifyIncidentEvent({ ...base, event: "acknowledged", assigneeUserId: null });
     // The first attempt throws; a later one succeeds (compare-and-delete is safe to repeat).

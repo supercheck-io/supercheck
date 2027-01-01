@@ -133,6 +133,9 @@ const triggerService = alias(sreServices, "trigger_service");
 
 const DEDUPE_TTL_SECONDS = 600;
 const SEND_TIMEOUT_MS = 8000;
+/** Waits before the second and third try, unless the channel names its own (never more than MAX_RETRY_AFTER_MS). */
+const RETRY_WAITS_MS = [1_000, 3_000];
+const MAX_RETRY_AFTER_MS = 10_000;
 const MAX_DETAIL_LENGTH = 300;
 const MAX_EMAIL_RECIPIENTS = 20;
 /** Direct (participant and watcher) mail may span several batches. */
@@ -209,6 +212,20 @@ export type Message = {
   };
 };
 
+/** The channel answered that it did not take the message now (429 or 5xx), so sending it again is right. */
+class ChannelBusyError extends Error {
+  constructor(status: number, readonly waitMs?: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** Retry-After in seconds or as a date. */
+function retryAfterMs(header?: string | null) {
+  if (!header?.trim()) return undefined;
+  const ms = Number.isNaN(Number(header)) ? Date.parse(header) - Date.now() : Number(header) * 1000;
+  return Number.isNaN(ms) ? undefined : Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS);
+}
+
 async function post(
   url: string,
   body: unknown,
@@ -226,6 +243,7 @@ async function post(
       signal: controller.signal,
     });
     // Status only: the URL can carry a bot token.
+    if (response.status === 429 || response.status >= 500) throw new ChannelBusyError(response.status, retryAfterMs(response.headers?.get("retry-after")));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (checkTeams) {
       const rejection = await teamsRejection(response);
@@ -450,6 +468,22 @@ export async function sendToProvider(
       return true;
   }
   return false;
+}
+
+/**
+ * Most events are announced once and nobody asks again, so a channel that is busy for a moment gets two more tries.
+ * A timeout or dropped connection is not one: the channel may have the message. On-call pages have their own retries.
+ */
+async function sendWithRetry(...args: Parameters<typeof sendToProvider>) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await sendToProvider(...args);
+    } catch (error) {
+      if (!(error instanceof ChannelBusyError) || attempt >= RETRY_WAITS_MS.length) throw error;
+      const wait = error.waitMs ?? RETRY_WAITS_MS[attempt];
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }
 
 // System events can repeat every check cycle while a monitor flaps.
@@ -923,7 +957,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         try {
           if (provider.broken) throw new Error("config unreadable");
           validateProviderConfig(provider.type, provider.config, "send");
-          return await sendToProvider({ type: provider.type, config: provider.config }, message);
+          return await sendWithRetry({ type: provider.type, config: provider.config }, message);
         } catch (error) {
           logger.warn({ providerId: provider.id, type: provider.type, error: error instanceof Error ? error.message : "send failed" }, "Incident notification delivery failed");
           return null;
