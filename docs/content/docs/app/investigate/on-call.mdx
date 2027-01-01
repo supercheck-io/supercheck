@@ -79,7 +79,7 @@ This creates a schedule and an escalation policy for the whole project. It pages
 <Step>
 ### Send a test page
 
-Select **Send test page**. It goes to the person on call now. Nothing is broken; there is nothing to acknowledge.
+Select **Send test page**. It goes to the person on call now and should arrive within a minute. Nothing is broken; there is nothing to acknowledge. If it does not arrive, **Page log** shows whether it was sent and why not.
 </Step>
 </Steps>
 
@@ -206,7 +206,7 @@ The incident's **Paging** card shows who was paged, who is next and when. If you
 
 ## Pages on your phone
 
-The mobile app works with Supercheck Cloud. It is not in the app stores yet. When you are signed in to it, a page also goes to your phone:
+The mobile app works with Supercheck Cloud. It is not in the app stores yet. Until you are signed in to it, and always on a self-hosted server, pages reach you by email only, and **On-call** says so on your schedule. Set your phone to play a loud sound for emails from Supercheck. A self-hosted server can also [call people](#phone-calls) who do not answer. When you are signed in to the app, a page also goes to your phone:
 
 - It rings like an alarm, also in quiet hours and for projects you turned off.
 - It rings again every minute until someone acknowledges or the next step starts. The rest of the team gets a normal alert.
