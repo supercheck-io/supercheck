@@ -8,6 +8,8 @@ import { db } from "@/utils/db";
  * each test's last result when that hides one.
  */
 const RECENT_RUNS = 20;
+/** Two full checks of a monitor in the 50 locations it may have; each location is a row. */
+const RECENT_CHECK_ROWS = 100;
 /** Stopped at its time limit; the worker writes this. A test it cut off cannot be told from one that failed. */
 const TIMED_OUT = "^Execution timed out after [0-9]+ms";
 
@@ -63,10 +65,10 @@ export async function loadTestLastResults(
         and m.type = 'synthetic_test' and m.config->>'testId' = any(${ids}::text[])
         and ${liveMonitor("m")}
     ), recent_runs as materialized (
-      select u.id as job_id, run.id, run.status, run.error_details, run.created_at, coalesce(run.completed_at, run.created_at) as at,
+      select u.job_type, u.test_ids, run.id, run.status, run.error_details, coalesce(run.completed_at, run.created_at) as at,
         run.metadata->'testStatuses' as statuses, run.metadata->'testsNotRun' as not_run,
         (select k.test_id from k6_performance_runs k where k.run_id = run.id limit 1) as k6_test_id
-      from (select distinct id from job_uses) u
+      from (select id, job_type, array_agg(test_id) as test_ids from job_uses group by id, job_type) u
       -- Picks the runs first: their metadata is large, so it is read for these only, and once per job.
       cross join lateral (
         select runs.id
@@ -79,32 +81,27 @@ export async function loadTestLastResults(
       ) picked
       join runs run on run.id = picked.id
     ), results as (
-      select u.test_id::text as test_id, r.outcome, r.at, r.id as run_id, null::uuid as monitor_id
-      from job_uses u
-      cross join lateral (
-        select recent.id, recent.at,
-          case
-            when u.job_type = 'k6' then
-              -- A k6 run that is stopped or cannot start ends in 'error'.
-              case when recent.k6_test_id is not null and recent.status <> 'error' then recent.status else 'unknown' end
-            when recent.statuses->>u.test_id::text = 'passed' then 'passed'
-            -- A script without a test is stored as failed, but it did not run.
-            when recent.statuses->>u.test_id::text = 'failed'
-              and not coalesce(recent.not_run ? u.test_id::text, false)
-              and coalesce(recent.error_details, '') !~ ${TIMED_OUT} then 'failed'
-            else 'unknown'
-          end as outcome
-        from recent_runs recent
-        where recent.job_id = u.id
-          -- The run had other tests, not this one: it joined the job later.
-          and case
-            when u.job_type = 'k6' then recent.k6_test_id is null or recent.k6_test_id = u.test_id
-            when jsonb_typeof(recent.statuses) = 'object' then recent.statuses = '{}'::jsonb or recent.statuses ? u.test_id::text
-            else true
-          end
-        order by recent.created_at desc
-        limit 1
-      ) r
+      select test_id::text as test_id,
+        case
+          when recent.job_type = 'k6' then
+            -- A k6 run that is stopped or cannot start ends in 'error'.
+            case when recent.k6_test_id is not null and recent.status <> 'error' then recent.status else 'unknown' end
+          when recent.statuses->>test_id::text = 'passed' then 'passed'
+          -- A script without a test is stored as failed, but it did not run.
+          when recent.statuses->>test_id::text = 'failed'
+            and not coalesce(recent.not_run ? test_id::text, false)
+            and coalesce(recent.error_details, '') !~ ${TIMED_OUT} then 'failed'
+          else 'unknown'
+        end as outcome,
+        recent.at, recent.id as run_id, null::uuid as monitor_id
+      from recent_runs recent
+      cross join unnest(recent.test_ids) as test_id
+      -- The run had other tests, not this one: it joined the job later.
+      where case
+        when recent.job_type = 'k6' then recent.k6_test_id is null or recent.k6_test_id = test_id
+        when jsonb_typeof(recent.statuses) = 'object' then recent.statuses = '{}'::jsonb or recent.statuses ? test_id::text
+        else true
+      end
       union all
       select u.test_id, r.outcome, r.at, null::uuid, u.id
       from monitor_uses u
@@ -121,7 +118,7 @@ export async function loadTestLastResults(
           from monitor_results mr
           where mr.monitor_id = u.id
           order by mr.checked_at desc
-          limit ${RECENT_RUNS}
+          limit ${RECENT_CHECK_ROWS}
         ) recent
         -- The execution id starts with the test's id. Without one no test ran, and another one is the monitor's earlier test.
         where left(recent.test_execution_id, 36) = u.test_id
@@ -130,13 +127,11 @@ export async function loadTestLastResults(
         limit 1
       ) r
     )
-    select t.id as test_id, latest.outcome, latest.at, latest.run_id, latest.monitor_id,
-      (select json_agg(u.name order by lower(u.name)) from job_uses u where u.test_id::text = t.id) as jobs,
-      (select json_agg(u.name order by lower(u.name)) from monitor_uses u where u.test_id = t.id) as monitors
+    select t.id as test_id, latest.outcome, latest.at, latest.run_id, latest.monitor_id, used_jobs.names as jobs, used_monitors.names as monitors
     from unnest(${ids}::text[]) as t(id)
-    left join lateral (
-      select * from results where results.test_id = t.id order by results.at desc limit 1
-    ) latest on true
+    left join (select distinct on (test_id) * from results order by test_id, at desc) latest on latest.test_id = t.id
+    left join (select test_id::text as test_id, json_agg(name order by lower(name)) as names from job_uses group by test_id) used_jobs on used_jobs.test_id = t.id
+    left join (select test_id, json_agg(name order by lower(name)) as names from monitor_uses group by test_id) used_monitors on used_monitors.test_id = t.id
   `);
   return new Map(
     rows.map((row) => [

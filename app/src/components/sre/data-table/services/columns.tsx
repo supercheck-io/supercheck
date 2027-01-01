@@ -59,7 +59,7 @@ const healthRank = (health: ServiceHealthState) => (health === "unlinked" ? HEAL
 export const columns: ColumnDef<ServiceRow>[] = [
   {
     accessorKey: "name",
-    meta: { fill: true, fillShare: 15, fillMinClass: "min-w-40" },
+    meta: { fill: true, fillShare: 18, fillMinClass: "min-w-44" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -88,7 +88,7 @@ export const columns: ColumnDef<ServiceRow>[] = [
   },
   {
     accessorKey: "description",
-    meta: { fill: true, fillShare: 15, fillMinClass: "min-w-28" },
+    meta: { fill: true, fillShare: 12, fillMinClass: "min-w-28" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
@@ -115,7 +115,7 @@ export const columns: ColumnDef<ServiceRow>[] = [
   },
   {
     id: "ownerTeam",
-    meta: { fill: true, fillShare: 11 },
+    meta: { fill: true, fillShare: 11, fillMinClass: "min-w-22" },
     // The team when set, else the person who owns the service.
     accessorFn: (service) => service.ownerTeam ?? service.ownerName ?? null,
     header: ({ column }) => (

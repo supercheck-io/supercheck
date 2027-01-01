@@ -275,7 +275,7 @@ export function ServiceCatalog({
             // Archived services are reachable through the Status filter, not shown by default.
             initialColumnFilters={ACTIVE_ONLY}
             // Ten columns: closer together below 2xl, so they fit the card without a scrollbar.
-            minWidthClassName="min-w-[900px] max-2xl:[&_td]:px-1.5 max-2xl:[&_th]:px-1.5 max-2xl:[&_th_button]:gap-1 max-2xl:[&_th_button]:pr-0 max-2xl:[&_th_svg]:ml-0"
+            minWidthClassName="min-w-[900px] max-2xl:[&_td]:px-1 max-2xl:[&_th]:px-1 max-2xl:[&_th_button]:gap-1 max-2xl:[&_th_button]:pr-0 max-2xl:[&_th_svg]:ml-0"
             onRowClick={handleRowClick}
             renderToolbar={(table) => (
               <ServicesToolbar table={table} />

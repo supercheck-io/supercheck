@@ -40,7 +40,7 @@ export function LastResultCell({ result }: { result?: TestLastResult | null }) {
       {latest?.outcome === "passed" || latest?.outcome === "failed" ? (
         <TableBadge tone={latest.outcome === "passed" ? "success" : "danger"} compact>{latest.outcome === "passed" ? "Passed" : "Failed"}</TableBadge>
       ) : (
-        <span className="text-sm text-muted-foreground">{latest ? "No result" : "No result yet"}</span>
+        <span className="text-sm text-muted-foreground">{latest ? "No result" : "No recent result"}</span>
       )}
       {latest && <span className="text-xs text-muted-foreground tabular-nums">{formatAgo(latest.at)}</span>}
     </>

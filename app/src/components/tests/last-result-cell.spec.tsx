@@ -28,7 +28,7 @@ it("says failed in words, and has no link for someone who may not open the run",
 
 it("still names the jobs by keyboard when there is no result yet", async () => {
   render(<LastResultCell result={result({ latest: null, jobs: ["a", "b", "c", "d", "e", "f", "g"], monitors: ["Sign-in"] })} />);
-  act(() => screen.getByText("No result yet").parentElement!.focus());
+  act(() => screen.getByText("No recent result").parentElement!.focus());
   const tooltip = await screen.findByRole("tooltip");
   expect(tooltip).toHaveTextContent("Jobs: a, b, c, d, e and 2 more");
   expect(tooltip).toHaveTextContent("Monitor: Sign-in");
@@ -48,7 +48,7 @@ it("says when nothing uses the test, and when the results could not be loaded", 
 
 it("says no more than it may when names are hidden", () => {
   render(<LastResultCell result={result({ jobs: [], latest: null })} />);
-  expect(screen.getByText("No result yet").parentElement).not.toHaveAttribute("tabindex");
+  expect(screen.getByText("No recent result").parentElement).not.toHaveAttribute("tabindex");
 });
 
 it("ranks problems first and unknown last", () => {

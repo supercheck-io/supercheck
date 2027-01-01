@@ -183,6 +183,14 @@ describe("a test that only a monitor uses", () => {
     expect(await latest(test)).toMatchObject({ outcome: "failed", at: ago(30).toISOString() });
   });
 
+  it("sees a location that failed in a check with the most locations", async () => {
+    const test = await addTest();
+    const monitor = await addMonitor("Everywhere", test);
+    await addCheck(monitor, test, 31, "down", { executionGroupId: "one", location: "first" });
+    for (let n = 1; n < 50; n += 1) await addCheck(monitor, test, 30, "up", { executionGroupId: "one", location: `l${n}` });
+    expect(await latest(test)).toMatchObject({ outcome: "failed" });
+  });
+
   it("looks past a check that ran no test or the monitor's earlier one", async () => {
     const [test, earlier] = [await addTest(), await addTest()];
     const monitor = await addMonitor("Sign-in", test);
