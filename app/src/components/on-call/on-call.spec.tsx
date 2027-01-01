@@ -32,6 +32,8 @@ jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ projectId: "p-1", currentProject: mockUserRole ? { userRole: mockUserRole } : null }),
   useOpenedProjectId: () => "p-1",
 }));
+let mockSelfHosted = false;
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: mockSelfHosted }) }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
@@ -76,6 +78,7 @@ beforeEach(() => {
   mockPathname = "/on-call";
   mockSearch = "";
   mockUserRole = "org_admin";
+  mockSelfHosted = false;
   calendar = [];
   global.fetch = fetchMock as never;
   replies = {
@@ -126,6 +129,15 @@ describe("schedules", () => {
     show(<ScheduleDetail id="sch-1" canManage={false} />);
     expect(await screen.findByText(/Silent mode can mute pages on the phone of Sam\./)).toBeInTheDocument();
     expect(screen.getByText(/You can only be paged by email\./)).toBeInTheDocument();
+  });
+
+  it.each([[false, "is not in the app stores yet"], [true, "does not work with a self-hosted server"]])("never sends people to an app they cannot get (self-hosted: %s)", async (selfHosted, reason) => {
+    mockSelfHosted = selfHosted;
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, noPhone: [me], shifts: [] } };
+    show(<ScheduleDetail id="sch-1" canManage={false} />);
+    const warning = await screen.findByText(/You can only be paged by email\./);
+    expect(warning).toHaveTextContent(reason);
+    expect(warning).not.toHaveTextContent(/sign in/i);
   });
 
   it("says which projects use a schedule, and who one of them skips", async () => {
@@ -1162,12 +1174,18 @@ describe("setting up on-call", () => {
     expect(await screen.findByText("You and Sam take turns, one week each.")).toBeInTheDocument();
     expect(screen.getByText("Used for all of Storefront.")).toBeInTheDocument();
     expect(screen.getByText("Only email can reach you so far")).toBeInTheDocument();
+    expect(screen.getByText(/An email may not wake you at night\./)).toHaveTextContent("The Supercheck phone app, which rings for a page, is not in the app stores yet.");
     expect(sent("POST")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
     expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();
     expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(expect.arrayContaining(["At onceWhoever is on call", "After 5 minThe next person in turn", "After 5 min moreEvery project admin"]));
     expect(screen.getByRole("link", { name: "Back to next steps" })).toHaveAttribute("href", "/");
+    // The page is only queued when the answer comes back.
+    expect(screen.queryByText(/Test sent/)).toBeNull();
+    expect(screen.getByText("Test page on its way")).toBeInTheDocument();
+    expect(screen.getByText(/The test should arrive within a minute\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "page log" })).toHaveAttribute("href", "/on-call?tab=log");
   });
 });
 

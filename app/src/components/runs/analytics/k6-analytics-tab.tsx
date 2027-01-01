@@ -775,7 +775,7 @@ export function K6AnalyticsTab({
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-medium text-muted-foreground">Baseline (Left)</label>
                                     <Select value={leftRunId ?? ""} onValueChange={setLeftRunId}>
-                                        <SelectTrigger>
+                                        <SelectTrigger aria-label="Baseline (Left)">
                                             <SelectValue placeholder="Select run" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -797,7 +797,7 @@ export function K6AnalyticsTab({
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-medium text-muted-foreground">Compare To (Right)</label>
                                     <Select value={rightRunId ?? ""} onValueChange={setRightRunId}>
-                                        <SelectTrigger>
+                                        <SelectTrigger aria-label="Compare To (Right)">
                                             <SelectValue placeholder="Select run" />
                                         </SelectTrigger>
                                         <SelectContent>

@@ -124,7 +124,7 @@ import {
 } from "@/hooks/use-monitor-details";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatUptime, getResumeStatus, invalidateMonitorCaches, invalidateDeletedMonitorCaches } from "./monitor-actions";
+import { formatUptime, invalidateMonitorCaches, invalidateDeletedMonitorCaches } from "./monitor-actions";
 import { useLocationMetadata } from "@/hooks/use-locations";
 import { HeartbeatPingUrlPanel } from "./heartbeat-ping-url-panel";
 import { InfoPopover } from "@/components/ui/info-popover";
@@ -584,9 +584,7 @@ export function MonitorDetailClient({
     }
 
     const newStatus: DBMoniotorStatusType =
-      monitor.status === "paused"
-        ? getResumeStatus(monitor.recentResults?.[0]?.isUp)
-        : "paused";
+      monitor.status === "paused" ? "pending" : "paused";
 
     try {
       const response = await fetch(`/api/monitors/${monitor.id}`, {

@@ -24,6 +24,8 @@ import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/
 import { lockStatusPageComponents, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
 import { db } from "@/utils/db";
 import { occurrenceAtOrAfter, validateSchedule, type Occurrence, type WindowSchedule } from "./occurrence";
+import { nextVersion } from "./predicate";
+import { publishSeries } from "./status-page-posts";
 
 const logger = createLogger({ module: "maintenance-windows" }) as { error: (data: unknown, message?: string) => void };
 
@@ -232,7 +234,7 @@ type OverlapCandidate = {
   /** The stored schedule, so a duplicate series is told apart from one that only shares its next occurrence. */
   schedule: WindowSchedule;
   occurrence: Occurrence;
-  /** Status pages a new window will post to; an edited window keeps the pages it is posted on. */
+  /** Status pages a new window will post to; an edited window keeps its pages. */
   statusPageIds?: string[];
 };
 
@@ -298,7 +300,10 @@ async function findOverlaps(
       inArray(statusPageIncidents.maintenanceWindowId, [...rows.map((row) => row.id), ...(excludeId ? [excludeId] : [])]),
       sql`${statusPageIncidents.status} <> 'resolved'`,
     ));
-  const candidatePages = candidate.statusPageIds ?? posts.filter((post) => post.windowId === excludeId).map((post) => post.pageId);
+  // The pages of a series count without an open post too: between occurrences, or when its first post never happened.
+  const seriesPages = await executor.select({ windowId: maintenanceWindowStatusPages.windowId, pageId: maintenanceWindowStatusPages.statusPageId })
+    .from(maintenanceWindowStatusPages).where(inArray(maintenanceWindowStatusPages.windowId, [...rows.map((row) => row.id), ...(excludeId ? [excludeId] : [])]));
+  const candidatePages = candidate.statusPageIds ?? [...posts, ...seriesPages].filter((post) => post.windowId === excludeId).map((post) => post.pageId);
   const candidateTargets = new Set(candidate.targets.map(targetKey));
   const overlaps: WindowOverlap[] = [];
   let identical = false;
@@ -306,7 +311,7 @@ async function findOverlaps(
     const rowTargets = targets.filter((target) => target.windowId === row.id);
     if (candidate.scope !== "project" && row.scope !== "project" && !rowTargets.some((target) => candidateTargets.has(targetKey(target)))) continue;
     overlaps.push({ id: row.id, title: row.title });
-    const rowPages = new Set(posts.filter((post) => post.windowId === row.id).map((post) => post.pageId));
+    const rowPages = new Set([...posts, ...seriesPages].filter((post) => post.windowId === row.id).map((post) => post.pageId));
     if (isIdentical(row, rowTargets, candidate, candidateTargets) && candidatePages.every((page) => rowPages.has(page))) identical = true;
   }
   return { overlaps, identical };
@@ -420,6 +425,13 @@ export async function createMaintenanceWindow(
     if (targets.length) {
       await tx.insert(maintenanceWindowTargets).values(targets.map((target) => ({ windowId: row!.id, targetType: target.type, targetId: target.id })));
     }
+    // A series is posted per occurrence by the tick. Saved with the window, so an app that stops below leaves every
+    // occurrence to it, the first one included.
+    if (data.statusPages.length > 0 && data.recurrence !== "once") {
+      await tx.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
+        windowId: row!.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
+      })));
+    }
     return { window: row!, overlaps };
   });
   if ("refused" in created) return created.refused;
@@ -433,8 +445,10 @@ export async function createMaintenanceWindow(
 
   // Published after the window exists; a failed post keeps the window (it mutes alerts either way).
   let warning: "status_page_failed" | undefined;
-  const postedPageIds = new Set<string>();
-  for (const page of data.statusPages) {
+  // The first occurrence of a series is posted as the tick would, so an edit, a cancel or the tick itself meanwhile is safe.
+  // A post that failed is retried by the tick while the start is still ahead.
+  if (data.statusPages.length > 0 && data.recurrence !== "once" && !(await publishSeries(created.window.id))) warning = "status_page_failed";
+  for (const page of data.recurrence === "once" ? data.statusPages : []) {
     const posted = await createStatusPageIncident(actor, {
       statusPageId: page.statusPageId,
       name: data.title.slice(0, 255),
@@ -456,22 +470,7 @@ export async function createMaintenanceWindow(
       continue;
     }
     const linked = await db.transaction((tx) => linkStatusPagePost(tx, created.window.id, posted.incident.id, occurrence));
-    if (linked) postedPageIds.add(page.statusPageId);
-    else warning = "status_page_failed";
-  }
-  // A series is posted per occurrence by the tick. Saved after the first post is linked, so the tick cannot post the
-  // same occurrence twice; a first post that failed above is retried by the tick while the start is still ahead.
-  if (data.statusPages.length > 0 && data.recurrence !== "once") {
-    await db.transaction(async (tx) => {
-      // Under the window lock: an edit since the first post was linked moved that post, so record its new start.
-      const [current] = await tx.select({ startsAt: maintenanceWindows.occurrenceStartsAt }).from(maintenanceWindows)
-        .where(eq(maintenanceWindows.id, created.window.id)).for("update");
-      const postedStartsAt = occurrence.startsAt > new Date() ? (current?.startsAt ?? occurrence.startsAt) : occurrence.startsAt;
-      await tx.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
-        windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
-        postedOccurrenceStartsAt: postedPageIds.has(page.statusPageId) ? postedStartsAt : null,
-      })));
-    });
+    if (!linked) warning = "status_page_failed";
   }
   await audit(actor, "maintenance_window_created", created.window.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
   // Re-read: linking a post advances the version, and the response must carry the stored one.
@@ -528,12 +527,6 @@ function unchanged(row: WindowRow) {
     sql`date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) = ${row.updatedAt.toISOString()}::timestamptz`,
   );
 }
-
-/**
- * The new version for any write to a window: strictly later than the stored one even within the same
- * millisecond, so the updated_at guard in unchanged() always rejects a read taken before the write.
- */
-export const nextVersion = sql`greatest(now(), date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) + interval '1 millisecond')`;
 
 /**
  * Links a just-created status-page post to its window, under the window's row lock. Someone may have cancelled,

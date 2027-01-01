@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { heartbeatScheduleProblem } from './cron.js'
 import { HEADER_NAME, validateExpectedStatus } from './monitor-flags.js'
 import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from './monitor-config-keys.js'
@@ -16,6 +17,12 @@ const UNSAFE_NAME = /<(script|iframe|object|embed|form|input|svg|math|link|style
 const isRecord = (value: unknown): value is Definition => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export const TARGET_REQUIRED = 'target is required'
+// The host rule of the API (app/src/lib/monitor-validation.ts).
+const HOSTNAME = /^(?=.{1,253}\.?$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.?$/
+const TARGET_HOST = 'target must be a hostname or IP address, without https://, a port or a path'
+const TARGET_NUMERIC = 'target ends in a number but is not a valid IPv4 address'
+const TARGET_CREDENTIALS = 'target must not include a username or password. Set them in config.auth'
+const MCP_TIMEOUT = 'config.timeoutSeconds must be from 5 to 60 for an MCP monitor'
 const SSL_NEEDS_HTTPS = 'config.enableSslCheck needs an https:// target'
 const PORT_NEEDS_PROTOCOL = 'config.protocol must be tcp or udp'
 const TIMEOUT_LIMIT = `must be at most ${MAX_TIMEOUT_SECONDS} seconds`
@@ -23,7 +30,7 @@ const TIMEOUT_OVER_INTERVAL = 'must not exceed the check interval'
 const SYNTHETIC_MINIMUM = `synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`
 /** Rules that a monitor saved before they existed may break: the server keeps it as it is. */
 export const mayBeStored = (problem: string): boolean =>
-  [SSL_NEEDS_HTTPS, PORT_NEEDS_PROTOCOL, SYNTHETIC_MINIMUM].includes(problem) || problem.endsWith(TIMEOUT_LIMIT) || problem.includes(TIMEOUT_OVER_INTERVAL) || problem.startsWith('config.locationConfig.')
+  [TARGET_HOST, TARGET_NUMERIC, TARGET_CREDENTIALS, MCP_TIMEOUT, SSL_NEEDS_HTTPS, PORT_NEEDS_PROTOCOL, SYNTHETIC_MINIMUM].includes(problem) || problem.endsWith(TIMEOUT_LIMIT) || problem.includes(TIMEOUT_OVER_INTERVAL) || problem.startsWith('config.locationConfig.')
 
 /** The API's rule for the runbook link (app/src/lib/runbook-url.ts); empty means none. */
 export function runbookUrlProblem(raw: unknown): string | undefined {
@@ -53,6 +60,26 @@ const timeoutOf = (def: Definition | undefined): number => (isRecord(def?.config
 /** Seconds by which a check may outlast its interval. */
 const timeoutExcess = (def: Definition | undefined): number => (typeof def?.frequencyMinutes === 'number' ? timeoutOf(def) - def.frequencyMinutes * 60 : 0)
 
+// As in app/src/lib/monitor-validation.ts.
+const FORBIDDEN_KEY_HEADERS = new Set(['host', 'content-length', 'content-type', 'accept', 'transfer-encoding', 'connection', 'cookie', 'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name'])
+
+/** What an MCP monitor cannot do without. The API checks the optional settings of `config.mcp`. */
+function mcpProblem(mcp: unknown): string | undefined {
+  if (mcp === undefined || mcp === null) return 'config.mcp is required for an MCP monitor, at least { auth: { type: "none" } }'
+  if (!isRecord(mcp)) return 'config.mcp must be an object'
+  if (!isRecord(mcp.auth)) return 'config.mcp.auth is required, for example { type: "none" }'
+  const { type, secretKey, headerName, ...unknown } = mcp.auth
+  if (Object.keys(unknown).length > 0) return `config.mcp.auth has unknown keys: ${Object.keys(unknown).join(', ')}`
+  if (type === 'none') return secretKey === undefined && headerName === undefined ? undefined : 'config.mcp.auth.type must be bearer or header when secretKey or headerName is set'
+  if (type !== 'bearer' && type !== 'header') return 'config.mcp.auth.type must be none, bearer or header'
+  if (typeof secretKey !== 'string' || !secretKey.trim()) return `config.mcp.auth.secretKey is required for the login type ${type}: the name of a project secret`
+  if (secretKey.trim().length > 255) return 'config.mcp.auth.secretKey must be at most 255 characters'
+  if (type === 'bearer') return headerName === undefined ? undefined : 'config.mcp.auth.headerName is only used with the login type header'
+  if (typeof headerName !== 'string' || !headerName) return 'config.mcp.auth.headerName is required for the login type header'
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(headerName)) return 'config.mcp.auth.headerName must be a valid header name'
+  return FORBIDDEN_KEY_HEADERS.has(headerName.toLowerCase()) ? `config.mcp.auth.headerName must not be ${headerName}` : undefined
+}
+
 /**
  * Offline checks of a monitor from `supercheck.config.ts`: the rules the API enforces that need no network. `stored` is
  * the deployed monitor, whose timeout may already be over a limit. Returns one message per problem. A rule here must
@@ -77,8 +104,19 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
       const url = new URL(target)
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('protocol')
       if (type === 'mcp_server' && (url.username || url.password || url.hash)) throw new Error('credentials')
+      if (url.username || url.password) problems.push(TARGET_CREDENTIALS)
     } catch { problems.push(type === 'mcp_server' ? 'target must be an http(s) URL with no credentials or fragment' : 'target must be a valid HTTP(S) URL') }
   }
+  // The server trims the target first.
+  const host = target.trim()
+  if (host && (type === 'ping_host' || type === 'port_check') && !z.ipv6().safeParse(host).success) {
+    if (!HOSTNAME.test(host)) problems.push(TARGET_HOST)
+    else if (/(^|\.)\d+\.?$/.test(host) && !z.ipv4().safeParse(host).success) problems.push(TARGET_NUMERIC)
+  }
+  // A path or another reference to a test is resolved, and checked, by deploy.
+  if (type === 'synthetic_test' && (typeof config.testId !== 'string' || !config.testId.trim())) problems.push('config.testId is required for a synthetic monitor: a test file or test ID')
+  const mcp = type === 'mcp_server' ? mcpProblem(config.mcp) : undefined
+  if (mcp) problems.push(mcp)
   if (type === 'port_check') {
     const port = config.port
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) problems.push('config.port must be an integer from 1 to 65535')
@@ -89,7 +127,9 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
   if (frequency !== undefined && (typeof frequency !== 'number' || !Number.isInteger(frequency) || frequency < MIN_FREQUENCY_MINUTES || frequency > maxFrequency)) {
     problems.push(`frequencyMinutes must be an integer from ${MIN_FREQUENCY_MINUTES} to ${maxFrequency} minutes`)
   } else if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(SYNTHETIC_MINIMUM)
-  if (timeoutOf(def) > Math.max(MAX_TIMEOUT_SECONDS, timeoutOf(stored))) problems.push(`config.timeoutSeconds (${timeoutOf(def)}s) ${TIMEOUT_LIMIT}`)
+  if (type === 'mcp_server' && config.timeoutSeconds !== undefined) {
+    if (typeof config.timeoutSeconds !== 'number' || !(config.timeoutSeconds >= 5 && config.timeoutSeconds <= 60)) problems.push(MCP_TIMEOUT)
+  } else if (timeoutOf(def) > Math.max(MAX_TIMEOUT_SECONDS, timeoutOf(stored))) problems.push(`config.timeoutSeconds (${timeoutOf(def)}s) ${TIMEOUT_LIMIT}`)
   else if (timeoutExcess(def) > Math.max(0, timeoutExcess(stored))) {
     problems.push(`config.timeoutSeconds (${String(config.timeoutSeconds)}s) ${TIMEOUT_OVER_INTERVAL} (${Number(frequency) * 60}s)`)
   }
@@ -139,6 +179,12 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
 export function keptByUpdate(problem: string, sent: Definition, stored: Definition): boolean {
   if (!monitorDefinitionProblems(stored).includes(problem)) return false
   if (problem === SSL_NEEDS_HTTPS || problem.startsWith('Unknown monitor config key')) return true
+  if (problem === TARGET_NUMERIC || problem === TARGET_CREDENTIALS) {
+    // A read-only token gets the stored credentials masked, so they cannot be compared.
+    return typeof sent.target !== 'string' || sent.target.trim() === stored.target || (problem === TARGET_CREDENTIALS && new URL(String(stored.target)).username === 'REDACTED')
+  }
+  // A read-only token sees only part of the stored login.
+  if (problem.startsWith('config.mcp')) return sent.config === undefined
   if (problem === SYNTHETIC_MINIMUM) return sent.frequencyMinutes === undefined || sent.frequencyMinutes === stored.frequencyMinutes
   if (problem.startsWith('frequencyMinutes ')) return sent.frequencyMinutes === undefined
   if (problem.startsWith('alertConfig.')) return sent.alertConfig === undefined

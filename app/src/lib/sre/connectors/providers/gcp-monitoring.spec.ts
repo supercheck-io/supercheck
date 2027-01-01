@@ -114,6 +114,22 @@ describe("gcp provider", () => {
     expect(calls).toHaveLength(3);
   });
 
+  it("gives the values of a latency (distribution) metric, not only a point count", async () => {
+    const point = (mean: number, t: string, count = "10") => ({ interval: { endTime: t }, value: { distributionValue: { count, mean, bucketOptions: {}, bucketCounts: [] } } });
+    const { http } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { timeSeries: [{ metric: { type: "run.googleapis.com/request_latencies" }, resource: { type: "cloud_run_revision", labels: {} }, valueType: "DISTRIBUTION", points: [point(4200, "2026-10-27T11:59:00Z"), point(90, "2026-10-27T11:58:00Z", "30"), { interval: { endTime: "2026-10-27T11:57:00Z" }, value: { distributionValue: { count: "0" } } }] }] } }));
+    const { records } = await searchGcp(makeContext(http, cred), params('metrics: metric.type="run.googleapis.com/request_latencies"'));
+    expect(records[0].summary).toBe("mean per point (40 samples): latest 4200 · min 90 · max 4200 · 2 points");
+    expect(statsOf(records[0])).toMatchObject({ valuesAre: "mean per point", samples: 40, points: 2, latest: 4200, avg: 1117.5 });
+  });
+
+  it("takes the latest value and its time from the same point when the newest one has no samples", async () => {
+    const point = (t: string, distributionValue: object) => ({ interval: { endTime: t }, value: { distributionValue } });
+    const { http } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { timeSeries: [{ metric: { type: "a/b" }, resource: { type: "global", labels: {} }, points: [point("2026-10-27T11:59:00Z", { count: "0" }), point("2026-10-27T11:58:00Z", { count: "10", mean: 90 })] }] } }));
+    const { records } = await searchGcp(makeContext(http, cred), params(metricQuery));
+    expect(statsOf(records[0]).latest).toBe(90);
+    expect(new Date(records[0].observedAt as string).toISOString()).toBe("2026-10-27T11:58:00.000Z");
+  });
+
   it("marks metrics truncated when series, pages, time or the query itself stop short", async () => {
     const many = metricServer(Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, values: [i] })), 1);
     const capped = await searchGcp(makeContext(many.http, cred), params(metricQuery, { maxRows: 2 }));

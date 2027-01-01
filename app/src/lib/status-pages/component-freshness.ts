@@ -25,6 +25,7 @@ function loadLinks(componentIds: string[]) {
       frequencyMinutes: monitors.frequencyMinutes,
       lastCheckAt: monitors.lastCheckAt,
       createdAt: monitors.createdAt,
+      updatedAt: monitors.updatedAt,
     })
     .from(statusPageComponentMonitors)
     .innerJoin(monitors, eq(monitors.id, statusPageComponentMonitors.monitorId))

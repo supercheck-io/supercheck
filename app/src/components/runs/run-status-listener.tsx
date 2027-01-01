@@ -79,7 +79,6 @@ export function RunStatusListener({
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let isDisposed = false;
     let hasReachedTerminal = false;
-    let hasReconnected = false;
     // EventSource hides the HTTP status, so a stream rejected for good (permission lost) is told apart by failing
     // repeatedly without ever staying up; give up after this many tries (about four minutes of backoff).
     const maxFailedAttempts = 10;
@@ -104,12 +103,12 @@ export function RunStatusListener({
       const eventSource = new EventSource(`/api/job-status/events`);
       eventSourceRef.current = eventSource;
 
-      // The stream sends no current state, so a run that finished while we were away is only seen on refresh.
+      // The stream sends no current state, so a run that finished before this connection is only seen on refresh.
       // The backoff resets only after a connection that stayed up, so a stream that keeps dropping (even one that
       // delivers other runs' events first) reconnects, and refreshes, ever more slowly.
       eventSource.onopen = () => {
         openedAt = Date.now();
-        if (hasReconnected) router.refresh();
+        router.refresh();
       };
 
       // Reset toast flag on new connection
@@ -199,7 +198,6 @@ export function RunStatusListener({
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           if (!isDisposed && !hasReachedTerminal) {
-            hasReconnected = true;
             connect();
           }
         }, retryDelayMs);

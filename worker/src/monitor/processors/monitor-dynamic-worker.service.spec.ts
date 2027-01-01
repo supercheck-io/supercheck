@@ -1721,10 +1721,12 @@ describe('MonitorDynamicWorkerService workload gating and backstops', () => {
       checkedAt: new Date(),
     });
     const save = jest.fn().mockResolvedValue(undefined);
+    const skip = jest.fn().mockResolvedValue(undefined);
     const service = new MonitorDynamicWorkerService(
       {
         executeMonitor,
         saveDistributedMonitorResult: save,
+        skipDistributedMonitorGroup: skip,
       } as unknown as MonitorService,
       new ConfigService(),
       {} as HeartbeatService,
@@ -1737,7 +1739,7 @@ describe('MonitorDynamicWorkerService workload gating and backstops', () => {
         },
       } as unknown as DbService,
     );
-    return { service, executeMonitor, save };
+    return { service, executeMonitor, save, skip };
   }
 
   const job = (type: string, extra: object = {}) =>
@@ -1781,15 +1783,40 @@ describe('MonitorDynamicWorkerService workload gating and backstops', () => {
     expect(executeMonitor).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a capability lookup failure as retryable, not as allowed', async () => {
+  it('retries a capability lookup that fails, then skips the check without a result', async () => {
     const execute = jest.fn().mockRejectedValue(new Error('db down'));
-    const { service, executeMonitor } = build(execute);
-    const error = await service['processJob'](job('synthetic_test')).catch(
-      (e: unknown) => e,
-    );
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(UnrecoverableError);
+    const { service, executeMonitor, save, skip } = build(execute);
+    const attempt = (attemptsMade: number) =>
+      service['processJob'](
+        Object.assign(job('synthetic_test'), {
+          attemptsMade,
+          opts: { attempts: 3 },
+          updateData: jest.fn().mockResolvedValue(undefined),
+        }),
+      );
+    for (const attemptsMade of [0, 1])
+      await expect(attempt(attemptsMade)).rejects.toThrow('db down');
+    expect(skip).not.toHaveBeenCalled();
+    await expect(attempt(2)).resolves.toEqual([]);
+    expect(skip).toHaveBeenCalledWith('monitor-1', 'group-1', false);
     expect(executeMonitor).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('never drops a finished check because its lookup fails', async () => {
+    const { service, skip } = build(jest.fn());
+    service['dbService'].db.query.monitorResults.findFirst = jest
+      .fn()
+      .mockRejectedValue(new Error('db down'));
+    await expect(
+      service['processJob'](
+        Object.assign(job('website', { aggregationOnly: true }), {
+          attemptsMade: 2,
+          opts: { attempts: 3 },
+        }),
+      ),
+    ).rejects.toThrow('db down');
+    expect(skip).not.toHaveBeenCalled();
   });
 
   it('lets an aggregation retry finish even after capability is revoked', async () => {

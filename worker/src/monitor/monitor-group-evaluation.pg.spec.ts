@@ -250,6 +250,7 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       ) {
         const service = Object.assign(Object.create(MonitorService.prototype), {
           dbService: { db },
+          evaluator,
           logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
         }) as {
           saveMonitorResultToDb(

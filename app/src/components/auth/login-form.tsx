@@ -241,8 +241,8 @@ export function LoginForm({
                         Forgot password?
                       </Link>
                     </div>
-                    <FormControl>
-                      <div className="relative">
+                    <div className="relative">
+                      <FormControl>
                         <Input
                           id="password"
                           type={showPassword ? "text" : "password"}
@@ -251,9 +251,9 @@ export function LoginForm({
                           data-testid="login-password-input"
                           {...field}
                         />
-                        {passwordValue && <PasswordToggle shown={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
-                      </div>
-                    </FormControl>
+                      </FormControl>
+                      {passwordValue && <PasswordToggle shown={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
+                    </div>
                     <FormMessage />
                   </Field>
                 </FormItem>

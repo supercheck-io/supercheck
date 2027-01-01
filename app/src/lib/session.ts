@@ -228,47 +228,48 @@ export async function getActiveProject(): Promise<ProjectWithRole | null> {
   }
 }
 
-/**
- * Get all organizations for a user with unified roles
- */
-async function loadUserOrganizations(
-  userId: string
-): Promise<OrganizationWithRole[]> {
-  try {
-    const orgsData = await db
-      .select({
-        id: organization.id,
-        name: organization.name,
-        slug: organization.slug,
-        logo: organization.logo,
-        createdAt: organization.createdAt,
-        memberRole: member.role,
-        subscriptionPlan: organization.subscriptionPlan,
-        subscriptionStatus: organization.subscriptionStatus,
-        subscriptionEndsAt: organization.subscriptionEndsAt,
-        subscriptionId: organization.subscriptionId,
-        deletionRequestedAt: organization.deletionRequestedAt,
-      })
-      .from(organization)
-      .innerJoin(member, eq(member.organizationId, organization.id))
-      .where(eq(member.userId, userId));
+/** All organizations of a user with unified roles. Throws when they cannot be read, so a caller never takes that for "none". */
+const readUserOrganizations = cache(async (userId: string): Promise<OrganizationWithRole[]> => {
+  const orgsData = await db
+    .select({
+      id: organization.id,
+      name: organization.name,
+      slug: organization.slug,
+      logo: organization.logo,
+      createdAt: organization.createdAt,
+      memberRole: member.role,
+      subscriptionPlan: organization.subscriptionPlan,
+      subscriptionStatus: organization.subscriptionStatus,
+      subscriptionEndsAt: organization.subscriptionEndsAt,
+      subscriptionId: organization.subscriptionId,
+      deletionRequestedAt: organization.deletionRequestedAt,
+    })
+    .from(organization)
+    .innerJoin(member, eq(member.organizationId, organization.id))
+    .where(eq(member.userId, userId));
 
-    // App membership roles are single-valued. Unsupported Better Auth role
-    // arrays must be reconciled before granting tenant access or owner status.
-    return orgsData.filter(org => !org.memberRole?.includes(",")).map((org) => ({
-      id: org.id,
-      name: org.name,
-      slug: org.slug || undefined,
-      logo: org.logo || undefined,
-      createdAt: org.createdAt,
-      role: convertRoleToUnified(org.memberRole),
-      isActive: false,
-      subscriptionPlan: org.subscriptionPlan,
-      subscriptionStatus: org.subscriptionStatus,
-      subscriptionEndsAt: org.subscriptionEndsAt,
-      hasSubscribed: !!org.subscriptionId,
-      deletionRequestedAt: org.deletionRequestedAt,
-    }));
+  // App membership roles are single-valued. Unsupported Better Auth role
+  // arrays must be reconciled before granting tenant access or owner status.
+  return orgsData.filter(org => !org.memberRole?.includes(",")).map((org) => ({
+    id: org.id,
+    name: org.name,
+    slug: org.slug || undefined,
+    logo: org.logo || undefined,
+    createdAt: org.createdAt,
+    role: convertRoleToUnified(org.memberRole),
+    isActive: false,
+    subscriptionPlan: org.subscriptionPlan,
+    subscriptionStatus: org.subscriptionStatus,
+    subscriptionEndsAt: org.subscriptionEndsAt,
+    hasSubscribed: !!org.subscriptionId,
+    deletionRequestedAt: org.deletionRequestedAt,
+  }));
+});
+
+/** The same, but none when they cannot be read. */
+export async function getUserOrganizations(userId: string): Promise<OrganizationWithRole[]> {
+  try {
+    return await readUserOrganizations(userId);
   } catch (error) {
     // DYNAMIC_SERVER_USAGE errors are expected during Next.js static generation
     if (!isDynamicServerUsageError(error)) {
@@ -356,7 +357,7 @@ export async function getUserProjects(
 
 /** Organizations from the account and teams joined by invitation, including empty teams. */
 export async function getSelectableOrganizations(userId: string): Promise<OrganizationWithRole[]> {
-  const organizations = await getUserOrganizations(userId);
+  const organizations = await readUserOrganizations(userId);
   const defaultOrganization = selectDefaultOrganization(organizations);
   return organizations.filter(org => org.role !== Role.ORG_OWNER || org.id === defaultOrganization?.id);
 }
@@ -420,4 +421,3 @@ function convertRoleToUnified(roleString: string | null): Role {
 // times. Each render gets its own scope, so nothing is shared between requests or users. Route
 // handlers and server actions have no render scope, so they still call through every time.
 export const getCurrentUser = cache(loadCurrentUser);
-export const getUserOrganizations = cache(loadUserOrganizations);

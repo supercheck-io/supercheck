@@ -244,14 +244,16 @@ it("reads raw rows and aggregates through the monitor indexes", async () => {
 });
 
 it("keys the 24h first-token averages to the same buckets", async () => {
-  const day = await monitorAggregationService.getHistory(monitorId, "24h", new Date(), { intervalMinutes: 10, firstToken: true });
+  // Between two cycles: a range that starts inside one would hold only its second region, which has no first-token time.
+  const at = new Date(Math.floor(Date.now() / (10 * MIN)) * 10 * MIN - 3 * MIN);
+  const day = await monitorAggregationService.getHistory(monitorId, "24h", at, { intervalMinutes: 10, firstToken: true });
   const withChecks = day.buckets.filter((b) => b.avgMs !== null);
   expect(withChecks.length).toBeGreaterThan(20);
   expect(withChecks.every((b) => b.firstTokenMs === 50)).toBe(true);
-  const local = await monitorAggregationService.getHistory(monitorId, "24h", new Date(), { intervalMinutes: 10, firstToken: true, timeZone: "Asia/Kolkata" });
+  const local = await monitorAggregationService.getHistory(monitorId, "24h", at, { intervalMinutes: 10, firstToken: true, timeZone: "Asia/Kolkata" });
   expect(local.buckets.filter((b) => b.avgMs !== null).every((b) => b.firstTokenMs === 50)).toBe(true);
   expect(day.buckets.filter((b) => b.total === 0 && b.avgMs === null).every((b) => b.firstTokenMs === null)).toBe(true);
-  const week = await monitorAggregationService.getHistory(monitorId, "7d", new Date(), { intervalMinutes: 10, firstToken: true });
+  const week = await monitorAggregationService.getHistory(monitorId, "7d", at, { intervalMinutes: 10, firstToken: true });
   expect(week.buckets.every((b) => b.firstTokenMs === undefined)).toBe(true);
 });
 

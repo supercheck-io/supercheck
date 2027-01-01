@@ -219,8 +219,9 @@ export const MonacoConsoleViewer = memo(
           onChange={() => { }}
           onMount={handleEditorDidMount}
           loading={
-            <div className="flex h-full w-full items-center justify-center bg-card">
+            <div role="status" className="flex h-full w-full items-center justify-center bg-card">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <span className="sr-only">Loading...</span>
             </div>
           }
           options={

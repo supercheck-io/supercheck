@@ -213,11 +213,24 @@ describe("incident triage admission", () => {
     it("skips collection when evidence is already stored", async () => {
       (db.select as jest.Mock).mockReturnValue({
         from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), groupBy: jest.fn().mockReturnThis(),
-        limit: jest.fn().mockResolvedValue([{ id: input.incidentId, evidenceCount: 3 }]),
+        limit: jest.fn().mockResolvedValue([{ id: input.incidentId, evidenceCount: 3, latestNativeEvidenceAt: "2026-12-01 10:00:00.123+00" }]),
       });
       await runSreIncidentTriage(input);
       expect(persistNativeEvidenceWithin).not.toHaveBeenCalled();
       expect(agentPrompt()).toContain("Stored evidence items: 3");
+    });
+
+    it.each([
+      ["the incident was reopened after it was stored", { evidenceCount: 3, latestNativeEvidenceAt: "2026-12-01 10:00:00.123+00", reopenedAt: new Date("2026-12-01T10:05:00Z") }],
+      ["only connector evidence is stored", { evidenceCount: 1, connectorEvidenceCount: 1 }],
+    ])("collects monitor and run evidence when %s", async (_name, row) => {
+      (db.select as jest.Mock).mockReturnValue({
+        from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), groupBy: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockResolvedValue([{ id: input.incidentId, ...row }]),
+      });
+      await runSreIncidentTriage(input);
+      expect(runSreAgent).toHaveBeenCalledTimes(1);
+      expect(persistNativeEvidenceWithin).toHaveBeenCalledTimes(1);
     });
 
     it("still triages when collection and the recount fail", async () => {

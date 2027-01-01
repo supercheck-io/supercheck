@@ -97,6 +97,14 @@ describe("new relic provider", () => {
     await expect(searchNewRelic(makeContext(mockHttp([{ status: 401 }]).http, cred), params("SELECT 1 FROM Log"))).rejects.toThrow(/HTTP 401/);
   });
 
+  it.each([
+    ["the account", { data: { actor: { account: null } } }],
+    ["the query result", { data: { actor: { account: { nrql: null } } } }],
+  ])("fails instead of reporting no rows when New Relic leaves out %s", async (_name, json) => {
+    await expect(searchNewRelic(makeContext(mockHttp([{ json: { data: { actor: { account: { nrql: { results: [] } } } } } }]).http, cred), params("SELECT 1 FROM Log"))).resolves.toEqual({ records: [], truncated: false });
+    await expect(searchNewRelic(makeContext(mockHttp([{ json }]).http, cred), params("SELECT 1 FROM Log"))).rejects.toThrow("New Relic returned no result");
+  });
+
   it("validates credentials and account access", async () => {
     await expect(validateNewRelic(makeContext(mockHttp([{}]).http, { apiKey: "k" }))).rejects.toThrow(/account ID/);
     await expect(validateNewRelic(makeContext(mockHttp([{}]).http, { accountId: "1" }))).rejects.toThrow(/User API key/);

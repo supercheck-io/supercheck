@@ -175,6 +175,7 @@ export async function POST(
     }
 
     const newMember = await db.transaction(async (tx) => {
+      const tellOnCall = await watchAccess(tx, { organizationId, userId: targetUserId }, userId);
       // Serialize assignments with leave; checking outside this transaction can resurrect stale access.
       const [targetOrganizationMember] = await tx.select({ id: member.id, role: member.role }).from(member)
         .where(and(eq(member.userId, targetUserId), eq(member.organizationId, organizationId)))
@@ -188,6 +189,7 @@ export async function POST(
       const [created] = await tx.insert(projectMembers).values({
         projectId, userId: targetUserId, role, createdAt: new Date(),
       }).returning();
+      await tellOnCall();
       return created;
     });
 

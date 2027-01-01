@@ -41,7 +41,7 @@ import {
   SreInvestigationBillingError,
 } from "@/lib/sre/investigation-billing";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
-import { runStart } from "@/lib/sre/incident-open-period";
+import { nativeEvidenceMissing, runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { normalizeFeedbackNote } from "@/lib/sre/feedback-note";
@@ -274,7 +274,7 @@ export async function executeSreIncidentInvestigation(
         eq(sreEvidenceItems.projectId, input.projectId),
         eq(sreEvidenceItems.sourceType, "native"),
       ));
-      if (!latest || new Date(latest).getTime() < Date.now() - NATIVE_EVIDENCE_FRESH_MS) {
+      if (!latest || nativeEvidenceMissing(incident, latest) || new Date(latest).getTime() < Date.now() - NATIVE_EVIDENCE_FRESH_MS) {
         await persistNativeEvidenceWithin({
           organizationId: input.organizationId,
           projectId: input.projectId,

@@ -167,6 +167,29 @@ describe('script-analysis', () => {
       expect(Object.keys(result).sort()).toEqual(['CONFIG', 'DATA', 'UNUSED']);
     });
 
+    // As for getSecret: a key that cannot be read from the script must not lose its file.
+    it.each([
+      `const paths = ['DATA', 'CONFIG'].map(getFile);`,
+      `const read = readFile; const csv = read('DATA');`,
+      `const csv = readFile('DATA'); const rest = ['CONFIG'].map(getFile);`,
+      `const paths: string[] = ['DATA', 'CONFIG'].map(getFile);`,
+      `const paths = ['DATA', 'CONFIG'].map(globalThis.getFile);`,
+      `const load = (): typeof getFile => getFile; const path = load()('DATA');`,
+    ])('should return full map when a helper is passed on: %s', (script) => {
+      const result = filterFileVariablesToUsedKeys(allFiles, [script]);
+      expect(Object.keys(result).sort()).toEqual(['CONFIG', 'DATA', 'UNUSED']);
+    });
+
+    it.each([
+      `import fs from 'fs'; const read = fs.readFile; const csv = readFile('DATA');`,
+      `const readFile = (path) => path; ['CONFIG'].map(readFile); getFile('DATA');`,
+      `const csv: string = readFile('DATA'); // readFile gives text`,
+      `if (typeof readFile === 'function') globalThis.readFile('DATA');`,
+    ])('should not take another readFile for the helper: %s', (script) => {
+      const result = filterFileVariablesToUsedKeys(allFiles, [script]);
+      expect(Object.keys(result)).toEqual(['DATA']);
+    });
+
     it('should return full map when scripts is empty', () => {
       const result = filterFileVariablesToUsedKeys(allFiles, []);
       expect(result).toBe(allFiles);

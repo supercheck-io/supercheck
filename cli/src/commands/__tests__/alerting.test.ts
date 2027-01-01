@@ -141,7 +141,21 @@ describe('incident policy', () => {
     void _omit
     expect(mockPut).toHaveBeenCalledWith('/api/notification-policy', {
       ...rest, renotifyRepeatMinutes: 60, renotifyMax: 4, escalateAfterMinutes: 30, escalateUserId: MEMBER, escalateChannelId: null,
-    })
+    }, { retries: 0 })
+  })
+
+  it.each(['2026-12-30T10:00:00.000Z', null])('set sends the version it read (%s), so a newer change is not undone', async (updatedAt) => {
+    mockGet.mockResolvedValueOnce({ data: { policy, updatedAt } })
+    mockPut.mockRejectedValueOnce(new ApiRequestError('Someone else changed the incident policy. Try again.', 409, {}))
+    await expect(incidentCommand.parseAsync(['node', 'incident', 'policy', 'set', '--max', '4'])).rejects.toThrow('Try again')
+    expect(mockPut.mock.calls[0][1]).toMatchObject({ expectedUpdatedAt: updatedAt, renotifyMax: 4 })
+  })
+
+  it('set sends no version to an older server, which would refuse the field', async () => {
+    mockGet.mockResolvedValueOnce({ data: { policy } })
+    mockPut.mockResolvedValueOnce({ data: { policy } })
+    await incidentCommand.parseAsync(['node', 'incident', 'policy', 'set', '--max', '4'])
+    expect(mockPut.mock.calls[0][1]).not.toHaveProperty('expectedUpdatedAt')
   })
 
   it('set off clears dependent fields so the server accepts it', async () => {

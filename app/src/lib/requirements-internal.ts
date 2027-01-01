@@ -11,7 +11,7 @@ import {
   runs,
 } from "@/db/schema";
 import { computeCoverageStatus } from "@/lib/requirements/coverage-status";
-import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
 import { tagNameError } from "@/lib/tag-validation";
 import { acquireXactLock, projectTagsLockKey } from "@/lib/middleware/plan-limit-lock";
@@ -279,12 +279,12 @@ async function recomputeCoverageSnapshot(requirementId: string, executor: Execut
     .leftJoin(jobTests, eq(jobTests.testId, testRequirements.testId))
     .leftJoin(
       runs,
-      // A cancelled run is stored as "error" but has no test outcomes, so it must not decide coverage.
+      // A cancelled or restart-interrupted run is stored as a failure but has no test outcomes, so it must not decide coverage.
       and(
         eq(runs.jobId, jobTests.jobId),
         liveRunOfLiveJob(runs.jobId),
         inArray(runs.status, ["passed", "failed", "error"]),
-        sql`${runs.errorDetails} is distinct from ${RUN_CANCELLATION_MARKER}`,
+        sql`not ${runSaysNothingSql()}`,
         // A k6 job can replace its only test. Its performance record identifies the test at execution time.
         sql`(not exists (select 1 from ${jobs} j where j.id = ${runs.jobId} and j.job_type = 'k6')
           or exists (select 1 from ${k6PerformanceRuns} k where k.run_id = ${runs.id} and k.test_id = ${testRequirements.testId}))`,

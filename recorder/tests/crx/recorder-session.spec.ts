@@ -1,7 +1,8 @@
 import type { Page, Worker } from '@playwright/test';
 import { test, expect } from './crxRecorderTest';
-import { editCode, getCode } from './utils';
+import { editCode, editorLine, getCode } from './utils';
 
+declare function _setUnderTest(): void;
 declare function attach(tab: chrome.tabs.Tab, mode?: 'inspecting'): Promise<void>;
 
 // Starts a recording the way the toolbar icon does, in the popup window: the side panel needs a real click.
@@ -144,6 +145,63 @@ test('test', async ({ page }) => {
   await expect.poll(() => getCode(recorderPage)).toContain(`page.getByTestId('buy').click()`);
 });
 
+test('should drop the options of the edited test after clearing', async ({ page, attachRecorder, recordAction, baseURL }) => {
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/input/textarea.html`));
+  const start = await getCode(recorderPage);
+  await editCode(recorderPage, `import { test, expect, devices } from '@playwright/test';
+
+test.use({
+  ...devices['iPhone 13'],
+  locale: 'de-DE',
+  viewport: { width: 800, height: 600 }
+});
+
+test('test', async ({ page }) => {
+  await page.goto('${baseURL}/empty.html');
+});`);
+  // the code is loaded
+  await page.waitForTimeout(1000);
+  await expect(recorderPage.locator('.source-line-error-widget')).toHaveCount(0);
+
+  await recorderPage.getByTitle('Clear', { exact: true }).click();
+  await expect.poll(() => getCode(recorderPage)).toBe(start);
+});
+
+const assertTitles = ['Assert visibility', 'Assert text', 'Assert value', 'Assert snapshot'];
+
+test('should keep the active tool when the cursor moves in the code', async ({ page, attachRecorder, recordAction, baseURL }) => {
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/input/textarea.html`));
+  await recordAction(() => page.locator('textarea').click());
+  await recorderPage.getByRole('tab', { name: 'Locator' }).click();
+
+  const keepsTool = async (title: string) => {
+    await editorLine(recorderPage, 1).click();
+    const tool = recorderPage.getByTitle(title, { exact: true });
+    await tool.click();
+    await expect(tool).toHaveClass(/toggled/);
+    await editorLine(recorderPage, 5).click();
+    await recorderPage.waitForTimeout(500);
+    await expect.soft(tool, title).toHaveClass(/toggled/);
+  };
+  for (const title of ['Pick locator', ...assertTitles])
+    await keepsTool(title);
+
+  // also while nothing is recorded
+  await recordButton(recorderPage).click();
+  await expect(recordButton(recorderPage)).not.toHaveClass(/toggled/);
+  await keepsTool('Pick locator');
+});
+
+test('should show that it records during every assertion', async ({ recorderPage }) => {
+  for (const title of assertTitles) {
+    await recorderPage.getByTitle(title, { exact: true }).click();
+    await expect(recorderPage.getByTitle(title, { exact: true })).toHaveClass(/toggled/);
+    await expect.soft(recordButton(recorderPage), title).toHaveClass(/toggled/);
+  }
+});
+
 test('should keep edits when the next action is recorded', async ({ page, attachRecorder, recordAction, baseURL }) => {
   const recorderPage = await attachRecorder(page);
   await recordAction(() => page.goto(`${baseURL}/input/textarea.html`));
@@ -269,6 +327,118 @@ test('should show an error when replay reaches a tab the page opened', async ({ 
   await resumeButton(recorderPage).click();
   await expect(recorderPage.locator('.source-line-error .CodeMirror-line')).toHaveText(step);
   await expect(recorderPage.locator('.source-line-error-widget')).toHaveText('Resume cannot replay steps in a tab opened by the page (page1)');
+});
+
+test('should end the recording when its tab is closed', async ({ context, page, extensionServiceWorker, baseURL }) => {
+  const tabPromise = context.waitForEvent('page', p => p.url() === 'about:blank');
+  const recorderPage = await startFromIcon(extensionServiceWorker, page);
+  const tab = await tabPromise;
+  await tab.goto(`${baseURL}/input/textarea.html`);
+  const goto = `await page.goto('${baseURL}/input/textarea.html');`;
+  await expect.poll(() => getCode(recorderPage)).toContain(goto);
+
+  await tab.close();
+  await expect(recordButton(recorderPage)).not.toHaveClass(/toggled/);
+  expect(await getCode(recorderPage)).toContain(goto);
+});
+
+// Chrome stops the background script of an extension on its own, for example when it runs low on memory.
+async function stopBackgroundScript(recorderPage: Page) {
+  const session = await recorderPage.context().newCDPSession(recorderPage);
+  await session.send('ServiceWorker.enable');
+  await session.send('ServiceWorker.stopAllWorkers');
+}
+
+for (const atOnce of [false, true]) {
+  test(`should record the page again ${atOnce ? 'at once' : 'and release it before'} when the background script stopped`, async ({ context, page, attachRecorder, extensionServiceWorker, baseURL }) => {
+    const recorderPage = await attachRecorder(page);
+    await page.goto(`${baseURL}/input/button.html`);
+    await page.evaluate(() => {
+      (window as any).clicks = 0;
+      document.addEventListener('click', () => (window as any).clicks++);
+    });
+    const clicks = () => page.evaluate(() => (window as any).clicks);
+    const button = page.locator('button');
+    const step = `await page.getByRole('button', { name: 'Click me' }).click();`;
+    await button.click();
+    await expect.poll(() => getCode(recorderPage)).toContain(step);
+
+    await stopBackgroundScript(recorderPage);
+    await expect.soft(recordButton(recorderPage)).not.toHaveClass(/toggled/);
+    expect(await getCode(recorderPage)).toContain(step);
+    if (!atOnce) {
+      await expect.soft(page.locator('x-pw-glass')).toHaveCount(0, { timeout: 7000 });
+      await button.click();
+      await page.waitForTimeout(500);
+      expect.soft(await clicks()).toBe(2);
+    }
+    const before = await clicks();
+
+    // the same page, without loading it again
+    const nextRecorderPromise = context.waitForEvent('page');
+    await page.bringToFront();
+    await extensionServiceWorker.evaluate(async () => {
+      _setUnderTest();
+      const [tab] = await chrome.tabs.query({ url: '*://*/input/button.html' });
+      await attach(tab);
+    });
+    const nextRecorder = await nextRecorderPromise;
+    await expect(page.locator('x-pw-glass').getByTitle('Record', { exact: true })).toHaveClass(/toggled/);
+    await button.click();
+    await expect.poll(() => getCode(nextRecorder)).toContain(step);
+    await page.waitForTimeout(1000);
+    expect((await getCode(nextRecorder)).split(step).length - 1).toBe(1);
+    expect(await clicks()).toBe(before + 1);
+    await expect(page.locator('x-pw-glass')).toHaveCount(1);
+  });
+}
+
+test('should go on recording after the background script was slow to answer', async ({ page, attachRecorder, extensionServiceWorker, baseURL }) => {
+  const recorderPage = await attachRecorder(page);
+  await page.goto(`${baseURL}/input/button.html`);
+  await expect.poll(() => getCode(recorderPage)).toContain('button.html');
+  const slowAnswer = extensionServiceWorker.evaluate(() => {
+    for (const end = Date.now() + 8000; Date.now() < end;);
+  });
+  await expect(page.locator('x-pw-glass')).toHaveCount(0, { timeout: 7000 });
+  await slowAnswer;
+  await expect(page.locator('x-pw-glass').getByTitle('Record', { exact: true })).toHaveClass(/toggled/);
+  await page.locator('button').click();
+  await expect.poll(() => getCode(recorderPage)).toContain(`.getByRole('button', { name: 'Click me' }).click();`);
+});
+
+test('should keep code edited after the background script stopped', async ({ page, attachRecorder }) => {
+  const recorderPage = await attachRecorder(page);
+  await stopBackgroundScript(recorderPage);
+  await expect(recordButton(recorderPage)).not.toHaveClass(/toggled/);
+  await editCode(recorderPage, '// edited');
+  await recorderPage.evaluate(() => {
+    (window as any).copied = new Promise(resolve => document.addEventListener('copy', () => resolve((document.activeElement as HTMLTextAreaElement).value), true));
+  });
+  await recorderPage.getByTitle('Copy', { exact: true }).first().click();
+  expect(await recorderPage.evaluate(() => (window as any).copied)).toBe('// edited');
+});
+
+test('should start again in the side panel after the background script stopped', async ({ context, page, extensionServiceWorker, extensionId }) => {
+  const extensionPage = await context.newPage();
+  await extensionPage.goto(`chrome-extension://${extensionId}/preferences.html`);
+  // evaluate counts as a user gesture, which the side panel needs
+  await extensionPage.evaluate(async () => chrome.sidePanel.open({ windowId: (await chrome.windows.getCurrent()).id! }));
+  const start = () => extensionServiceWorker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: 'about:blank' });
+    await attach(tab);
+    return (await chrome.action.getBadgeText({ tabId: (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id }));
+  });
+  const recordingContext = { projectId: 'project', sourceTabId: 1, sourceOrigin: 'http://127.0.0.1:3000', pendingStart: true };
+  await extensionPage.evaluate(context => chrome.storage.session.set({ recordingContext: { ...context, startedAt: Date.now() } }), recordingContext);
+  expect(await start()).toBe('REC');
+
+  await stopBackgroundScript(extensionPage);
+  // starts the background script again
+  await extensionPage.evaluate(() => chrome.runtime.sendMessage({ type: 'PING' }));
+  expect(await start()).toBe('REC');
+  // the new recording was not started from Supercheck
+  expect(await extensionPage.evaluate(() => chrome.storage.session.get('recordingContext'))).toEqual({});
 });
 
 test('should start again while the recorder is open without its tab', async ({ context, page, extensionServiceWorker }) => {

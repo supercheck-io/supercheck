@@ -20,7 +20,7 @@ Run maintenance commands from your installation's `deploy/docker` directory as `
 |------|----------|
 | `docker-compose.yml` | Bundled stack; optional `https`, `private-agent` and `monitor-control` profiles |
 | `docker-compose-secure.yml` | Compatibility entry point for existing HTTPS installations |
-| `docker-compose-external.yml` | Connect to managed external PostgreSQL, Redis, and S3 services |
+| `docker-compose-external.yml` | Connect to managed external PostgreSQL (version 18 or later), Redis, and S3 services |
 | `docker-compose-worker.yml` | Remote regional worker |
 | `docker-compose-private-agent.yml` | Standalone agent for remote networks or Supercheck Cloud |
 | `docker-compose-local.yml` | Source-based local development |

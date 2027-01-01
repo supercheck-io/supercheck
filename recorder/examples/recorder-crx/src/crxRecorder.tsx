@@ -191,8 +191,20 @@ export const CrxRecorder: React.FC = ({
     };
     port.onMessage.addListener(onMessage);
 
+    let connected = true;
+    port.onDisconnect.addListener(() => {
+      connected = false;
+      // The recording is over, but its code can still be saved.
+      setMode('none');
+      // Starts the background script again if Chrome stopped it, so that it releases the recorded tabs.
+      chrome.runtime.sendMessage({ type: 'PING' }).catch(() => {});
+    });
+
     window.dispatch = async (data: any) => {
-      port.postMessage({ type: 'recorderEvent', ...data });
+      if (connected)
+        port.postMessage({ type: 'recorderEvent', ...data });
+      else if (data.event === 'codeChanged')
+        setSources(sources => sources.map(source => ({ ...source, text: data.params.code })));
       if (data.event === 'fileChanged')
         setSelectedFileId(data.params.file);
     };

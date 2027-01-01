@@ -33,13 +33,14 @@ jest.mock("@/lib/mobile/push-client", () => ({
   getPushReceipts: (...args: unknown[]) => mockReceipts(...args),
 }));
 
+import { PATCH as saveDevice } from "@/app/api/mobile/device/route";
 import type { AuthContext } from "@/lib/auth-context";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { loadRotation } from "@/lib/on-call/load-rotation";
 import { onCallAt } from "@/lib/on-call/rotation";
 import { addIncidentUpdate, acknowledgeIncident, resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { watchShifts } from "@/lib/on-call/shift-changes";
-import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { RUN_CANCELLATION_MARKER, WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
 import { getMobileCheck } from "./check";
 import { getMobileHome } from "./home-screen";
@@ -238,6 +239,16 @@ describe("devices", () => {
     expect(previous.pushToken).toBeNull();
     const [session] = await mockDatabase.select().from(schema.session).where(eq(schema.session.id, current.session.id));
     expect(session.expiresAt.getTime()).toBeGreaterThan(Date.now() + 89 * 86_400_000);
+  });
+
+  // The app sends the push token and the time zone of the phone in one request, and only that request keeps it signed in.
+  it.each([["Europe/Berlin", "Europe/Berlin"], ["GMT+05:30", "+05:30"], ["Asia/Hanoi", "Asia/Tokyo"], ["", "Asia/Tokyo"]])("connects a phone whose time zone is %j, also when this server does not know that name", async (timezone, stored) => {
+    const phone = await addPhone(owner, { pushToken: null, timezone: "Asia/Tokyo" });
+    mockSession.mockResolvedValue({ user: { id: owner, name: "Owner", email: "o@example.com" }, session: { token: phone.session.token } });
+    const pushToken = `ExponentPushToken[${randomBytes(11).toString("hex")}]`;
+    await saveDevice(new Request("https://app.example/api/mobile/device", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pushToken, timezone, criticalAllowed: false }) }));
+    const [saved] = await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, phone.device.id));
+    expect(saved).toMatchObject({ pushToken, timezone: stored });
   });
 
   it("lists and signs out only the person's own phones, never showing the token", async () => {
@@ -831,6 +842,16 @@ describe("failures without an incident", () => {
     expect(sentTo()[0]).toMatchObject({ title: "Nightly", body: "Job failed in Shop project" });
   });
 
+  it.each(["failed", "error"] as const)("does not ring for a run (stored as %s) that a worker restart cut off, but rings for the real failure after it", async (status) => {
+    await addPhone(owner);
+    const job = await addJob();
+    await addRun(job.id, "passed", 30);
+    await addRun(job.id, status, 6, { errorDetails: WORKER_INTERRUPTED_ERROR });
+    const real = await addRun(job.id, "failed", 4);
+    await sweepMobileAlerts();
+    expect(sentTo().map((message) => message.data.targetId)).toEqual([real.id]);
+  });
+
   it("waits a minute, and leaves the job to its incident when one opens", async () => {
     await addPhone(owner);
     const job = await addJob();
@@ -911,6 +932,7 @@ describe("screens", () => {
     const cancelled = await addRun(failing.id, "error", 10, { errorDetails: RUN_CANCELLATION_MARKER });
     await addRun(recovered.id, "failed", 20);
     await addRun(recovered.id, "passed", 10);
+    await addRun(recovered.id, "failed", 5, { errorDetails: WORKER_INTERRUPTED_ERROR });
     const incident = await addIncident();
     const [page] = await mockDatabase
       .insert(schema.statusPages)

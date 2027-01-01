@@ -98,9 +98,7 @@ export async function getPublicStatusPageByCustomDomain(hostname: string) {
     };
   } catch (error) {
     console.error("Error fetching public status page by custom domain:", error);
-    return {
-      success: false,
-      message: "Failed to fetch status page",
-    };
+    // Not "not found": the page would answer 404 for one that exists.
+    throw error;
   }
 }

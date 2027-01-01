@@ -13,7 +13,7 @@ import { insertSreRun, SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { withSreTriageAdmission, SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
-import { runStart } from "@/lib/sre/incident-open-period";
+import { nativeEvidenceMissing, runStart } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import { logAuditEvent } from "@/lib/audit-logger";
 
@@ -53,6 +53,7 @@ type TriageIncident = {
   primaryServiceName: string | null;
   evidenceCount: number;
   connectorEvidenceCount: number;
+  latestNativeEvidenceAt: Date | string | null;
   reopenedAt: Date | null;
 };
 
@@ -82,6 +83,7 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
       primaryServiceName: sreServices.name,
       evidenceCount: sql<number>`count(${sreEvidenceItems.id})::int`,
       connectorEvidenceCount: sql<number>`count(${sreEvidenceItems.id}) filter (where ${sreEvidenceItems.sourceType} != 'native')::int`,
+      latestNativeEvidenceAt: sql<string | null>`max(${sreEvidenceItems.createdAt}) filter (where ${sreEvidenceItems.sourceType} = 'native')`,
     })
     .from(sreIncidents)
     .leftJoin(sreServices, eq(sreIncidents.primaryServiceId, sreServices.id))
@@ -166,14 +168,14 @@ const NATIVE_EVIDENCE_TIMEOUT_MS = 15_000;
 
 /**
  * A new incident has no stored evidence until an investigation or brief collects it, so triage would
- * see nothing. Collect monitor, run and alert evidence first when none is stored. Best effort and bounded.
+ * see nothing. Collect monitor, run and alert evidence first when none is stored for the open outage. Best effort and bounded.
  */
 async function collectNativeEvidenceIfMissing(
   started: StartedSreIncidentTriage,
   input: RunSreIncidentTriageInput,
 ): Promise<number> {
   const stored = Number(started.incident.evidenceCount ?? 0);
-  if (stored > 0) return stored;
+  if (!nativeEvidenceMissing(started.incident, started.incident.latestNativeEvidenceAt)) return stored;
   const scope = { organizationId: input.organizationId, projectId: input.projectId, incidentId: started.incident.id };
   try {
     await persistNativeEvidenceWithin({ ...scope, userId: input.userId ?? null, investigationRunId: started.run.id }, NATIVE_EVIDENCE_TIMEOUT_MS);

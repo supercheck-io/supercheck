@@ -226,6 +226,14 @@ describe('toK6Summary', () => {
   });
 });
 
+/** What a run with every file uploaded stores. */
+const K6_FILES = [
+  'index.html',
+  'report.html',
+  'summary.json',
+  'console.log',
+].map((file) => `run-1/report/${file}`);
+
 describe('K6ExecutionService', () => {
   let service: K6ExecutionService;
   let _configService: ConfigService;
@@ -1785,9 +1793,7 @@ describe('K6ExecutionService', () => {
             .fn()
             .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
           getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-          uploadDirectory: jest
-            .fn()
-            .mockResolvedValue(['run-1/report/report.html']),
+          uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
           getBaseUrlForEntity: jest
             .fn()
             .mockReturnValue('https://example.com/run'),
@@ -1897,9 +1903,7 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest
-          .fn()
-          .mockResolvedValue(['run-1/report/report.html']),
+        uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -1975,9 +1979,7 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest
-          .fn()
-          .mockResolvedValue(['run-1/report/report.html']),
+        uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -2049,9 +2051,7 @@ describe('K6ExecutionService', () => {
             .fn()
             .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
           getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-          uploadDirectory: jest
-            .fn()
-            .mockResolvedValue(['run-1/report/report.html']),
+          uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
           getBaseUrlForEntity: jest
             .fn()
             .mockReturnValue('https://example.com/run'),
@@ -2165,9 +2165,7 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest
-          .fn()
-          .mockResolvedValue(['run-1/report/report.html']),
+        uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -2222,9 +2220,7 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest
-          .fn()
-          .mockResolvedValue(['run-1/report/report.html']),
+        uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -2472,12 +2468,17 @@ describe('K6ExecutionService', () => {
     });
 
     it.each([
-      ['scrub fails', [], false],
-      ['report.html is lost', ['run-1/report/index.html'], true],
-      ['both HTML copies are lost', ['run-1/summary.json'], false],
+      ['scrub fails', []],
+      ['report.html is lost', ['index.html', 'console.log']],
+      ['index.html is lost', ['report.html', 'summary.json', 'console.log']],
+      ['both HTML copies are lost', ['summary.json', 'console.log']],
+      ['the console log is lost', ['index.html', 'report.html']],
     ])(
-      'keeps the result without a report link when %s',
-      async (reason, uploaded, located) => {
+      'keeps the result and links only what was stored when %s',
+      async (reason, files) => {
+        const uploaded = files.map((file) => `run-1/report/${file}`);
+        const link = (file: string, name = file) =>
+          files.includes(file) ? `https://example.com/run/${name}` : null;
         const fs = jest.requireMock('fs/promises');
         fs.access.mockResolvedValue(undefined);
         fs.rename = jest.fn().mockResolvedValue(undefined);
@@ -2528,16 +2529,18 @@ describe('K6ExecutionService', () => {
         expect(result).toMatchObject({
           success: true,
           error: null,
-          reportUrl: null,
-          logsUrl: scrubFails ? null : 'https://example.com/run/console.log',
+          reportUrl: link('report.html', 'index.html'),
+          summaryUrl: link('summary.json'),
+          consoleUrl: link('console.log'),
+          logsUrl: link('console.log'),
         });
-        // The app links a report from this location, and refuses the summary and console files without it.
+        // The app links a report from this location.
         expect(
           (mockDbService as unknown as { storeReportMetadata: jest.Mock })
             .storeReportMetadata,
         ).toHaveBeenCalledWith(
           expect.objectContaining({
-            s3Url: located ? 'https://example.com/run/index.html' : undefined,
+            s3Url: link('index.html') ?? undefined,
           }),
         );
       },
@@ -2553,9 +2556,7 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest
-          .fn()
-          .mockResolvedValue(['run-1/report/report.html']),
+        uploadDirectory: jest.fn().mockResolvedValue(K6_FILES),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),

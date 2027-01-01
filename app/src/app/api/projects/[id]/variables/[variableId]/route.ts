@@ -186,99 +186,112 @@ export async function PUT(
 
       const validatedData = updateVariableSchema.parse(body);
 
-      const breaking = breaksSecretRefs(existingVariable, validatedData);
-      if (breaking) {
-        const inUse = await secretInUseMessage(projectId, existingVariable.key, breaking);
-        if (inUse) return NextResponse.json({ error: inUse }, { status: 409 });
-      }
-
-      // If key is being changed, check for conflicts
-      if (validatedData.key && validatedData.key !== existingVariable.key) {
-        const conflictingVariable = await db
+      // Read and write under one row lock. Two edits at once would otherwise both decide from the same old row, and a new
+      // value could be stored as plain text in a variable that the other edit just made secret.
+      const updatedVariable = await db.transaction(async (tx) => {
+        const [existing] = await tx
           .select()
           .from(projectVariables)
           .where(
             and(
-              eq(projectVariables.projectId, projectId),
-              eq(projectVariables.key, validatedData.key)
+              eq(projectVariables.id, variableId),
+              eq(projectVariables.projectId, projectId)
             )
           )
-          .limit(1);
+          .for("update");
+        if (!existing) return null; // Deleted since it was read above.
 
-        if (conflictingVariable.length > 0) {
-          return NextResponse.json(
-            { error: "Variable with this name already exists" },
-            { status: 400 }
-          );
+        const breaking = breaksSecretRefs(existing, validatedData);
+        if (breaking) {
+          const inUse = await secretInUseMessage(projectId, existing.key, breaking, tx);
+          if (inUse) return NextResponse.json({ error: inUse }, { status: 409 });
         }
-      }
 
-      const effectiveIsSecret = validatedData.isSecret ?? existingVariable.isSecret;
+        // If key is being changed, check for conflicts
+        if (validatedData.key && validatedData.key !== existing.key) {
+          const conflictingVariable = await tx
+            .select()
+            .from(projectVariables)
+            .where(
+              and(
+                eq(projectVariables.projectId, projectId),
+                eq(projectVariables.key, validatedData.key)
+              )
+            )
+            .limit(1);
 
-      // File-type variables require multipart/form-data upload
-      if (existingVariable.type === "file") {
-        return NextResponse.json(
-          { error: "File-type variables must be updated using multipart/form-data" },
-          { status: 400 }
-        );
-      }
-
-      // Prepare update data
-      const updateData: Record<string, string | boolean | Date | null> = {
-        updatedAt: new Date(),
-      };
-
-      if (validatedData.key !== undefined) {
-        updateData.key = validatedData.key;
-      }
-
-      if (validatedData.description !== undefined) {
-        const normalizedDescription = validatedData.description.trim();
-        updateData.description = normalizedDescription === "" ? null : normalizedDescription;
-      }
-
-      if (validatedData.isSecret !== undefined) {
-        updateData.isSecret = validatedData.isSecret;
-        // Keep type column in sync with isSecret flag (matches CLI endpoint behavior)
-        updateData.type = validatedData.isSecret ? "secret" : "variable";
-      }
-
-      // Handle value transition/update rules
-      if (validatedData.value !== undefined) {
-        if (effectiveIsSecret) {
-          updateData.encryptedValue = encryptValue(validatedData.value, projectId);
-          updateData.value = "[ENCRYPTED]";
-        } else {
-          updateData.value = validatedData.value;
-          updateData.encryptedValue = null;
-        }
-      } else if (
-        validatedData.isSecret !== undefined &&
-        validatedData.isSecret !== existingVariable.isSecret
-      ) {
-        if (validatedData.isSecret) {
-          if (!existingVariable.value || existingVariable.value === "[ENCRYPTED]") {
+          if (conflictingVariable.length > 0) {
             return NextResponse.json(
-              {
-                error:
-                  "Cannot mark as secret without providing a value. The existing plaintext is unavailable.",
-              },
+              { error: "Variable with this name already exists" },
               { status: 400 }
             );
           }
+        }
 
-          updateData.encryptedValue = encryptValue(existingVariable.value, projectId);
-          updateData.value = "[ENCRYPTED]";
-        } else {
+        const effectiveIsSecret = validatedData.isSecret ?? existing.isSecret;
+
+        // File-type variables require multipart/form-data upload
+        if (existing.type === "file") {
           return NextResponse.json(
-            { error: "Provide a replacement value to convert a secret to plaintext. Use the audited decrypt action to reveal an existing secret." },
-            { status: 400 },
+            { error: "File-type variables must be updated using multipart/form-data" },
+            { status: 400 }
           );
         }
-      }
 
-      // Update the variable
-      const updatedVariable = await db.transaction(async (tx) => {
+        // Prepare update data
+        const updateData: Record<string, string | boolean | Date | null> = {
+          updatedAt: new Date(),
+        };
+
+        if (validatedData.key !== undefined) {
+          updateData.key = validatedData.key;
+        }
+
+        if (validatedData.description !== undefined) {
+          const normalizedDescription = validatedData.description.trim();
+          updateData.description = normalizedDescription === "" ? null : normalizedDescription;
+        }
+
+        if (validatedData.isSecret !== undefined) {
+          updateData.isSecret = validatedData.isSecret;
+          // Keep type column in sync with isSecret flag (matches CLI endpoint behavior)
+          updateData.type = validatedData.isSecret ? "secret" : "variable";
+        }
+
+        // Handle value transition/update rules
+        if (validatedData.value !== undefined) {
+          if (effectiveIsSecret) {
+            updateData.encryptedValue = encryptValue(validatedData.value, projectId);
+            updateData.value = "[ENCRYPTED]";
+          } else {
+            updateData.value = validatedData.value;
+            updateData.encryptedValue = null;
+          }
+        } else if (
+          validatedData.isSecret !== undefined &&
+          validatedData.isSecret !== existing.isSecret
+        ) {
+          if (validatedData.isSecret) {
+            if (!existing.value || existing.value === "[ENCRYPTED]") {
+              return NextResponse.json(
+                {
+                  error:
+                    "Cannot mark as secret without providing a value. The existing plaintext is unavailable.",
+                },
+                { status: 400 }
+              );
+            }
+
+            updateData.encryptedValue = encryptValue(existing.value, projectId);
+            updateData.value = "[ENCRYPTED]";
+          } else {
+            return NextResponse.json(
+              { error: "Provide a replacement value to convert a secret to plaintext. Use the audited decrypt action to reveal an existing secret." },
+              { status: 400 },
+            );
+          }
+        }
+
         const [row] = await tx
         .update(projectVariables)
         .set(updateData)
@@ -289,7 +302,6 @@ export async function PUT(
           )
         )
         .returning();
-        if (!row) return null; // Deleted since it was read above.
 
         await logAuditEvent({
         userId,
@@ -301,21 +313,22 @@ export async function PUT(
           projectId,
           key: row.key,
           isSecret: row.isSecret,
-          ...(existingVariable.key !== row.key ? { previousKey: existingVariable.key } : {}),
-          ...(existingVariable.isSecret !== row.isSecret ? { previousIsSecret: existingVariable.isSecret } : {}),
+          ...(existing.key !== row.key ? { previousKey: existing.key } : {}),
+          ...(existing.isSecret !== row.isSecret ? { previousIsSecret: existing.isSecret } : {}),
         },
         success: true,
       }, tx, { strict: true });
         return row;
       });
       if (!updatedVariable) return NextResponse.json({ error: "Variable not found" }, { status: 404 });
+      if (updatedVariable instanceof NextResponse) return updatedVariable;
 
       // Return the variable without encrypted data
       const responseVariable = {
         ...updatedVariable,
         encryptedValue: undefined,
         storagePath: undefined,
-        value: effectiveIsSecret ? "[ENCRYPTED]" : updatedVariable.value,
+        value: updatedVariable.isSecret ? "[ENCRYPTED]" : updatedVariable.value,
       };
 
       return NextResponse.json({

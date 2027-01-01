@@ -160,7 +160,7 @@ export async function GET(request: Request) {
         })
         .from(jobs)
         .where(whereCondition)
-        .orderBy(desc(jobs.createdAt)) // Sort by latest created first
+        .orderBy(desc(jobs.createdAt), desc(jobs.id)) // Sort by latest created first
         .limit(limit)
         .offset(offset),
     ]);

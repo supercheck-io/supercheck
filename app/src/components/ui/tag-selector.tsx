@@ -53,23 +53,23 @@ interface TagSelectorProps {
   maxTags?: number;
 }
 
-const predefinedColors = [
-  "#3B82F6",
-  "#10B981",
-  "#F59E0B",
-  "#EF4444",
-  "#8B5CF6",
-  "#06B6D4",
-  "#84CC16",
-  "#F97316",
-  "#EC4899",
-  "#6B7280",
-  "#14B8A6",
-  "#F472B6",
-  "#A78BFA",
-  "#FB7185",
-  "#FBBF24",
-];
+const predefinedColors = {
+  "#3B82F6": "Blue",
+  "#10B981": "Green",
+  "#F59E0B": "Amber",
+  "#EF4444": "Red",
+  "#8B5CF6": "Violet",
+  "#06B6D4": "Cyan",
+  "#84CC16": "Lime",
+  "#F97316": "Orange",
+  "#EC4899": "Pink",
+  "#6B7280": "Gray",
+  "#14B8A6": "Teal",
+  "#F472B6": "Light pink",
+  "#A78BFA": "Light violet",
+  "#FB7185": "Rose",
+  "#FBBF24": "Yellow",
+};
 
 export function TagSelector({
   value,
@@ -103,6 +103,8 @@ export function TagSelector({
       tag.name.toLowerCase().includes(inputValue.toLowerCase())
     );
   }, [availableTags, inputValue]);
+
+  const hasExactMatch = availableTags.some((tag) => tag.name.toLowerCase() === inputValue.trim().toLowerCase());
 
   const handleSelect = (tag: Tag) => {
     if (selectedIds.has(tag.id)) {
@@ -200,7 +202,9 @@ export function TagSelector({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && inputValue.trim()) {
+    // With a match, cmdk picks the highlighted option. Enter that ends an IME composition is not a choice (229: Safari).
+    const composing = e.nativeEvent.isComposing || e.keyCode === 229;
+    if (e.key === "Enter" && !composing && inputValue.trim() && filteredTags.length === 0) {
       e.preventDefault();
       if (showColorPicker) {
         handleCreateTag(selectedColor);
@@ -208,6 +212,11 @@ export function TagSelector({
         handleCreateTag();
       }
     }
+  };
+
+  // cmdk picks the highlighted option on Enter anywhere inside it; on a button of ours, Enter presses that button.
+  const keepEnter = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") e.stopPropagation();
   };
 
   const removeSelectedTag = (tagId: string, e: React.MouseEvent) => {
@@ -280,7 +289,7 @@ export function TagSelector({
             <CommandList>
               <CommandEmpty>
                 {inputValue && onCreateTag ? (
-                  <div className="">
+                  <div onKeyDown={keepEnter}>
                     <Button
                       variant="ghost"
                       className="w-full justify-start"
@@ -303,9 +312,12 @@ export function TagSelector({
                     </Button>
                     {showColorPicker && (
                       <div className="grid grid-cols-5 gap-2 p-2 border rounded-md">
-                        {predefinedColors.map((color) => (
+                        {Object.entries(predefinedColors).map(([color, name]) => (
                           <button
                             key={color}
+                            type="button"
+                            aria-label={name}
+                            aria-pressed={selectedColor === color}
                             className={cn(
                               "w-6 h-6 rounded-full border-2 hover:scale-110 transition-transform",
                               selectedColor === color
@@ -369,6 +381,7 @@ export function TagSelector({
                           size="sm"
                           className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           onClick={(e) => handleDeleteTag(tag.id, e)}
+                          onKeyDown={keepEnter}
                         >
                           <Trash2 className={cn("h-3 w-3", ACTION_ICON.delete)} />
                         </Button>
@@ -376,6 +389,13 @@ export function TagSelector({
                     </div>
                   </CommandItem>
                 ))}
+                {/* Matches hide the create buttons above, so a name that is part of an existing tag needs its own option. */}
+                {onCreateTag && inputValue.trim() && filteredTags.length > 0 && !hasExactMatch && (
+                  <CommandItem forceMount value={`create:${inputValue}`} onSelect={() => handleCreateTag()} disabled={isCreating}>
+                    <Plus className="h-4 w-4 text-green-500" />
+                    {`Create tag "${inputValue.trim()}"`}
+                  </CommandItem>
+                )}
               </CommandGroup>
             </CommandList>
           </Command>

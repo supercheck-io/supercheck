@@ -230,15 +230,16 @@ export async function searchNewRelic(
     },
     timeoutSeconds * 1000,
   );
-  const results =
+  const account =
     isRecord(payload) &&
     isRecord(payload.data) &&
     isRecord(payload.data.actor) &&
-    isRecord(payload.data.actor.account) &&
-    isRecord(payload.data.actor.account.nrql) &&
-    Array.isArray(payload.data.actor.account.nrql.results)
-      ? (payload.data.actor.account.nrql.results as unknown[])
-      : [];
+    payload.data.actor.account;
+  const results =
+    isRecord(account) && isRecord(account.nrql) && account.nrql.results;
+  // An empty list is a real "no rows"; a missing one is not.
+  if (!Array.isArray(results))
+    throw new Error('New Relic returned no result for this query and account');
 
   const type = recordType(nrql);
   const host =

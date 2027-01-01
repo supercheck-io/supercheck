@@ -303,6 +303,7 @@ function LocationConfigSectionComponent({
                         >
                           <Checkbox
                             className="h-3.5 w-3.5"
+                            aria-labelledby={`location-name-${location}`}
                             checked={isSelected}
                             onCheckedChange={() =>
                               !rowDisabled && handleLocationToggle(location)
@@ -311,7 +312,7 @@ function LocationConfigSectionComponent({
                             onClick={(e) => e.stopPropagation()}
                           />
                           <div className="flex-1">
-                            <div className="flex items-center gap-2">
+                            <div id={`location-name-${location}`} className="flex items-center gap-2">
                               {metadata.flag && (
                                 <span className="text-base">
                                   {metadata.flag}
@@ -333,6 +334,7 @@ function LocationConfigSectionComponent({
                                     : "Worker offline"
                                 }
                               />
+                              {onlineStatusMap[location] === false && <span className="sr-only">Worker offline</span>}
                             </div>
                             {unsupported && (
                               <p className="text-xs text-muted-foreground mt-1">
@@ -360,7 +362,7 @@ function LocationConfigSectionComponent({
                         }
                         disabled={disabled}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger aria-label="Aggregation Strategy">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

@@ -296,6 +296,7 @@ export async function POST(request: NextRequest) {
     const aiResponse = await AIStreamingService.generateStreamingResponse({
       signal: request.signal,
       onNoContent: creditResult.refund,
+      isReport: true,
       userId: session.user.id,
       orgId: activeOrg.id,
       tier: session.tier,

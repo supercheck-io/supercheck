@@ -87,6 +87,17 @@ describe("POST /api/projects/[id]/variables/[variableId]/decrypt", () => {
     expect((await call()).status).toBe(200);
   });
 
+  it("records a refused reveal for the organization, so its administrators see it in the audit log", async () => {
+    mockResolve.mockResolvedValue({ userId: "sa-1", organizationId: "org-1", project: { id: PROJECT, userRole: "project_viewer" } });
+    (checkPermissionWithContext as jest.Mock).mockReturnValueOnce(false);
+    expect((await call()).status).toBe(403);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      action: "secret_decrypt_unauthorized",
+      success: false,
+      metadata: expect.objectContaining({ projectId: PROJECT, organizationId: "org-1" }),
+    }));
+  });
+
   it("does not apply the browser impersonation check to CLI tokens", async () => {
     mockResolve.mockResolvedValue({ userId: "sa-1", organizationId: "org-1", project: { id: PROJECT, userRole: "org_owner" } });
     mockImpersonated.mockResolvedValue(true);

@@ -27,8 +27,8 @@ export type Location = typeof locations.$inferSelect;
  */
 export const LOCAL_LOCATION_CODE = "local";
 export const PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR =
-  "All restricted locations for this project are currently disabled. " +
-  "Enable at least one assigned location or remove the project restrictions.";
+  "All locations of this project are currently switched off. " +
+  "Choose another location, or ask your administrator to make one available.";
 
 /**
  * Workloads a location can be asked to run.

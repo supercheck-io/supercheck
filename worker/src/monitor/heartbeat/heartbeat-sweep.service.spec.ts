@@ -329,6 +329,29 @@ describe('decideHeartbeat', () => {
     ).toBe(now);
   });
 
+  it.each(['ping', 'fail'] as const)(
+    'ignores a %s from before a resume, and judges one after it',
+    (lastPingKind) => {
+      const resumed = (pingAgo: number) =>
+        monitor({
+          status: 'pending',
+          heartbeatState: {
+            lastPingAt: new Date(T0 - pingAgo * MIN).toISOString(),
+            lastPingKind,
+            pingSeq: 2,
+            evaluatedSeq: 1,
+            anchorAt: new Date(T0 - 10 * MIN).toISOString(),
+          },
+        });
+      expect(decideHeartbeat(resumed(11), T0, UP)).toEqual({
+        finish: { evaluatedSeq: 2, newPing: true },
+      });
+      expect(decideHeartbeat(resumed(9), T0, UP).result?.kind).toBe(
+        lastPingKind,
+      );
+    },
+  );
+
   it('counts the deadline from the newer of the last ping and the resume anchor', () => {
     const resumed = pinged(500, {
       anchorAt: new Date(T0 - 10 * MIN).toISOString(),
@@ -762,6 +785,32 @@ describe('HeartbeatSweepService.sweep', () => {
       expect(ctx.finishWhere).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('drops a ping when the monitor was paused and resumed after the claim', async () => {
+    const ctx = withClaim([
+      claimed(
+        monitor({
+          heartbeatState: {
+            lastPingAt: new Date(T0 - MIN).toISOString(),
+            lastPingKind: 'ping',
+            pingSeq: 3,
+            evaluatedSeq: 2,
+          },
+        }),
+      ),
+    ]);
+    ctx.renewed.mockResolvedValueOnce([
+      {
+        leaseUntil: 'L2',
+        pingSeq: '3',
+        status: 'pending',
+        anchorAt: new Date(T0).toISOString(),
+      },
+    ]);
+    await ctx.sweep.sweep();
+    expect(ctx.monitors.recordExternalResult).not.toHaveBeenCalled();
+    expect(ctx.finishWhere).toHaveBeenCalledTimes(1);
+  });
 
   it('records with the renewed lease so finishing releases it', async () => {
     const ctx = withClaim([claimed(pinged(80))]);

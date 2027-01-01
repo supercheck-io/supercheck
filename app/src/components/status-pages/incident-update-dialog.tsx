@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useDiscardDialog } from "@/components/on-call/use-discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -161,7 +162,7 @@ export function IncidentUpdateDialog({
     watch,
     reset,
     setValue,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<UpdateFormData>({
     resolver: zodResolver(incidentUpdateFormSchema),
     defaultValues: {
@@ -174,6 +175,7 @@ export function IncidentUpdateDialog({
       scheduledUntil: "",
     },
   });
+  const { close, dialog } = useDiscardDialog(open && isDirty, "This update", () => onOpenChange(false));
 
   const status = watch("status");
   // Only while the notices stay pending after this update: moving out of maintenance drops them.
@@ -244,7 +246,7 @@ export function IncidentUpdateDialog({
   if (!incident) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Post update</DialogTitle>
@@ -259,7 +261,7 @@ export function IncidentUpdateDialog({
               id="update-notify"
               checked={watch("deliverNotifications")}
               onCheckedChange={(value) =>
-                setValue("deliverNotifications", value === true)
+                setValue("deliverNotifications", value === true, { shouldDirty: true })
               }
             />
             <Label htmlFor="update-notify">Notify subscribers</Label>
@@ -271,7 +273,7 @@ export function IncidentUpdateDialog({
                 className="mt-0.5"
                 checked={watch("maintenanceNotifications")}
                 onCheckedChange={(value) =>
-                  setValue("maintenanceNotifications", value === true)
+                  setValue("maintenanceNotifications", value === true, { shouldDirty: true })
                 }
                 disabled={isSubmitting}
               />
@@ -306,7 +308,7 @@ export function IncidentUpdateDialog({
                   onValueChange={(value) => {
                     field.onChange(value);
                     // Only a change to Resolved defaults on: a note added to an already-resolved post must not reset components set by hand since.
-                    setValue("restoreComponentStatus", value !== incident.status && restoreByDefault(value as IncidentStatus, incident.affectedComponentsCount));
+                    setValue("restoreComponentStatus", value !== incident.status && restoreByDefault(value as IncidentStatus, incident.affectedComponentsCount), { shouldDirty: true });
                   }}
                   disabled={isSubmitting}
                 >
@@ -342,10 +344,12 @@ export function IncidentUpdateDialog({
                     id="update-maintenance-start"
                     type="datetime-local"
                     {...register("scheduledFor")}
+                    aria-invalid={Boolean(errors.scheduledFor)}
+                    aria-describedby={errors.scheduledFor ? "update-maintenance-start-error" : undefined}
                     disabled={isSubmitting}
                   />
                   {errors.scheduledFor && (
-                    <p className="text-xs text-failure">
+                    <p id="update-maintenance-start-error" className="text-xs text-failure">
                       {errors.scheduledFor.message}
                     </p>
                   )}
@@ -358,10 +362,12 @@ export function IncidentUpdateDialog({
                     id="update-maintenance-end"
                     type="datetime-local"
                     {...register("scheduledUntil")}
+                    aria-invalid={Boolean(errors.scheduledUntil)}
+                    aria-describedby={errors.scheduledUntil ? "update-maintenance-end-error" : undefined}
                     disabled={isSubmitting}
                   />
                   {errors.scheduledUntil && (
-                    <p className="text-xs text-failure">
+                    <p id="update-maintenance-end-error" className="text-xs text-failure">
                       {errors.scheduledUntil.message}
                     </p>
                   )}
@@ -376,11 +382,13 @@ export function IncidentUpdateDialog({
               id="body"
               placeholder="Describe progress or what has changed..."
               {...register("body")}
+              aria-invalid={Boolean(errors.body)}
+              aria-describedby={errors.body ? "body-error" : undefined}
               rows={3}
               disabled={isSubmitting}
             />
             {errors.body && (
-              <p className="text-xs text-failure">{errors.body.message}</p>
+              <p id="body-error" className="text-xs text-failure">{errors.body.message}</p>
             )}
           </div>
 
@@ -425,6 +433,7 @@ export function IncidentUpdateDialog({
             </Button>
           </div>
         </form>
+        {dialog}
       </DialogContent>
     </Dialog>
   );

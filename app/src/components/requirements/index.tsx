@@ -647,6 +647,8 @@ export default function RequirementsPage() {
 
                                         {testsLoading ? (
                                             <SupercheckLoading className="py-12" />
+                                        ) : linkedTestsQuery.isError && !linkedTestsQuery.data ? (
+                                            <ListErrorState title="Linked tests could not be loaded" onRetry={() => void linkedTestsQuery.refetch()} />
                                         ) : linkedTests.length === 0 ? (
                                             <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
                                                 <FileText className="h-12 w-12 mb-4" />
