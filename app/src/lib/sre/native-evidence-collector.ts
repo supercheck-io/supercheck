@@ -1,6 +1,6 @@
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { createHash } from "crypto";
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import {
   alertHistory,
@@ -24,6 +24,8 @@ import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { isNotable, nearAlertFirst, NOTABLE_CONFIDENCE } from "@/lib/sre/near-alert-first";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
+import { publicRunFailureReason } from "@/lib/run-failure-reason";
+import { runHasReportSql } from "@/lib/run-report";
 
 /** The runbook link is the team's own address: it never goes into an AI prompt. */
 const alertConfigForAi = <T extends { runbookUrl?: string } | null | undefined>(config: T) => config && { ...config, runbookUrl: undefined };
@@ -310,7 +312,7 @@ export async function collectNativeEvidence(input: {
     const scope = and(eq(runs.projectId, input.projectId), eq(runs.jobId, jobId), liveRunOfLiveJob(runs.jobId));
     const endedAt = sql`coalesce(${runs.completedAt}, ${runs.createdAt})`;
     const jobRuns = await db
-      .select()
+      .select({ ...getTableColumns(runs), hasReport: runHasReportSql() })
       .from(runs)
       .where(
         and(
@@ -329,7 +331,7 @@ export async function collectNativeEvidence(input: {
       .select()
       .from(k6PerformanceRuns)
       .where(and(eq(k6PerformanceRuns.projectId, input.projectId), inArray(k6PerformanceRuns.runId, jobRuns.map((run) => run.id)), liveRunOfLiveJob(k6PerformanceRuns.jobId)));
-    return { jobRuns, k6Runs: jobRuns.flatMap((run) => k6Rows.filter((k6Run) => k6Run.runId === run.id)).slice(0, MAX_K6_RUNS) };
+    return { jobRuns, k6Runs: jobRuns.flatMap((run) => k6Rows.filter((k6Run) => k6Run.runId === run.id).map((k6Run) => ({ ...k6Run, hasReport: run.hasReport }))).slice(0, MAX_K6_RUNS) };
   };
 
   const [
@@ -495,7 +497,7 @@ export async function collectNativeEvidence(input: {
           rawContentExcerpt: excerpt({
             status: run.status,
             durationMs: run.durationMs,
-            errorDetails: run.errorDetails,
+            errorDetails: publicRunFailureReason(run.status, run.errorDetails, run.hasReport),
             logs: run.logs,
             reportS3Url: run.reportS3Url,
             logsS3Url: run.logsS3Url,
@@ -535,7 +537,7 @@ export async function collectNativeEvidence(input: {
             avgResponseTimeMs: k6Run.avgResponseTimeMs,
             p95ResponseTimeMs: k6Run.p95ResponseTimeMs,
             p99ResponseTimeMs: k6Run.p99ResponseTimeMs,
-            errorDetails: k6Run.errorDetails,
+            errorDetails: publicRunFailureReason(k6Run.status, k6Run.errorDetails, k6Run.hasReport),
             consoleOutput: k6Run.consoleOutput,
             reportS3Url: k6Run.reportS3Url,
             summaryS3Url: k6Run.summaryS3Url,
