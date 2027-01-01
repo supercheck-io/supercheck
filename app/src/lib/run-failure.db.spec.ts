@@ -42,7 +42,7 @@ async function addRun(jobId: string | null, status: string, extra: { error?: str
 const report = (failed: number, more = {}) => ({
   counts: { failed, flaky: 0, passed: 5 - failed, skipped: 0 },
   tests: [],
-  failures: failed ? [{ title: "Pays with a card", message: "Error: button is disabled\n\nmore", screenshot: null, line: 42, testId: pay, ...more }] : [],
+  failures: failed ? [{ title: "Pays with a card", message: "Error: button is disabled\n\nmore", screenshot: null, line: 42, testId: pay, alone: true, ...more }] : [],
 });
 
 beforeAll(async () => {
@@ -99,6 +99,14 @@ it("counts several failures, names the first, and shortens a very long error", a
   expect(failure!.reason).toHaveLength(301);
 });
 
+it("does not say a test failed before when another test of its script may have", async () => {
+  const job = await addJob();
+  await addRun(job, "failed", { metadata: { testStatuses: { [pay]: "failed" } } });
+  const run = await addRun(job, "failed", { report: true });
+  mockReport.mockResolvedValue(report(1, { alone: false }));
+  expect(await loadRunFailure(run)).toMatchObject({ title: "Pays with a card", previous: null });
+});
+
 it.each([[true, null], [false, null], [true, 0]])("says in minutes that a run hit its time limit (report: %s)", async (hasReport, failures) => {
   const run = await addRun(await addJob(), "failed", { error: "Execution timed out after 3600000ms", report: hasReport });
   mockReport.mockResolvedValue(failures === null ? null : report(0));
@@ -110,6 +118,10 @@ it("has nothing to say about a cancelled, passed, running or blocked run", async
   expect(await loadRunFailure(await addRun(job, "error", { error: RUN_CANCELLATION_MARKER }))).toBeNull();
   for (const status of ["passed", "running", "queued", "blocked"]) expect(await loadRunFailure(await addRun(job, status))).toBeNull();
   expect(await loadRunFailure(randomUUID())).toBeNull();
+  const deleted = await addRun(job, "failed");
+  expect(await loadRunFailure(deleted)).not.toBeNull();
+  await client`UPDATE jobs SET deleting_at = now() WHERE id = ${job}`;
+  expect(await loadRunFailure(deleted)).toBeNull();
 });
 
 it("gives the stored reason of a run without a report, without infrastructure detail on Cloud", async () => {

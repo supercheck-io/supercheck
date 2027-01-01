@@ -61,8 +61,8 @@ it("falls back to the runs list for an unsafe from", async () => {
   expect(mockRunDetails.mock.calls.at(-1)?.[0]).toMatchObject({ back: { href: "/runs", label: "Back to runs" } });
 });
 
-it.each([["failed", true], ["error", true], ["passed", false], ["running", false], ["blocked", false]])("hands a %s run the line that says what broke: %s", async (status, shown) => {
-  mockGetRun.mockResolvedValue({ id: RUN_ID, jobId: "job-1", jobName: "Nightly", status });
+it.each([["failed", true, null], ["error", true, null], ["error", false, "Cancellation requested by user"], ["passed", false, null], ["running", false, null], ["blocked", false, null]])("hands a %s run the line that says what broke: %s", async (status, shown, errorDetails) => {
+  mockGetRun.mockResolvedValue({ id: RUN_ID, jobId: "job-1", jobName: "Nightly", status, errorDetails });
   const { renderToStaticMarkup } = await import("react-dom/server");
   renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) }));
   expect(Boolean((mockRunDetails.mock.calls.at(-1)?.[0] as { failureLine?: unknown }).failureLine)).toBe(shown);

@@ -48,7 +48,7 @@ const detail = (attachmentPath: string) => ({
 
 it.each([0, 8] as const)("reads the last attempt of each failed test (compression %i)", (method) => {
   const html = report(zip({ "report.json": summary, "f1.json": detail(`data/${sha}.png`) }, method));
-  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png`, line: null, testId: null }]);
+  expect(parseReport(html)?.failures).toEqual([{ title: "pays", message: "Error: button not found", screenshot: `data/${sha}.png`, line: null, testId: null, alone: false }]);
 });
 
 it("does not link a screenshot outside the report's own files", () => {
@@ -99,12 +99,21 @@ it.each([
   const message = `Error: \u001b[2mexpect(\u001b[22mreceived).toBe(expected)\n\n> 3 |   expect(1).toBe(2);\n\u001b[2m    at /tmp/tests/${fileName}:3:13\u001b[22m`;
   const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors: [{ message }] }] }];
   const parsed = parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName, tests }] }, "f1.json": { tests } })))!;
-  expect(parsed.failures).toEqual([{ title: "pays", message: "Error: expect(received).toBe(expected)", screenshot: null, line: 3, testId }]);
+  expect(parsed.failures).toEqual([{ title: "pays", message: "Error: expect(received).toBe(expected)", screenshot: null, line: 3, testId, alone: true }]);
+});
+
+it("finds the line of a test that hit its time limit in its second error", () => {
+  const errors = [{ message: "Test timeout of 200ms exceeded." }, { message: "Error: locator.click: Test timeout of 200ms exceeded.\n    at /tmp/tests/pay.spec.ts:7:3" }];
+  const tests = [{ testId: "t1", title: "pays", outcome: "unexpected", results: [{ errors }] }];
+  const parsed = parseReport(report(zip({ "report.json": { files: [{ fileId: "f1", fileName: "pay.spec.ts", tests }] }, "f1.json": { tests } })))!;
+  expect(parsed.failures[0]).toMatchObject({ message: "Test timeout of 200ms exceeded.", line: 7 });
 });
 
 it("shortens an error to what a phone can show", () => {
   expect(readableError("x".repeat(2000))).toHaveLength(1201);
   expect(readableError("   at spec.ts:1")).toBeNull();
+  // Only the start of a huge error is read: text after it does not count.
+  expect(readableError(`${"\n".repeat(100_000)}late`)).toBeNull();
 });
 
 it("reads a stored report once, and again only after a failed read", async () => {

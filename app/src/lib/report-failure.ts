@@ -21,7 +21,7 @@ const SCRIPT_TEST_ID = /^(?:\d+-)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(
 const SCRIPT_LINE = /\.spec\.ts:(\d{1,7}):\d/;
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
-export type ReportFailure = { title: string; message: string | null; /** Path below the report, or null. */ screenshot: string | null; /** Where in the script it failed. */ line: number | null; /** The saved test whose script it is. */ testId: string | null };
+export type ReportFailure = { title: string; message: string | null; /** Path below the report, or null. */ screenshot: string | null; /** Where in the script it failed. */ line: number | null; /** The saved test whose script it is. */ testId: string | null; /** The only test in its script. */ alone: boolean };
 export type ReportTestStatus = "failed" | "flaky" | "passed" | "skipped";
 /** `failure` is an index in `failures`; null when the test passed or its error was not read. */
 export type ReportTestRow = { title: string; group: string | null; status: ReportTestStatus; durationMs: number | null; failure: number | null };
@@ -66,7 +66,8 @@ type ReportResult = { errors?: Array<string | { message?: string }>; attachments
 /** Playwright's error text for a small screen: no terminal colours, and without the code excerpt and call stack. */
 export function readableError(raw: string): string | null {
   const lines: string[] = [];
-  for (const line of raw.replace(ANSI, "").split("\n")) {
+  // Only the start is shown, and an error can hold millions of lines.
+  for (const line of raw.slice(0, MAX_MESSAGE_LENGTH * 50).replace(ANSI, "").split("\n")) {
     if (/^\s*(?:>\s*)?\d+\s\|/.test(line) || /^\s*at\s\S/.test(line)) break;
     lines.push(line.trimEnd());
   }
@@ -99,18 +100,20 @@ export function parseReport(html: string): RunReport | null {
         detail ??= JSON.parse(read(`${file.fileId}.json`) ?? "{}") as { tests?: ReportTest[] };
         // The last attempt is the one that decided the outcome.
         const result = (detail.tests?.find((candidate) => candidate.testId === test.testId) ?? test).results?.at(-1);
-        const error = result?.errors?.[0];
-        const message = typeof error === "string" ? error : error?.message;
+        const errors = (result?.errors ?? []).map((error) => (typeof error === "string" ? error : error?.message) ?? "");
+        const message = errors[0];
         const screenshot = result?.attachments?.findLast(
           (item) => item.contentType === "image/png" && item.name === "screenshot" && SCREENSHOT_PATH.test(item.path ?? ""),
         )?.path;
-        const line = SCRIPT_LINE.exec(message ?? "")?.[1];
+        // A test that hit its time limit says where in a later error.
+        const line = errors.map((error) => SCRIPT_LINE.exec(error)?.[1]).find(Boolean);
         failure = failures.push({
           title,
           message: message ? readableError(message) : null,
           screenshot: screenshot ?? null,
           line: line ? Number(line) : null,
           testId: SCRIPT_TEST_ID.exec(file.fileName?.split("/").pop() ?? "")?.[1] ?? null,
+          alone: file.tests!.length === 1,
         }) - 1;
       }
       const group = [test.projectName, ...(test.path ?? [])].filter(Boolean).join(" › ").slice(0, 200) || null;
@@ -157,7 +160,8 @@ async function readStoredReport(storedUrl: string): Promise<Stored | null> {
     }
     const html = await object.Body.transformToString();
     try {
-      return { report: parseReport(html) };
+      // A copy: a short piece of a long text keeps all of it in memory.
+    return { report: structuredClone(parseReport(html)) };
     } catch (error) {
       // It will not parse next time either, so it is not read again.
       console.warn("Could not parse a stored report:", error instanceof Error ? error.name : "Unknown error");

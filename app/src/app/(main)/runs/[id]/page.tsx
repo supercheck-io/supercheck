@@ -5,6 +5,7 @@ import { requirePageContext } from "@/lib/require-page-context";
 import { notFound } from "next/navigation";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Suspense } from "react";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { isUuid } from "@/lib/uuid";
 import { getBackTarget } from "@/lib/run-navigation";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -39,7 +40,7 @@ export default async function RunPage({ params, searchParams }: Params) {
   const run = await getRun(id, { projectId: project.id });
   if (!run) notFound();
 
-  const failed = run.status === "failed" || run.status === "error";
+  const failed = ["failed", "error"].includes(run.status) && run.errorDetails !== RUN_CANCELLATION_MARKER;
   const jobLabel =
     run.jobName && run.jobName.length > 20
       ? `${run.jobName.substring(0, 20)}...`

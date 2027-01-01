@@ -17,7 +17,7 @@ function Line({ busy, facts, actions }: { busy?: boolean; facts: ReactNode; acti
       data-testid="run-failure-line"
       className="mt-3 flex flex-col gap-3 rounded-lg border border-failure/30 bg-failure/5 px-3 py-2 md:flex-row md:items-center md:gap-x-6"
     >
-      {/* Two lines of text at most, so the report keeps its height. */}
+      {/* Two lines of text at most beside each other, so the report keeps its height. */}
       <dl className="flex min-w-0 flex-1 flex-col gap-3 md:min-h-14 md:flex-row md:items-center md:gap-x-6">{facts}</dl>
       {actions && <div className="flex shrink-0 gap-2 *:flex-1">{actions}</div>}
     </section>

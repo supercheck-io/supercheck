@@ -127,7 +127,8 @@ async function readRunFailure(runId: string): Promise<RunFailure | null> {
     reason: failure ? firstLine(failure.message) : unreadable && !timedOut ? null : stored,
     line: failure?.line ?? null,
     test,
-    previous,
+    // Results are kept per script: with several tests in it, another one may have failed then.
+    previous: previous === "failed" && failure && !failure.alone ? null : previous,
     incidents,
     runAgain: run.jobId && mayRun ? { jobId: run.jobId, jobName: run.jobName ?? "Job" } : null,
   };
