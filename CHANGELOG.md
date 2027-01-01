@@ -281,6 +281,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Secrets in integration errors.** An error from an integration no longer repeats your credential. A sign-in page returned instead of data now says that the address did not answer with JSON.
 - **Changing an integration's credential.** Saving an empty credential is refused, so a working one is not replaced by nothing.
 - **Failed load tests say why.** The page of a failed k6 test shows the reason at the top, instead of only saying that its logs are not available.
+- **Logs of a crashed load test.** The console log of a k6 run that stopped before its summary, for example because of a syntax error, now opens from the run page, the API, the CLI and MCP.
 - **Unsaved test details.** Leaving a saved test with a changed title, description, priority, type or tags now asks first.
 - **Planned maintenance on status pages.** A maintenance post now starts with "Scheduled Maintenance", in the page's language, instead of "Incident created".
 
