@@ -108,7 +108,7 @@ export function MonitorDetailSkeleton() {
               <Card className="flex h-full flex-col overflow-hidden shadow-sm">
                 <CardHeader className="flex-shrink-0">
                   <CardTitle className="text-lg font-semibold">
-                    Recent Check Results
+                    Recent check results
                   </CardTitle>
                   <CardDescription>Loading checks…</CardDescription>
                 </CardHeader>

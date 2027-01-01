@@ -2165,7 +2165,7 @@ export function MonitorForm({
                               </FormLabel>
                               <InfoPopover
                                 label="About custom HTTP headers"
-                                title="Custom HTTP Headers"
+                                title="Custom HTTP headers"
                                 bullets={[
                                   "Custom User-Agent to bypass bot detection",
                                   "Accept headers for content negotiation",

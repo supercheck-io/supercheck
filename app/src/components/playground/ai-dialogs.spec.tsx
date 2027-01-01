@@ -246,7 +246,7 @@ describe("AI review dialogs", () => {
   it("applies edits to generated code through the existing callback", async () => {
     const onAccept = jest.fn();
     render(<AICreateViewer currentScript="original" generatedScript="generated" explanation="Review the result." isVisible onAccept={onAccept} onReject={jest.fn()} onClose={jest.fn()} />);
-    expect(screen.getByRole("dialog", { name: "Supercheck AI - Generated Script" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Supercheck AI - Generated script" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Generated code" })).toHaveValue("generated"));
     fireEvent.change(screen.getByRole("textbox", { name: "Generated code" }), { target: { value: "edited script" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply to editor" }));

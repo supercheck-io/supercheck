@@ -472,7 +472,7 @@ export function SreIncidentsList({
               ) : (
                 <>
                   No open incidents.{" "}
-                  <Button type="button" variant="link" className="h-auto p-0" onClick={() => setQuickFilter("all")}>
+                  <Button type="button" variant="link" className="h-auto p-0 underline" onClick={() => setQuickFilter("all")}>
                     Show all incidents
                   </Button>
                 </>

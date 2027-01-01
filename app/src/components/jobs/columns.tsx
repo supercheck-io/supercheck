@@ -493,7 +493,7 @@ export const columns: ColumnDef<Job>[] = [
     cell: ({ row }) => {
       const cronSchedule = row.getValue("cronSchedule") as string | null;
       return (
-        <div className="flex items-center max-w-[180px]" title={cronSchedule ? `${cronSchedule} (UTC)` : undefined}>
+        <div className="flex items-center max-w-[230px]" title={cronSchedule ? `${cronSchedule} (UTC)` : undefined}>
           <TimerIcon
             className={`${cronSchedule ? "text-sky-500" : "text-muted-foreground"
               } mr-2 h-4 w-4 flex-shrink-0`}

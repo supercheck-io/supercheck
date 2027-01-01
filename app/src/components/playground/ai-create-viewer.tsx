@@ -144,7 +144,7 @@ export function AICreateViewer({
                 <Sparkles className="h-4 w-4 text-ai" />
               </div>
               <DialogTitle className="text-base font-semibold flex items-center gap-2 leading-snug">
-                Supercheck AI - Generated Script
+                Supercheck AI - Generated script
                 {isStreaming && (
                   <Loader2 className="h-4 w-4 animate-spin text-purple-500" />
                 )}

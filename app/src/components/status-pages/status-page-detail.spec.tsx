@@ -153,6 +153,11 @@ describe("StatusPageDetail destructive actions", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
+  it("writes the state with a capital letter", () => {
+    renderDetail();
+    expect(screen.getByText("Published")).toBeInTheDocument();
+  });
+
   it("cannot confirm without update permission", () => {
     renderDetail({ canUpdate: false });
 

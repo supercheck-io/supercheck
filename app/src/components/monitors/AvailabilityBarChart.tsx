@@ -216,7 +216,7 @@ export function AvailabilityBarChart({
     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 p-4 pb-2">
       <div className="min-w-0">
         <div className="mb-1 flex items-center gap-1">
-          <CardTitle className="whitespace-nowrap text-base font-semibold">Availability Overview</CardTitle>
+          <CardTitle className="whitespace-nowrap text-base font-semibold">Availability overview</CardTitle>
           {titleInfo}
         </div>
         {/* Short windows drop the caption so the bars keep their height. */}

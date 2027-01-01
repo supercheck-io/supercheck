@@ -681,7 +681,7 @@ export function K6AnalyticsTab({
 
             {/* Response Time Trend Chart */}
             <K6TrendCard
-                title="Response Time Trend"
+                title="Response time trend"
                 description={`P95 response time per run${latestNote}`}
                 emptyMessage="No response time data for the selected runs"
                 icon={<BarChart3 className="h-4 w-4 text-muted-foreground" />}
@@ -695,7 +695,7 @@ export function K6AnalyticsTab({
 
             {/* Request Rate Trend Chart */}
             <K6TrendCard
-                title="Request Rate Trend"
+                title="Request rate trend"
                 description={`Requests per second per run${latestNote}`}
                 emptyMessage="No request rate data for the selected runs"
                 icon={<TrendingUp className="h-4 w-4 text-muted-foreground" />}
