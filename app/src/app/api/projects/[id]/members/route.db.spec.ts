@@ -92,7 +92,7 @@ describe.each(Object.entries(CALLS))("who may %s a project member", (_name, { be
     expect(await targetRole()).toBe(role);
   });
 
-  // The first read sees the old access; only a check under the locks can see that it ended.
+  // The change that ends the access is not committed yet when the request reads it: only a check under the locks waits for it.
   it.each<[string, OrgRole | null, string | null, "super_admin" | null, () => string, number]>([
     ["organization admin who is demoted", "org_admin", null, null, () => `UPDATE member SET role = 'project_viewer' WHERE user_id = '${actorId}'`, 403],
     ["organization admin who is removed", "org_admin", null, null, () => `DELETE FROM member WHERE user_id = '${actorId}'`, 404],
@@ -106,11 +106,10 @@ describe.each(Object.entries(CALLS))("who may %s a project member", (_name, { be
     let request!: Promise<Response>;
     let waiting = 0;
     await client.begin(async (tx) => {
-      await tx`SELECT id FROM member WHERE user_id = ${targetId} FOR UPDATE`;
+      await tx.unsafe(end());
       let answered = false;
       request = act().finally(() => { answered = true; });
       while (!waiting && !answered) [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-      await tx.unsafe(end());
     });
     expect(waiting).toBe(1);
     expect((await request).status).toBe(refused);

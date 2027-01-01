@@ -87,7 +87,8 @@ export async function previewOffCall(who: Who, projectIds: Responder["projectIds
 export async function watchAccess(tx: Tx, who: Who, actorUserId: string) {
   // One order everywhere: organization, membership, incidents, schedules. Account deletion and the engine take them so too.
   await lockOrganization(tx, who.organizationId);
-  await tx.select({ id: member.id }).from(member).where(and(eq(member.userId, who.userId), eq(member.organizationId, who.organizationId))).for("update");
+  // With the one who makes the change, whose own role is read again after this: two admins who change each other then wait here.
+  await tx.select({ id: member.id }).from(member).where(and(inArray(member.userId, [who.userId, actorUserId]), eq(member.organizationId, who.organizationId))).orderBy(asc(member.id)).for("update");
   // Those the change takes from them.
   await tx.select({ id: sreIncidents.id }).from(sreIncidents)
     .where(and(eq(sreIncidents.organizationId, who.organizationId), or(eq(sreIncidents.assigneeUserId, who.userId), eq(sreIncidents.commanderUserId, who.userId)), ne(sreIncidents.status, "resolved")))

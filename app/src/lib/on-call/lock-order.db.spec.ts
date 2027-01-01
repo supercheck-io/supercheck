@@ -139,6 +139,23 @@ it.each<Act>([
   expect(await against(holdOrganization, act)).toMatchObject({ ok: true });
 }, 30_000);
 
+it("two admins who take each other off the project both finish", async () => {
+  await client`UPDATE member SET role = 'org_admin' WHERE user_id = ${member!}`;
+  await client`INSERT INTO sre_incidents (id, incident_number, organization_id, project_id, title, severity, status, created_at, assignee_user_id) VALUES (${randomUUID()}, 2, ${org!}, ${project!}, 'Slow', 'sev2', 'triggered', now(), ${admin!})`;
+  const remove = (by: string, whom: string) => {
+    jest.mocked(requireUserAuthContext).mockResolvedValueOnce({ userId: by, organizationId: org!, projectId: null, isCliAuth: false } as never);
+    return answered(leaveProject(new NextRequest(`${projectUrl()}?userId=${whom}`, { method: "DELETE" }), inProject()));
+  };
+  let both!: Promise<unknown>;
+  // Each has reached the incidents of the other person before either goes on.
+  await client.begin(async (tx) => {
+    await tx`SELECT 1 FROM sre_incidents FOR UPDATE`;
+    both = Promise.all([remove(admin!, member!), remove(member!, admin!)]);
+    for (let waiting = 0; waiting < 2; ) [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+  });
+  expect(await both).toEqual([{ ok: true }, { ok: true }]);
+}, 30_000);
+
 const openRuns = () => client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
   SELECT gen_random_uuid(), i.organization_id, i.project_id, i.id, i.created_at, p.id, p.steps, p.repeat_count FROM sre_incidents i JOIN escalation_policies p ON p.project_id = i.project_id`;
 const paged = async () => (await client`SELECT organization_id FROM on_call_deliveries WHERE kind = 'page' AND status <> 'nobody' ORDER BY created_at`).map((row) => row.organization_id);
