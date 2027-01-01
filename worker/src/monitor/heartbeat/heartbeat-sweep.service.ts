@@ -263,7 +263,11 @@ export function decideHeartbeat(
         kind: 'missed',
         isUp: false,
         checkedAt: new Date(observedMs),
-        reason: `No ping received in the expected interval (${formatMinutes(monitor.frequencyMinutes)}) or the grace period after it (${formatMinutes(graceMinutes)}).`,
+        // A schedule has no single interval: frequencyMinutes is only its longest gap.
+        reason:
+          cronDue !== null
+            ? `No ping received at the scheduled time (${state.dueFor!.replace('|', ', ')}) or in the grace period after it (${formatMinutes(graceMinutes)}).`
+            : `No ping received in the expected interval (${formatMinutes(monitor.frequencyMinutes)}) or the grace period after it (${formatMinutes(graceMinutes)}).`,
       },
       finish,
     };

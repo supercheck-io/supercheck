@@ -93,6 +93,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found. This also works when only the page itself names its character set.
 - **Job status.** A job whose run failed before it could start now shows **Failed** in the jobs list. It kept its earlier result, such as **Passed**.
 - **Cancelled job runs.** Cancelling a run no longer turns the job's status to **Error**. The job keeps the result of the last run that finished.
+- **Heartbeat schedules.** When a heartbeat with a cron schedule misses a ping, the alert now names that schedule. It named the longest gap of the schedule, such as "3 days" for a job that runs on weekdays.
 - **Redirects with accents.** A redirect to an address with letters such as `é`, which the server sends as they are, is now followed to the right page. The monitor got a 404 and was shown as down.
 - **Request body.** A monitor now sends the body exactly as you typed it.
 - **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.

@@ -406,6 +406,15 @@ describe('decideHeartbeat', () => {
       );
     });
 
+    it('names the schedule in the reason, not the longest gap it can have', () => {
+      // Weekdays only: the stored fallback interval is the three days over a weekend.
+      const weekdays = { ...cron(), frequencyMinutes: 3 * 24 * 60 };
+      const due = T0 + 18 * 60 * MIN;
+      expect(decideHeartbeat(weekdays, due + 31 * MIN, UP).result?.reason).toBe(
+        'No ping received at the scheduled time (0 2 * * *, Europe/Berlin) or in the grace period after it (30 minutes).',
+      );
+    });
+
     it('records one miss per schedule gap, not per fallback interval', () => {
       const due = T0 + 18 * 60 * MIN;
       const now = due + 2 * 60 * MIN;
