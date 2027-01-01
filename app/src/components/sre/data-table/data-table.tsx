@@ -49,6 +49,8 @@ interface DataTableProps<TData, TValue> {
   /** Sort applied on first render; header clicks then change it. */
   initialSorting?: SortingState;
   initialColumnFilters?: ColumnFiltersState;
+  /** Text the search field starts with. */
+  initialSearch?: string;
   initialColumnVisibility?: VisibilityState;
   skeletonColumns?: number;
   onRowPrefetch?: (row: Row<TData>) => void;
@@ -149,6 +151,7 @@ export function DataTable<TData, TValue>({
   emptyMessage = "No results.",
   initialSorting = [],
   initialColumnFilters = [],
+  initialSearch = "",
   initialColumnVisibility = { updatedAt: false },
   skeletonColumns = 5,
   onRowPrefetch,
@@ -170,7 +173,7 @@ export function DataTable<TData, TValue>({
     initialColumnFilters,
   );
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting);
-  const [globalFilter, setGlobalFilter] = React.useState("");
+  const [globalFilter, setGlobalFilter] = React.useState(initialSearch);
   const [mounted, setMounted] = React.useState(false);
   const { bodyRef, pagination, onPaginationChange } = useFitPagination(data.length, fixedPageSize, minFitRows);
 

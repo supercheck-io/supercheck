@@ -1,0 +1,23 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+
+/** The text a link asks a list to start with (`?q=`), and a key that changes with every such link. */
+export function useLinkedSearch(): { text: string; key: number } {
+  const asked = useSearchParams().get("q");
+  const [seen, setSeen] = useState(asked);
+  const [linked, setLinked] = useState({ text: asked ?? "", key: 0 });
+  if (asked !== seen) {
+    setSeen(asked);
+    if (asked !== null) setLinked({ text: asked, key: linked.key + 1 });
+  }
+  // Once used it leaves the address, so the same link works again after the field was cleared.
+  useEffect(() => {
+    if (asked === null) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("q");
+    window.history.replaceState(null, "", url);
+  }, [asked]);
+  return linked;
+}

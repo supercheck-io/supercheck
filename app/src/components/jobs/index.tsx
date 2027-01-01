@@ -56,6 +56,7 @@ import { createJobTestColumns } from "./job-test-columns";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { canDeleteJobs, canEditJobs } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useJobs, useJob, useJobMutations } from "@/hooks/use-jobs";
 import { mapToTestType, toLocalJob } from "./to-local-job";
 import Link from "next/link";
@@ -80,6 +81,7 @@ export default function Jobs() {
   const { canCreateJob } = useJobPermissions();
   const accessPaused = useAccessPaused();
   const searchParams = useSearchParams();
+  const linkedSearch = useLinkedSearch();
   const [selectedJobOverride, setSelectedJobOverride] = useState<Job | null>(null);
   const [isEditTestDialogOpen, setIsEditTestDialogOpen] = useState(false);
   const [selectedTest, setSelectedTest] = useState<Test | null>(null);
@@ -348,6 +350,8 @@ export default function Jobs() {
         />
       ) : (
         <DataTable
+          key={linkedSearch.key}
+          initialSearch={linkedSearch.text}
           data={jobs}
           columns={columns}
           isLoading={isLoading}

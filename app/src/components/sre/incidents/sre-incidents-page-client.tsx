@@ -9,12 +9,14 @@ import { PageHelp } from "@/components/shared/page-help";
 import { NewIncidentAction } from "@/components/sre/incidents/new-incident-action";
 import { SreIncidentsList } from "@/components/sre/incidents/sre-incidents-list";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useSreIncidents } from "@/hooks/use-sre";
 import { NAV } from "@/lib/nav-areas";
 
 function IncidentsTab() {
   const [scope, setScope] = useState<"active" | "all">("active");
   const query = useSreIncidents(scope);
+  const linkedSearch = useLinkedSearch();
 
   if (!query.data) {
     if (query.isPending) {
@@ -42,6 +44,8 @@ function IncidentsTab() {
 
   return (
     <SreIncidentsList
+      key={linkedSearch.key}
+      initialSearch={linkedSearch.text}
       incidents={query.data.incidents}
       loadError={query.data.success ? null : query.data.error}
       currentUserId={query.data.success ? query.data.currentUserId : null}

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderPlain, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 
 import { CommandSearch, COMMAND_NAV_SECTIONS, openCommandMenu } from "./command-search";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
@@ -16,6 +18,9 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockSetOpenMobile = jest.fn();
 jest.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: mockSetOpenMobile }) }));
 Element.prototype.scrollIntoView = jest.fn();
+const queryClient = new QueryClient();
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+const render = (ui: ReactElement) => renderPlain(ui, { wrapper });
 
 const all = {
   canInvestigateSre: true,

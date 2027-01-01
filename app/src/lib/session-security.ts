@@ -266,6 +266,13 @@ export async function checkStatusPageLookupRateLimit(
   return checkRateLimit(`status-page-lookup:${ip}`, ip === UNKNOWN_CLIENT_IP ? 300 : 30, 60 * 1000);
 }
 
+/** Per-person cap on the command palette's search, which asks once per typing pause. */
+export async function checkSearchRateLimit(
+  userId: string,
+): Promise<{ allowed: boolean; resetTime?: number }> {
+  return checkRateLimit(`search:${userId}`, 120, 60 * 1000);
+}
+
 export async function checkEmailVerificationRateLimit(
   identifier: string, // email or IP address
   maxAttempts = 3,

@@ -173,6 +173,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/monitors/down-count",
       "/api/on-call/who-is-paged",
       "/api/queue-stats/sse",
+      "/api/search",
       "/api/sre/diagnostic-recipes",
       "/api/sre/onboarding",
       "/api/sre/private-agents",

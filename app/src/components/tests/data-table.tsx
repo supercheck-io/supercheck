@@ -13,6 +13,7 @@ interface DataTableProps<TData, TValue> {
   data: TData[];
   isLoading?: boolean;
   onRowClick?: (row: Row<TData>) => void;
+  initialSearch?: string;
   meta?: {
     onDeleteTest?: (id: string) => void;
     [key: string]: unknown;

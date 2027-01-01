@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import Tests from "./index";
 
 let mockCanCreate = true;
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 jest.mock("@/hooks/use-tests", () => ({
   useTests: () => ({ tests: [], isLoading: false, isRestoring: false, error: null, invalidate: jest.fn() }),
 }));

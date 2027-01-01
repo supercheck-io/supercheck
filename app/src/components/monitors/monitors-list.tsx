@@ -7,6 +7,7 @@ import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { Monitor } from "./schema";
 import { Row } from "@tanstack/react-table";
+import { useLinkedSearch } from "@/hooks/use-linked-search";
 import { useMonitors } from "@/hooks/use-monitors";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 import { PageHeader } from "@/components/shared/page-header";
@@ -33,6 +34,7 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   const canCreateRole = !!currentProject?.userRole && canCreateMonitors(normalizeRole(currentProject.userRole));
   const canCreate = !accessPaused && canCreateRole;
   const [tableKey, setTableKey] = useState(0);
+  const linkedSearch = useLinkedSearch();
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -112,7 +114,8 @@ export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
           )}
           <ListCapNote count={monitors.length} cap={MONITORS_LIST_CAP} />
           <DataTable
-            key={tableKey}
+            key={`${tableKey}:${linkedSearch.key}`}
+            initialSearch={linkedSearch.text}
             columns={columns}
             data={monitors as unknown as Monitor[]}
             isLoading={isLoading}
