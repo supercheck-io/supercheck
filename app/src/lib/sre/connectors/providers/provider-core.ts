@@ -442,9 +442,13 @@ export function datadogEventFilter(query: string): Record<string, string> {
 /** A log's own time. Elasticsearch also stores dates as epoch milliseconds or seconds. */
 export function logTime(value: string | null, fallback: Date): Date {
   if (!value) return fallback;
-  const epoch = Number(value);
+  // Ten digits are epoch seconds, thirteen are milliseconds; any other number is a date format of its own.
   const parsed = new Date(
-    Number.isNaN(epoch) ? value : epoch < 1e11 ? epoch * 1000 : epoch,
+    /^\d{10}(?:\.\d+)?$/.test(value)
+      ? Number(value) * 1000
+      : /^\d{13}(?:\.\d+)?$/.test(value)
+        ? Number(value)
+        : value,
   );
   return Number.isNaN(parsed.getTime()) ? fallback : parsed;
 }
@@ -557,6 +561,10 @@ const ANSWER_SHAPES = {
   list: (body: unknown) => Array.isArray(body),
   githubRateLimit: (body: unknown) => isRecord(field(body, 'resources')),
   gitlabUser: (body: unknown) => typeof field(body, 'username') === 'string',
+  // Cloud answers with an account ID, Data Center with a name.
+  jiraUser: (body: unknown) =>
+    typeof (field(body, 'accountId') ?? field(body, 'name')) === 'string',
+  notionUser: (body: unknown) => field(body, 'object') === 'user',
   kubernetesVersion: (body: unknown) =>
     typeof field(body, 'gitVersion') === 'string' ||
     typeof field(body, 'major') === 'string',

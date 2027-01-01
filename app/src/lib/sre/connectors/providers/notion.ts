@@ -12,7 +12,7 @@ import {
   truncateText,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
-import { answerList } from "./provider-core";
+import { answerList, expectAnswer } from "./provider-core";
 
 const NOTION_API = "https://api.notion.com";
 const NOTION_VERSION = "2022-06-28";
@@ -88,13 +88,13 @@ export class NotionConnector extends KnowledgeConnector {
     };
   }
 
-  protected validationRequest() {
-    return knowledgeRequest({
+  protected async validationRequest() {
+    return expectAnswer("notionUser", await knowledgeRequest({
       provider: "Notion",
       url: `${NOTION_API}/v1/users/me`,
       headers: this.headers(),
       timeoutMs: this.timeoutMs(),
-    });
+    }));
   }
 
   private async fetchBody(id: string, timeoutMs: number) {

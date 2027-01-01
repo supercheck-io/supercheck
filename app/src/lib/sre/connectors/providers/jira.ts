@@ -14,7 +14,7 @@ import {
   looksLikeStructuredQuery,
   type KnowledgeConnectorOptions,
 } from "./knowledge-shared";
-import { answerList } from "./provider-core";
+import { answerList, expectAnswer } from "./provider-core";
 
 const FIELDS =
   "summary,status,priority,issuetype,labels,created,updated,description";
@@ -69,15 +69,15 @@ export class JiraConnector extends KnowledgeConnector {
     };
   }
 
-  protected validationRequest() {
+  protected async validationRequest() {
     const { endpoint, headers, mode } = this.auth();
     const version = mode === "cloud" ? 3 : 2;
-    return knowledgeRequest({
+    return expectAnswer("jiraUser", await knowledgeRequest({
       provider: "Jira",
       url: `${endpoint}/rest/api/${version}/myself`,
       headers,
       timeoutMs: this.timeoutMs(),
-    });
+    }));
   }
 
   /** Plain text is searched as text; anything that looks like JQL is passed through as-is. */

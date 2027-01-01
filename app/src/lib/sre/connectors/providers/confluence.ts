@@ -73,14 +73,14 @@ export class ConfluenceConnector extends KnowledgeConnector {
     return { endpoint, ...auth };
   }
 
-  protected validationRequest() {
+  protected async validationRequest() {
     const { endpoint, headers } = this.auth();
-    return knowledgeRequest({
+    return answerList(await knowledgeRequest({
       provider: "Confluence",
       url: `${endpoint}/rest/api/space?limit=1`,
       headers,
       timeoutMs: this.timeoutMs(),
-    });
+    }), "results");
   }
 
   private buildCql(query: string) {
