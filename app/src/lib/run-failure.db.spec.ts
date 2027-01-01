@@ -114,6 +114,12 @@ it.each([[true, null], [false, null], [true, 0]])("says in minutes that a run hi
   expect(await loadRunFailure(run)).toMatchObject({ title: null, count: null, reason: "Your job execution timed out after 60 minutes.", previous: null });
 });
 
+it("does not name the script that the run's time limit cut off as a failed test", async () => {
+  const run = await addRun(await addJob(), "failed", { error: "Execution timed out after 3600000ms", report: true, metadata: { testStatuses: { [pay]: "failed", [search]: "passed" } } });
+  mockReport.mockResolvedValue({ ...report(0), counts: { failed: 0, flaky: 0, passed: 1, skipped: 1 } });
+  expect(await loadRunFailure(run)).toMatchObject({ title: null, count: null, test: null, reason: "Your job execution timed out after 60 minutes.", previous: null });
+});
+
 it("has nothing to say about a cancelled, passed, running or blocked run", async () => {
   const job = await addJob();
   expect(await loadRunFailure(await addRun(job, "error", { error: RUN_CANCELLATION_MARKER }))).toBeNull();

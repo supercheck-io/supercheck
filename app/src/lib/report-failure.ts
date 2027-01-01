@@ -173,33 +173,35 @@ async function readStoredReport(storedUrl: string): Promise<Stored | null> {
     const [bucket, ...key] = new URL(storedUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (!bucket || key.at(-1) !== "index.html") return { report: null };
     const deadline = AbortSignal.timeout(READ_TIMEOUT_MS);
-    const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key.join("/") }), { abortSignal: deadline });
-    if (!object.Body) return null;
-    if ((object.ContentLength ?? Infinity) > MAX_REPORT_BYTES) {
-      (object.Body as { destroy?: () => void }).destroy?.();
-      return { report: null };
-    }
-    const body = object.Body as typeof object.Body & { destroy?: () => void };
-    // The client's own signal and timeouts do not end a body that keeps sending a few bytes.
-    const expired = new Promise<never>((_, reject) => {
-      const stop = () => {
-        reject(deadline.reason);
-        body.destroy?.();
-      };
-      if (deadline.aborted) stop();
-      else deadline.addEventListener("abort", stop, { once: true });
-    });
-    const html = await Promise.race([body.transformToString(), expired]);
-    try {
-      // A copy: a short piece of a long text keeps all of it in memory.
-      return { report: structuredClone(parseReport(html)) };
-    } catch (error) {
-      // It will not parse next time either, so it is not read again.
-      console.warn("Could not parse a stored report:", error instanceof Error ? error.name : "Unknown error");
-      return { report: null };
-    }
+    // The client does not end a wait between two tries, nor a body that keeps sending a few bytes.
+    const expired = new Promise<never>((_, reject) => deadline.addEventListener("abort", () => reject(deadline.reason), { once: true }));
+    return await Promise.race([download(bucket, key.join("/"), deadline), expired]);
   } catch (error) {
     console.warn("Could not read a stored report:", error instanceof Error ? error.name : "Unknown error");
     return null;
+  }
+}
+
+async function download(bucket: string, key: string, deadline: AbortSignal): Promise<Stored | null> {
+  const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: deadline });
+  if (!object.Body) return null;
+  const stop = () => (object.Body as { destroy?: () => void }).destroy?.();
+  if (deadline.aborted) {
+    stop();
+    return null;
+  }
+  deadline.addEventListener("abort", stop, { once: true });
+  if ((object.ContentLength ?? Infinity) > MAX_REPORT_BYTES) {
+    stop();
+    return { report: null };
+  }
+  const html = await object.Body.transformToString();
+  try {
+    // A copy: a short piece of a long text keeps all of it in memory.
+    return { report: structuredClone(parseReport(html)) };
+  } catch (error) {
+    // It will not parse next time either, so it is not read again.
+    console.warn("Could not parse a stored report:", error instanceof Error ? error.name : "Unknown error");
+    return { report: null };
   }
 }

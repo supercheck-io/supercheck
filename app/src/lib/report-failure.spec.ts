@@ -185,6 +185,24 @@ it("gives up on a storage that keeps sending, and tries again the next time", as
   timeout.mockRestore();
 });
 
+it("does not wait past its time limit for a storage that asks to come back later, and ends a late answer", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const deadline = new AbortController();
+  const timeout = jest.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  const [destroy, transformToString] = [jest.fn(), jest.fn()];
+  let answer!: (object: unknown) => void;
+  mockSend.mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const reading = loadReport("http://storage/reports/busy/index.html");
+  await new Promise(setImmediate);
+  deadline.abort(new Error("late"));
+  expect(await reading).toBeNull();
+  answer({ ContentLength: 13, Body: { transformToString, destroy } });
+  await new Promise(setImmediate);
+  expect(destroy).toHaveBeenCalledTimes(1);
+  expect(transformToString).not.toHaveBeenCalled();
+  timeout.mockRestore();
+});
+
 it("does not keep a huge error in memory for its first lines", async () => {
   setFlagsFromString("--expose-gc");
   const gc = runInNewContext("gc") as () => void;
