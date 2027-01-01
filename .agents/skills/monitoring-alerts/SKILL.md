@@ -84,7 +84,7 @@ flowchart LR
 - Model transitions explicitly using the current states and consecutive-failure/recovery policy.
 - Persist state transitions with the result that caused them; `alert_history` records each delivery attempt (provider, status, outcome).
 - Deduplicate repeated failing observations while preserving meaningful reminders/escalations configured by the product.
-- Recovery closes the active condition once (one recovery alert per outage). There is no mute feature.
+- Recovery closes the active condition once (one recovery alert per outage). With `alertOnRecovery` off it still goes, under the same claim, to each paging preset whose last accepted alert is a failure (`MonitorAlertService.hasOpenPage`), because its page shares one dedup key per monitor; jobs do the same (`getOpenJobPages`). There is no mute feature.
 - A failure alert is dropped, not sent or retried, when its outage is over by then (`MonitorEvaluator.endedOutage`: the monitor is not `down`, or is down in an outage with another key). The incident is still recorded (`signalEndedOutage`). Heartbeats are exempt: their sweep orders its own alerts.
 - A failure that interrupts a recovery still due (`owesRecovery`) carries it on as `failureCountUnknown`: the next recovery is sent however short that failure was.
 - A recovery alert is dropped, not retried, when a later outage gets one instead (`takenOver`, heartbeats too). Failed checks that alert nobody and carry nothing do not hold it back. Its incident signal went out before that check, and only a lost signal is retried.

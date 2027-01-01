@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isMonitorInMaintenance } from '../maintenance';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { liveMonitor } from '../../db/deletion-visibility';
 import { DbService } from '../../db/db.service';
 import * as schema from '../../db/schema';
@@ -19,6 +19,7 @@ import {
   NotificationProvider,
   ProviderDeliveryResult,
 } from '../../notification/notification.service';
+import { isPagingPreset } from '../../notification/preset-lifecycle';
 import { decryptNotificationProviderConfig } from '../../common/notification-provider-crypto';
 import {
   AlertHistoryTriageCandidate,
@@ -159,6 +160,71 @@ export class MonitorAlertService {
           eq(schema.notificationProviders.isEnabled, true),
         ),
       );
+  }
+
+  /**
+   * The paging services among `providers` whose page for this monitor is still open: the last alert they accepted is
+   * a failure. Their pages share one dedup key per monitor, so an unresolved one swallows the next outage.
+   */
+  private async openPages(
+    monitorId: string,
+    providers: NotificationProvider[],
+  ): Promise<NotificationProvider[]> {
+    const paging = providers.filter((provider) =>
+      isPagingPreset(provider.config?.preset),
+    );
+    if (paging.length === 0) return [];
+    const last = await this.dbService.db
+      .selectDistinctOn([schema.alertHistory.provider], {
+        provider: schema.alertHistory.provider,
+        type: schema.alertHistory.type,
+      })
+      .from(schema.alertHistory)
+      .where(
+        and(
+          eq(schema.alertHistory.monitorId, monitorId),
+          inArray(
+            schema.alertHistory.provider,
+            paging.map((provider) => provider.id),
+          ),
+          inArray(schema.alertHistory.type, [
+            'monitor_failure',
+            'monitor_recovery',
+          ]),
+          eq(schema.alertHistory.status, 'sent'),
+        ),
+      )
+      // By when each send finished (delivery metadata): a failure's own time is its check's, not its delivery.
+      .orderBy(
+        schema.alertHistory.provider,
+        desc(
+          sql`coalesce((${schema.alertHistory.deliveryMetadata}->'delivery'->>'sentAt')::timestamptz, ${schema.alertHistory.sentAt})`,
+        ),
+      );
+    const open = new Set(
+      last
+        .filter((row) => row.type === 'monitor_failure')
+        .map((row) => row.provider),
+    );
+    return paging.filter((provider) => open.has(provider.id));
+  }
+
+  /**
+   * Whether the end of this outage must still resolve a page, although recovery alerts are off. True when that
+   * cannot be read: sendNotification looks again, and a failure there is retried.
+   */
+  async hasOpenPage(monitorId: string): Promise<boolean> {
+    try {
+      const providers = this.decryptProviders(
+        await this.monitorProviders(monitorId),
+      );
+      return (await this.openPages(monitorId, providers)).length > 0;
+    } catch (error) {
+      this.logger.warn(
+        `[NOTIFY] Could not read the open pages of monitor ${monitorId}: ${getErrorMessage(error)}`,
+      );
+      return true;
+    }
   }
 
   /** A maintenance window or a status-page scheduled maintenance covered the monitor when the result was observed (else now): alerts are muted. */
@@ -681,7 +747,7 @@ export class MonitorAlertService {
     // Get notification providers
     const providers = await this.monitorProviders(monitorId);
 
-    const decryptedProviders = this.decryptProviders(providers);
+    let decryptedProviders = this.decryptProviders(providers);
 
     // Channels exist but none could be decrypted: a delivery failure, not an empty channel list.
     if (providers.length > 0 && decryptedProviders.length === 0) {
@@ -721,10 +787,20 @@ export class MonitorAlertService {
         title = `Monitor Recovered - ${monitor.name}`;
         message = `Monitor "${monitor.name}" has recovered and is now operational.`;
         if (!monitor.alertConfig.alertOnRecovery) {
-          this.logger.log(
-            `[NOTIFY] Recovery notifications disabled for monitor ${monitorId}`,
+          decryptedProviders = await this.openPages(
+            monitorId,
+            decryptedProviders,
           );
-          return { delivered: false };
+          if (decryptedProviders.length === 0) {
+            this.logger.log(
+              `[NOTIFY] Recovery notifications disabled for monitor ${monitorId}`,
+            );
+            return {
+              delivered: false,
+              suppressed: true,
+              reason: 'no_providers' as const,
+            };
+          }
         }
         break;
       case 'failure':
