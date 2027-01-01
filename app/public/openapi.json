@@ -10995,7 +10995,7 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
-          "500": {
+          "503": {
             "description": "Failed to generate RSS feed"
           }
         }
@@ -13401,7 +13401,7 @@
       "delete": {
         "operationId": "removeOrganizationMember",
         "summary": "Remove a member",
-        "description": "Remove a member and their project assignments in this organization. Cannot remove the owner or yourself. Only org_owner can remove org_admin members. Requires an interactive browser session. Project-scoped CLI tokens receive 403.",
+        "description": "Remove a member and their project assignments in this organization. Their CLI tokens and connected MCP apps for its projects are deleted and their trigger keys disabled. Cannot remove the owner or yourself. Only org_owner can remove org_admin members. Requires an interactive browser session. Project-scoped CLI tokens receive 403.",
         "tags": [
           "Organizations"
         ],
@@ -14397,7 +14397,7 @@
         ],
         "summary": "Leave the current organization",
         "operationId": "leaveOrganization",
-        "description": "Leave the active organization as a non-owner using an interactive browser session and a same-origin request. Removes the caller's membership and project assignments, clears this organization's selected context from all their sessions, and records member_left in the audit log. Owners cannot leave; they transfer ownership or delete the organization first. Project-scoped CLI tokens receive 403. The supplied organization ID must match the active organization resolved from the session; stale confirmations receive 409.",
+        "description": "Leave the active organization as a non-owner using an interactive browser session and a same-origin request. Removes the caller's membership and project assignments, clears this organization's selected context from all their sessions, deletes their CLI tokens and connected MCP apps for its projects, disables their trigger keys, and records member_left in the audit log. Owners cannot leave; they transfer ownership or delete the organization first. Project-scoped CLI tokens receive 403. The supplied organization ID must match the active organization resolved from the session; stale confirmations receive 409.",
         "security": [
           {
             "sessionCookie": []
@@ -15138,6 +15138,103 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "patchRequirementTags",
+        "summary": "Add or remove requirement tags",
+        "tags": [
+          "Requirements"
+        ],
+        "description": "Atomically add and/or remove individual tags without replacing the whole set, so concurrent changes are not lost. Requires `requirement:update`. Removed tags are applied first; adding an already-assigned tag or removing an unassigned tag is a no-op. Added tags must exist in the current project and the result may hold at most 10 tags (400 otherwise). The same tag cannot be in both lists.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "add": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "remove": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Requirement tags after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "createdByUserId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, tag not in this project, or more than 10 tags"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -25740,7 +25837,7 @@
               "string",
               "null"
             ],
-            "description": "Path of the run's console log (k6 runs with a report), served to project members; null otherwise"
+            "description": "Path of the run's console log (k6 runs), served to project members; null otherwise"
           },
           "errorDetails": {
             "type": [
@@ -26076,7 +26173,7 @@
           },
           "emailOnly": {
             "type": "boolean",
-            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always false on servers without the mobile app."
+            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always true on a self-hosted server, which the mobile app does not work with."
           }
         },
         "required": [
@@ -26172,7 +26269,7 @@
             "items": {
               "$ref": "#/components/schemas/OnCallPerson"
             },
-            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only."
+            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only. Everyone on a self-hosted server, which the mobile app does not work with."
           },
           "quietPhone": {
             "type": "array",

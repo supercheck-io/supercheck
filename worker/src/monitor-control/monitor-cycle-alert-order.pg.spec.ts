@@ -31,6 +31,7 @@ suite('alert order across cycles (PostgreSQL)', () => {
   let worker: MonitorService;
   let monitorId: string;
   let channelDown = false;
+  let downChannelId = '';
   let locations: string[] = [];
   const sent: string[] = [];
   const triage = {
@@ -48,14 +49,15 @@ suite('alert order across cycles (PostgreSQL)', () => {
         providers: Array<{ id: string }>,
         payload: { type: string },
       ) => {
-        if (!channelDown) sent.push(...providers.map(() => payload.type));
         const results = providers.map((provider) => ({
           provider,
-          success: !channelDown,
+          success: !channelDown && provider.id !== downChannelId,
         }));
+        const delivered = results.filter((result) => result.success);
+        sent.push(...delivered.map(() => payload.type));
         return {
-          success: channelDown ? 0 : results.length,
-          failed: channelDown ? results.length : 0,
+          success: delivered.length,
+          failed: results.length - delivered.length,
           results,
         };
       },
@@ -86,6 +88,7 @@ suite('alert order across cycles (PostgreSQL)', () => {
     jest.clearAllMocks();
     sent.length = 0;
     channelDown = false;
+    downChannelId = '';
     locations = ['eu', 'us'];
     let organizationId: string;
     ({ monitorId, organizationId } = await seedMonitor(db, client));
@@ -359,6 +362,27 @@ suite('alert order across cycles (PostgreSQL)', () => {
           expect(sent).toEqual([]);
         },
       );
+
+      it('still goes out after an interrupted recovery when the failure alert reached only one of two channels', async () => {
+        const [first] = await db.select().from(schema.notificationProviders);
+        const [second] = await db
+          .insert(schema.notificationProviders)
+          .values({
+            organizationId: first.organizationId,
+            projectId: first.projectId,
+            name: 'Second',
+            type: 'webhook' as const,
+            config: { url: 'https://second.example.com/hook' } as never,
+          })
+          .returning();
+        await db
+          .insert(schema.monitorNotificationSettings)
+          .values({ monitorId, notificationProviderId: second.id });
+        downChannelId = second.id;
+        await configure({ failureThreshold: 2, recoveryThreshold: 2 });
+        await checks('PFFPFPPP');
+        expect(sent).toEqual([down, up]);
+      });
 
       it('goes out once per outage when one passed check is enough', async () => {
         await configure({ failureThreshold: 2 });

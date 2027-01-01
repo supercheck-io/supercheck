@@ -142,31 +142,32 @@ export function RequirementForm({
 
     // Tag management - using proper hooks like test form
     const { tags: availableTags, isLoading: isLoadingAvailableTags } = useTags();
-    const { requirementTags: fetchedTags, isLoading: isLoadingFetchedTags } = useRequirementTags(requirementId ?? null);
+    const { requirementTags: fetchedTags, isSuccess: tagsRead, isFetchedAfterMount: tagsFresh, isError: tagsFailed, refetch: refetchTags } = useRequirementTags(requirementId ?? null);
     const { createTag, deleteTag } = useTagMutations();
     const saveRequirementTagsMutation = useSaveRequirementTags();
-    const isLoadingTags = isLoadingAvailableTags || isLoadingFetchedTags;
 
     // Track selected tags as proper Tag objects (like test form)
     const [selectedTags, setSelectedTags] = React.useState<Tag[]>([]);
     const [initialTags, setInitialTags] = React.useState<Tag[]>([]);
-    const hasInitializedTagsRef = React.useRef(false);
+    // The picker opens only once this visit's fetch has landed: a cached or failed read could miss a tag.
+    const [tagsLoaded, setTagsLoaded] = React.useState(false);
+    const tagsUnknown = Boolean(requirementId) && !tagsLoaded;
+    const isLoadingTags = isLoadingAvailableTags || tagsUnknown;
 
     // Initialize selected tags when fetched from API (edit mode)
     React.useEffect(() => {
         if (!requirementId) {
-            hasInitializedTagsRef.current = false;
+            setTagsLoaded(false);
             setSelectedTags([]);
             setInitialTags([]);
             return;
         }
-        // Wait for loading to complete before initializing
-        if (!hasInitializedTagsRef.current && !isLoadingFetchedTags && fetchedTags !== undefined) {
-            hasInitializedTagsRef.current = true;
+        if (!tagsLoaded && tagsRead && tagsFresh) {
+            setTagsLoaded(true);
             setSelectedTags(fetchedTags);
             setInitialTags(fetchedTags);
         }
-    }, [fetchedTags, requirementId, isLoadingFetchedTags]);
+    }, [fetchedTags, requirementId, tagsRead, tagsFresh, tagsLoaded]);
 
     const tagsChanged = React.useMemo(() => {
         if (!initialTags || initialTags.length === 0) {
@@ -218,7 +219,8 @@ export function RequirementForm({
         try {
             await saveRequirementTagsMutation.mutateAsync({
                 requirementId: targetId,
-                tagIds: selectedTags.map((tag) => tag.id),
+                from: initialTags.map((tag) => tag.id),
+                to: selectedTags.map((tag) => tag.id),
             });
             return true;
         } catch (error) {
@@ -717,6 +719,11 @@ export function RequirementForm({
                                 >
                                     Cancel
                                 </Button>
+                                {tagsFailed && tagsUnknown && (
+                                    <Button type="button" variant="ghost" onClick={() => void refetchTags()}>
+                                        Could not load tags. Retry
+                                    </Button>
+                                )}
                                 {linkedTestsFailed && !linkedTestsReady && (
                                     <Button type="button" variant="ghost" onClick={() => void refetchLinkedTests()}>
                                         Could not load linked tests. Retry

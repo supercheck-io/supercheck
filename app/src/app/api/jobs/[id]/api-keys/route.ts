@@ -10,7 +10,7 @@ import { createLogger } from "@/lib/logger/pino-config";
 import { hashApiKey, generateApiKey, getApiKeyPrefix } from "@/lib/security/api-key-hash";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { capExpiryToCliToken, clampExpiry } from "@/lib/auth/cli-token-expiry";
-import { lockParentKeyShared } from "@/lib/auth/cli-key-service";
+import { lockAccessForKeyIssuance, lockParentKeyShared } from "@/lib/auth/cli-key-service";
 import crypto from "crypto";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -229,6 +229,9 @@ export async function POST(
     // The name/cap checks and insert run under one per-job advisory lock, so concurrent requests cannot both pass the cap or name check.
     // SECURITY: Only the hash is stored, the plain key is returned once to the user.
     const created = await db.transaction(async (tx) => {
+      if (!(await lockAccessForKeyIssuance(tx, userId, authCtx.organizationId, authCtx.project.id))) {
+        return { error: "You no longer have access to this project", status: 403 } as const;
+      }
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${job[0].id}, 0))`);
 
       const [existingNamedKey] = await tx

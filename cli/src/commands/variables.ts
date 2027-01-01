@@ -119,7 +119,8 @@ varCommand
         () => client.put<Record<string, unknown>>(`/api/variables/${encodeURIComponent(existing.id)}`, {
           key,
           value: resolvedValue,
-          isSecret: options.secret ?? existing.isSecret,
+          // The stored flag may have changed since the list was read: a known secret stays one, anything else is left to the server.
+          ...((options.secret !== undefined || existing.isSecret) && { isSecret: options.secret ?? true }),
           ...(options.description !== undefined && { description: options.description }),
         }),
       )

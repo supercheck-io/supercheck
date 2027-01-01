@@ -9,7 +9,7 @@ import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
 import { RemoveCover } from "@/components/on-call/remove-cover";
 import { withGaps } from "@/components/on-call/calendar-days";
-import { personName, rotationText, shiftRange, shiftStart, shiftTime, timeLeft, usedByText } from "@/components/on-call/format";
+import { emailOnlyText, personName, rotationText, shiftRange, shiftStart, shiftTime, timeLeft, usedByText } from "@/components/on-call/format";
 import { PanelState } from "@/components/on-call/panel-state";
 import { personLook } from "@/components/on-call/person-tone";
 import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { Progress } from "@/components/ui/progress";
 import { TableBadge } from "@/components/ui/table-badge";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { useOnCallSave, useSchedule, type Schedule } from "@/hooks/use-on-call";
 import { ACTION_ICON } from "@/lib/action-icons";
 import { NAV } from "@/lib/nav-areas";
@@ -90,6 +91,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
   const router = useRouter();
   const query = useSchedule(id);
   const { save, pending } = useOnCallSave();
+  const { isSelfHosted } = useAppConfig();
   const currentUserId = useSession().data?.user?.id;
   const [open, setOpen] = useState<"edit" | "cover" | "delete" | null>(null);
   const [removing, setRemoving] = useState<Schedule["covers"][number] | null>(null);
@@ -136,7 +138,7 @@ export function ScheduleDetail({ id, canManage }: { id: string; canManage: boole
           {schedule.noPhone.length > 0 && (
             <Alert variant="warning">
               <BellOff className="h-4 w-4" />
-              <AlertDescription>{schedule.noPhone.map((member) => personName(member, currentUserId)).join(", ")} can only be paged by email. To be woken, sign in to the Supercheck mobile app and allow alerts in its settings.</AlertDescription>
+              <AlertDescription>{schedule.noPhone.map((member) => personName(member, currentUserId)).join(", ")} can only be paged by email. {emailOnlyText(isSelfHosted)}</AlertDescription>
             </Alert>
           )}
           {schedule.quietPhone.length > 0 && (

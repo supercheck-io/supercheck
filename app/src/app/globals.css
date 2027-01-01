@@ -508,3 +508,17 @@
     flex: none !important;
   }
 }
+
+/* Reduced motion: animations and transitions end at once. Spinners keep turning, because a still one looks stuck. */
+@media (prefers-reduced-motion: reduce) {
+  :not(.animate-spin),
+  ::before,
+  ::after {
+    animation-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

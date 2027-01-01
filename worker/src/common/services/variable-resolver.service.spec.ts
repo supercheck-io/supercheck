@@ -1,4 +1,8 @@
-import { VariableResolverService } from './variable-resolver.service';
+import {
+  decryptValue,
+  VariableResolverService,
+} from './variable-resolver.service';
+import { encryptSecret } from '../security/secret-crypto';
 import type { DbService } from '../../db/db.service';
 
 describe('VariableResolverService', () => {
@@ -64,5 +68,21 @@ describe('VariableResolverService', () => {
         make().resolveProjectVariables('p1', ["getSecret('BROKEN_SECRET')"]),
       ).rejects.toThrow("secret 'BROKEN_SECRET' could not be decrypted");
     });
+  });
+
+  it('reads a secret the app saved with the project id in capitals, and only for that project', () => {
+    const saved = '93CE4A2E-7846-5B60-B753-1AB3563F0FCE';
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      SECRET_ENCRYPTION_KEY: 'a'.repeat(64),
+    });
+    const envelope = encryptSecret('secret', { context: saved });
+    const value = `enc:v1:${Buffer.from(JSON.stringify(envelope)).toString('base64')}`;
+
+    expect(decryptValue(value, saved.toLowerCase())).toBe('secret');
+    expect(() =>
+      decryptValue(value, '11111111-7846-5b60-b753-1ab3563f0fce'),
+    ).toThrow();
+    env.restore();
   });
 });

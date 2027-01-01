@@ -48,8 +48,9 @@ function LiveParallelThreads() {
 
   return (
     <>
-      <div
-        className="flex items-center border border-border rounded-md px-3 py-1.5 cursor-pointer hover:bg-accent/50 transition-colors group"
+      <button
+        type="button"
+        className="flex items-center border border-border rounded-md px-3 py-1.5 text-left cursor-pointer hover:bg-accent/50 transition-colors group outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         onClick={() => setActiveDialogTab("running")}
         title="Click to manage parallel executions"
       >
@@ -103,7 +104,7 @@ function LiveParallelThreads() {
             </div>
           </div>
         </div>
-      </div>
+      </button>
 
       <ExecutionsDialog
         open={activeDialogTab !== null}

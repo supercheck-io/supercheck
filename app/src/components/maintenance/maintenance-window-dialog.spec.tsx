@@ -7,9 +7,14 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
 });
 jest.mock("@/actions/sre-services", () => ({ getSreServices: jest.fn() }));
+const mockRefetch = jest.fn();
+const servicesRead = { data: { services: [{ id: "s-1", name: "Checkout", status: "active" }] }, error: null };
+let mockServices: { data?: unknown; error: Error | null; refetch?: () => void } = servicesRead;
+const pageRead = { components: [{ id: "c-1", name: "API" }], isLoading: false };
+let mockPageDetail: Record<string, unknown> = pageRead;
 const mockInvalidate = jest.fn();
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { services: [{ id: "s-1", name: "Checkout", status: "active" }] } }),
+  useQuery: () => mockServices,
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1", currentProject: { userRole: "project_editor" } }), useOpenedProjectId: () => "p-1" }));
@@ -20,7 +25,7 @@ jest.mock("@/hooks/use-all-monitors", () => ({
 }));
 jest.mock("@/hooks/use-status-pages", () => ({
   useStatusPages: () => ({ statusPages: [{ id: "sp-1", name: "Public" }], loading: false }),
-  useStatusPageDetail: () => ({ components: [{ id: "c-1", name: "API" }], isLoading: false }),
+  useStatusPageDetail: () => mockPageDetail,
 }));
 const mockToast = { success: jest.fn(), error: jest.fn(), warning: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.success(...a), error: (...a: unknown[]) => mockToast.error(...a), warning: (...a: unknown[]) => mockToast.warning(...a) } }));
@@ -29,6 +34,8 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   global.fetch = fetchMock as never;
+  mockServices = servicesRead;
+  mockPageDetail = pageRead;
 });
 
 describe("MaintenanceWindowDialog", () => {
@@ -303,5 +310,25 @@ describe("MaintenanceWindowDialog", () => {
     render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
     expect(screen.queryByTestId("mw-mute-loading")).toBeNull();
     expect(screen.getByTestId("mw-mute-preview")).toHaveTextContent("Unknown.");
+  });
+
+  it("says that services could not be read, with Retry", () => {
+    mockServices = { error: new Error("Failed to fetch services"), refetch: mockRefetch };
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ serviceId: "s-1" }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Services could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not say that a status page has no components when they could not be read", () => {
+    mockPageDetail = { components: [], isLoading: false, error: new Error("500"), refetch: mockRefetch };
+    render(<MaintenanceWindowDialog open onOpenChange={jest.fn()} defaults={{ monitorId: "m-1" }} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Show on a status page" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Status page" }));
+    fireEvent.click(screen.getByRole("option", { name: "Public" }));
+    expect(screen.queryByText("This status page has no components.")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Components could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
   });
 });

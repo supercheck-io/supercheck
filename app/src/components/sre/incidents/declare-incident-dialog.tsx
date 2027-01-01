@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { createManualSreIncident, type CreateManualSreIncidentResult, type SreIncidentListItem } from "@/actions/sre-incidents";
-import { getSreServices } from "@/actions/sre-services";
+import { InlineErrorState } from "@/components/shared/list-states";
+import { useSreServicePicker } from "@/hooks/use-sre-service-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -69,12 +70,7 @@ export function DeclareIncidentDialog({
   const sent = useRef<{ draft: string; id: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const services = useQuery({
-    queryKey: ["sre-services", "picker", projectId],
-    queryFn: () => getSreServices(),
-    enabled: open && Boolean(projectId),
-    staleTime: 60_000,
-  });
+  const services = useSreServicePicker(open);
   // Every monitor, not one page: the API caps a page at 100.
   const monitors = useAllMonitors(open);
   const assignees = useSreIncidentAssignees(open);
@@ -225,6 +221,7 @@ export function DeclareIncidentDialog({
                     .map((service) => <SelectItem key={service.id} value={service.id}>{service.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {services.error && !services.data && <InlineErrorState message="Services could not be loaded." onRetry={() => void services.refetch()} />}
             </div>
           </div>
           <div className="space-y-2">

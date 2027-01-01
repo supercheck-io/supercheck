@@ -1,7 +1,7 @@
 /** @jest-environment node */
 const chain = () => {
   const c: Record<string, unknown> = {};
-  for (const m of ["from", "innerJoin", "where", "groupBy"]) c[m] = () => c;
+  for (const m of ["from", "innerJoin", "where", "groupBy", "orderBy"]) c[m] = () => c;
   c.then = (r: (v: unknown) => unknown) => Promise.resolve([]).then(r);
   return c;
 };
@@ -24,6 +24,8 @@ jest.mock("@/utils/db", () => ({
       },
     },
     select: () => chain(),
+    // No raw checks.
+    transaction: async (read: (tx: unknown) => unknown) => read({ execute: async () => [] }),
   },
 }));
 import { getPublicComponents } from "./get-public-components";
@@ -46,15 +48,21 @@ it("honours the component aggregation method when combining monitor uptime", asy
   ]);
   const day = new Date();
   day.setUTCHours(0, 0, 0, 0);
-  const rows = [
-    { componentId: "c1", monitorId: "m1", weight: 1, date: "2030-01-01", totalChecks: 100, successfulChecks: 100 },
-    { componentId: "c1", monitorId: "m2", weight: 1, date: "2030-01-01", totalChecks: 100, successfulChecks: 0 },
+  // The linked monitors, then their stored days.
+  const answers = [
+    [
+      { componentId: "c1", monitorId: "m1", weight: 1 },
+      { componentId: "c1", monitorId: "m2", weight: 1 },
+    ],
+    [
+      { monitorId: "m1", date: "2030-01-01", totalChecks: 100, successfulChecks: 100 },
+      { monitorId: "m2", date: "2030-01-01", totalChecks: 100, successfulChecks: 0 },
+    ],
   ];
-  let call = 0;
   db.select = () => {
     const c: Record<string, unknown> = {};
-    for (const m of ["from", "innerJoin", "where", "groupBy"]) c[m] = () => c;
-    const result = call++ === 0 ? rows : [];
+    for (const m of ["from", "innerJoin", "where", "groupBy", "orderBy"]) c[m] = () => c;
+    const result = answers.shift() ?? [];
     c.then = (r: (v: unknown) => unknown) => Promise.resolve(result).then(r);
     return c;
   };
@@ -78,7 +86,7 @@ it("shows no recent data when every linked monitor stopped reporting", async () 
   ];
   db.select = (columns: Record<string, unknown>) => {
     const c: Record<string, unknown> = {};
-    for (const m of ["from", "innerJoin", "where", "groupBy"]) c[m] = () => c;
+    for (const m of ["from", "innerJoin", "where", "groupBy", "orderBy"]) c[m] = () => c;
     // Only the freshness lookup selects lastCheckAt; daily metrics see no rows.
     const rows = columns && "lastCheckAt" in columns ? links : [];
     c.then = (r: (v: unknown) => unknown) => Promise.resolve(rows).then(r);

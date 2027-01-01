@@ -2,7 +2,7 @@ import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { projectMembers, projects } from '@/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, ne } from 'drizzle-orm';
 import { hasPermissionForUser, getUserRole, getUserOrgRole } from '@/lib/rbac/middleware';
 import { hasPermission as roleAllows, Role } from '@/lib/rbac/permissions';
 import { isOrgPendingDeletion } from '@/lib/deletion/org-state';
@@ -53,6 +53,8 @@ export async function GET(
         and(
           eq(projectMembers.userId, resolvedParams.userId),
           eq(projects.organizationId, activeOrganizationId),
+          // A project being deleted cannot be assigned, so saving the list with it is refused.
+          ne(projects.status, 'deleted'),
           isCliAuth && projectId ? eq(projects.id, projectId) : undefined
         )
       );

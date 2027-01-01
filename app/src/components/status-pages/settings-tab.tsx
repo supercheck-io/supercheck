@@ -647,11 +647,13 @@ export function SettingsTab({
             <Input
               id="name"
               {...register("name")}
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? "name-error" : undefined}
               placeholder="My status page"
               disabled={!canUpdate}
             />
             {errors.name && (
-              <p className="text-sm text-failure">{errors.name.message}</p>
+              <p id="name-error" className="text-sm text-failure">{errors.name.message}</p>
             )}
           </div>
 
@@ -668,12 +670,14 @@ export function SettingsTab({
             <Input
               id="headline"
               {...register("headline")}
+              aria-invalid={Boolean(errors.headline)}
+              aria-describedby={errors.headline ? "headline-error" : undefined}
               placeholder="System status"
               maxLength={255}
               disabled={!canUpdate}
             />
             {errors.headline && (
-              <p className="text-sm text-failure">{errors.headline.message}</p>
+              <p id="headline-error" className="text-sm text-failure">{errors.headline.message}</p>
             )}
           </div>
 
@@ -689,13 +693,15 @@ export function SettingsTab({
             <Textarea
               id="description"
               {...register("pageDescription")}
+              aria-invalid={Boolean(errors.pageDescription)}
+              aria-describedby={errors.pageDescription ? "description-error" : undefined}
               placeholder="Describe your services and what this status page tracks..."
               disabled={!canUpdate}
               className="resize-none"
               rows={2}
             />
             {errors.pageDescription && (
-              <p className="text-sm text-failure">
+              <p id="description-error" className="text-sm text-failure">
                 {errors.pageDescription.message}
               </p>
             )}
@@ -715,11 +721,13 @@ export function SettingsTab({
               id="supportUrl"
               type="text"
               {...register("supportUrl")}
+              aria-invalid={Boolean(errors.supportUrl)}
+              aria-describedby={errors.supportUrl ? "supportUrl-error" : undefined}
               placeholder="support@example.com or https://support.example.com"
               disabled={!canUpdate}
             />
             {errors.supportUrl && (
-              <p className="text-sm text-failure">
+              <p id="supportUrl-error" className="text-sm text-failure">
                 {errors.supportUrl.message}
               </p>
             )}
@@ -836,6 +844,8 @@ export function SettingsTab({
               id="customDomain"
               placeholder={CUSTOM_DOMAIN_EXAMPLE_HOSTNAME}
               {...register("customDomain")}
+              aria-invalid={Boolean(errors.customDomain)}
+              aria-describedby={errors.customDomain ? "customDomain-error" : undefined}
               disabled={!canUpdate}
               className="font-mono text-sm"
             />
@@ -874,7 +884,7 @@ export function SettingsTab({
           )}
 
           {errors.customDomain && (
-            <p className="text-sm text-failure">
+            <p id="customDomain-error" className="text-sm text-failure">
               {errors.customDomain.message}
             </p>
           )}
@@ -1251,10 +1261,12 @@ export function SettingsTab({
                       className="flex-1 font-mono text-sm"
                       disabled={!canUpdate}
                       aria-label={`${color.label} hex value`}
+                      aria-invalid={Boolean(errors[color.name])}
+                      aria-describedby={errors[color.name] ? `${color.name}-error` : undefined}
                     />
                   </div>
                   {errors[color.name] && (
-                    <p className="text-sm text-failure">
+                    <p id={`${color.name}-error`} className="text-sm text-failure">
                       {errors[color.name]?.message}
                     </p>
                   )}

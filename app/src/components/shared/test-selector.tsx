@@ -579,16 +579,6 @@ export default function TestSelector({
                         setTestToRemove({ id: test.id, name: test.name });
                         setShowRemoveDialog(true);
                       }}
-                      onKeyDown={(e) => {
-                        // Only trigger on Space, not Enter
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                        }
-                        if (e.key === " " || e.key === "Spacebar") {
-                          setTestToRemove({ id: test.id, name: test.name });
-                          setShowRemoveDialog(true);
-                        }
-                      }}
                       aria-label={`Remove test ${test.name}`}
                     >
                       <XCircle className="h-4 w-4 text-destructive" />

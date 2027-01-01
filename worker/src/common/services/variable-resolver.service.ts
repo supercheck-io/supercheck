@@ -55,7 +55,12 @@ export function decryptValue(
   }
 
   const envelope = decodeEnvelope(encryptedValue);
-  return decryptSecret(envelope, { context: projectId });
+  // The app can have saved the id in capitals: same project, other spelling.
+  const sameProject =
+    envelope.context?.toLowerCase() === projectId.toLowerCase();
+  return decryptSecret(envelope, {
+    context: sameProject ? envelope.context : projectId,
+  });
 }
 
 function normalizeFileSize(fileSize: number | null | undefined): number | null {

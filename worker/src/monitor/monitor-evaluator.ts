@@ -802,9 +802,13 @@ export class MonitorEvaluator {
           recoveryStillDue(consecutiveSuccessCount, monitor?.alertConfig)) &&
         outageReachedThreshold &&
         // Nothing to notify without alerts: the recovery signal above already resolves the incident.
-        !incidentOnly &&
-        ((monitorAlertConfig?.alertOnRecovery as boolean) || false);
-      shouldSendAlert = recoveryDue && alertsSentForRecovery === 0;
+        !incidentOnly;
+      shouldSendAlert =
+        recoveryDue &&
+        alertsSentForRecovery === 0 &&
+        // With recovery alerts off, only a page this monitor opened still needs its resolve.
+        (Boolean(monitorAlertConfig?.alertOnRecovery) ||
+          (await this.monitorAlertService.hasOpenPage(monitorId)));
 
       if (!shouldSendAlert) {
         if (

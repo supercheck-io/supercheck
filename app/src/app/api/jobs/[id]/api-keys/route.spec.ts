@@ -15,7 +15,11 @@ const mockImpersonated = jest.fn();
 const mockCheckPermission = jest.fn();
 
 const mockParentUsable = jest.fn();
-jest.mock("@/lib/auth/cli-key-service", () => ({ lockParentKeyShared: (...a: unknown[]) => mockParentUsable(...a) }));
+const mockHasAccess = jest.fn();
+jest.mock("@/lib/auth/cli-key-service", () => ({
+  lockParentKeyShared: (...a: unknown[]) => mockParentUsable(...a),
+  lockAccessForKeyIssuance: (...a: unknown[]) => mockHasAccess(...a),
+}));
 const mockExecute = jest.fn(async () => undefined);
 const mockTx = {
   select: () => chain(),
@@ -64,6 +68,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: new Date("2026-10-27T00:00:00Z"), doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
   mockImpersonated.mockReset().mockResolvedValue(false);
   mockCheckPermission.mockReset().mockReturnValue(true);
+  mockHasAccess.mockReset().mockResolvedValue(true);
   selects.length = 0;
   inserted.length = 0;
   mockExecute.mockClear();
@@ -77,6 +82,14 @@ describe("POST /api/jobs/[id]/api-keys", () => {
     mockRequireAuth.mockResolvedValue(context);
     expect((await post({ name: "ci" })).status).toBe(201);
     expect(inserted[0].expiresAt).toBeNull();
+  });
+
+  it("refuses a person who was removed after the request was allowed", async () => {
+    mockRequireAuth.mockResolvedValue(context);
+    mockHasAccess.mockResolvedValue(false);
+    expect((await post({ name: "ci" })).status).toBe(403);
+    expect(mockHasAccess).toHaveBeenCalledWith(expect.anything(), "u1", "o1", "p1");
+    expect(inserted).toHaveLength(0);
   });
 
   it("caps a trigger key minted by a CLI token at that token's expiry", async () => {

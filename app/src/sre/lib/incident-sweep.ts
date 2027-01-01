@@ -367,9 +367,10 @@ export async function retriageStaleRuns(now = new Date(), deadline = Infinity): 
  */
 export async function requeueMissedAlerts(now = new Date(), deadline = Infinity, requeuedAlertAt?: Map<string, Date>): Promise<number> {
   const rows = await db.execute<{ id: string; monitorId: string | null; type: string; firedAt: string | Date }>(sql`
-    select id, monitor_id as "monitorId", type, fired_at as "firedAt" from (
-      select ah.id, ah.monitor_id, ah.type, coalesce(ah.observed_at, ah.sent_at) as fired_at,
-        row_number() over (partition by coalesce(m.project_id, j.project_id) order by ah.sent_at) rn
+    with candidate as materialized (
+      select ah.id, ah.monitor_id, ah.type, ah.sent_at, coalesce(ah.observed_at, ah.sent_at) as fired_at,
+        coalesce(m.organization_id, j.organization_id) as organization_id, coalesce(m.project_id, j.project_id) as project_id,
+        case when ah.monitor_id is not null then 'monitor' else 'job' end as source_type, coalesce(ah.monitor_id, ah.job_id) as source_id
       from ${alertHistory} ah
       left join ${monitors} m on m.id = ah.monitor_id
       left join ${jobs} j on j.id = ah.job_id
@@ -386,24 +387,34 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity,
         and coalesce(m.alert_config, j.alert_config)->>'incidentEnabled' is distinct from 'false'
         -- A window added after the alert went out still covers it: the processor answers in_maintenance, so it only loops.
         and (ah.monitor_id is null or not ${monitorInMaintenanceSql(sql`ah.monitor_id`, sql`coalesce(ah.observed_at, ah.sent_at)`)})
-        and not exists (
-          select 1 from ${sreIncidentAlerts} ia
-          join ${sreIncidents} i on i.id = ia.incident_id
-          join ${sreAlertEvents} e on e.id = ia.alert_event_id
-          where i.organization_id = coalesce(m.organization_id, j.organization_id)
-            and i.project_id = coalesce(m.project_id, j.project_id)
-            and e.source_type = case when ah.monitor_id is not null then 'monitor' else 'job' end
-            and e.source_id = coalesce(ah.monitor_id, ah.job_id)
-            -- A failure absorbed by an incident resolved at or after it fired: the processor answers resolved_incident,
-            -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
-            and (
-              -- Incident times are on the alert's own clock (observed_at; sent_at on older rows), as triage sets them.
-              coalesce(i.last_alert_at, i.created_at) >= coalesce(ah.observed_at, ah.sent_at)
-              or (i.status = 'resolved' and i.resolved_at >= coalesce(ah.observed_at, ah.sent_at)
-                -- Only the incident the processor would find (and skip as resolved): its event identity ends with this alert's type.
-                and e.dedup_key = concat_ws(':', coalesce(m.project_id, j.project_id), case when ah.monitor_id is not null then 'monitor' else 'job' end, coalesce(ah.monitor_id, ah.job_id), ah.type))
-            )
-        )
+    ), covered as materialized (
+      -- How far the incidents of each source reach, read once for all its alerts: a lookup per alert walked every
+      -- incident of the project again.
+      select s.source_type, s.source_id, s.project_id, e.dedup_key,
+        max(coalesce(i.last_alert_at, i.created_at)) as last_alert_at,
+        max(i.resolved_at) filter (where i.status = 'resolved') as resolved_at
+      from (select distinct organization_id, project_id, source_type, source_id from candidate) s
+      join ${sreAlertEvents} e on e.source_type = s.source_type and e.source_id = s.source_id
+      join ${sreIncidentAlerts} ia on ia.alert_event_id = e.id
+      join ${sreIncidents} i on i.id = ia.incident_id and i.organization_id = s.organization_id and i.project_id = s.project_id
+      group by s.source_type, s.source_id, s.project_id, e.dedup_key
+    )
+    select id, monitor_id as "monitorId", type, fired_at as "firedAt" from (
+      select ca.*, row_number() over (partition by ca.project_id order by ca.sent_at) rn
+      from candidate ca
+      where not exists (
+        select 1 from covered co
+        where co.project_id = ca.project_id and co.source_type = ca.source_type and co.source_id = ca.source_id
+          -- A failure absorbed by an incident resolved at or after it fired: the processor answers resolved_incident,
+          -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
+          and (
+            -- Incident times are on the alert's own clock (observed_at; sent_at on older rows), as triage sets them.
+            co.last_alert_at >= ca.fired_at
+            or (co.resolved_at >= ca.fired_at
+              -- Only the incident the processor would find (and skip as resolved): its event identity ends with this alert's type.
+              and co.dedup_key = concat_ws(':', ca.project_id, ca.source_type, ca.source_id, ca.type))
+          )
+      )
     ) c
     where rn <= ${MISSED_ALERT_PER_PROJECT}
     order by id

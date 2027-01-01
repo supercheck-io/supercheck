@@ -274,6 +274,50 @@ it("keeps going until every due component was looked at, in transactions of a bo
   expect(rows.every((row) => row.lastReconciledAt)).toBe(true);
 });
 
+it("looks at a component that is new, edited, or whose monitor or post changed, once, also with two workers", async () => {
+  const looked = new Date(Date.now() - 60_000);
+  const before = new Date(Date.now() - 120_000);
+  const after = new Date(Date.now() - 30_000);
+  const { organizationId, projectId } = (await mockDatabase.query.monitors.findFirst())!;
+  await mockDatabase.delete(schema.statusPageComponents);
+  const add = async (name: string, set: Partial<typeof schema.statusPageComponents.$inferInsert> = {}) =>
+    (await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: pageId, name, updatedAt: before, lastReconciledAt: looked, ...set }).returning())[0].id;
+  const watch = async (id: string, set: Partial<typeof schema.monitors.$inferInsert>) => {
+    const [monitor] = await mockDatabase.insert(schema.monitors).values({ organizationId, projectId, name: randomUUID(), type: "http_request", target: "https://example.com", status: "up", lastCheckAt: before, updatedAt: before, ...set }).returning();
+    await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: id, monitorId: monitor.id });
+  };
+  const post = async (id: string, updatedAt: Date) => {
+    const [incident] = await mockDatabase.insert(schema.incidents).values({ statusPageId: pageId, name: "Post", status: "resolved", updatedAt }).returning();
+    await mockDatabase.insert(schema.incidentComponents).values({ incidentId: incident.id, componentId: id });
+  };
+  await add("new", { lastReconciledAt: null });
+  await add("edited", { updatedAt: after });
+  await watch(await add("checked"), { lastCheckAt: after });
+  await watch(await add("monitor edited"), { updatedAt: after });
+  await watch(await add("monitor never checked"), { lastCheckAt: null });
+  await post(await add("post changed"), after);
+  await post(await add("old post"), before);
+  await watch(await add("old check"), {});
+  await add("nothing linked");
+  // Due for every reason, several times over.
+  const all = await add("all", { updatedAt: after, autoCreateIncidents: true });
+  for (let i = 0; i < 2; i++) { await watch(all, { status: "down", lastCheckAt: after, updatedAt: after }); await post(all, after); }
+  // One write per component looked at: `last_reconciled_at` is only ever set for the chosen batch.
+  await client.unsafe(`CREATE TABLE looked_at (name text);
+    CREATE FUNCTION note_look() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO looked_at VALUES (NEW.name); RETURN NEW; END $$;
+    CREATE TRIGGER note_look AFTER UPDATE ON status_page_components FOR EACH ROW WHEN (OLD.last_reconciled_at IS DISTINCT FROM NEW.last_reconciled_at) EXECUTE FUNCTION note_look()`);
+  try {
+    await Promise.all([reconcileStatusPages(), reconcileStatusPages()]);
+    const names = (await client`SELECT name FROM looked_at`).map((row) => row.name);
+    // The second worker finds the lock taken, or runs after the first: then only what the first one wrote is due again.
+    expect(names.filter((name) => name !== "all").sort()).toEqual(["checked", "edited", "monitor edited", "new", "post changed"]);
+    expect(names).toContain("all");
+    expect(await mockDatabase.query.incidents.findMany({ where: eq(schema.incidents.sourceComponentId, all) })).toHaveLength(1);
+  } finally {
+    await client.unsafe("DROP TRIGGER note_look ON status_page_components; DROP FUNCTION note_look(); DROP TABLE looked_at");
+  }
+});
+
 it("goes on to the next batch when another component became due while one was read", async () => {
   await mockDatabase.insert(schema.statusPageComponents).values(Array.from({ length: 1100 }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}`, lastReconciledAt: new Date(Date.now() - 60000 + i) })));
   // A row never reconciled sorts first, so it takes a place in the second reading of the batch.

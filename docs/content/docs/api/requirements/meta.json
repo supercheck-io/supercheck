@@ -12,6 +12,7 @@
     "linkRequirementTests",
     "replaceRequirementTags",
     "updateRequirement",
+    "patchRequirementTags",
     "deleteRequirement",
     "unlinkRequirementTests"
   ]

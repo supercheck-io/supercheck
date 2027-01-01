@@ -117,7 +117,7 @@ export class AlertsPage extends BasePage {
     this.rowActionsMenu = page
       .locator('[data-testid="row-actions"]')
       .or(page.locator('button[aria-haspopup="menu"]'))
-      .or(page.locator('button:has-text("Open menu")'));
+      .or(page.locator('button:has-text("Open actions for")'));
 
     this.editAction = page
       .locator('[data-testid="edit-action"]')

@@ -210,6 +210,7 @@ export function RequirementTestDataTable({
                         <div className="flex items-center space-x-2">
                             <p className="text-sm font-medium">Rows per page</p>
                             <select
+                                aria-label="Rows per page"
                                 value={table.getState().pagination.pageSize}
                                 onChange={(e) => {
                                     table.setPageSize(Number(e.target.value))

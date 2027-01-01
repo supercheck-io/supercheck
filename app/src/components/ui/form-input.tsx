@@ -15,6 +15,7 @@ interface FormInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
   ({ label, error, maxLength, showCharacterCount = false, className, labelClassName, ...props }, ref) => {
     const [charCount, setCharCount] = React.useState((props.value ?? props.defaultValue)?.toString().length || 0)
+    const errorId = React.useId()
     // Controlled inputs report their own length; uncontrolled ones are tracked on change.
     const shownCount = props.value !== undefined ? String(props.value).length : charCount
 
@@ -39,6 +40,8 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
               error && "border-destructive focus-visible:ring-destructive",
               className
             )}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
             {...props}
             onChange={handleChange}
           />
@@ -49,7 +52,7 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
           )}
         </div>
         {error && (
-          <p className="text-xs text-destructive">{error}</p>
+          <p id={errorId} className="text-xs text-destructive">{error}</p>
         )}
       </div>
     )

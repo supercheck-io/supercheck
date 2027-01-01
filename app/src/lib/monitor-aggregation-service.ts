@@ -44,6 +44,24 @@ import { monitorCyclePolicy } from "@/lib/monitor-cycles";
 // CONFIGURATION
 // ============================================================================
 
+/** What an aggregate row says; all but its key and timestamps. Matches the upsert's `set`. */
+const AGGREGATE_VALUE_COLUMNS = [
+  "total_checks",
+  "successful_checks",
+  "failed_checks",
+  "uptime_percentage",
+  "avg_response_ms",
+  "min_response_ms",
+  "max_response_ms",
+  "p50_response_ms",
+  "p95_response_ms",
+  "p99_response_ms",
+  "total_response_ms",
+  "response_sample_count",
+  "response_histogram",
+  "status_change_count",
+];
+
 /**
  * Aggregation configuration
  */
@@ -1162,6 +1180,10 @@ export class MonitorAggregationService {
               statusChangeCount: sql`excluded.status_change_count`,
               updatedAt: sql`excluded.updated_at`,
             },
+            // Every run recomputes the whole lookback, and almost all of it is unchanged: leave those rows alone.
+            // They are not returned either, so `updated` counts rows that really changed.
+            setWhere: sql`(${sql.join(AGGREGATE_VALUE_COLUMNS.map((c) => sql.raw(`monitor_aggregates.${c}`)), sql`, `)})
+              IS DISTINCT FROM (${sql.join(AGGREGATE_VALUE_COLUMNS.map((c) => sql.raw(`excluded.${c}`)), sql`, `)})`,
           })
           .returning({ inserted: sql<boolean>`xmax = 0` });
         for (const { inserted } of written) {
