@@ -1,6 +1,10 @@
 import type { OpenIncident, Part, TopLine } from "./top-line";
 
 export type HealthState = "failing" | "degraded" | "watching" | "unchecked" | "planned" | "healthy";
+/** Worst first. */
+export const HEALTH_ORDER: HealthState[] = ["failing", "degraded", "watching", "unchecked", "planned", "healthy"];
+/** On the Services list, which also says when a service has nothing to check. */
+export type ServiceHealthState = HealthState | "unlinked";
 export type MonitorState = "down" | "unchecked" | "planned" | "pending" | "paused" | "up";
 
 export type WatchedMonitor = { id: string; name: string; type: string; state: MonitorState; lastCheckAt: string | null };

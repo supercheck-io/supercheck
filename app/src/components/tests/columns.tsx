@@ -24,6 +24,7 @@ import { priorities, types } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
 import { FlakyRateCell, FlakyRateInfo } from "./flaky-rate-cell";
+import { LastResultCell, lastResultRank } from "./last-result-cell";
 import { tagStyle } from "@/lib/tag-style";
 
 // Separate component for tags cell to fix React hooks issue
@@ -219,6 +220,17 @@ export const columns: ColumnDef<Test>[] = [
     filterFn: (row, id, value) => {
       return value.includes(row.getValue(id));
     },
+  },
+
+  {
+    id: "lastResult",
+    meta: { label: "Last result" },
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Last result" />
+    ),
+    accessorFn: (test) => lastResultRank(test.lastResult),
+    sortUndefined: "last",
+    cell: ({ row }) => <LastResultCell result={row.original.lastResult} />,
   },
 
   {

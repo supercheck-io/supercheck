@@ -2,6 +2,8 @@ import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { type SreServiceListItem } from "@/actions/sre-services";
+import { HealthBadge } from "@/components/command-center/health-badge";
+import { HEALTH_ORDER, type ServiceHealthState } from "@/lib/command-center/types";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { Button } from "@/components/ui/button";
@@ -35,7 +37,8 @@ const tierLabels: Record<SreServiceListItem["tier"], string> = {
 };
 
 const statusTones: Record<SreServiceListItem["status"], TableBadgeTone> = {
-  active: "success",
+  // In use, which says nothing about its health: green belongs to the Health column.
+  active: "neutral",
   deprecated: "warning",
   merged: "slate",
 };
@@ -48,10 +51,15 @@ function formatDate(value: Date | string) {
   }).format(new Date(value));
 }
 
-export const columns: ColumnDef<SreServiceListItem>[] = [
+/** `health` is null when it could not be loaded, and absent on a row just saved in this session, until the list reloads. */
+export type ServiceRow = SreServiceListItem & { health?: ServiceHealthState | null };
+
+const healthRank = (health: ServiceHealthState) => (health === "unlinked" ? HEALTH_ORDER.length : HEALTH_ORDER.indexOf(health));
+
+export const columns: ColumnDef<ServiceRow>[] = [
   {
     accessorKey: "name",
-    meta: { fill: true, fillMinClass: "min-w-44" },
+    meta: { fill: true, fillShare: 15, fillMinClass: "min-w-40" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -80,7 +88,7 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
   },
   {
     accessorKey: "description",
-    meta: { fill: true },
+    meta: { fill: true, fillShare: 15, fillMinClass: "min-w-28" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Description" />
     ),
@@ -107,6 +115,7 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
   },
   {
     id: "ownerTeam",
+    meta: { fill: true, fillShare: 11 },
     // The team when set, else the person who owns the service.
     accessorFn: (service) => service.ownerTeam ?? service.ownerName ?? null,
     header: ({ column }) => (
@@ -115,8 +124,9 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
     cell: ({ row }) => {
       const owner = row.getValue<string | null>("ownerTeam");
       return (
-        <span className="flex max-w-[200px] items-center gap-1.5">
-          <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="flex min-w-0 items-center gap-1.5">
+          {/* Makes room for "Unassigned" on a small laptop. */}
+          <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground max-[1400px]:hidden" />
           <span className={owner ? "truncate" : "truncate text-muted-foreground"} title={owner ?? "Unassigned"}>
             {owner ?? "Unassigned"}
           </span>
@@ -167,9 +177,28 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
     },
   },
   {
+    id: "health",
+    // Worst first; a row without a known health stays last in either direction.
+    accessorFn: ({ health }) => (health ? healthRank(health) : undefined),
+    sortUndefined: "last",
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Health" />
+    ),
+    cell: ({ row: { original: { health } } }) =>
+      health === "unlinked" ? (
+        <span className="whitespace-nowrap text-xs text-muted-foreground" title="Link a monitor to see this service's health">Nothing linked</span>
+      ) : health ? (
+        <HealthBadge state={health} compact />
+      ) : health === null ? (
+        <span className="whitespace-nowrap text-xs text-muted-foreground" title="Could not be loaded. Reload the page to try again.">Unavailable</span>
+      ) : (
+        <span>-</span>
+      ),
+  },
+  {
     accessorKey: "incidents30d",
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Incidents (30d)" />
+      <DataTableColumnHeader column={column} title="Incidents (30d)" className="[&>button]:h-auto [&>button]:shrink [&>button]:whitespace-normal [&>button]:text-left [&>button]:leading-tight" />
     ),
     cell: ({ row }) => {
       // Absent on a row just saved in this session, until the list reloads.

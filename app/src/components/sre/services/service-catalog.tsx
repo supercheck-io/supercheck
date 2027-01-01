@@ -30,9 +30,10 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { DataTable } from "@/components/sre/data-table/data-table";
-import { columns } from "@/components/sre/data-table/services/columns";
+import { columns, type ServiceRow } from "@/components/sre/data-table/services/columns";
 import { ServicesToolbar } from "@/components/sre/data-table/services/toolbar";
 import { SreSetupGuideDialog } from "@/components/sre/onboarding/sre-setup-guide-dialog";
+import type { ServiceHealthState } from "@/lib/command-center/types";
 import { NAV } from "@/lib/nav-areas";
 
 // Saves the server payload has not caught up with yet. revalidatePath can remount
@@ -59,6 +60,8 @@ type ServiceCatalogProps = {
   /** Scopes unsynced local saves; omit to disable carrying them across remounts. */
   projectId?: string;
   initialServices: SreServiceListItem[];
+  /** State of each service by id; null when it could not be loaded. */
+  health?: Record<string, ServiceHealthState> | null;
   loadError: string | null;
   setupStatus?: SreOnboardingStatus | null;
   onSetupChanged?: () => void;
@@ -70,6 +73,7 @@ const ACTIVE_ONLY = [{ id: "status", value: ["active"] }];
 export function ServiceCatalog({
   projectId,
   initialServices,
+  health,
   loadError,
   setupStatus = null,
   onSetupChanged,
@@ -99,6 +103,8 @@ export function ServiceCatalog({
     }
     return [...added, ...merged.values()];
   }, [initialServices, localSaves]);
+
+  const rows = useMemo<ServiceRow[]>(() => services.map((service) => ({ ...service, health: health && health[service.id] })), [services, health]);
 
   // The merge above already prefers a caught-up server row; just stop carrying it across remounts.
   useEffect(() => {
@@ -265,9 +271,11 @@ export function ServiceCatalog({
         <TabsContent value="list" className="mt-0">
           <DataTable
             columns={columns}
-            data={services}
+            data={rows}
             // Archived services are reachable through the Status filter, not shown by default.
             initialColumnFilters={ACTIVE_ONLY}
+            // Ten columns: closer together below 2xl, so they fit the card without a scrollbar.
+            minWidthClassName="min-w-[900px] max-2xl:[&_td]:px-1.5 max-2xl:[&_th]:px-1.5 max-2xl:[&_th_button]:gap-1 max-2xl:[&_th_button]:pr-0 max-2xl:[&_th_svg]:ml-0"
             onRowClick={handleRowClick}
             renderToolbar={(table) => (
               <ServicesToolbar table={table} />

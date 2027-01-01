@@ -25,7 +25,7 @@ import type { AuthContext } from "@/lib/auth-context";
 import { failedJobs } from "@/lib/mobile/home";
 import { getMobileHome } from "@/lib/mobile/home-screen";
 import { getMobileOnCall } from "@/lib/mobile/on-call";
-import { getCommandCenter, getProjectUptime } from "./load";
+import { getCommandCenter, getProjectUptime, getServiceHealthStates } from "./load";
 import { sentence } from "./format";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -529,6 +529,56 @@ it("reads the health of all services at once, worst first", async () => {
   await addService("Empty", []);
   const home = await load();
   expect(data(home.services).list.map(({ name, state, monitors }) => [name, state, monitors])).toEqual([["Bad", "failing", 1], ["Half", "degraded", 2], ["Empty", "unchecked", 0], ["Good", "healthy", 1]]);
+});
+
+describe("the Services list", () => {
+  const states = async (role?: string, place = org) => getServiceHealthStates(context(place, role), NOW);
+
+  it("shows the health that the Command Center shows, for every state", async () => {
+    const up = await addMonitor("up");
+    const down = await addMonitor("down", { status: "down" });
+    const late = await addMonitor("late", { lastCheckAt: ago(600) });
+    const moved = await addMonitor("moved", { status: "down" });
+    const paused = await addMonitor("paused", { status: "paused" });
+    const [window] = await mockDatabase.insert(schema.maintenanceWindows).values({
+      ...scope(org), title: "Move", scope: "monitors", recurrence: "once", timezone: "UTC", localStartTime: "00:00", durationMinutes: 90, startsOn: NOW.toISOString().slice(0, 10), occurrenceStartsAt: ago(30), occurrenceEndsAt: new Date(NOW.getTime() + 60 * 60_000),
+    }).returning();
+    await mockDatabase.insert(schema.maintenanceWindowTargets).values({ windowId: window!.id, targetType: "monitor", targetId: moved });
+    const services = {
+      healthy: await addService("Good", [up]), failing: await addService("Bad", [down]), degraded: await addService("Half", [up, down]),
+      late: await addService("Late", [late]), planned: await addService("Moved", [moved]), paused: await addService("Paused", [paused]), watching: await addService("Fixed", [up]),
+    };
+    await addIncident("Recovering", { status: "verifying", primaryServiceId: services.watching });
+    const mine = await states();
+    expect(mine).toEqual({
+      [services.healthy]: "healthy", [services.failing]: "failing", [services.degraded]: "degraded", [services.late]: "unchecked",
+      [services.planned]: "planned", [services.paused]: "unchecked", [services.watching]: "watching",
+    });
+    expect(Object.fromEntries(data((await load()).services).list.map((service) => [service.id, service.state]))).toEqual(mine);
+  });
+
+  it("says that nothing is linked only without a monitor, a job and an open incident", async () => {
+    const addLinkedJob = async (name: string, over: Partial<typeof schema.jobs.$inferInsert> = {}) => {
+      const service = await addService(name, []);
+      const [job] = await mockDatabase.insert(schema.jobs).values({ ...scope(org), name, ...over } as typeof schema.jobs.$inferInsert).returning();
+      await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: service, resourceType: "job", resourceId: job!.id });
+      return service;
+    };
+    const [empty, withJob, goneJob] = [await addService("Empty", []), await addLinkedJob("Nightly"), await addLinkedJob("Gone", { deletingAt: NOW })];
+    const goneMonitor = await addService("Gone monitor", [await addMonitor("gone", { deletingAt: NOW })]);
+    const broken = await addService("Broken", []);
+    await addIncident("Down", { primaryServiceId: broken });
+    expect(await states()).toEqual({ [empty]: "unlinked", [withJob]: "unchecked", [goneJob]: "unlinked", [goneMonitor]: "unlinked", [broken]: "failing" });
+  });
+
+  it("knows nothing when the monitors cannot be read, and shows only its own project", async () => {
+    await addService("Good", [await addMonitor("up")]);
+    expect(await states("project_viewer", sibling)).toEqual({});
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    const plain = mockDatabase;
+    mockDatabase = new Proxy(plain, { get: (target, key) => key === "select" ? (fields?: Record<string, unknown>) => { if (fields && "alertConfig" in fields) throw new Error("down"); return target.select(fields as never); } : Reflect.get(target, key) });
+    expect(await states().finally(() => { mockDatabase = plain; })).toBeNull();
+  });
 });
 
 describe("a project without monitors", () => {
