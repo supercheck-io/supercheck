@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { MonitorStatusIndicator } from "./monitor-status-indicator";
 import { HeartbeatStateBadge } from "./heartbeat-state-badge";
+import { Last24hCell } from "./last-24h-cell";
 import { displayMonitorType, monitorTypes } from "./data";
 import { maskUrlPassword } from "@/lib/mask-url-password";
 import { heartbeatGraceMinutes, heartbeatSchedule } from "@/lib/heartbeat/state";
@@ -67,7 +68,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title", fill: true, fillMinClass: "min-w-44" },
+    meta: { label: "Title", fill: true, fillMinClass: "min-w-44 xl:min-w-24" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -85,7 +86,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "target",
-    meta: { fill: true },
+    meta: { fill: true, fillShare: 14, fillMinClass: "min-w-24 xl:min-w-20" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Target" />
     ),
@@ -185,6 +186,14 @@ export const columns: ColumnDef<Monitor>[] = [
       (value.includes("maintenance") && row.original.inMaintenance === true),
   },
   {
+    accessorKey: "last24h",
+    meta: { label: "Last 24 hours" },
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Last 24 hours" />,
+    cell: ({ row }) => <Last24hCell monitor={row.original} status={effectiveStatuses(row.original)[0]} />,
+    enableSorting: false,
+    enableGlobalFilter: false,
+  },
+  {
     accessorKey: "tags",
     meta: { label: "Tags" },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
@@ -216,7 +225,7 @@ export const columns: ColumnDef<Monitor>[] = [
   createdByColumn<Monitor>(),
   {
     accessorKey: "createdAt",
-    meta: { label: "Created" },
+    meta: { label: "Created", wideOnly: true },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Created" />
     ),

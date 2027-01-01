@@ -130,6 +130,7 @@ export async function sendIncidentNotifications(
     const baseUrl = emailAppUrl();
     const statusPageUrl = getPublicStatusPageUrl({
       subdomain: statusPage.subdomain,
+      address: statusPage.address,
       customDomain: statusPage.customDomain,
       customDomainVerified: statusPage.customDomainVerified,
       appUrl: baseUrl,

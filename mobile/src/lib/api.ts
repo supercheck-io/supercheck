@@ -1,5 +1,4 @@
-import { SERVER_URL } from "@/lib/config";
-import { endSession, getPreferences, getSession } from "@/lib/session";
+import { endSession, getPreferences, getSession, serverOf } from "@/lib/session";
 
 const TIMEOUT_MS = 20_000;
 /** The server's own words ask people to buy, which an app in the stores may not do. */
@@ -25,14 +24,16 @@ export class ConnectionError extends RequestError {
 /** Without a clear answer a change may have been made all the same: no answer at all, or one that is not a refusal, such as a gateway's own error. */
 export const unclear = (error: unknown): error is RequestError => error instanceof RequestError && !(error instanceof ApiError && error.status >= 400 && error.status < 500);
 
-type Options = { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; projectId?: string; signal?: AbortSignal };
+type Options = { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; projectId?: string; signal?: AbortSignal; /** Another server than the one of the session, which is then left out: nothing signed in goes there. */ server?: string };
 
 type Answer<T> = { ok: boolean; status: number; body: T };
 
 /** `read` is part of the request: the answer's start can arrive long before its end, so both count for the time limit. */
-async function send<T>(path: string, { method = "GET", body, projectId, signal }: Options, read: (response: Response) => Promise<T>): Promise<Answer<T>> {
-  const session = getSession();
-  const project = projectId ?? getPreferences().projectId;
+async function send<T>(path: string, { method = "GET", body, projectId, signal, server }: Options, read: (response: Response) => Promise<T>): Promise<Answer<T>> {
+  // The address and the session come from the same place, so one is never used with the other's server.
+  const session = server ? null : getSession();
+  const origin = server ?? serverOf(session);
+  const project = server ? undefined : (projectId ?? getPreferences().projectId);
   const controller = new AbortController();
   let slow = false;
   const timer = setTimeout(() => {
@@ -44,13 +45,13 @@ async function send<T>(path: string, { method = "GET", body, projectId, signal }
   signal?.addEventListener("abort", abort);
   let answer: Answer<T>;
   try {
-    // `path` is always below our own server and redirects are refused, so the session is never sent anywhere else.
-    const response = await fetch(`${SERVER_URL}${path}`, {
+    // `path` is always below that server and redirects are refused, so the session is never sent anywhere else.
+    const response = await fetch(`${origin}${path}`, {
       method,
       headers: {
         Accept: "application/json",
         // Requests that change something are refused without it.
-        Origin: SERVER_URL,
+        Origin: origin,
         ...(session ? { Cookie: `${session.cookie.name}=${session.cookie.value}` } : {}),
         ...(project ? { "x-project-id": project } : {}),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),

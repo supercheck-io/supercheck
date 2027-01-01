@@ -3,7 +3,13 @@ import { JobCreationWizard } from "./job-creation-wizard";
 import { JobCreationWizardK6 } from "./job-creation-wizard-k6";
 
 let mockProjectId = "p1";
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => mockProjectId }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => mockProjectId, useProjectContext: () => ({ currentProject: { userRole: "project_editor" } }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [{ id: "c1", name: "Team mail", isEnabled: true }], isLoading: false, error: null, invalidate: jest.fn() }) }));
+jest.mock("@/hooks/use-rbac-permissions", () => ({ useJobPermissions: () => ({ canCreateJob: true }) }));
+jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: () => ({}) }));
+jest.mock("@/hooks/use-tests", () => ({ useTest: () => ({ isLoading: false, error: null }) }));
+jest.mock("@/hooks/use-tags", () => ({ useTestTags: () => ({ testTags: [], isLoading: false }) }));
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: null }) }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   useSearchParams: () => new URLSearchParams(),

@@ -131,6 +131,7 @@ export async function GET(
         name: true,
         headline: true,
         subdomain: true,
+        address: true,
         customDomain: true,
         customDomainVerified: true,
         status: true,
@@ -179,7 +180,7 @@ export async function GET(
       process.env.NEXT_PUBLIC_APP_URL ||
       process.env.APP_URL ||
       "http://localhost:3000";
-    const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
+    const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, address: statusPage.address, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
     const domain = new URL(baseUrl).hostname;
     const pageName = publicStatusPageName(statusPage);
     const t = getTranslations(statusPage.language ?? "en");

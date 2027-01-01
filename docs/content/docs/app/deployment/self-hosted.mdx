@@ -141,6 +141,7 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `AI_PROVIDER`, `AI_MODEL` | `openai`, provider default | Use another AI provider or model |
 | `MCP_SERVER_ENABLED` | `false` | `true` lets [AI tools connect](/docs/mcp) at `https://<your-domain>/api/mcp` |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | unset | Phone calls for [on-call](/docs/app/investigate/on-call), in Supercheck 1.9.0 or later. Calls stay hidden until all three are set. Twilio must be able to reach your Supercheck URL |
+| `MOBILE_APP_ENABLED` | `false` | `true` lets people sign in with the [mobile app](#mobile-app) |
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors and webhooks reach private addresses |
 
 Every other setting is explained in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example). It works only when `docker-compose.yml` passes it to the service.
@@ -171,6 +172,24 @@ Your app domain gets a certificate automatically. Status pages on subdomains (`<
    ```
 
 **Custom domain:** add the CNAME and TXT records from the status page's **Settings → Custom domain**, with the CNAME on **DNS only** until **Verify DNS** succeeds. Then add a certificate to Traefik, or proxy through Cloudflare with SSL **Full** (**Flexible** causes a redirect loop).
+
+### Mobile app
+
+The iPhone and Android app is not in the app stores yet. It can sign in to your server once you turn it on:
+
+1. Give Supercheck an `https://` address with a trusted certificate that the phones can reach, from the internet or over a VPN.
+2. Set `MOBILE_APP_ENABLED=true` in `.env`, then run `sudo docker compose up -d --force-recreate app`.
+3. In the app, people select **Use your own server**, enter that address and sign in as they do on the web.
+
+<Callout type="warn">
+The title and text of each phone alert pass through Expo, and then Apple or Google. To send alerts without saying what is down, turn on **Settings → Hide details on the lock screen** in the app on each phone.
+</Callout>
+
+People can also delete their own account from the app when it is on.
+
+**If alerts don't arrive:** your server must reach `https://exp.host`. Then open **Settings** in the app, check that alerts are allowed and select **Send a test alert**.
+
+If you turn the app off again, phones are signed out the next time the app opens.
 
 ### CLI and recorder
 

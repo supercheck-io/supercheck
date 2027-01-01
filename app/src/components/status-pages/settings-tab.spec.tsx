@@ -12,8 +12,10 @@ jest.mock("@/actions/update-status-page-settings", () => ({ updateStatusPageSett
 jest.mock("@/actions/verify-status-page-domain", () => ({ verifyStatusPageDomain: jest.fn() }));
 jest.mock("@/actions/get-status-page-certificate-status", () => ({ getStatusPageCertificateStatus: jest.fn() }));
 
+jest.mock("@/actions/check-status-page-address", () => ({ checkStatusPageAddress: jest.fn(async () => ({ success: true, free: true })) }));
+
 const base = {
-  id: "page", name: "Status", headline: null, pageDescription: null, supportUrl: null, timezone: "UTC",
+  id: "page", name: "Status", address: null, headline: null, pageDescription: null, supportUrl: null, timezone: "UTC",
   allowPageSubscribers: true, allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true,
   allowIncidentSubscribers: true, allowRssFeed: true, customDomain: null, customDomainVerified: false, language: "en",
   cssBodyBackgroundColor: null, cssFontColor: null, cssGreens: null, cssYellows: null, cssOranges: null, cssBlues: null,
@@ -191,5 +193,20 @@ describe("someone else edits the same page", () => {
     expect(await save()).toEqual({
       statusPageId: "page", name: "Typed", cssGreens: "#00ff00", expected: { name: "Status", cssGreens: "#2ecc71" },
     });
+  });
+});
+
+describe("the address", () => {
+  const type = (value: string) => fireEvent.change(screen.getByLabelText("Address"), { target: { value } });
+
+  it("saves only the address, and puts a refusal on its field", async () => {
+    jest.mocked(updateStatusPageSettings).mockResolvedValue({ success: false, code: "conflict", field: "address", message: "Taken" } as never);
+    renderTab({});
+    type("Acme Status");
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(await screen.findByText("Taken")).toBeInTheDocument();
+    expect(screen.getByLabelText("Address")).toHaveAttribute("aria-invalid", "true");
+    expect(updateStatusPageSettings).toHaveBeenLastCalledWith({ statusPageId: "page", address: "acme-status", expected: { address: null } }, "project");
+    expect(screen.queryByText(/held by another status page/)).not.toBeInTheDocument();
   });
 });

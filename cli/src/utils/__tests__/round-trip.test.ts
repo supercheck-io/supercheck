@@ -43,7 +43,7 @@ const requirementDto = {
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 }
 const statusPageRow = {
-  id: PAGE_ID, name: 'Acme Status', subdomain: 'abc123', status: 'published', pageDescription: 'All systems', headline: 'Acme', supportUrl: 'https://acme.example.com/help',
+  id: PAGE_ID, name: 'Acme Status', subdomain: 'abc123', address: 'acme-status', status: 'published', pageDescription: 'All systems', headline: 'Acme', supportUrl: 'https://acme.example.com/help',
   allowPageSubscribers: true, allowIncidentSubscribers: true, allowEmailSubscribers: true, allowWebhookSubscribers: false, allowSlackSubscribers: true, allowRssFeed: true,
   timezone: 'UTC', language: 'en', customDomain: 'status.acme.example.com',
   cssBodyBackgroundColor: '#FFFFFF', cssFontColor: '#333333', cssLightFontColor: '#666666', cssGreens: '#2ecc71', cssYellows: '#f1c40f', cssOranges: '#e67e22',

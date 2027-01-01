@@ -23,6 +23,26 @@ it("sends the session, the project and the origin to our own server only", async
   expect(fetchMock.mock.calls[1][1].headers["x-project-id"]).toBe("p2");
 });
 
+it("keeps the session with its own server, and out of a request to any other", async () => {
+  setPreferences({ projectId: "p1" });
+  const own = { ...session, server: "https://sc.example.com" };
+  startSession(own);
+  fetchMock.mockResolvedValue(answer(200, { fine: true }));
+  await api("/api/x");
+  expect(fetchMock.mock.calls[0][0]).toBe("https://sc.example.com/api/x");
+  expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ Cookie: "session_token=abc", Origin: "https://sc.example.com" });
+
+  fetchMock.mockResolvedValue(answer(401, {}));
+  await expect(api("/api/x", { server: "https://other.example.com" })).rejects.toBeInstanceOf(ApiError);
+  const [url, options] = fetchMock.mock.calls[1];
+  expect(url).toBe("https://other.example.com/api/x");
+  expect(options).toMatchObject({ redirect: "error", headers: { Origin: "https://other.example.com" } });
+  expect(options.headers).not.toHaveProperty("Cookie");
+  expect(options.headers).not.toHaveProperty("x-project-id");
+  // Nor can its answer end the session.
+  expect(getSession()).toEqual(own);
+});
+
 it("tells a refusal from a lost connection", async () => {
   fetchMock.mockResolvedValueOnce(answer(409, { error: "Resume it first.", code: "PAUSED" }));
   await expect(api("/api/x")).rejects.toMatchObject({ message: "Resume it first.", status: 409, code: "PAUSED" });

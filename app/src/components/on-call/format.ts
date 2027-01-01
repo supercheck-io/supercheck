@@ -74,8 +74,8 @@ export function inMinutes(at: string, now: number): string {
 export const testPageText = ({ people }: { people: Array<{ name: string }> }) => `Test page on its way to ${people.map((person) => person.name).join(", ")}`;
 
 /** Why someone without the phone app hears a page by email only, and what helps. */
-export const emailOnlyText = (selfHosted: boolean) =>
-  `The Supercheck phone app${selfHosted ? " does not work with a self-hosted server" : ", which rings for a page, is not in the app stores yet"}. Set the phone to play a loud sound for emails from Supercheck.`;
+export const emailOnlyText = (appWorks: boolean) =>
+  `The Supercheck phone app${appWorks ? ", which rings for a page, is not in the app stores yet" : " is not turned on for this server"}. Set the phone to play a loud sound for emails from Supercheck.`;
 
 /** The projects that use a schedule, or "" when none does. */
 export const usedByText = (schedule: Schedule) =>

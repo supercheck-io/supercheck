@@ -23,6 +23,7 @@ const statusPage = {
   id: "5d6f6b1a-8bde-4f0f-9a0e-1a2b3c4d5e6f",
   name: "Checkout Status",
   subdomain: "checkout",
+  address: null,
   status: "published",
   pageDescription: "Current checkout health.",
   headline: null,

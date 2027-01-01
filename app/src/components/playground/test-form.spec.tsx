@@ -73,6 +73,13 @@ it("invalidates the single-test cache after saving", async () => {
   expect(invalidateQueries).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ["test", "t1"] }));
 });
 
+it("opens the list with the new test named after the first save", async () => {
+  saveTest.mockResolvedValue({ success: true, id: "new1" });
+  const { container } = render(form({ testId: null }));
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/tests?saved=new1"));
+});
+
 it("does not report success or leave the form when saving tags fails", async () => {
   saveTagsMutateAsync.mockRejectedValue(new Error("403"));
   const { container } = renderForm();

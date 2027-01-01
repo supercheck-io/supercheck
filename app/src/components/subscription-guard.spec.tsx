@@ -56,6 +56,7 @@ function makeAppConfig(
     isSelfHosted: false,
     isCloudHosted: true,
     isMcpEnabled: false,
+    isMobileAppEnabled: true,
     showCommunityLinks: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,

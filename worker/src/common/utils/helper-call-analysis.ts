@@ -500,11 +500,13 @@ function collectHelperCallsWithRegex(
       });
     }
 
-    // Passed on instead of called, as in `keys.map(getFile)`.
+    // Passed on instead of called, as in `keys.map(getFile)` or `{ getFile }`, not the key in `{ getFile: string }`.
     const passedOnPattern = new RegExp(
       '\\b' +
         escapedName +
-        '\\b(?!\\s*(?:\\(|=(?!=)))(?<=(?:[=(,[:?>]|globalThis\\.|\\breturn\\b)\\s*' +
+        '\\b(?!\\s*(?:\\(|=(?!=)))(?<=(?:[=(,[:?>]|globalThis\\.|\\breturn\\b|\\{(?=\\s*' +
+        escapedName +
+        '\\s*[,}]))\\s*' +
         escapedName +
         ')',
     );

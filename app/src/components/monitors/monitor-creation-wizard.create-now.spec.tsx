@@ -9,13 +9,14 @@ const OFF: Channel = { id: "c2", name: "Old chat", type: "slack", config: {}, is
 const PAGED = { paged: true, target: "Shop on-call", person: "Priya Nair", policy: { id: "p", name: "Default" } };
 
 let mockType = "website";
+let mockFrom = "";
 let mockSsl = false;
 let mockInvalid = false;
 let mockSslSaved = true;
 let mockMayAdd = true;
 let mockSession: { data: unknown; isPending?: boolean };
 let mockLocations = [{ code: "eu" }];
-let mockChannels: { providers: Channel[]; isLoading: boolean; error: Error | null };
+let mockChannels: { providers: Channel[]; isLoading: boolean; error: Error | null; isFetching?: boolean; isFetchedAfterMount?: boolean };
 let mockWho: { data?: { who: object }; isError?: boolean };
 const mockAsked = jest.fn();
 const mockPush = jest.fn();
@@ -40,7 +41,7 @@ jest.mock("./monitor-form", () => ({
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => <p>Locations</p> }));
 jest.mock("next/navigation", () => {
   const router = { push: (...args: unknown[]) => mockPush(...args), replace: jest.fn() };
-  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(`type=${mockType}`) };
+  return { useRouter: () => router, useSearchParams: () => new URLSearchParams(`type=${mockType}${mockFrom}`) };
 });
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 jest.mock("@/hooks/use-tags", () => ({ useSaveMonitorTags: () => ({ mutateAsync: jest.fn() }) }));
@@ -67,7 +68,7 @@ const createNow = async () => { await press("Create now"); await waitFor(() => e
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
-  mockType = "website"; mockSsl = false; mockInvalid = false; mockSslSaved = true; mockMayAdd = true; mockSession = { data: { user: { email: "me@example.com" } } }; apiFails = false;
+  mockFrom = ""; mockType = "website"; mockSsl = false; mockInvalid = false; mockSslSaved = true; mockMayAdd = true; mockSession = { data: { user: { email: "me@example.com" } } }; apiFails = false;
   mockLocations = [{ code: "eu" }];
   mockChannels = { providers: [EMAIL, OFF], isLoading: false, error: null };
   mockWho = { data: { who: PAGED } };
@@ -232,6 +233,29 @@ it("does not save without channels from the last step when the list could not be
   await press("Next");
   expect(await screen.findByText(/Could not load your channels. Reload/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Create monitor" })).toBeDisabled();
+  expect(screen.queryByRole("switch", { name: "Enable Alerts" })).toBeNull();
+});
+
+it("waits for the running fetch before it names an email for a project without a channel", async () => {
+  mockChannels = { providers: [], isLoading: false, error: null, isFetching: true, isFetchedAfterMount: false };
+  const view = render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Checking...");
+  expect(screen.queryByText("me@example.com")).toBeNull();
+  expect(screen.getByRole("button", { name: "Create now" })).toBeDisabled();
+  mockChannels = { providers: [EMAIL], isLoading: false, error: null, isFetching: false, isFetchedAfterMount: true };
+  view.rerender(<MonitorCreationWizard />);
+  expect((await createNow()).alertConfig.notificationProviders).toEqual([EMAIL.id]);
+  expect(posts("/api/notification-providers")).toHaveLength(0);
+});
+
+it("keeps the alert settings open while the list is read again after a channel was added there", async () => {
+  mockChannels = { providers: [], isLoading: false, error: null, isFetching: false, isFetchedAfterMount: true };
+  const view = render(<MonitorCreationWizard />);
+  await press("Change");
+  expect(await screen.findByRole("switch", { name: "Enable Alerts" })).toBeInTheDocument();
+  mockChannels = { ...mockChannels, isFetching: true };
+  view.rerender(<MonitorCreationWizard />);
+  expect(screen.getByRole("switch", { name: "Enable Alerts" })).toBeInTheDocument();
 });
 
 it("offers no alert settings to edit before the channels are known", async () => {
@@ -289,4 +313,25 @@ it("does not bring the created monitor back as a draft", async () => {
   await waitFor(() => expect(mockPush).toHaveBeenCalled());
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(Object.keys(sessionStorage)).toEqual([]);
+});
+
+it("does not give a monitor made from a test the alert choice of a dropped draft", async () => {
+  mockType = "synthetic_test";
+  mockFrom = "&fromTest=t2";
+  sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "synthetic_test", fromTest: "t1" }));
+  sessionStorage.setItem("monitor-draft-alert:p1:synthetic_test", JSON.stringify({ enabled: false, edited: true }));
+  render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Team mail");
+});
+
+it("starts over when browser history leads to another handed-over test", async () => {
+  mockType = "synthetic_test";
+  mockFrom = "&fromTest=t1";
+  sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "synthetic_test", fromTest: "t1" }));
+  sessionStorage.setItem("monitor-draft-alert:p1:synthetic_test", JSON.stringify({ enabled: false, edited: true }));
+  const view = render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Failure alerts are off");
+  mockFrom = "&fromTest=t2";
+  view.rerender(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Team mail");
 });

@@ -5,6 +5,7 @@ import { getPublicComponents } from "@/actions/get-public-components";
 import { getPublicIncidents } from "@/actions/get-public-incidents";
 import { toPublicStatusPageProps } from "@/lib/status-pages/public-status-page-props";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
+import { canonicalStatusPage } from "@/lib/status-pages/canonical";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { cache } from "react";
@@ -94,6 +95,7 @@ export async function generateMetadata({
   return {
     title: statusPage.headline || statusPage.name,
     description: statusPage.pageDescription || undefined,
+    ...canonicalStatusPage(statusPage),
     icons,
   };
 }

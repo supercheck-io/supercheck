@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { servedAt } from "@/lib/status-pages/address-claim";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { checkStatusPageLookupRateLimit, getClientIP } from "@/lib/session-security";
@@ -25,7 +25,7 @@ async function checkSubdomainAvailability(request: NextRequest, subdomain: strin
       status: statusPages.status,
     })
     .from(statusPages)
-    .where(eq(statusPages.subdomain, subdomain))
+    .where(servedAt(subdomain.toLowerCase()))
     .limit(1);
 
   // A draft answers exactly like a missing page so callers cannot discover unpublished subdomains.

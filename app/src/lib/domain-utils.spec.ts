@@ -58,6 +58,7 @@ describe("domain utils", () => {
       expect(
         getPublicStatusPageUrl({
           subdomain: "abc123",
+          address: null,
           statusPageDomain: "supercheck.example.com",
         })
       ).toBe("https://abc123.supercheck.example.com");
@@ -69,6 +70,7 @@ describe("domain utils", () => {
       expect(
         getPublicStatusPageUrl({
           subdomain: "abc123",
+          address: null,
           customDomain: "status.customer.com",
           customDomainVerified: true,
           appUrl: "https://app.supercheck.io",
@@ -83,6 +85,7 @@ describe("domain utils", () => {
       expect(
         getPublicStatusPageUrl({
           subdomain: "abc123",
+          address: null,
           appUrl: "http://localhost:3000",
           statusPageDomain: "status.example.com",
         })
@@ -95,6 +98,7 @@ describe("domain utils", () => {
       expect(
         getPublicStatusPageUrl({
           subdomain: "abc123",
+          address: null,
           customDomain: "status.customer.com",
           customDomainVerified: true,
           appUrl: "http://localhost:3000",

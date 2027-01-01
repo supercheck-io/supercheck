@@ -8,10 +8,12 @@ import { Check, Loader2, UserPlus } from "lucide-react";
 
 import { firstStatusPage } from "@/actions/first-status-page";
 import { publishStatusPage } from "@/actions/publish-status-page";
+import { AddressField } from "@/components/status-pages/address-field";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { IconChip } from "@/components/ui/icon-chip";
 import { Progress } from "@/components/ui/progress";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { STATUS_PAGES_QUERY_KEY } from "@/hooks/use-status-pages";
 import type { FirstSteps } from "@/lib/first-run/types";
 import { PROJECT_HEADER } from "@/lib/project-header";
@@ -116,10 +118,29 @@ function OnCallStep({ step }: StepProps<"onCall">) {
   );
 }
 
-function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"statusPage"> & { monitor: FirstSteps["monitor"] }) {
+type StatusPageStepProps = StepProps<"statusPage"> & {
+  monitor: FirstSteps["monitor"];
+  /** What the person typed or sent. Kept outside the step, which goes away when it closes. */
+  typed: string | undefined;
+  setTyped: (address: string) => void;
+};
+
+function StatusPageStep({ projectId, step, refresh, monitor, typed, setTyped }: StatusPageStepProps) {
   const router = useRouter();
   const { busy, run, error } = useAction();
   const [review, setReview] = useState<string | null>(null);
+  const { statusPageDomain } = useAppConfig();
+  /** When the page exists but could not be published, `newAddress` is gone and the address sent still counts. */
+  const address = typed ?? step.newAddress;
+  const [addressError, setAddressError] = useState<string>();
+  /** The page, made now if there is none. Words about the address go to its field. */
+  const prepare = async () => {
+    setAddressError(undefined);
+    if (address !== undefined) setTyped(address);
+    const page = await firstStatusPage(monitor!.id, projectId, address);
+    if (!page.success && page.field) setAddressError(page.message);
+    return page;
+  };
   if (step.done) {
     return (
       <>
@@ -146,8 +167,8 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   }
   const publish = () =>
     run("publish", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
-      if (!page.success) return page.message;
+      const page = await prepare();
+      if (!page.success) return page.field ? null : page.message;
       // Someone's own draft must not become public from here.
       if (page.review) {
         setReview(page.id);
@@ -160,8 +181,8 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
     });
   const preview = () =>
     run("preview", async () => {
-      const page = await firstStatusPage(monitor.id, projectId);
-      if (!page.success) return page.message;
+      const page = await prepare();
+      if (!page.success) return page.field ? null : page.message;
       refresh();
       router.push(`/status-pages/${page.id}/public`);
       return null;
@@ -169,6 +190,21 @@ function StatusPageStep({ projectId, step, refresh, monitor }: StepProps<"status
   return (
     <>
       <p>A public page that tells your users what is working. It starts with the site you just added.</p>
+      {address !== undefined && !review ? (
+        <div className="max-w-md text-foreground">
+          <AddressField
+            id="first-page-address"
+            domain={statusPageDomain}
+            value={address}
+            onChange={(value) => {
+              setTyped(value);
+              setAddressError(undefined);
+            }}
+            error={addressError}
+            disabled={busy !== null}
+          />
+        </div>
+      ) : null}
       {error}
       <Actions>
         {review ? (
@@ -195,6 +231,7 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
     void queryClient.invalidateQueries({ queryKey: FIRST_STEPS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: STATUS_PAGES_QUERY_KEY });
   };
+  const [typedAddress, setTypedAddress] = useState<string>();
   const shared = { projectId, refresh };
   const rows = [
     steps.alert && { key: "alert", ...NAV.notifications, title: "Send a test alert", done: steps.alert.done, body: <AlertStep {...shared} step={steps.alert} /> },
@@ -205,7 +242,7 @@ export function NextSteps({ projectId, steps }: { projectId: string; steps: Firs
       ...NAV.statusPages,
       title: "Publish a status page",
       done: steps.statusPage.done,
-      body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} />,
+      body: <StatusPageStep {...shared} step={steps.statusPage} monitor={steps.monitor} typed={typedAddress} setTyped={setTypedAddress} />,
     },
   ].filter((row) => row !== undefined);
   // The first open step at the start; after that the person decides, so a step does not close when it ticks.

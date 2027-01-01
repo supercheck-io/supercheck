@@ -76,6 +76,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await picker.getByRole('button', { name: 'Add selected tests', exact: true }).click();
     await expect(picker).toBeHidden();
     await next.click();
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Create job', exact: true }).click();
 
     await expect(page).toHaveURL(/\/jobs$/);
@@ -92,6 +93,40 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     cleanup.add(`job ${created?.id}`, () => deleteJob(request, created?.id as string));
     const detail = (await (await request.get(`/api/jobs/${created?.id}`)).json()) as { tests: Array<{ id: string }> };
     expect(detail.tests.map((entry) => entry.id)).toEqual([seed.id]);
+  });
+
+  test('puts a saved test on a daily schedule with two presses and no typing @critical @positive', async ({ projectAdminPage: page, cleanup }) => {
+    const request = page.request;
+    const seed = await createTest(request, { title: `E2E scheduled test ${Date.now()}`, type: 'browser' });
+    cleanup.add(`test ${seed.id}`, () => deleteTest(request, seed.id));
+    const name = `${seed.title}, daily`;
+
+    // Where saving a new test in the Playground ends.
+    await page.goto(`/tests?saved=${seed.id}`);
+    await waitForHydration(page);
+    await expect(page.getByRole('region', { name: 'Test saved' })).toContainText(seed.title);
+    await page.getByRole('link', { name: 'Run it on a schedule' }).click();
+    await expect(page.getByPlaceholder('Enter job name')).toHaveValue(name);
+    await expect(page.getByText(/^Every day at .*UTC.* Next run: (today|tomorrow)\./)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'When it fails' })).toBeVisible();
+    await page.getByRole('button', { name: 'Create job', exact: true }).click();
+    await expect(page).toHaveURL(/\/jobs$/);
+
+    const body = (await (await request.get('/api/jobs', { params: { search: name } })).json()) as { data: Array<{ id: string; name: string }> };
+    const created = body.data.find((job) => job.name === name);
+    expect(created).toBeDefined();
+    cleanup.add(`job ${created?.id}`, () => deleteJob(request, created?.id as string));
+    expect(await (await request.get(`/api/jobs/${created?.id}`)).json()).toMatchObject({
+      cronSchedule: '0 4 * * *',
+      tests: [{ id: seed.id }],
+      alertConfig: { enabled: true, alertOnFailure: true },
+    });
+  });
+
+  test('opens an empty job form with a message for an unknown test @high @negative', async ({ projectAdminPage: page }) => {
+    await page.goto('/jobs/create/playwright?test=01900000-0000-7000-8000-000000000000');
+    await expect(page.getByText('That test is not in this project. Select a test below.')).toBeVisible();
+    await expect(page.getByPlaceholder('Enter job name')).toHaveValue('');
   });
 
   test('cancels deletion of the exact job and leaves it persisted @high @positive', async ({ projectAdminPage: page, cleanup }) => {

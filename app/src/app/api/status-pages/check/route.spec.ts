@@ -5,7 +5,8 @@ jest.mock("@/utils/db", () => ({
   db: { select: (...args: unknown[]) => (mockDbSelect(...args), { from: () => ({ where: () => ({ limit: async () => rows }) }) }) },
 }));
 jest.mock("@/db/schema", () => ({ statusPages: {} }));
-jest.mock("drizzle-orm", () => ({ eq: jest.fn() }));
+const servedAt = jest.fn();
+jest.mock("@/lib/status-pages/address-claim", () => ({ servedAt: (...args: unknown[]) => servedAt(...args) }));
 
 const checkStatusPageLookupRateLimit = jest.fn(async () => ({ allowed: true }) as { allowed: boolean; resetTime?: number });
 jest.mock("@/lib/session-security", () => ({

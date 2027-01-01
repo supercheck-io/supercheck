@@ -151,6 +151,7 @@ export async function sendSlackNotifications(
       "http://localhost:3000";
     const statusPageUrl = getPublicStatusPageUrl({
       subdomain: statusPage.subdomain,
+      address: statusPage.address,
       customDomain: statusPage.customDomain,
       customDomainVerified: statusPage.customDomainVerified,
       appUrl: baseUrl,

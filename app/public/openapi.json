@@ -7668,6 +7668,17 @@
           },
           {
             "$ref": "#/components/parameters/MonitorLimit"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "last24h"
+              ]
+            },
+            "description": "Adds `last24h` to each monitor: uptime, checks and one bar per hour."
           }
         ],
         "responses": {
@@ -10483,6 +10494,12 @@
                     "minLength": 1,
                     "maxLength": 255
                   },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Name before the status page domain, such as `acme-status`. 3 to 40 lowercase letters, numbers or hyphens. Refused when it is reserved (400), taken, or held for another organization for 30 days after a change or deletion (409). Omit it or send an empty string to use only the generated `subdomain`.",
+                    "example": "acme-status"
+                  },
                   "headline": {
                     "type": "string",
                     "maxLength": 255
@@ -10538,8 +10555,21 @@
               }
             }
           },
+          "409": {
+            "description": "The address is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
           "429": {
-            "description": "Too many concurrent requests",
+            "description": "Too many concurrent requests, or too many address changes in the last hour",
             "content": {
               "application/json": {
                 "schema": {
@@ -10557,9 +10587,6 @@
                 }
               }
             }
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -10823,7 +10850,20 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Custom domain already in use by another status page",
+            "description": "Custom domain or address already in use by another status page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many address changes in the last hour",
             "content": {
               "application/json": {
                 "schema": {
@@ -10841,9 +10881,6 @@
                 }
               }
             }
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -21299,6 +21336,13 @@
           "subdomain": {
             "type": "string"
           },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Chosen address. The page also opens at its `subdomain`."
+          },
           "status": {
             "type": "string"
           },
@@ -21801,6 +21845,48 @@
       "Monitor": {
         "type": "object",
         "properties": {
+          "last24h": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Present only with `include=last24h`; null when it could not be loaded.",
+            "properties": {
+              "uptime": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Percent of the last 24 hours; null without a check."
+              },
+              "checks": {
+                "type": "integer"
+              },
+              "failed": {
+                "type": "integer"
+              },
+              "avgResponseMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "bars": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "partial",
+                    "down",
+                    "maintenance",
+                    "none"
+                  ]
+                },
+                "description": "24 hours, oldest first. `partial`: some checks of the hour failed."
+              }
+            }
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -24900,6 +24986,12 @@
             "minLength": 1,
             "maxLength": 255
           },
+          "address": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Name before the status page domain, such as `acme-status`. 3 to 40 lowercase letters, numbers or hyphens. Refused when it is reserved (400), taken, or held for another organization for 30 days after a change or deletion (409). An empty string goes back to the generated `subdomain`. The old address keeps opening the page for 30 days.",
+            "example": "acme-status"
+          },
           "headline": {
             "type": "string",
             "maxLength": 255
@@ -26173,7 +26265,7 @@
           },
           "emailOnly": {
             "type": "boolean",
-            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always true on a self-hosted server, which the mobile app does not work with."
+            "description": "True when no phone with the mobile app can be alerted, so pages reach this person by email only. Always true on a self-hosted server where the mobile app is turned off."
           }
         },
         "required": [
@@ -26269,7 +26361,7 @@
             "items": {
               "$ref": "#/components/schemas/OnCallPerson"
             },
-            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only. Everyone on a self-hosted server, which the mobile app does not work with."
+            "description": "People in the schedule or on cover without the mobile app on a phone. They are paged by email only. Everyone on a self-hosted server where the mobile app is turned off."
           },
           "quietPhone": {
             "type": "array",

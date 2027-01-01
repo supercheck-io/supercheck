@@ -24,7 +24,7 @@ import { POST as authorize } from "@/app/api/mobile/auth/authorize/route";
 import { POST as token } from "@/app/api/mobile/auth/token/route";
 import { enqueueIncidentPush, initializeMobilePush } from "./push-queue";
 
-const saved = process.env.SELF_HOSTED;
+const saved = { SELF_HOSTED: process.env.SELF_HOSTED, MOBILE_APP_ENABLED: process.env.MOBILE_APP_ENABLED };
 const add = jest.fn();
 const push = { incidentId: "i", organizationId: "o", projectId: "p", event: "created" } as Parameters<typeof enqueueIncidentPush>[0];
 const request = (path: string) =>
@@ -34,20 +34,39 @@ beforeEach(() => {
   mockQueue.mockReset().mockImplementation(() => ({ on: jest.fn(), add, upsertJobScheduler: jest.fn() }));
   mockWorker.mockReset().mockImplementation(() => ({ on: jest.fn() }));
   add.mockReset();
+  delete process.env.MOBILE_APP_ENABLED;
 });
 afterEach(() => {
-  if (saved === undefined) delete process.env.SELF_HOSTED;
-  else process.env.SELF_HOSTED = saved;
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 });
 
-it("keeps the mobile app off on a self-hosted server", async () => {
+it.each([undefined, "false", ""])("keeps the mobile app off on a self-hosted server with the setting at %j", async (setting) => {
   process.env.SELF_HOSTED = "true";
+  if (setting !== undefined) process.env.MOBILE_APP_ENABLED = setting;
   expect((await authorize(request("authorize"))).status).toBe(404);
   expect((await token(request("token"))).status).toBe(404);
   await initializeMobilePush();
   await enqueueIncidentPush(push);
   expect(mockQueue).not.toHaveBeenCalled();
   expect(mockWorker).not.toHaveBeenCalled();
+});
+
+it("lets people sign in and get alerts on a self-hosted server that turned the app on", async () => {
+  process.env.SELF_HOSTED = "true";
+  process.env.MOBILE_APP_ENABLED = "true";
+  expect((await authorize(request("authorize"))).status).toBe(401);
+  expect((await token(request("token"))).status).toBe(400);
+  // Its own copy: the queue and its worker are made once per process.
+  await jest.isolateModulesAsync(async () => {
+    const queue = await import("./push-queue");
+    await queue.initializeMobilePush();
+    await queue.enqueueIncidentPush(push);
+  });
+  expect(mockWorker).toHaveBeenCalledTimes(1);
+  expect(add).toHaveBeenCalledWith("incident", expect.objectContaining({ incidentId: "i" }), expect.anything());
 });
 
 it("lets a development server work with the app", async () => {
@@ -57,8 +76,9 @@ it("lets a development server work with the app", async () => {
   environment.restore();
 });
 
-it("keeps it on for Supercheck Cloud", async () => {
+it("keeps it on for Supercheck Cloud, whatever the self-hosted setting says", async () => {
   delete process.env.SELF_HOSTED;
+  process.env.MOBILE_APP_ENABLED = "false";
   expect((await authorize(request("authorize"))).status).toBe(401);
   expect((await token(request("token"))).status).toBe(400);
   await initializeMobilePush();

@@ -34,7 +34,14 @@ export function monitorForResponse<T extends MonitorRowLike>(monitor: T) {
     rawPurgedBefore: _rawPurgedBefore,
     ...rest
   } = monitor;
-  return { ...rest, status: monitorStatusForRead(monitor), heartbeat: heartbeatSummary(monitor) };
+  const status = monitorStatusForRead(monitor);
+  return {
+    ...rest,
+    status,
+    // The stored time is that of the stored status: until the sweep catches up, it is not when this one began.
+    ...(status !== monitor.status && { lastStatusChangeAt: null }),
+    heartbeat: heartbeatSummary(monitor),
+  };
 }
 
 /**

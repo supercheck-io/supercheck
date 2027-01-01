@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { MOBILE_ALERT_LEVELS, mobileDevices, session, type MobileDevice } from "@/db/schema";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { mobileSessionExpiry } from "@/lib/mobile/sign-in";
 import { getCachedAuthSession } from "@/lib/session-cache";
 import { db } from "@/utils/db";
@@ -72,6 +73,11 @@ export async function requireMobileDevice(): Promise<{ device: MobileDevice; use
     .where(eq(session.token, current.session.token))
     .limit(1);
   if (!row) return NextResponse.json({ error: "This endpoint is for the mobile app", code: "NOT_A_PHONE" }, { status: 403 });
+  // The app was turned off on this server after the phone signed in. Left signed in, it would look connected and never ring.
+  if (!isMobileAppEnabled()) {
+    await revokeDevice(current.user.id, row.device.id);
+    return NextResponse.json({ error: "The mobile app is turned off on this server" }, { status: 401 });
+  }
   return { device: row.device, user: { id: current.user.id, name: current.user.name, email: current.user.email } };
 }
 

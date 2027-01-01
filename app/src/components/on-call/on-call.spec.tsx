@@ -34,8 +34,8 @@ jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ projectId: "p-1", currentProject: mockUserRole ? { userRole: mockUserRole } : null }),
   useOpenedProjectId: () => "p-1",
 }));
-let mockSelfHosted = false;
-jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: mockSelfHosted }) }));
+let mockAppEnabled = true;
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMobileAppEnabled: mockAppEnabled }) }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 jest.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
@@ -82,7 +82,7 @@ beforeEach(() => {
   mockPathname = "/on-call";
   mockSearch = "";
   mockUserRole = "org_admin";
-  mockSelfHosted = false;
+  mockAppEnabled = true;
   calendar = [];
   global.fetch = fetchMock as never;
   replies = {
@@ -135,8 +135,8 @@ describe("schedules", () => {
     expect(screen.getByText(/You can only be paged by email\./)).toBeInTheDocument();
   });
 
-  it.each([[false, "is not in the app stores yet"], [true, "does not work with a self-hosted server"]])("never sends people to an app they cannot get (self-hosted: %s)", async (selfHosted, reason) => {
-    mockSelfHosted = selfHosted;
+  it.each([[true, "is not in the app stores yet"], [false, "is not turned on for this server"]])("never sends people to an app they cannot get (phone app on: %s)", async (appEnabled, reason) => {
+    mockAppEnabled = appEnabled;
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, noPhone: [me], shifts: [] } };
     show(<ScheduleDetail id="sch-1" canManage={false} />);
     const warning = await screen.findByText(/You can only be paged by email\./);
