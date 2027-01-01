@@ -17,7 +17,7 @@ function repositoryHint(connectorType: "github" | "gitlab", repoUrl: string | nu
   if (hostname.includes(connectorType === "github" ? "gitlab" : "github")) return "";
   const path = pathname.split("/-/")[0].split("/").filter(Boolean);
   // On a company's own host, a deeper path is a GitLab subgroup, not a GitHub repository.
-  if (connectorType === "github" && !hostname.includes("github") && path.length > 2 && !(path.length > 3 && ["tree", "blob"].includes(path[2]))) return "";
+  if (connectorType === "github" && !hostname.includes("github") && path.length > 2) return "";
   const names = (connectorType === "github" ? path.slice(0, 2) : path).map((name) => name.replace(/\.git$/, ""));
   if (names.length < 2 || !names.every((name) => /^[\w.-]{1,100}$/.test(name))) return "";
   return ` This service's repository: ${connectorType === "github" ? "repo" : "project"}:${names.join("/")}.`;

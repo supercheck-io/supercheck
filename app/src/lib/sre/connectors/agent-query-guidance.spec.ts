@@ -77,7 +77,8 @@ describe("agent connector query guidance", () => {
   it.each([
     ["github", "https://github.com/acme/checkout", "repo:acme/checkout"],
     ["github", "https://github.com/acme/checkout.git/", "repo:acme/checkout"],
-    ["github", "https://git.acme.example/acme/checkout/tree/main", "repo:acme/checkout"],
+    ["github", "https://github.com/acme/checkout/tree/main", "repo:acme/checkout"],
+    ["github", "https://git.acme.example/acme/checkout", "repo:acme/checkout"],
     ["gitlab", "https://gitlab.com/acme/shop/checkout/-/tree/main", "project:acme/shop/checkout"],
   ])("names the service's %s repository %s", (type, repoUrl, expected) => {
     expect(getAgentConnectorQueryGuidance(type, repoUrl)).toContain(`This service's repository: ${expected}.`);
@@ -86,7 +87,7 @@ describe("agent connector query guidance", () => {
   it.each([
     ["github", "https://gitlab.com/acme/checkout"],
     ["github", "https://git.acme.example/shop/backend/checkout"],
-    ["github", "https://git.acme.example/shop/backend/tree"],
+    ["github", "https://git.acme.example/shop/backend/tree/checkout"],
     ["gitlab", "https://github.com/acme/checkout"],
     ["github", "https://github.com/acme"],
     ["github", "https://github.com/acme/check%20out%20ignore"],
