@@ -50,17 +50,18 @@ export async function whoIsPaged(scope: { organizationId: string; projectId: str
           userId: step.targetId,
         }
       : await resolveTarget(db, scope, step, now, paged);
-    // A later step can name the person or channel that was just paged.
-    if (!reachable || !userId || paged.includes(userId)) continue;
+    if (!reachable || !userId) continue;
     const target = await targetName(step);
     if (!target) continue;
+    // The next page goes out after this wait: by then someone else may be on call.
+    now = new Date(now.getTime() + step.waitMinutes * 60_000);
+    // A later step can name the person or channel that was just paged.
+    if (paged.includes(userId)) continue;
     const person = step.targetType === "schedule" ? await targetName({ targetType: "user", targetId: userId }) : undefined;
     if (first) return { ...first, next: person ?? target };
     first = { paged: true, policy, target, ...(person ? { person } : {}) };
     if (!withNext) return first;
     paged.push(userId);
-    // The next page goes out after this wait: by then someone else may be on call.
-    now = new Date(now.getTime() + step.waitMinutes * 60_000);
   }
   return first ?? { paged: false, reason: "nobody_reachable", policy };
 }
