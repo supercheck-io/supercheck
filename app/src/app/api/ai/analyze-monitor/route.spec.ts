@@ -18,10 +18,15 @@ jest.mock("@/lib/services/subscription-service", () => ({ subscriptionService: {
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/s3-proxy", () => ({ getS3FileContent: jest.fn(), getS3FileContentFromUrl: jest.fn() }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
+jest.mock("@/lib/monitor-aggregation-service", () => ({
+  RAW_GAP_LOOKBACK_MS: 0,
+  monitorAggregationService: { getWindowMetrics: jest.fn(async () => ({})), getRawP95: jest.fn(async () => null) },
+}));
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn() } }));
 
 import { POST } from "./route";
 import { headers } from "next/headers";
+import { AIPromptBuilder } from "@/lib/ai/ai-prompts";
 import { usageTracker } from "@/lib/services/usage-tracker";
 
 const { db } = jest.requireMock("@/utils/db") as { db: { select: jest.Mock } };
@@ -145,5 +150,28 @@ describe("monitor AI analysis input validation", () => {
   it("answers 401 to an anonymous caller, even with invalid input", async () => {
     AuthService.validateUserAccess.mockRejectedValue(new Error("Authentication required"));
     expect((await post("{}")).status).toBe(401);
+  });
+});
+
+describe("monitor AI analysis prompt", () => {
+  it("tells the model why a check failed", async () => {
+    jest.clearAllMocks();
+    AuthService.validateUserAccess.mockResolvedValue({ user: { id: "user-1", organizationId: "org-1" }, tier: "free" });
+    getActiveOrganization.mockResolvedValue({ id: "org-1" });
+    requireAuth.mockResolvedValue({ userId: "effective-user" });
+    hasPermissionForUser.mockResolvedValue(true);
+    (usageTracker.consumeAICredit as jest.Mock).mockResolvedValue({ allowed: false, status: 402, reason: "stop" });
+    const monitor = { id: MONITOR_ID, organizationId: "org-1", projectId: "project-9", type: "http_request", target: "https://example.com", status: "down", config: {} };
+    // What the worker stores for a failed check.
+    const result = { status: "down", responseTimeMs: 20, checkedAt: new Date(), details: { errorMessage: "Received status code: 503, expected: 200-299" } };
+    db.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [monitor] }) }) })
+      .mockReturnValue({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [result] }) }) }) });
+
+    await post();
+
+    expect(AIPromptBuilder.buildMonitorAnalyzePrompt).toHaveBeenCalledWith(expect.objectContaining({
+      recentResults: [expect.objectContaining({ errorMessage: "Received status code: 503, expected: 200-299" })],
+    }));
   });
 });
