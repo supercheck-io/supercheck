@@ -528,7 +528,7 @@ it("reads the health of all services at once, worst first", async () => {
   await addService("Bad", [down]);
   await addService("Empty", []);
   const home = await load();
-  expect(data(home.services).list.map(({ name, state, monitors }) => [name, state, monitors])).toEqual([["Bad", "failing", 1], ["Half", "degraded", 2], ["Empty", "unchecked", 0], ["Good", "healthy", 1]]);
+  expect(data(home.services).list.map(({ name, state, monitors }) => [name, state, monitors])).toEqual([["Bad", "failing", 1], ["Half", "degraded", 2], ["Good", "healthy", 1], ["Empty", "unlinked", 0]]);
 });
 
 describe("the Services list", () => {
@@ -568,7 +568,9 @@ describe("the Services list", () => {
     const goneMonitor = await addService("Gone monitor", [await addMonitor("gone", { deletingAt: NOW })]);
     const broken = await addService("Broken", []);
     await addIncident("Down", { primaryServiceId: broken });
-    expect(await states()).toEqual({ [empty]: "unlinked", [withJob]: "unchecked", [goneJob]: "unlinked", [goneMonitor]: "unlinked", [broken]: "failing" });
+    const mine = await states();
+    expect(mine).toEqual({ [empty]: "unlinked", [withJob]: "unchecked", [goneJob]: "unlinked", [goneMonitor]: "unlinked", [broken]: "failing" });
+    expect(Object.fromEntries(data((await load()).services).list.map((service) => [service.id, service.state]))).toEqual(mine);
   });
 
   it("knows nothing when the monitors cannot be read, and shows only its own project", async () => {
