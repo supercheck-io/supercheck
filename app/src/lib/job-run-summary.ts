@@ -30,7 +30,7 @@ export const CHART_RUNS_LIMIT = 100;
 const WINDOW_DAYS = 30;
 
 const cancelled = sql<boolean>`coalesce(${runs.errorDetails} = ${RUN_CANCELLATION_MARKER}, false)`;
-// A finished run counts toward pass rate and duration: passed, failed or error, but not a user cancellation.
+// A finished run counts toward pass rate and duration: passed, failed or error, but not a user cancellation or a run that a worker restart cut off.
 const finished = finishedRunSql(runs.status);
 const runTime = runTimeSql;
 
