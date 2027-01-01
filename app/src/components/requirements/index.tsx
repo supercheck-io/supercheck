@@ -411,7 +411,7 @@ export default function RequirementsPage() {
                                         <h3 className="text-xs font-medium text-muted-foreground">
                                             Title
                                         </h3>
-                                        <p className="text-sm font-medium leading-tight">
+                                        <p className="text-sm font-medium leading-tight [overflow-wrap:anywhere]">
                                             {selectedRequirement.title}
                                         </p>
                                     </div>
