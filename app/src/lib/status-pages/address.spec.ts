@@ -1,3 +1,6 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { ADDRESS_FORMAT_MESSAGE, ADDRESS_RESERVED_MESSAGE, addressAlternatives, addressFromTitle, addressProblem, canChooseAddress } from "./address";
 
 describe("addressProblem", () => {
@@ -33,6 +36,12 @@ it("offers alternatives that are valid addresses themselves, also for the longes
     expect(names.length).toBeGreaterThan(0);
     for (const candidate of names) expect(addressProblem(candidate)).toBeNull();
   }
+});
+
+it("keeps the pages next to status pages back, since the address would open those", () => {
+  const routes = readdirSync(join(__dirname, "../../app/(public)/status")).filter((name) => !name.startsWith("["));
+  expect(routes.length).toBeGreaterThan(0);
+  for (const name of routes) expect(addressProblem(name)).not.toBeNull();
 });
 
 it("needs a real domain", () => {

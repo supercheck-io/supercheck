@@ -22,7 +22,7 @@ const RESERVED_ADDRESSES = new Set(
   production proxy public qa queue recorder register registry relay report reports root runner sales sandbox search secure security send server
   service services settings shop signin sign-in signup sign-up site smtp socket sso stage staging static stats status
   status1 status2 status-page status-pages statuspage store subscribe subscriptions support sys system team teams terms
-  test testing tools track trust uat update updates upload uploads user users vpn verify watch web webhook webhooks webmaster
+  test testing tools track trust uat unsubscribe update updates upload uploads user users vpn verify watch web webhook webhooks webmaster
   websocket wiki worker workers ws wpad www www1 www2`.split(/\s+/),
 );
 
