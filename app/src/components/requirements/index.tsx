@@ -82,7 +82,7 @@ const REQUIREMENTS_LIST_CAP = 500;
 const statusConfig = {
     covered: { label: "Covered", icon: CheckCircle, color: "text-success", bgColor: "bg-success/10" },
     failing: { label: "Failing", icon: XCircle, color: "text-failure", bgColor: "bg-failure/10" },
-    missing: { label: "Not tested yet", icon: CircleDashed, color: "text-gray-400", bgColor: "bg-gray-400/10" },
+    missing: { label: "No test yet", icon: CircleDashed, color: "text-gray-400", bgColor: "bg-gray-400/10" },
 } as const;
 
 const priorityConfig = {

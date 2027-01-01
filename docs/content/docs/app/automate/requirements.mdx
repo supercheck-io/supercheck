@@ -1,6 +1,6 @@
 ---
 title: Requirements
-description: Track requirements and the tests that verify them, see coverage as Covered, Failing or Not tested yet, and extract requirements from a document.
+description: Track requirements and the tests that verify them, see coverage as Covered, Failing or No test yet, and extract requirements from a document.
 icon: Target
 ---
 
@@ -17,7 +17,7 @@ Every linked test that has run passed
 <Card icon={<XCircle className="text-failure" />} title="Failing">
 At least one linked test's latest result failed
 </Card>
-<Card icon={<CircleDashed className="text-fd-muted-foreground" />} title="Not tested yet">
+<Card icon={<CircleDashed className="text-fd-muted-foreground" />} title="No test yet">
 No linked tests, or none have run yet
 </Card>
 </Cards>
@@ -75,7 +75,7 @@ Add the linked tests to a [job](/docs/app/automate/jobs) and run it. Coverage up
 ```mermaid
 flowchart LR
     R[Requirement] --> L{Linked tests?}
-    L -->|None| M[Not tested yet]
+    L -->|None| M[No test yet]
     L -->|Yes| S{Any test run yet?}
     S -->|No| M
     S -->|Yes| F{Latest result failed?}
