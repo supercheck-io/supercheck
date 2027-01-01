@@ -29,17 +29,13 @@ const pageSchema = z.object({ path: z.string().max(300), title: z.string().max(1
 const bodySchema = z.object({ pages: z.array(pageSchema).max(MAX_PAGES).optional() }).strict();
 
 const MAX_SUGGESTIONS = 10;
-const outputSchema = z.object({
-  requirements: z
-    .array(
-      z.object({
-        title: z.string().min(1).max(200),
-        description: z.string().max(1000).default(""),
-        priority: z.enum(["low", "medium", "high"]).default("medium"),
-      }),
-    )
-    // Empty is a valid answer: the prompt asks only for requirements the project does not have yet.
-    .max(MAX_SUGGESTIONS),
+// Empty is a valid answer: the prompt asks only for requirements the project does not have yet.
+const outputSchema = z.object({ requirements: z.array(z.unknown()) });
+// Read one by one: a single odd suggestion, or one too many, must not cost the project its daily run.
+const suggestionSchema = z.object({
+  title: z.string().min(1).max(200),
+  description: z.string().max(1000).catch(""),
+  priority: z.enum(["low", "medium", "high"]).catch("medium"),
 });
 
 // Requirements have no unique key, so a title is the same requirement when it matches after the same sanitizer the
@@ -65,7 +61,9 @@ function parseModelOutput(text: string) {
   if (!match) return null;
   try {
     const parsed = outputSchema.safeParse(JSON.parse(match[0]));
-    return parsed.success ? parsed.data.requirements : null;
+    if (!parsed.success) return null;
+    const usable = parsed.data.requirements.flatMap((item) => suggestionSchema.safeParse(item).data ?? []);
+    return usable.length || !parsed.data.requirements.length ? usable.slice(0, MAX_SUGGESTIONS) : null;
   } catch {
     return null;
   }

@@ -270,6 +270,20 @@ describe("generation", () => {
     expect(releaseAiRun).not.toHaveBeenCalled();
     expect(logAuditEvent).not.toHaveBeenCalled();
   });
+  it("keeps the usable suggestions when one is malformed or there are more than asked for", async () => {
+    const requirements = [
+      { title: "Pay an invoice", description: null, priority: "High" },
+      { description: "no title" },
+      ...Array.from({ length: 11 }, (_, i) => ({ title: `Page ${i} loads`, description: "y", priority: "low" })),
+    ];
+    (generateText as jest.Mock).mockResolvedValue({ text: JSON.stringify({ requirements }), usage: {} });
+    const res = await POST(req(), params);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.requirements).toHaveLength(10);
+    expect(body.requirements[0]).toEqual({ title: "Pay an invoice", description: "", priority: "medium" });
+    expect(body.requirements[1].title).toBe("Page 0 loads");
+  });
   it("drops suggestions whose title is empty after sanitizing", async () => {
 (generateText as jest.Mock).mockResolvedValue({
 text: JSON.stringify({ requirements: [{ title: "   ", description: "x", priority: "low" }, { title: "Pay an invoice", description: "y", priority: "high" }] }),
