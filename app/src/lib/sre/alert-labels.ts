@@ -1,3 +1,5 @@
+import { cutText } from "@/lib/cut-text";
+
 const ALERT_TYPE_LABELS: Record<string, string> = {
   monitor_failure: "Monitor down",
   monitor_recovery: "Recovered",
@@ -20,5 +22,5 @@ export function getAlertTypeLabel(type: string) {
 /** Incident and alert-event title for an alert, e.g. "Checkout API: Monitor down". */
 export function alertIncidentTitle(targetName: string, type: string) {
   const title = `${targetName}: ${getAlertTypeLabel(type)}`;
-  return title.length > 500 ? `${title.slice(0, 497)}...` : title;
+  return title.length > 500 ? `${cutText(title, 497)}...` : title;
 }

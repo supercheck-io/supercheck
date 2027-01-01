@@ -257,7 +257,9 @@ export class MonitorAlertService {
       sourceType: 'monitor',
       sourceId: monitorId,
       type: 'monitor_failure',
-      message: (reason || 'Monitor is down').slice(0, 2000),
+      message: (reason || 'Monitor is down')
+        .slice(0, 2000)
+        .replace(/[\uD800-\uDBFF]$/, ''),
       firedAt: firedAt.toISOString(),
     });
     // A rejected enqueue is a delivery failure: the evaluator retries within its bounded window.
@@ -576,7 +578,9 @@ export class MonitorAlertService {
             sourceType: 'monitor',
             sourceId: monitorId,
             type: 'monitor_failure',
-            message: (redactAlertText(payload.message) ?? '').slice(0, 2000),
+            message: (redactAlertText(payload.message) ?? '')
+              .slice(0, 2000)
+              .replace(/[\uD800-\uDBFF]$/, ''),
             firedAt: input.sentAt.toISOString(),
           });
         }
