@@ -92,6 +92,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Lists.** Priority sorts by importance and incident age by the time shown. On phones, names are no longer cut to a few letters.
 - **Reports.** The full-screen button no longer covers the report's own controls.
 - **Job runs in lists.** A run appears as soon as its job starts, and long queues show every run's status.
+- **Status of a test you run.** Running a saved test from the editor or the API no longer shows the run as queued after it has started.
 - **Incident escalation.** Escalations and reminders now go out even if a send is interrupted halfway, so an unacknowledged incident is no longer left without its escalation. On rare occasions the same message can arrive twice. Escalations are also no longer limited to 30 per hour when many incidents open at once.
 - **Repeated incident emails.** When one address of an email channel fails, the other people no longer get the same incident email again.
 - **Deleted projects.** Incidents of a deleted project no longer send reminders or escalations.
