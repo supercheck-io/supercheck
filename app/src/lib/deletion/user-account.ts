@@ -106,11 +106,6 @@ export async function deleteUserAccount(input: {
       // 1. Delete API keys (onDelete: "no action" would block user deletion)
       await tx.delete(apikey).where(eq(apikey.referenceId, userId));
 
-      // 1b. Delete sessions where this user is the impersonating admin.
-      // impersonatedBy is a text column (non-FK), so these rows would otherwise survive.
-      // Deleting them prevents orphaned impersonation sessions after admin removal.
-      await tx.delete(session).where(eq(session.impersonatedBy, userId));
-
       // 2. Nullify created_by_user_id references so owned resources persist
       await tx.update(tests).set({ createdByUserId: null }).where(eq(tests.createdByUserId, userId));
       await tx.update(jobs).set({ createdByUserId: null }).where(eq(jobs.createdByUserId, userId));
@@ -139,6 +134,10 @@ export async function deleteUserAccount(input: {
       //    project_members, invitation.inviterId
       await leaveSchedules(tx, userId);
       await tx.delete(user).where(eq(user.id, userId));
+
+      // 5. Sessions in which this user impersonates somebody: impersonatedBy is a text column (non-FK), so no cascade reaches
+      // them. After the user is gone, as the start of an impersonation holds the admin's row: one still under way is found here.
+      await tx.delete(session).where(eq(session.impersonatedBy, userId));
 
       await input.audit(tx);
     });

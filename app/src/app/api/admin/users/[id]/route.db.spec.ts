@@ -18,9 +18,11 @@ jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(async ()
 jest.mock("@/lib/audit-logger", () => ({ logAdminEvent: jest.fn(), logImpersonationEvent: jest.fn() }));
 jest.mock("@/lib/session-security", () => ({ ...jest.requireActual("@/lib/session-security"), checkAdminRateLimit: jest.fn(async () => ({ allowed: true })) }));
 jest.mock("@/lib/security/same-origin", () => ({ ...jest.requireActual("@/lib/security/same-origin"), requireSessionSameOrigin: () => null }));
+jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
 import { auth } from "@/utils/auth";
 import { getCurrentUser } from "@/lib/session";
 import { logImpersonationEvent } from "@/lib/audit-logger";
+import { deleteUserAccount } from "@/lib/deletion/user-account";
 import { POST, PUT } from "./route";
 
 const name = `admin_user_${randomUUID().replaceAll("-", "")}`;
@@ -97,5 +99,19 @@ it("ends an impersonation that started just before its admin is demoted", async 
   expect((await impersonate()).status).toBe(200);
   actAs(otherAdminId);
   expect((await call(PUT, "PUT", adminId, { role: "project_viewer" })).status).toBe(200);
+  expect(await sessions()).toEqual([]);
+});
+
+it("ends an impersonation that starts while its admin's account is being deleted", async () => {
+  await client`INSERT INTO verification (id, identifier, value, expires_at) VALUES (${randomUUID()}, 'trust-device', ${adminId}, now() + interval '1 day')`;
+  let deletion!: Promise<unknown>;
+  await client.begin(async (tx) => {
+    // One of the last rows the deletion takes: everything before it is done by now.
+    await tx`SELECT 1 FROM verification FOR UPDATE`;
+    deletion = deleteUserAccount({ userId: adminId, actorUserId: otherAdminId, confirmedOrganizationIds: [], deletedOrganizationIds: [], onOrganizationRequested: async () => {}, audit: async () => {} });
+    for (let waiting = 0; !waiting; ) [{ waiting }] = await client<[{ waiting: number }]>`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    expect((await impersonate()).status).toBe(200);
+  });
+  expect(await deletion).toEqual({ ok: true });
   expect(await sessions()).toEqual([]);
 });
