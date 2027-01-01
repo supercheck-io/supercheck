@@ -58,7 +58,7 @@ const isCredentialField = (name: string): boolean =>
   name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_-]/).some((word) => CREDENTIAL_WORDS.has(word)) ||
   CREDENTIAL_COMPOUNDS.test(name.replace(/[_-]/g, '').toLowerCase())
 const TEMPLATE_STRING_FIELD = /("([^"\\]+)"\s*:\s*")((?:[^"\\]|\\.)+)"/g
-const holdsLiteral = (name: string, value: string): boolean => isCredentialField(name) && !/\{\{[^{}]+\}\}/.test(value)
+const holdsLiteral = (name: string, value: string): boolean => isCredentialField(name) && !/\{\{\w+\}\}/.test(value)
 const maskTemplateSecrets = (text: string): string =>
   text.replace(TEMPLATE_STRING_FIELD, (whole, prefix: string, name: string, value: string) => (holdsLiteral(name, value) ? `${prefix}[REDACTED]"` : whole))
 /** True when a webhook body template holds a literal credential (not a `{{placeholder}}` or the preset stand-in). */

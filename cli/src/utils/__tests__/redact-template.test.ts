@@ -48,6 +48,7 @@ describe('redact webhook body templates', () => {
   it('sees a credential that contains braces, and still leaves placeholders readable', () => {
     const template = '{"password":"abc{123}xyz","dedup_key":"supercheck-{{dedupKey}}"}'
     expect(templateHoldsCredential(template)).toBe(true)
+    expect(templateHoldsCredential('{"password":"abc{{not-one}}xyz"}')).toBe(true)
     const out = JSON.stringify(redact({ type: 'webhook', config: { bodyTemplate: template } }))
     expect(out).not.toContain('abc{123}xyz')
     expect(out).toContain('supercheck-{{dedupKey}}')

@@ -171,7 +171,7 @@ export interface ComponentPair {
   remote?: StatusPageComponent
 }
 
-/** Match local components to remote ones by id first, then by exact name unless a name used twice makes that a guess. */
+/** Match local components to remote ones by id first, then by exact name. Deploy stops first when that would be a guess. */
 export function matchComponents(
   local: StatusPageComponent[],
   remote: StatusPageComponent[],
@@ -183,7 +183,7 @@ export function matchComponents(
     if (byId) { used.add(byId); matched.set(item, byId) }
   }
   for (const item of local) {
-    if (matched.has(item) || (item.id && local.some((other) => other !== item && other.name === item.name))) continue
+    if (matched.has(item)) continue
     const byName = remote.find((r) => r.name === item.name && !used.has(r))
     if (byName) { used.add(byName); matched.set(item, byName) }
   }
@@ -253,6 +253,20 @@ export function validateStatusPageDefinition(definition: Rec, name: string, remo
     })
   }
   const remoteComponents = remote?.components
+  if (Array.isArray(components) && Array.isArray(remoteComponents)) {
+    const remoteIds = new Set(remoteComponents.map((component: Rec) => component.id))
+    const localIds = new Set(components.map((component: Rec) => component.id))
+    for (const component of components as Rec[]) {
+      if (component.id === undefined || remoteIds.has(component.id)) continue
+      // Deleted on the page. Another one of its name may be new and belong to something else.
+      const sameName = (item: Rec) => String(item.name).trim() === String(component.name).trim()
+      const here = components.filter(sameName)
+      const unclaimed = remoteComponents.filter((item: Rec) => sameName(item) && !localIds.has(item.id))
+      if (unclaimed.length > 0 && (here.some((item: Rec) => remoteIds.has(item.id)) || unclaimed.length > here.length)) {
+        throw new CLIError(`Status page "${name}" has a component "${String(component.name).trim()}" with ID ${String(component.id)}, which is no longer on the page, and it is unclear which component of that name replaced it. Run \`supercheck pull\` to get the current ones.`, ExitCode.ConfigError)
+      }
+    }
+  }
   const hasRemoteComponents = Array.isArray(remoteComponents) && remoteComponents.length > 0
   const missingComponents =
     components === undefined && (remote === undefined ? !definition.id : remote?.status !== 'published' && !hasRemoteComponents)
