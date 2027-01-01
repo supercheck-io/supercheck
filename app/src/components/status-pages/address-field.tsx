@@ -41,7 +41,8 @@ export function AddressField({ id, value, onChange, domain, page, error, disable
   const changed = value !== "" && value !== saved;
   const waiting = changed && settled !== value;
   const check = useQuery({
-    queryKey: ["status-page-address", projectId, page?.id, settled],
+    // With the error: after a save that was refused, the earlier "free" is old, and the new answer names a free one.
+    queryKey: ["status-page-address", projectId, page?.id, settled, error],
     queryFn: () => checkStatusPageAddress({ address: settled, statusPageId: page?.id }, projectId),
     enabled: !disabled && changed && !waiting,
     gcTime: 0,
@@ -86,7 +87,7 @@ export function AddressField({ id, value, onChange, domain, page, error, disable
           aria-describedby={`${id}-domain ${noteId}`}
           className="h-full min-w-0 flex-1 bg-transparent pl-3 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed md:text-sm"
         />
-        <span id={`${id}-domain`} title={`.${domain}`} className="max-w-[55%] shrink-0 truncate pr-3 text-base text-muted-foreground md:text-sm">
+        <span id={`${id}-domain`} title={`.${domain}`} className="max-w-[40%] shrink-0 sm:max-w-[55%] truncate pr-3 text-base text-muted-foreground md:text-sm">
           .{domain}
         </span>
       </div>
