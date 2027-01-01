@@ -157,7 +157,7 @@ const Playground: React.FC<PlaygroundProps> = ({
     : false;
   // Get user ID from session (Better Auth) instead of manual fetch
   // This leverages the existing session cache and avoids duplicate API calls
-  const { data: session } = useSession();
+  const { data: session, refetch: recheckSession } = useSession();
   const currentUserId = session?.user?.id;
   const searchParams = useSearchParams();
 
@@ -189,7 +189,9 @@ const Playground: React.FC<PlaygroundProps> = ({
   const [isRunning, setIsRunning] = useState(false);
   // Only the stream held here may update run state; cancel/new run/unmount close it.
   const eventSourceRef = useRef<EventSource | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closeEventSource = () => {
+    clearTimeout(reconnectTimerRef.current);
     eventSourceRef.current?.close();
     eventSourceRef.current = null;
   };
@@ -948,144 +950,168 @@ const Playground: React.FC<PlaygroundProps> = ({
         setReportUrl(resolvedReportUrl);
         setCurrentRunId(result.runId || result.testId); // Store runId for cancellation (runId is the database/queue ID)
 
-        const eventSource = new EventSource(
-          `/api/test-status/events/${result.testId}`
-        );
-        eventSourceRef.current = eventSource;
-        let eventSourceClosed = false;
         let reconnectNoticeShown = false;
+        let reconnectDelay = 2000;
+        let refusals = 0;
+        const connect = () => {
+          const eventSource = new EventSource(
+            `/api/test-status/events/${result.testId}`
+          );
+          eventSourceRef.current = eventSource;
 
-        eventSource.onmessage = (event) => {
-          // A cancelled or superseded run must not overwrite the active run's state.
-          if (eventSourceRef.current !== eventSource) return;
-          try {
-            reconnectNoticeShown = false;
-            const data = JSON.parse(event.data);
-            if (data?.status) {
-              const normalizedStatus =
-                typeof data.status === "string"
-                  ? data.status.toLowerCase()
-                  : "running";
-              const derivedStatus =
-                typeof data.derivedStatus === "string"
-                  ? data.derivedStatus.toLowerCase()
-                  : normalizedStatus;
-              const reportStatus =
-                typeof data.reportStatus === "string"
-                  ? data.reportStatus.toLowerCase()
-                  : null;
+          eventSource.onmessage = (event) => {
+            // A cancelled or superseded run must not overwrite the active run's state.
+            if (eventSourceRef.current !== eventSource) return;
+            try {
+              reconnectNoticeShown = false;
+              reconnectDelay = 2000;
+              refusals = 0;
+              const data = JSON.parse(event.data);
+              if (data?.status) {
+                const normalizedStatus =
+                  typeof data.status === "string"
+                    ? data.status.toLowerCase()
+                    : "running";
+                const derivedStatus =
+                  typeof data.derivedStatus === "string"
+                    ? data.derivedStatus.toLowerCase()
+                    : normalizedStatus;
+                const reportStatus =
+                  typeof data.reportStatus === "string"
+                    ? data.reportStatus.toLowerCase()
+                    : null;
 
-              // Cancellations are now stored as 'error' status with cancellation info in errorDetails
-              const isCancelled =
-                typeof data.errorDetails === 'string' &&
-                isCancellationError(data.errorDetails);
+                // Cancellations are now stored as 'error' status with cancellation info in errorDetails
+                const isCancelled =
+                  typeof data.errorDetails === 'string' &&
+                  isCancellationError(data.errorDetails);
 
-              const isTerminalStatus =
-                normalizedStatus === "completed" ||
-                normalizedStatus === "passed" ||
-                normalizedStatus === "failed" ||
-                normalizedStatus === "error" ||
-                normalizedStatus === "blocked" ||
-                derivedStatus === "completed" ||
-                derivedStatus === "passed" ||
-                derivedStatus === "failed" ||
-                derivedStatus === "error" ||
-                derivedStatus === "blocked" ||
-                reportStatus === "completed" ||
-                reportStatus === "failed" ||
-                reportStatus === "error" ||
-                reportStatus === "blocked";
+                const isTerminalStatus =
+                  normalizedStatus === "completed" ||
+                  normalizedStatus === "passed" ||
+                  normalizedStatus === "failed" ||
+                  normalizedStatus === "error" ||
+                  normalizedStatus === "blocked" ||
+                  derivedStatus === "completed" ||
+                  derivedStatus === "passed" ||
+                  derivedStatus === "failed" ||
+                  derivedStatus === "error" ||
+                  derivedStatus === "blocked" ||
+                  reportStatus === "completed" ||
+                  reportStatus === "failed" ||
+                  reportStatus === "error" ||
+                  reportStatus === "blocked";
 
-              if (isTerminalStatus) {
-                setIsRunning(false);
-                setCurrentRunId(null);
-                setIsReportLoading(false);
+                if (isTerminalStatus) {
+                  setIsRunning(false);
+                  setCurrentRunId(null);
+                  setIsReportLoading(false);
 
-                // Only treat as passed when we explicitly see a passed/ok status
-                const testPassed =
-                  derivedStatus === "passed" || derivedStatus === "success";
-                setTestExecutionStatus(testPassed ? "passed" : "failed");
-                if (!testPassed && !isCancelled && !data.hasReport && typeof data.errorDetails === "string") {
-                  setFailureReason(data.errorDetails);
-                }
-                if (testPassed) {
-                  setLastExecutedScript(editorContent);
-                }
-
-                closeEventSource();
-                eventSourceClosed = true;
-
-                if (result.testId) {
-                  const apiUrl = buildReportViewerUrl(result.testId);
-                  setReportUrl(apiUrl);
-                  setActiveTab("report");
-
-                  if (!completedTestIds.includes(result.testId)) {
-                    setCompletedTestIds((prev) => [...prev, result.testId]);
+                  // Only treat as passed when we explicitly see a passed/ok status
+                  const testPassed =
+                    derivedStatus === "passed" || derivedStatus === "success";
+                  setTestExecutionStatus(testPassed ? "passed" : "failed");
+                  if (!testPassed && !isCancelled && !data.hasReport && typeof data.errorDetails === "string") {
+                    setFailureReason(data.errorDetails);
                   }
-                } else {
-                  console.error(
-                    "Cannot construct report URL: testId from initial API call is missing."
-                  );
-                  toast.error("Error displaying report", {
-                    description:
-                      "Could not determine the test ID to load the report.",
-                  });
-                }
+                  if (testPassed) {
+                    setLastExecutedScript(editorContent);
+                  }
 
-                // Show appropriate toast based on status (skip cancelled - already shown by handleCancelRun)
-                if (!isCancelled) {
-                  const isBlocked =
-                    normalizedStatus === "blocked" || derivedStatus === "blocked";
-                  const isSuccess = testPassed;
-                  const billingBlockDetails = formatBillingBlockedMessage(
-                    data.errorDetails
-                  );
-                  toast[isSuccess ? "success" : "error"](
-                    isSuccess
-                      ? "Script execution passed"
-                      : isBlocked
-                        ? "Script execution blocked"
-                        : "Script execution failed",
-                    {
-                      description: isSuccess
-                        ? "All checks completed successfully."
-                        : isBlocked
-                          ? billingBlockDetails
-                          : "Test execution completed with failures or errors. Please review the report before saving.",
-                      duration: 10000,
+                  closeEventSource();
+
+                  if (result.testId) {
+                    const apiUrl = buildReportViewerUrl(result.testId);
+                    setReportUrl(apiUrl);
+                    setActiveTab("report");
+
+                    if (!completedTestIds.includes(result.testId)) {
+                      setCompletedTestIds((prev) => [...prev, result.testId]);
                     }
-                  );
+                  } else {
+                    console.error(
+                      "Cannot construct report URL: testId from initial API call is missing."
+                    );
+                    toast.error("Error displaying report", {
+                      description:
+                        "Could not determine the test ID to load the report.",
+                    });
+                  }
+
+                  // Show appropriate toast based on status (skip cancelled - already shown by handleCancelRun)
+                  if (!isCancelled) {
+                    const isBlocked =
+                      normalizedStatus === "blocked" || derivedStatus === "blocked";
+                    const isSuccess = testPassed;
+                    const billingBlockDetails = formatBillingBlockedMessage(
+                      data.errorDetails
+                    );
+                    toast[isSuccess ? "success" : "error"](
+                      isSuccess
+                        ? "Script execution passed"
+                        : isBlocked
+                          ? "Script execution blocked"
+                          : "Script execution failed",
+                      {
+                        description: isSuccess
+                          ? "All checks completed successfully."
+                          : isBlocked
+                            ? billingBlockDetails
+                            : "Test execution completed with failures or errors. Please review the report before saving.",
+                        duration: 10000,
+                      }
+                    );
+                  }
                 }
               }
+            } catch (e) {
+              console.error(
+                "Error parsing SSE event:",
+                e,
+                "Raw event data:",
+                event.data
+              );
             }
-          } catch (e) {
-            console.error(
-              "Error parsing SSE event:",
-              e,
-              "Raw event data:",
-              event.data
-            );
-          }
-        };
+          };
 
-        eventSource.onerror = (e) => {
-          console.error("SSE connection error:", e);
+          eventSource.onerror = (e) => {
+            console.error("SSE connection error:", e);
 
-          // EventSource reconnects automatically. Do not convert a transient
-          // transport interruption during a scale-from-zero cold start into a
-          // failed execution or close the stream. On reconnect, the server
-          // sends an authoritative persisted report snapshot, so missed queue
-          // events converge to the actual run result.
-          if (!eventSourceClosed && !reconnectNoticeShown) {
-            reconnectNoticeShown = true;
-            toast.info("Reconnecting to execution status", {
-              description:
-                "The test is still running. Status updates will resume automatically.",
-              duration: 5000,
-            });
-          }
+            // EventSource reconnects automatically. Do not convert a transient
+            // transport interruption during a scale-from-zero cold start into a
+            // failed execution or close the stream. On reconnect, the server
+            // sends an authoritative persisted report snapshot, so missed queue
+            // events converge to the actual run result.
+            if (eventSourceRef.current !== eventSource) return;
+            if (!reconnectNoticeShown) {
+              reconnectNoticeShown = true;
+              toast.info("Reconnecting to execution status", {
+                description:
+                  "The test is still running. Status updates will resume automatically.",
+                duration: 5000,
+              });
+            }
+
+            // The browser gives up for good when a reconnect is refused (a 502 during a deploy), so open a new stream.
+            if (eventSource.readyState === EventSource.CLOSED) {
+              // The browser hides why, so a stream refused for good (access lost, run deleted) is told by its number of
+              // refusals: give up after about four minutes. An expired session sends the person to sign in.
+              if (++refusals > 10) {
+                closeEventSource();
+                setIsRunning(false);
+                setIsReportLoading(false);
+                setTestExecutionStatus("none");
+                toast.error("Could not follow this run", { description: "It may still be running. Its result is on the Runs page." });
+                return;
+              }
+              if (refusals > 1) void recheckSession();
+              clearTimeout(reconnectTimerRef.current);
+              reconnectTimerRef.current = setTimeout(connect, reconnectDelay);
+              reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+            }
+          };
         };
+        connect();
       } else {
         setIsRunning(false);
         setCurrentRunId(null);
@@ -1905,8 +1931,9 @@ const Playground: React.FC<PlaygroundProps> = ({
           </ResizablePanelGroup>
         </div>
         {loading && (
-          <div className="fixed top-0 left-0 right-0 bottom-0 bg-[#1e1e1e] flex items-center justify-center">
+          <div role="status" className="fixed top-0 left-0 right-0 bottom-0 bg-[#1e1e1e] flex items-center justify-center">
             <Loader2Icon className="h-8 w-8 animate-spin" />
+            <span className="sr-only">Loading...</span>
           </div>
         )}
       </div>

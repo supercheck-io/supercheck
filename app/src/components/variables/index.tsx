@@ -61,38 +61,28 @@ export default function Variables() {
   const [dialogOpen, setDialogOpen] = useState(
     () => searchParams.get("create") === "true"
   );
-  // Set while we close the dialog ourselves, so the URL change does not reopen it.
-  const closingRef = useRef(false);
-  const initialOpenHandled = useRef(false);
   const urlType = searchParams.get("type");
   const defaultType = (urlType === "secret" || urlType === "file") ? urlType : undefined;
 
+  const replaceParams = useCallback((...names: string[]) => {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const name of names) params.delete(name);
+    router.replace(params.toString() ? `/variables?${params.toString()}` : "/variables", { scroll: false });
+  }, [router, searchParams]);
+
   const handleDialogOpenChange = (open: boolean) => {
-    if (!open) {
-      closingRef.current = true;
-      const params = new URLSearchParams(searchParams.toString());
-      params.delete("create");
-      params.delete("type");
-      router.replace(params.toString() ? `/variables?${params.toString()}` : "/variables", { scroll: false });
-    }
+    if (!open && urlType) replaceParams("type");
     setDialogOpen(open);
   };
 
   useEffect(() => {
-    // The initial open is handled by the useState initializer.
-    if (!initialOpenHandled.current) {
-      initialOpenHandled.current = true;
-      return;
-    }
-    if (closingRef.current) {
-      closingRef.current = false;
-      return;
-    }
-    if (searchParams.get("create") === "true" && !dialogOpen) {
-      // Defer to avoid synchronous setState in the effect body
-      setTimeout(() => setDialogOpen(true), 0);
-    }
-  }, [searchParams, dialogOpen]);
+    if (searchParams.get("create") !== "true") return;
+    // Dropped as soon as it is read: the form adds a history entry once something is typed, so Back after a save
+    // would return to this address and open an empty form.
+    replaceParams("create");
+    // Defer to avoid synchronous setState in the effect body
+    setTimeout(() => setDialogOpen(true), 0);
+  }, [searchParams, replaceParams]);
 
   // Hydration-safe mounted state - prevents mismatch between server and client
   // Server returns false, client returns true after hydration
@@ -212,17 +202,16 @@ export default function Variables() {
           }
         );
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.data?.value) {
-            setDecryptedValues(prev => ({
-              ...prev,
-              [variableId]: data.data.value
-            }));
-          }
-        }
+        const data = await response.json();
+        if (!response.ok || typeof data.data?.value !== "string") throw new Error(data.error);
+        setDecryptedValues(prev => ({
+          ...prev,
+          [variableId]: data.data.value
+        }));
       } catch (error) {
         console.error("Error decrypting secret:", error);
+        toast.error("Could not load the secret", { description: "Please try again." });
+        return;
       }
     }
 

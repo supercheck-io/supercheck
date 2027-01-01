@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import { z } from 'zod'
 import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from '../utils/monitor-config-keys.js'
 import { tagColorError, tagNameError } from '../utils/tag-validation.js'
@@ -86,8 +87,9 @@ export const DEFAULT_TEST_MATCH = { playwright: '_supercheck_/playwright/**/*.pw
 /** Where test files are looked for. A config without a `tests` section uses the defaults: "no patterns" would read as "no local tests", and `deploy --delete` would remove them all. */
 export function testPatterns(config: { tests?: { playwright?: { testMatch?: string }; k6?: { testMatch?: string } } }): { playwright: string; k6: string } {
   return {
-    playwright: config.tests?.playwright?.testMatch ?? DEFAULT_TEST_MATCH.playwright,
-    k6: config.tests?.k6?.testMatch ?? DEFAULT_TEST_MATCH.k6,
+    // Normalized, because a leading `./` never matches the relative path of a file.
+    playwright: posix.normalize(config.tests?.playwright?.testMatch ?? DEFAULT_TEST_MATCH.playwright),
+    k6: posix.normalize(config.tests?.k6?.testMatch ?? DEFAULT_TEST_MATCH.k6),
   }
 }
 

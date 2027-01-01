@@ -37,6 +37,9 @@ export class PollingRecorder implements RecorderDelegate {
   private _embedder: Embedder;
   private _pollRecorderModeTimer: number | undefined;
   private _lastStateJSON: string | undefined;
+  private _answerTimer: number | undefined;
+  private _uninstalled = false;
+  private _lost = false;
 
   constructor(injectedScript: InjectedScript) {
     this._recorder = new Recorder(injectedScript);
@@ -49,19 +52,37 @@ export class PollingRecorder implements RecorderDelegate {
       this._pollRecorderMode().catch(e => console.log(e)); // eslint-disable-line no-console
     };
     const uninstall = () => {
+      this._uninstalled = true;
       this._recorder.uninstall();
     };
     this._embedder.__pw_refreshOverlay = refreshOverlay;
     this._embedder.__pw_uninstall = uninstall;
+    // A recorder the extension left behind when it stopped would record everything twice.
+    // It lives in another world, so only the document is shared.
+    const { document } = injectedScript;
+    document.dispatchEvent(new CustomEvent('__pw_recorder_replaced'));
+    document.addEventListener('__pw_recorder_replaced', uninstall, { once: true });
     refreshOverlay();
   }
 
   private async _pollRecorderMode() {
+    if (this._uninstalled)
+      return;
     const pollPeriod = 1000;
     if (this._pollRecorderModeTimer)
       this._recorder.injectedScript.utils.builtins.clearTimeout(this._pollRecorderModeTimer);
+    this._waitForAnswer();
     const state = await this._embedder.__pw_recorderState().catch(() => null);
-    if (!state) {
+    if (this._uninstalled)
+      return;
+    if (state) {
+      this._recorder.injectedScript.utils.builtins.clearTimeout(this._answerTimer);
+      this._answerTimer = undefined;
+      if (this._lost) {
+        this._lost = false;
+        this._recorder.installListeners();
+      }
+    } else {
       this._pollRecorderModeTimer = this._recorder.injectedScript.utils.builtins.setTimeout(() => this._pollRecorderMode(), pollPeriod);
       return;
     }
@@ -79,6 +100,29 @@ export class PollingRecorder implements RecorderDelegate {
     }
 
     this._pollRecorderModeTimer = this._recorder.injectedScript.utils.builtins.setTimeout(() => this._pollRecorderMode(), pollPeriod);
+  }
+
+  // When the extension stops or loses the tab, a request is never answered, and the page would stay blocked.
+  // Count short waits: a page that was blocked itself, by a dialog say, gets the answer after the first one.
+  private _waitForAnswer() {
+    if (this._answerTimer)
+      return;
+    const { setTimeout } = this._recorder.injectedScript.utils.builtins;
+    let waits = 0;
+    const wait = () => {
+      if (++waits < 4) {
+        this._answerTimer = setTimeout(wait, 1000);
+        return;
+      }
+      if (this._uninstalled)
+        return;
+      // A late answer installs the recorder again.
+      this._lost = true;
+      this._lastStateJSON = undefined;
+      this._recorder.setUIState({ ...this._recorder.state, mode: 'none', actionPoint: undefined, actionSelector: undefined, ariaTemplate: undefined }, this);
+      this._recorder.uninstall();
+    };
+    this._answerTimer = setTimeout(wait, 1000);
   }
 
   async performAction(action: actions.PerformOnRecordAction) {

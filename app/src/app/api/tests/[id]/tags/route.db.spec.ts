@@ -19,6 +19,7 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn(async () => undefined) }));
 
+import { PATCH as patchRequirement, POST as postRequirement } from "@/app/api/requirements/[id]/tags/route";
 import { PATCH } from "./route";
 
 const execFileAsync = promisify(execFile);
@@ -80,4 +81,26 @@ it("concurrent PATCH requests cannot push a test past the 10-tag cap", async () 
   expect(rows.length).toBeLessThanOrEqual(10);
   expect(statuses.filter((s) => s === 400)).toHaveLength(1);
   expect(statuses.filter((s) => s === 200)).toHaveLength(3);
+});
+
+it("a replace and a patch of one requirement at the same time cannot pass the cap, and add only once", async () => {
+  const [requirement] = await mockDatabase
+    .insert(schema.requirements)
+    .values({ organizationId: mockContext.organizationId, projectId: mockContext.project.id, title: "R" } as never)
+    .returning();
+  const send = (handler: typeof patchRequirement, method: string, body: object) =>
+    handler(new NextRequest(`http://localhost/api/requirements/${requirement.id}/tags`, { method, body: JSON.stringify(body) }), { params: Promise.resolve({ id: requirement.id }) });
+  for (let round = 0; round < 15; round++) {
+    await Promise.all([send(postRequirement, "POST", { tagIds: tagIds.slice(0, 10) }), send(patchRequirement, "PATCH", { add: [tagIds[11]] }), send(patchRequirement, "PATCH", { add: [tagIds[0]] })]).then((all) =>
+      expect(all.map((r) => r.status)).not.toContain(500),
+    );
+    const rows = await mockDatabase.select().from(schema.requirementTags).where(eq(schema.requirementTags.requirementId, requirement.id));
+    expect(rows.length).toBeLessThanOrEqual(10);
+    await send(postRequirement, "POST", { tagIds: [] });
+  }
+  // Removing keeps what was added meanwhile.
+  await send(patchRequirement, "PATCH", { add: [tagIds[1], tagIds[2]] });
+  await send(patchRequirement, "PATCH", { remove: [tagIds[1]] });
+  const left = await mockDatabase.select().from(schema.requirementTags).where(eq(schema.requirementTags.requirementId, requirement.id));
+  expect(left.map((row) => row.tagId)).toEqual([tagIds[2]]);
 });

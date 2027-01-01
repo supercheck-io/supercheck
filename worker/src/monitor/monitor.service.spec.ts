@@ -433,6 +433,7 @@ describe('MonitorService', () => {
     processMonitorResult: jest.fn().mockResolvedValue(undefined),
     sendNotification: jest.fn().mockResolvedValue(undefined),
     signalRecovery: jest.fn().mockResolvedValue(true),
+    hasOpenPage: jest.fn().mockResolvedValue(false),
     sendSslExpirationNotification: jest.fn().mockResolvedValue(true),
   };
 
@@ -4296,6 +4297,7 @@ describe('MonitorService', () => {
       alertsSentForFailure: 0,
       alertsSentForRecovery: 0,
     });
+    mockDbService.db.query.monitors.findFirst.mockResolvedValueOnce(monitor);
     mockAlertService.sendNotification.mockResolvedValueOnce({
       suppressed: true,
     });

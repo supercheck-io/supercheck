@@ -17,8 +17,9 @@
 #
 # Exit codes: 0 installed and healthy, 1 failed, 2 bad usage, 3 installed but a final check reports a problem.
 #
-# Network access: Docker apt repository (only if Docker is missing), GitHub (source, k3s, gVisor)
-# and ghcr.io (images). Nothing is sent anywhere else and there is no telemetry.
+# Network access: GitHub (source, k3s, gVisor), ghcr.io and Docker Hub (images), get.k3s.io (only if
+# k3s is missing) and the Docker apt repository (only if Docker is missing). A public install also asks
+# api.ipify.org for this server's address to check the domain. There is no telemetry.
 
 set -Eeuo pipefail
 
@@ -719,11 +720,14 @@ preflight() {
   else ok "${disk_gb} GB free disk"; fi
 
   if command -v curl >/dev/null 2>&1; then
-    local host unreachable=""
-    for host in github.com ghcr.io get.k3s.io download.docker.com; do
+    # k3s and Docker that are already installed are not downloaded again.
+    local host unreachable="" hosts=(github.com ghcr.io registry-1.docker.io)
+    command -v k3s >/dev/null 2>&1 || hosts+=(get.k3s.io)
+    docker_ready || hosts+=(download.docker.com)
+    for host in "${hosts[@]}"; do
       curl -s --max-time 8 -o /dev/null "https://${host}" 2>/dev/null || unreachable="${unreachable} ${host}"
     done
-    if [[ -z "$unreachable" ]]; then ok "Can reach GitHub, ghcr.io, k3s and Docker downloads"
+    if [[ -z "$unreachable" ]]; then ok "Can reach every download server (${hosts[*]})"
     else fail "Cannot reach:${unreachable}. Check DNS, proxy and firewall egress."; problems=1; fi
   else
     note "curl is not installed yet; network checks run after prerequisites."

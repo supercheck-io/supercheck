@@ -909,11 +909,12 @@ describe("maintenance", () => {
     await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
     await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
     await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, ${role})`;
-    if (!covered) return;
+    if (!covered) return monitor;
     const window = randomUUID();
     await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
       VALUES (${window}, ${org}, ${project}, 'w', 'monitors', 'once', 'UTC', '00:00', 60, '2026-01-01', now() - interval '1 hour', now() + interval '1 hour')`;
     await client`INSERT INTO maintenance_window_targets (id, window_id, target_type, target_id) VALUES (${randomUUID()}, ${window}, 'monitor', ${monitor})`;
+    return monitor;
   }
 
   it.each([true, false])("cancels an old admin retry even on its second attempt (maintenance active: %s)", async (active) => {
@@ -1224,6 +1225,43 @@ describe("maintenance", () => {
     expect(await run(id)).toMatchObject({ position: 1 });
   });
 
+  it.each([
+    ["paused", "UPDATE monitors SET status = 'paused' WHERE id = $1"],
+    ["disabled", "UPDATE monitors SET enabled = false WHERE id = $1"],
+    ["deleted", "DELETE FROM monitors WHERE id = $1"],
+  ])("holds the page during maintenance when the only other check behind the incident is %s", async (_, switchOff) => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    await client.unsafe(switchOff, [await failing(id, false, "related")]);
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    await client`DELETE FROM maintenance_windows`;
+    await waitOver();
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("holds the page during maintenance when the only other check behind the incident is a deleted job", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    const monitor = await failing(id, false, "related");
+    await client`UPDATE sre_alert_events SET source_type = 'job', source_id = ${randomUUID()} WHERE source_id = ${monitor}`;
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("pages during maintenance when an alert from another tool is still firing", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true);
+    const monitor = await failing(id, false, "related");
+    await client`UPDATE sre_alert_events SET source_type = 'webhook', source_id = NULL WHERE source_id = ${monitor}`;
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
   it("pages when one failing monitor is not covered", async () => {
     await policy([user(people.you)]);
     const id = await incident();
@@ -1360,6 +1398,15 @@ describe("shift notices", () => {
       await again();
     }
     expect(told()).toEqual([...Array(3).fill("shift:priya"), ...Array(3).fill("shift:sam")]);
+  });
+
+  it.each([["cancelled", 1], ["sent", 2]])("tells the person again only when they really heard the shift was gone (%s)", async (status, times) => {
+    const id = await schedule([people.sam]);
+    await onCallTick();
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, schedule_id, user_id, kind, method, status) SELECT gen_random_uuid(), organization_id, project_id, schedule_id, user_id, 'removed', method, ${status} FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' LIMIT 1`;
+    await client`UPDATE on_call_schedules SET announced_user_id = NULL WHERE id = ${id}`;
+    await again();
+    expect(told()).toEqual(Array(times).fill("shift:sam"));
   });
 });
 

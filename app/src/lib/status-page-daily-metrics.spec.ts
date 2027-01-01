@@ -17,7 +17,7 @@ const { monitorAggregationService: mockAggregation } = jest.requireMock(
 /** A drizzle-like chain: every builder method returns itself and awaiting it yields the queued rows. */
 const chain = (rows: unknown[]) => {
   const c: Record<string, unknown> = {};
-  for (const method of ["from", "innerJoin", "where", "groupBy"])
+  for (const method of ["from", "innerJoin", "where", "groupBy", "orderBy"])
     c[method] = jest.fn(() => c);
   c.then = (resolve: (value: unknown) => unknown) =>
     Promise.resolve(rows).then(resolve);
@@ -25,14 +25,12 @@ const chain = (rows: unknown[]) => {
 };
 
 /**
- * One `withDailyMetrics` call runs three selects in this order: the historical aggregates, the combined-
- * aggregate lookup inside notExists(), and the component/monitor links.
+ * One `withDailyMetrics` call runs its selects in this order: the component/monitor links, then the stored days.
  */
 const queueSelects = (historical: unknown[], links: unknown[]) => {
   mockDb.select
-    .mockReturnValueOnce(chain(historical))
-    .mockReturnValueOnce(chain([]))
     .mockReturnValueOnce(chain(links))
+    .mockReturnValueOnce(chain(historical))
     // Monitor creation dates, for the days that need a raw read.
     .mockReturnValueOnce(chain([...new Set((links as { monitorId: string }[]).map((l) => l.monitorId))].map((id) => ({ id, createdAt: new Date("2025-01-01") }))));
 };

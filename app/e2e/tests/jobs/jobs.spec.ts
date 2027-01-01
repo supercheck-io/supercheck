@@ -27,7 +27,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await expect(summary).toBeHidden();
 
     // The row menu's Quick view opens the same sheet; "Open job details" goes to the job's page.
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'Quick view', exact: true }).click();
     await expect(summary).toBeVisible();
     await summary.getByRole('link', { name: /Open job details/ }).click();
@@ -37,7 +37,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     // The row menu's View details goes straight to the job's page.
     await page.goto('/jobs');
     await waitForHydration(page);
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'View details', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${created.id}$`));
     await expect(page.getByRole('heading', { level: 1, name: created.name })).toBeVisible();
@@ -105,7 +105,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await waitForHydration(page);
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();

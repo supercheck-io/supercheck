@@ -50,6 +50,15 @@ import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-execut
 export { DB_PROVIDER_TOKEN };
 export { isTransientDbError };
 
+/** Not a cancelled or restart-interrupted run: those are neither a failure nor a pass. App copy: runSaysNothingSql. */
+const runSaysSomething = or(
+  isNull(runs.errorDetails),
+  notInArray(runs.errorDetails, [
+    RUN_CANCELLATION_MARKER,
+    WORKER_INTERRUPTED_ERROR,
+  ]),
+);
+
 type JobAlertClaim = {
   jobId: string;
   runId: string;
@@ -557,12 +566,14 @@ export class DbService implements OnModuleInit {
 
   /**
    * Get recent runs for a job to check alert thresholds. `finishedBy` leaves out runs that finished later, so a
-   * redelivered alert is judged on the history its run had.
+   * redelivered alert is judged on the history its run had. `withoutBlocked` leaves out runs that never started, so
+   * they do not hide the runs around them.
    */
   async getRecentRunsForJob(
     jobId: string,
     limit: number = 5,
     finishedBy?: Date,
+    withoutBlocked = false,
   ) {
     try {
       const runs = await this.db
@@ -577,19 +588,12 @@ export class DbService implements OnModuleInit {
         .where(
           and(
             eq(schema.runs.jobId, jobId),
-            // A cancelled or restart-interrupted run is neither a failure nor a pass for streaks.
-            or(
-              isNull(schema.runs.errorDetails),
-              notInArray(schema.runs.errorDetails, [
-                RUN_CANCELLATION_MARKER,
-                WORKER_INTERRUPTED_ERROR,
-              ]),
-            ),
+            runSaysSomething,
             inArray(sql<string>`${schema.runs.status}`, [
               'passed',
               'failed',
               'error',
-              'blocked',
+              ...(withoutBlocked ? [] : ['blocked']),
               'skipped',
             ]),
             finishedBy
@@ -1300,8 +1304,8 @@ export class DbService implements OnModuleInit {
                 sql`, `,
               )})`,
               sql`${schema.runs.status} IN ('passed', 'failed', 'error')`,
-              // A cancelled run is stored as 'error' with no test outcomes; it must not decide coverage.
-              sql`${schema.runs.errorDetails} IS DISTINCT FROM ${RUN_CANCELLATION_MARKER}`,
+              // Stored as a failure, but with no test outcomes; it must not decide coverage.
+              runSaysSomething,
               // A k6 job can replace its only test. Match the performance record from execution time.
               sql`(not exists (select 1 from ${schema.jobs} j where j.id = ${schema.runs}.job_id and j.job_type = 'k6')
                 or exists (select 1 from ${schema.k6PerformanceRuns} k where k.run_id = ${schema.runs}.id and k.test_id = ${testId}))`,

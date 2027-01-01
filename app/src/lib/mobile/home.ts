@@ -1,10 +1,10 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { incidents, jobs, monitors, runs, statusPages } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth-context";
 import { liveJob } from "@/lib/deletion/visibility";
 import { monitorInMaintenanceSql } from "@/lib/maintenance/predicate";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
 
 const LIST_LIMIT = 5;
@@ -20,15 +20,19 @@ export function monitorState(now: Date) {
     ELSE 'pending' END`;
 }
 
-/** Jobs whose latest finished run failed. A cancelled run says nothing about the job, so it is looked past. */
-export async function failedJobs(context: AuthContext, now: Date, limit = LIST_LIMIT) {
-  const latest = db
+/** The latest finished run of a job. A cancelled or interrupted run says nothing about the job, so it is looked past. */
+const latestRun = () =>
+  db
     .select({ id: runs.id, status: runs.status, completedAt: runs.completedAt, createdAt: runs.createdAt })
     .from(runs)
-    .where(and(eq(runs.jobId, jobs.id), inArray(runs.status, ["passed", "failed", "error"]), sql`NOT ${runCancelledSql}`))
+    .where(and(eq(runs.jobId, jobs.id), inArray(runs.status, ["passed", "failed", "error"]), sql`NOT ${runSaysNothingSql()}`))
     .orderBy(desc(runs.createdAt))
     .limit(1)
     .as("latest");
+
+/** Jobs whose latest finished run failed. */
+export async function failedJobs(context: AuthContext, now: Date, limit = LIST_LIMIT) {
+  const latest = latestRun();
   return db
     .select({ runId: latest.id, jobId: jobs.id, jobName: jobs.name, status: latest.status, at: sql<Date>`coalesce(${latest.completedAt}, ${latest.createdAt})`.mapWith(runs.completedAt) })
     .from(jobs)
@@ -44,6 +48,17 @@ export async function failedJobs(context: AuthContext, now: Date, limit = LIST_L
     )
     .orderBy(desc(latest.createdAt))
     .limit(limit);
+}
+
+/** How many jobs there are, and how many of them passed their latest finished run. */
+export async function jobResults(context: AuthContext) {
+  const latest = latestRun();
+  const [row] = await db
+    .select({ total: count(), passed: sql<number>`count(*) filter (where ${latest.status} = 'passed')`.mapWith(Number) })
+    .from(jobs)
+    .leftJoinLateral(latest, sql`true`)
+    .where(and(eq(jobs.projectId, context.project.id), eq(jobs.organizationId, context.organizationId), liveJob()));
+  return row!;
 }
 
 /** Published status pages, each with the public incident customers see now, if any. */

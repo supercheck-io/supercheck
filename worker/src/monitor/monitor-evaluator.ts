@@ -4,6 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql, inArray } from 'drizzle-orm';
 import { liveMonitor } from '../db/deletion-visibility';
 import type { z } from 'zod';
+import {
+  beganBeforeResume,
+  endsOutage,
+  owesRecovery,
+  recoveryHeldRecently,
+  recoveryStillDue,
+  type RecoveringMonitor,
+} from '../monitor-control/sequence-counters';
 import { markSuperseded, notSuperseded } from './superseded-result';
 import { DbService } from '../db/db.service';
 import * as schema from '../db/schema';
@@ -38,9 +46,6 @@ type MonitorResult = z.infer<typeof monitorResultsSelectSchema>;
 /** First failure alert plus two reminders per failure sequence. */
 const MAX_FAILURE_ALERTS = 3;
 
-/** A recovery held back by maintenance stays due this long after the last held check (time, not check count). */
-const RECOVERY_HOLD_RETRY_MS = 60 * 60 * 1000;
-
 export type AggregatedAlertState = {
   consecutiveFailureCount: number;
   consecutiveSuccessCount: number;
@@ -58,9 +63,15 @@ export type AggregatedAlertState = {
   recoverySequence?: boolean;
   /** Failure count of the outage this recovery follows, when that outage sent no failure alert. */
   priorFailureCount?: number;
-  /** Some cycles of the current failure sequence were not counted (alerts off or paused). */
+  /**
+   * Some cycles of the current failure sequence were not counted (alerts off), or it follows an outage announced
+   * before a pause, or one whose recovery it interrupted: its recovery is sent however few failures were counted.
+   */
   failureCountUnknown?: boolean;
-  /** The outage this recovery follows failed only inside a maintenance window: it gets no recovery alert. */
+  /**
+   * The outage this recovery follows failed only inside a maintenance window, or only on the first check of a
+   * pending monitor, which sends no alert: it gets no recovery alert.
+   */
   maintenanceOnly?: boolean;
   executionGroupId?: string;
   /**
@@ -71,7 +82,7 @@ export type AggregatedAlertState = {
   outageKey?: string;
   /**
    * Set when a maintenance window held back the recovery alert of an outage that had sent a failure alert:
-   * the recovery stays due (retried each check) for RECOVERY_HOLD_RETRY_MS after the last held check.
+   * the recovery stays due (retried each check) for an hour or two check intervals after the last held check.
    */
   recoveryHeldAt?: string;
   recoveryHeldKey?: string;
@@ -241,7 +252,21 @@ export class MonitorEvaluator {
     previousStatus: string,
     currentStatus: 'up' | 'down',
     inMaintenance = false,
+    monitor?: RecoveringMonitor,
   ): AggregatedAlertState {
+    // People were alerted before a pause and still wait for the recovery. Without a key (alerts were off since)
+    // the counts are stale.
+    const announcedBeforePause =
+      previousStatus === 'pending' &&
+      Boolean(previousState.outageKey) &&
+      (previousState.alertsSentForFailure > 0 ||
+        previousState.failureCountUnknown === true);
+    // This failure takes over the recovery that is still due.
+    const recoveryOwed =
+      announcedBeforePause ||
+      (previousStatus !== 'down' &&
+        Boolean(previousState.outageKey) &&
+        owesRecovery(previousState, monitor));
     if (currentStatus === 'down' && inMaintenance) {
       // A failing cycle inside a maintenance window keeps the sequence where it was (or at zero, with no outage
       // key), so the first failure after the window counts from there and alerts on the usual threshold.
@@ -259,9 +284,24 @@ export class MonitorEvaluator {
             alertsSentForRecovery: 0,
             recoverySequence: false,
             // This failure began inside the window: if it recovers before failing outside one, it was no outage.
-            maintenanceOnly: true,
+            ...(recoveryOwed
+              ? {
+                  failureCountUnknown: true,
+                  outageKey: previousState.outageKey,
+                }
+              : { maintenanceOnly: true }),
           };
     }
+    // Up after a resume: the outage (or its recovery) on record goes on where the pause stopped it.
+    if (
+      currentStatus === 'up' &&
+      previousStatus === 'pending' &&
+      previousState.outageKey
+    )
+      previousStatus =
+        previousState.consecutiveFailureCount > 0 || announcedBeforePause
+          ? 'down'
+          : 'up';
     if (currentStatus === 'down') {
       const continuingFailureSequence = previousStatus === 'down';
 
@@ -287,7 +327,8 @@ export class MonitorEvaluator {
                 : {}),
             }
           : {}),
-        ...(continuingFailureSequence && previousState.failureCountUnknown
+        ...((continuingFailureSequence && previousState.failureCountUnknown) ||
+        recoveryOwed
           ? { failureCountUnknown: true }
           : {}),
         // A sequence without a key (older state, or counting resumed mid-outage) gets one here, where the
@@ -298,6 +339,11 @@ export class MonitorEvaluator {
           continuingFailureSequence && previousState.consecutiveFailureCount > 0
             ? (previousState.outageKey ?? randomUUID())
             : randomUUID(),
+        // The first failure of a pending monitor sends no alert, so its recovery must not either; unless an outage
+        // announced before a pause is still open for the people alerted.
+        ...(previousStatus === 'pending' && !recoveryOwed
+          ? { maintenanceOnly: true }
+          : {}),
       };
     }
 
@@ -360,6 +406,7 @@ export class MonitorEvaluator {
     previousStatus: string,
     currentStatus: 'up' | 'down',
     inMaintenance = false,
+    monitor?: RecoveringMonitor,
   ): AggregatedAlertState {
     const previousState = this.readAggregatedAlertState(monitorConfig);
     // 'pending' must count: its first real observation is cycle 1 (as for single-location).
@@ -369,6 +416,7 @@ export class MonitorEvaluator {
           previousStatus,
           currentStatus,
           inMaintenance,
+          monitor,
         )
       : // Uncounted cycles leave the outage length unknown, so a later recovery is not gated on it. The key
         // goes too: counting may resume in a later outage, which must not reuse this one's claims.
@@ -475,7 +523,8 @@ export class MonitorEvaluator {
   /**
    * Evaluate and send alerts based on status transitions with threshold support.
    * Consolidated alert logic for both single and multi-location monitors.
-   * Prevents unnecessary alerts on initial monitor creation (pending → any status).
+   * Prevents unnecessary alerts on initial monitor creation (pending → any status). A resumed monitor is pending too:
+   * its first failed check sends nothing, its first passing one the recovery of an outage announced before the pause.
    *
    * Threshold behavior:
    * - failureThreshold: Number of consecutive failures before first alert (default: 1)
@@ -516,8 +565,12 @@ export class MonitorEvaluator {
     }
 
     // Don't send alerts for state transitions from 'pending' or 'paused'
-    // These are initial states and should not trigger notifications
-    if (previousStatus === 'pending' || previousStatus === 'paused') {
+    // These are initial states and should not trigger notifications. A passing check of a pending monitor goes on:
+    // only one that recovers from an outage before a pause (recoverySequence) can alert.
+    if (
+      previousStatus === 'paused' ||
+      (previousStatus === 'pending' && currentStatus === 'down')
+    ) {
       this.logger.debug(
         `[ALERT] Skipping alert for monitor ${monitorId}: transitioning from ${previousStatus} status (not a real state change)`,
       );
@@ -552,6 +605,7 @@ export class MonitorEvaluator {
               // The observation time, as the cycle paths use: a delayed evaluation must not judge by now.
               options.observedAt ?? new Date(),
             )),
+          monitor,
         );
     } else {
       // Single-location: the counters live on the evaluated check's row. A newer check stored meanwhile must
@@ -712,14 +766,16 @@ export class MonitorEvaluator {
         ? aggregatedAlertState?.maintenanceOnly === true
         : (latestResult?.details as { maintenanceOnly?: unknown } | null)
             ?.maintenanceOnly === true;
-      const outageReachedThreshold =
-        !maintenanceOnly &&
-        !(
-          typeof priorFailureCount === 'number' &&
-          priorFailureCount > 0 &&
-          priorFailureCount <
-            ((monitorAlertConfig?.failureThreshold as number) || 1)
-        );
+      const outageReachedThreshold = endsOutage(
+        {
+          maintenanceOnly,
+          priorFailureCount:
+            typeof priorFailureCount === 'number'
+              ? priorFailureCount
+              : undefined,
+        },
+        monitor?.alertConfig,
+      );
 
       alertedOutageRecovery =
         !maintenanceOnly &&
@@ -730,33 +786,28 @@ export class MonitorEvaluator {
       const heldState = isMultiLocationEvaluation
         ? aggregatedAlertState
         : this.readAggregatedAlertState(monitorConfig);
-      const heldAtMs = heldState?.recoveryHeldAt
-        ? Date.parse(heldState.recoveryHeldAt)
-        : NaN;
-      // The hold outlasts one check interval, so a monitor that checks hourly or daily still sees it after a window.
-      const holdMs = Math.max(
-        RECOVERY_HOLD_RETRY_MS,
-        2 * 60_000 * (Number(monitor?.frequencyMinutes) || 0),
+      const stillHeld = recoveryHeldRecently(
+        heldState ?? {},
+        outageKey,
+        monitor?.frequencyMinutes,
       );
-      const recoveryHeldRecently =
-        Boolean(outageKey) &&
-        Number.isFinite(heldAtMs) &&
-        Date.now() - heldAtMs < holdMs &&
-        heldState?.recoveryHeldKey === outageKey;
-      if (recoveryHeldRecently) heldRecoveredAt = heldState?.recoveredAt;
+      if (stillHeld) heldRecoveredAt = heldState?.recoveredAt;
 
       const recoveryDue =
         consecutiveSuccessCount >= recoveryThreshold &&
         // Bounded like the failure path, so an undeliverable recovery is not retried forever. A recovery
         // held by maintenance is bounded by time instead: the window can outlast any check count.
-        (recoveryHeldRecently ||
-          consecutiveSuccessCount <
-            recoveryThreshold + Math.max(5, recoveryThreshold * 2)) &&
+        (stillHeld ||
+          recoveryStillDue(consecutiveSuccessCount, monitor?.alertConfig)) &&
         outageReachedThreshold &&
         // Nothing to notify without alerts: the recovery signal above already resolves the incident.
-        !incidentOnly &&
-        ((monitorAlertConfig?.alertOnRecovery as boolean) || false);
-      shouldSendAlert = recoveryDue && alertsSentForRecovery === 0;
+        !incidentOnly;
+      shouldSendAlert =
+        recoveryDue &&
+        alertsSentForRecovery === 0 &&
+        // With recovery alerts off, only a page this monitor opened still needs its resolve.
+        (Boolean(monitorAlertConfig?.alertOnRecovery) ||
+          (await this.monitorAlertService.hasOpenPage(monitorId)));
 
       if (!shouldSendAlert) {
         if (
@@ -814,6 +865,47 @@ export class MonitorEvaluator {
       ) {
         return { alertSent: false, deliveryFailed: true };
       }
+    }
+
+    // Incident-only failures go on: the app records a late one and resolves it with the recovery.
+    if (alertType === 'failure' && !incidentOnly) {
+      const ended = await this.endedOutage(
+        monitorId,
+        // An evaluation without a stored state has just minted its key, so there is nothing to compare it with.
+        isMultiLocationEvaluation && !options.preparedAlertState
+          ? undefined
+          : outageKey,
+        isMultiLocationEvaluation,
+      );
+      if (ended) {
+        this.logger.log(
+          `Dropping the failure alert for monitor ${monitorId}: that outage is already over`,
+        );
+        const signalled = await this.monitorAlertService.signalEndedOutage(
+          ended,
+          outageKey,
+          reason,
+          options.observedAt,
+        );
+        return {
+          alertSent: false,
+          ...(signalled ? {} : { deliveryFailed: true }),
+        };
+      }
+    }
+
+    // Its incident signal is out already (above); only a lost signal is worth another try.
+    if (
+      alertType === 'recovery' &&
+      (await this.takenOver(monitorId, outageKey, isMultiLocationEvaluation))
+    ) {
+      this.logger.log(
+        `Dropping the recovery alert for monitor ${monitorId}: a later outage gets its own`,
+      );
+      return {
+        alertSent: false,
+        ...(recoverySignalLost ? { deliveryFailed: true } : {}),
+      };
     }
 
     // Set once the provider accepted the alert: later persistence errors are not delivery failures.
@@ -987,6 +1079,100 @@ export class MonitorEvaluator {
     }
   }
 
+  /**
+   * The monitor when the outage of a failure alert is over by now: it is not down any more, or it is down again in
+   * a newer outage. A late or retried "Down" would then arrive after "Recovered", or for a site that is up.
+   * Undefined while the outage goes on, or when that cannot be read (a late alert is better than none).
+   */
+  private async endedOutage(
+    monitorId: string,
+    outageKey: string | undefined,
+    multiLocation: boolean,
+  ): Promise<Monitor | undefined> {
+    try {
+      const monitor = await this.getMonitorById(monitorId);
+      // A heartbeat's sweep orders its alerts itself: it tells a /fail that a ping overtook, then the recovery.
+      if (!monitor || monitor.type === 'heartbeat') return undefined;
+      if (monitor.status !== 'down') return monitor;
+      if (!outageKey) return undefined;
+      const current = (await this.currentSequence(monitor, multiLocation))
+        ?.outageKey;
+      return current && current !== outageKey ? monitor : undefined;
+    } catch (error) {
+      this.logger.warn(
+        `Could not check whether the outage of monitor ${monitorId} is over: ${getErrorMessage(error)}`,
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * True when people hear about the end of a later outage instead: a late or retried "Recovered" would read as the
+   * end of the outage that is on, or come twice. Failed checks that get no recovery alert of their own do not hold
+   * it back. False when that cannot be read.
+   */
+  private async takenOver(
+    monitorId: string,
+    outageKey: string | undefined,
+    multiLocation: boolean,
+  ): Promise<boolean> {
+    try {
+      const monitor = await this.getMonitorById(monitorId);
+      const current =
+        monitor && (await this.currentSequence(monitor, multiLocation));
+      if (!current) return false;
+      if (current.recoverySequence && current.outageKey !== outageKey)
+        return endsOutage(current, monitor.alertConfig);
+      // Handed on to the failure after it, also while the monitor is paused or waits for its first check.
+      if (
+        current.failureCountUnknown &&
+        !current.recoverySequence &&
+        current.outageKey
+      )
+        return true;
+      return (
+        monitor.status === 'down' &&
+        ((current.alertsSentForFailure ?? 0) > 0 ||
+          current.failureCountUnknown === true ||
+          (current.maintenanceOnly !== true &&
+            (current.consecutiveFailureCount ?? 0) >=
+              (monitor.alertConfig?.failureThreshold || 1)))
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Could not check whether a later outage of monitor ${monitorId} took over: ${getErrorMessage(error)}`,
+      );
+      return false;
+    }
+  }
+
+  /** The stored counters and outage key: the aggregated state, or the newest row of a single location. */
+  private async currentSequence(
+    monitor: Monitor,
+    multiLocation: boolean,
+  ): Promise<
+    | (Pick<MonitorResult, 'consecutiveFailureCount' | 'alertsSentForFailure'> &
+        Pick<
+          AggregatedAlertState,
+          | 'outageKey'
+          | 'maintenanceOnly'
+          | 'failureCountUnknown'
+          | 'recoverySequence'
+          | 'priorFailureCount'
+        >)
+    | undefined
+  > {
+    if (multiLocation) return this.readAggregatedAlertState(monitor.config);
+    const row = await this.dbService.db.query.monitorResults.findFirst({
+      where: and(
+        eq(schema.monitorResults.monitorId, monitor.id),
+        notSuperseded,
+      ),
+      orderBy: [desc(schema.monitorResults.checkedAt)],
+    });
+    return row && { ...(row.details as Partial<AggregatedAlertState>), ...row };
+  }
+
   isMultiLocationEvaluation(
     config: MonitorConfig | null | undefined,
     resultCount: number,
@@ -1106,6 +1292,33 @@ export class MonitorEvaluator {
         )
         .limit(1);
       if (!row) throw new Error('Persisted aggregation group is missing');
+      // Only a check made after the resume decides a resumed monitor.
+      if (monitor.status === 'pending') {
+        const [group] = await tx
+          .select({
+            startedAtMs: sql<
+              string | null
+            >`min((${schema.monitorResults.details}->>'startedAtMs')::bigint)`,
+          })
+          .from(schema.monitorResults)
+          .where(
+            and(
+              eq(schema.monitorResults.monitorId, monitorId),
+              eq(schema.monitorResults.executionGroupId, executionGroupId),
+            ),
+          );
+        if (
+          beganBeforeResume(
+            monitor,
+            group?.startedAtMs
+              ? new Date(Number(group.startedAtMs))
+              : checkedAt,
+          )
+        ) {
+          await markSuperseded(tx, monitorId, executionGroupId);
+          return null;
+        }
+      }
       // A group that started before the last evaluated one arrived late and must not overwrite the newer
       // status. Compared by each group's earliest check start (checkedAt is when it finished), since a slow
       // cycle can finish after a later one began. It is dropped only when that is certain: a region of the
@@ -1197,6 +1410,7 @@ export class MonitorEvaluator {
             currentStatus,
             currentStatus === 'down' &&
               (await isMonitorInMaintenance(tx, monitorId, checkedAt)),
+            monitor,
           ),
           executionGroupId,
         };

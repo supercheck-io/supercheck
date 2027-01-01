@@ -31,6 +31,11 @@ describe("readAiStream", () => {
     await expect(readAiStream(res)).rejects.toThrow("AI rate limit reached");
   });
 
+  it("says that a cut answer was too long and what to try", async () => {
+    const res = sse([ev({ type: "content", content: "half a scr" }), ev({ type: "error", error: "anything", code: "too_long" })]);
+    await expect(readAiStream(res)).rejects.toThrow("too long and was cut. Try a shorter script or request.");
+  });
+
   it("throws when the stream ends without a done event", async () => {
     await expect(readAiStream(sse([ev({ type: "content", content: "cut off" })]))).rejects.toThrow("ended unexpectedly");
   });

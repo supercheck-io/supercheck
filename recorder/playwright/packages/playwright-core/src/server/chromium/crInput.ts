@@ -132,6 +132,8 @@ export class RawMouseImpl implements input.RawMouse {
       modifiers: toModifiersMask(modifiers),
       clickCount,
       force: buttons.size > 0 ? 0.5 : 0,
+      // Tells the injected recorder that this press is not the user's.
+      tangentialPressure: 1 / 1024,
     });
   }
 
@@ -147,7 +149,8 @@ export class RawMouseImpl implements input.RawMouse {
       x,
       y,
       modifiers: toModifiersMask(modifiers),
-      clickCount
+      clickCount,
+      tangentialPressure: 1 / 1024,
     });
   }
 

@@ -18,6 +18,7 @@ import {
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { isUuid } from "@/lib/uuid";
+import { safeErrorFields } from "@/lib/log-safe-error";
 
 /**
  * GET /api/projects
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
         { status: authErrorStatus(error) }
       );
     }
-    console.error("Failed to get projects:", error);
+    console.error("Failed to get projects:", safeErrorFields(error));
     return NextResponse.json(
       { error: "Failed to fetch projects" },
       { status: 500 }

@@ -20,7 +20,7 @@ import {
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { runCancelledSql } from "@/lib/run-status-filter";
+import { runSaysNothingSql } from "@/lib/run-status-filter";
 import { linkStatusPageIncidentsToSreIncident } from "@/lib/status-page-reconciliation";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
@@ -30,7 +30,7 @@ import {
   type IncidentFallback,
   type IncidentNotifyEvent,
 } from "./incident-notifier";
-import { watchIncident } from "./incident-watchers";
+import { notSuspended, watchIncident } from "./incident-watchers";
 import { monitorPassCount, sourceRecoveredSince } from "./source-recovery";
 
 export const MAX_RESOLUTION_SUMMARY_LENGTH = 2000;
@@ -65,7 +65,7 @@ export const PROJECT_WRITE_ROLES = ["project_admin", "project_editor"];
 
 /**
  * Users who may be given an incident: org owners/admins (all projects) and
- * project admins/editors of this project. Viewers cannot act on incidents.
+ * project admins/editors of this project. Viewers cannot act on incidents, and neither can someone who is suspended.
  */
 export async function listAssignableUsers(
   organizationId: string,
@@ -92,6 +92,7 @@ export async function listAssignableUsers(
     .where(
       and(
         eq(member.organizationId, organizationId),
+        notSuspended(),
         onlyIds ? inArray(member.userId, onlyIds) : undefined,
         or(
           inArray(member.role, ORG_WIDE_ROLES),
@@ -137,7 +138,7 @@ export async function unassignableProjectIds(
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .leftJoin(projectMembers, and(eq(projectMembers.userId, member.userId), inArray(projectMembers.projectId, projectIds)))
-    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
+    .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId), notSuspended()));
   if (rows.length === 0) return projectIds;
   if (ORG_WIDE_ROLES.includes(rows[0].orgRole)) return [];
   // lower-of-two, as in listAssignableUsers: the org role must also allow writes
@@ -854,9 +855,9 @@ const sourceFailedAgain = (by?: SQL) => {
       // One pass is what set the status to up, so only a higher threshold needs the count.
       or(eq(monitors.status, "down"), and(eq(monitors.status, "up"), sql`${needed} > 1`, sql`${monitorPassCount} < ${needed}`)),
     ),
-    // Cancelled runs say nothing about the job, as in the worker.
+    // Cancelled and restart-interrupted runs say nothing about the job, as in the worker.
     sql`exists (select 1 from ${runs}
-      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${by ? sql`coalesce(${sreAlertEvents.resolvedAt}, ${by} - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000}))` : sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runCancelledSql}
+      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${by ? sql`coalesce(${sreAlertEvents.resolvedAt}, ${by} - make_interval(secs => ${INCIDENT_REOPEN_WINDOW_MS / 1000}))` : sreAlertEvents.resolvedAt} and ${by ? sql`${runs.completedAt} <= ${by}` : sql`true`} and not ${runSaysNothingSql()}
         and (select count(*) from ${runs} passed
           where passed.job_id = ${jobs.id} and passed.status = 'passed' and passed.completed_at > ${runs.completedAt}) < ${needed})`,
   );
@@ -1066,7 +1067,7 @@ async function noteMissedRecovery(
             WHERE a.incident_id = ${incident.id}::uuid AND e.source_type = ${source.sourceType} AND e.source_id = ${source.sourceId}::uuid AND e.status = 'firing' AND e.fired_at > ${at}),
           ${isMonitor
             ? sql`(SELECT m.last_status_change_at FROM monitors m WHERE m.id = ${source.sourceId}::uuid AND m.status = 'down' AND m.last_status_change_at > ${at})`
-            : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runCancelledSql}
+            : sql`(SELECT min(${runs.completedAt}) FROM ${runs} WHERE ${runs.jobId} = ${source.sourceId}::uuid AND ${runs.status} IN ('failed', 'error') AND ${runs.completedAt} > ${at} AND NOT ${runSaysNothingSql()}
                 AND NOT EXISTS (SELECT 1 FROM ${runs} passed WHERE passed.job_id = ${runs.jobId} AND passed.status = 'passed' AND passed.completed_at > ${runs.completedAt}))`}
         )::text AS failed,
         EXISTS (SELECT 1 FROM sre_incident_timeline_events t WHERE t.incident_id = ${incident.id}::uuid AND t.event_data->>'state' = 'recovered' AND coalesce((t.event_data->>'recoveredAt')::timestamptz, t.created_at) >= ${at}) AS noted,

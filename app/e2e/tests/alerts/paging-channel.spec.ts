@@ -50,7 +50,7 @@ test.describe('Paging channels @alerts @channels', () => {
     await expect(row).toContainText('PagerDuty');
 
     await mockTestRoute(page, { ok: true, responseStatus: 202, responseStatusText: 'Accepted', responseExcerpt: '{"status":"success"}', elapsedMs: 80 });
-    await row.getByRole('button', { name: 'Open menu' }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'Send test page' }).click();
     const testDialog = page.getByTestId('channel-test-dialog');
     // Nothing is sent until the user confirms in the dialog.
@@ -84,7 +84,7 @@ test.describe('Paging channels @alerts @channels', () => {
     await page.goto('/notifications');
     await waitForHydration(page);
     const row = page.getByRole('row').filter({ hasText: name });
-    await row.getByRole('button', { name: 'Open menu' }).click();
+    await row.getByRole('button', { name: /^Open actions for/ }).click();
     await page.getByRole('menuitem', { name: 'Send test page' }).click();
     const testDialog = page.getByTestId('channel-test-dialog');
     // Nothing is sent until the user confirms in the dialog.

@@ -72,6 +72,9 @@ export function ProjectSwitcher() {
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
       setIsOpen(false);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      e.currentTarget.closest('[role="menu"]')?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     } else if (e.key === "Enter") {
       e.preventDefault();
       // Select the first filtered project if available
@@ -117,11 +120,10 @@ export function ProjectSwitcher() {
         <DropdownMenu open={isOpen} onOpenChange={handleOpenChange}>
           <DropdownMenuTrigger
             asChild
-            className="focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
           >
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:ml-2.5 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:ml-2.5"
             >
               <div className="text-foreground flex items-center justify-center">
                 <SupercheckLogo className="size-7" />
@@ -170,6 +172,7 @@ export function ProjectSwitcher() {
               {filteredProjects.map((project) => (
                 <DropdownMenuItem
                   key={project.id}
+                  aria-current={currentProject?.id === project.id || undefined}
                   className="gap-2 p-2 flex items-center justify-between"
                   onClick={() => handleProjectSelect(project)}
                 >

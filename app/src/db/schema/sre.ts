@@ -465,7 +465,7 @@ export const sreIncidents = pgTable(
     renotifyCount: smallint("renotify_count").notNull().default(0),
     /** Set when a person lowers the severity: no more reminders this open period. */
     renotifyStoppedAt: timestamp("renotify_stopped_at", { withTimezone: true }),
-    /** Set once when the escalation step fires (or its target was gone). Reset on reopen. */
+    /** Set once when the escalation step fires (or its target was gone, or it was already due when escalation was switched on). Reset on reopen. */
     escalatedAt: timestamp("escalated_at", { withTimezone: true }),
     /** Attempts at the due reminder so far, and until when it is claimed or waits for a retry. Reset on success and reopen. */
     renotifyFailures: smallint("renotify_failures").notNull().default(0),

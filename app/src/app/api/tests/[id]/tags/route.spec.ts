@@ -121,7 +121,7 @@ describe("PATCH /api/tests/[id]/tags", () => {
     expect(mockAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "test_tags_updated", resource: "test", resourceId: TEST, metadata: { add: [T1], remove: [T2], projectId: "p" } }),
       expect.anything(),
-      { strict: true },
+      { strict: true, actor: expect.anything() },
     );
     expect(await res.json()).toEqual([{ id: T1, name: "a" }]);
   });
@@ -187,7 +187,7 @@ describe("POST /api/tests/[id]/tags", () => {
     expect(mockAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "test_tags_updated", resourceId: TEST, metadata: { tagIds: [T1], projectId: "p" } }),
       expect.anything(),
-      { strict: true },
+      { strict: true, actor: expect.anything() },
     );
   });
 });
@@ -217,7 +217,7 @@ describe("DELETE /api/tests/[id]/tags", () => {
     expect(mockAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "test_tag_removed", resourceId: TEST, metadata: { tagId: T1, projectId: "p" } }),
       expect.anything(),
-      { strict: true },
+      { strict: true, actor: expect.anything() },
     );
   });
   it("does not audit removing a tag that was not attached", async () => {

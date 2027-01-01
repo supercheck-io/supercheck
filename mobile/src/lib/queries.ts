@@ -409,7 +409,12 @@ const DEVICE_SETTINGS = ["device-settings"];
 export function useDeviceSettings() {
   const client = useQueryClient();
   const put = (device: Partial<DeviceSettings>) => client.setQueryData<Me>(["me"], (me) => me && { ...me, device: { ...me.device, ...device } });
-  return useMutation({
+  /** Whether no newer change waits. The one that just ended still counts. */
+  const isLast = () => client.isMutating({ mutationKey: DEVICE_SETTINGS }) === 1;
+  const pending = () => client.getMutationCache().findAll({ mutationKey: DEVICE_SETTINGS, status: "pending" }).map(({ state }) => state.variables as DeviceChange);
+  /** The levels of all projects, to change one: they are saved together, and a read of the account can still have those from before a change that waits. */
+  const levels = (device: DeviceSettings) => pending().map((change) => change.projectLevels).findLast(Boolean) ?? device.projectLevels;
+  const mutation = useMutation({
     mutationKey: DEVICE_SETTINGS,
     mutationFn: (change: DeviceChange) => api<{ device: DeviceSettings }>("/api/mobile/device", { method: "PATCH", body: change }),
     // One at a time, so a slow answer never overwrites a newer choice.
@@ -420,11 +425,20 @@ export function useDeviceSettings() {
       put(change);
       return { before };
     },
-    onError: (_error, _change, context) => {
-      if (context?.before) put(context.before);
-      // Not while another change waits: an answer from before it would undo it on screen.
-      if (client.isMutating({ mutationKey: DEVICE_SETTINGS }) === 1) void client.invalidateQueries({ queryKey: ["me"] });
+    // While another change waits, an answer from before it would undo it on screen: its own answer has them all.
+    onError: (_error, change, context) => {
+      const { before } = context ?? {};
+      // Only what this change set moves back, and not where a newer choice waits.
+      const waiting = pending().filter((other) => other !== change);
+      if (before) put(Object.assign(Object.fromEntries(Object.keys(change).map((key) => [key, before[key as keyof DeviceChange]])), ...waiting));
+      if (isLast()) void client.invalidateQueries({ queryKey: ["me"] });
     },
-    onSuccess: ({ device }) => put(device),
+    onSuccess: async ({ device }) => {
+      if (!isLast()) return;
+      // A read of the account that began before the save would bring the old settings back.
+      await client.cancelQueries({ queryKey: ["me"] });
+      put(device);
+    },
   });
+  return { ...mutation, levels };
 }

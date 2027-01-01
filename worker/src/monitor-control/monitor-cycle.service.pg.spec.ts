@@ -5,6 +5,7 @@
  */
 import postgres = require('postgres');
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { MonitorEvaluator } from '../monitor/monitor-evaluator';
 import { MonitorService } from '../monitor/monitor.service';
 import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
@@ -472,6 +473,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
       const worker = Object.assign(Object.create(MonitorService.prototype), {
         dbService: { db },
         logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+        evaluator: new MonitorEvaluator({ db } as never, {} as never),
       }) as MonitorService;
       await worker.saveDistributedMonitorResult(
         {
@@ -533,6 +535,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
       const worker = Object.assign(Object.create(MonitorService.prototype), {
         dbService: { db },
         logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+        evaluator: new MonitorEvaluator({ db } as never, {} as never),
       }) as MonitorService;
       const [row] = await db
         .select()
@@ -682,17 +685,17 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     const observedAt = new Date(t0.getTime() + 2000).toISOString();
     expect((await cycleRow('fail')).evaluation).toMatchObject({ observedAt });
 
-    // A newer recovery cycle closes, then a late result from the failing cycle arrives.
+    // The next cycle fails too, then a late result from the first one arrives.
     const later = new Date(t0.getTime() + 10 * 60_000);
-    await openCycle('recover', {
+    await openCycle('next', {
       strategy: 'all',
       locations: ['eu', 'us'],
       scheduledFor: later,
       deadlineAt: new Date(later.getTime() + 300_000),
     });
-    await report('recover', 'eu', true, new Date(later.getTime() + 1000));
-    await report('recover', 'us', true, new Date(later.getTime() + 2000));
-    await service.closeCycle('recover', new Date(later.getTime() + 400_000));
+    await report('next', 'eu', false, new Date(later.getTime() + 1000));
+    await report('next', 'us', false, new Date(later.getTime() + 2000));
+    await service.closeCycle('next', new Date(later.getTime() + 400_000));
     await report('fail', 'eu', false, new Date(later.getTime() + 20_000));
 
     expect(await service.notifyCycle('fail')).toBe(true);

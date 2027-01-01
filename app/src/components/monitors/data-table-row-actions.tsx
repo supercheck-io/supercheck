@@ -7,16 +7,10 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { PermissionMenuItem } from "@/components/ui/permission-menu-item";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,7 +28,7 @@ import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { canEditMonitors, canDeleteMonitors } from "@/lib/rbac/client-permissions";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { canToggleMonitors, getResumeStatus, invalidateDeletedMonitorCaches, invalidateMonitorCaches } from "./monitor-actions";
+import { canToggleMonitors, invalidateDeletedMonitorCaches, invalidateMonitorCaches } from "./monitor-actions";
 import { ACTION_ICON } from "@/lib/action-icons";
 
 interface DataTableRowActionsProps<TData> {
@@ -78,7 +72,7 @@ export function DataTableRowActions<TData>({
     if (!monitor.id) return;
 
     setIsPauseResumeLoading(true);
-    const newStatus = monitor.status === 'paused' ? getResumeStatus() : 'paused';
+    const newStatus = monitor.status === 'paused' ? 'pending' : 'paused';
     const action = monitor.status === 'paused' ? 'resume' : 'pause';
 
     try {
@@ -159,7 +153,7 @@ export function DataTableRowActions<TData>({
   };
 
   return (
-    <TooltipProvider>
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
           <Button
@@ -167,84 +161,52 @@ export function DataTableRowActions<TData>({
             className="flex h-8 w-8 p-0 data-[state=open]:bg-muted"
           >
             <MoreHorizontal className="h-4 w-4" />
-            <span className="sr-only">Open menu</span>
+            <span className="sr-only">Open actions for {monitor.name}</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-[160px]">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <DropdownMenuItem
-                  onClick={hasEditPermission ? handleEditMonitor : undefined}
-                  disabled={!hasEditPermission}
-                  className={!hasEditPermission ? "opacity-50 cursor-not-allowed" : ""}
-                >
-                  <PencilIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
-                  <span>Edit</span>
-                </DropdownMenuItem>
-              </div>
-            </TooltipTrigger>
-            {!hasEditPermission && (
-              <TooltipContent>
-                <p>Insufficient permissions to edit monitors</p>
-              </TooltipContent>
-            )}
-          </Tooltip>
+        <DropdownMenuContent align="end" className="w-[160px]" onClick={(e) => e.stopPropagation()}>
+          <PermissionMenuItem
+            allowed={hasEditPermission}
+            reason="Insufficient permissions to edit monitors"
+            onClick={handleEditMonitor}
+          >
+            <PencilIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.edit}`} />
+            <span>Edit</span>
+          </PermissionMenuItem>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <DropdownMenuItem
-                  onClick={hasTogglePermission ? handleTogglePauseResume : undefined}
-                  disabled={!hasTogglePermission || isPauseResumeLoading}
-                  className={!hasTogglePermission ? "opacity-50 cursor-not-allowed" : ""}
-                >
-                  {monitor.status === 'paused' ? (
-                    <>
-                      <PlayIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.resume}`} />
-                      <span>Resume</span>
-                    </>
-                  ) : (
-                    <>
-                      <PauseIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.pause}`} />
-                      <span>Pause</span>
-                    </>
-                  )}
-                </DropdownMenuItem>
-              </div>
-            </TooltipTrigger>
-            {!hasTogglePermission && (
-              <TooltipContent>
-                <p>Insufficient permissions to control monitors</p>
-              </TooltipContent>
+          <PermissionMenuItem
+            allowed={hasTogglePermission}
+            reason="Insufficient permissions to control monitors"
+            onClick={handleTogglePauseResume}
+            disabled={isPauseResumeLoading}
+          >
+            {monitor.status === 'paused' ? (
+              <>
+                <PlayIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.resume}`} />
+                <span>Resume</span>
+              </>
+            ) : (
+              <>
+                <PauseIcon className={`mr-2 h-4 w-4 ${ACTION_ICON.pause}`} />
+                <span>Pause</span>
+              </>
             )}
-          </Tooltip>
+          </PermissionMenuItem>
 
           <DropdownMenuSeparator />
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div>
-                <DropdownMenuItem
-                  onClick={hasDeletePermission ? (e) => {
-                    e.stopPropagation();
-                    setShowDeleteDialog(true);
-                  } : undefined}
-                  variant="destructive"
-                  disabled={!hasDeletePermission}
-                  className={!hasDeletePermission ? "opacity-50 cursor-not-allowed" : ""}
-                >
-                  <TrashIcon className="mr-2 h-4 w-4" />
-                  <span>Delete</span>
-                </DropdownMenuItem>
-              </div>
-            </TooltipTrigger>
-            {!hasDeletePermission && (
-              <TooltipContent>
-                <p>Insufficient permissions to delete monitors</p>
-              </TooltipContent>
-            )}
-          </Tooltip>
+          <PermissionMenuItem
+            allowed={hasDeletePermission}
+            reason="Insufficient permissions to delete monitors"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowDeleteDialog(true);
+            }}
+            variant="destructive"
+          >
+            <TrashIcon className="mr-2 h-4 w-4" />
+            <span>Delete</span>
+          </PermissionMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -271,6 +233,6 @@ export function DataTableRowActions<TData>({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </TooltipProvider>
+    </>
   );
 } 

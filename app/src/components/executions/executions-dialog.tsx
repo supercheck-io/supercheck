@@ -287,8 +287,9 @@ export function ExecutionsDialog({
           </DialogHeader>
 
           {loading ? (
-            <div className="flex items-center justify-center py-12">
+            <div role="status" className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+              <span className="sr-only">Loading...</span>
             </div>
           ) : (
             <Tabs
@@ -329,6 +330,7 @@ export function ExecutionsDialog({
                     <PaginationContent>
                       <PaginationItem>
                         <PaginationPrevious
+                          aria-disabled={currentPage === 1}
                           onClick={() =>
                             setCurrentPage((p) => Math.max(1, p - 1))
                           }
@@ -354,6 +356,7 @@ export function ExecutionsDialog({
 
                       <PaginationItem>
                         <PaginationNext
+                          aria-disabled={currentPage === totalPages}
                           onClick={() =>
                             setCurrentPage((p) => Math.min(totalPages, p + 1))
                           }

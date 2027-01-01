@@ -168,8 +168,9 @@ export function ProjectIncidentPolicyDialog({ open, onOpenChange, projectId, pro
             <p className="text-sm">Failed to load the policy. Close and try again.</p>
           </div>
         ) : !loaded ? (
-          <div className="flex justify-center py-8">
+          <div role="status" className="flex justify-center py-8">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <span className="sr-only">Loading...</span>
           </div>
         ) : (
           <div className="space-y-5 py-2">

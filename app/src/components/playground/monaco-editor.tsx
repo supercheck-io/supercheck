@@ -37,6 +37,8 @@ export const MonacoEditorClient = memo(
       const styleSheetRef = useRef<HTMLStyleElement | null>(null);
       const isInitialized = useRef(false);
       const [showFullscreen, setShowFullscreen] = useState(false);
+      const fullscreenRef = useRef<HTMLDivElement>(null);
+      const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
       // A file:/// model path lets imports resolve against the types registered under file:///node_modules
       // (an inmemory:// model never walks up to it). Unique per editor so neither disposes the other's model.
       const modelPath = `file:///playground/editor-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
@@ -67,6 +69,15 @@ export const MonacoEditorClient = memo(
           document.removeEventListener("keydown", handleKeyDown);
           document.body.style.overflow = "";
         };
+      }, [showFullscreen]);
+
+      // Not the shared Dialog: Monaco stops the Escape that closes its own popups, so only a free Escape reaches the
+      // listener above.
+      useEffect(() => {
+        if (!showFullscreen) return;
+        const opener = fullscreenButtonRef.current;
+        fullscreenRef.current?.focus();
+        return () => opener?.focus();
       }, [showFullscreen]);
 
       // Update editor theme when app theme changes
@@ -484,6 +495,7 @@ export const MonacoEditorClient = memo(
             {/* Fullscreen button */}
             <div className="absolute top-2 right-2 z-10">
               <Button
+                ref={fullscreenButtonRef}
                 size="sm"
                 className="cursor-pointer flex items-center gap-1 bg-secondary hover:bg-secondary/90"
                 onClick={() => setShowFullscreen(true)}
@@ -496,8 +508,10 @@ export const MonacoEditorClient = memo(
 
             {/* Screen reader help text */}
             <div id="editor-help" className="sr-only">
-              Code editor with JavaScript/TypeScript support. Use Tab to
-              navigate, Ctrl+Space for autocomplete, and Ctrl+/ for comments.
+              Code editor with JavaScript/TypeScript support. Tab indents the
+              code. To move out of the editor with Tab, first press Ctrl+M
+              (Ctrl+Shift+M on a Mac). Ctrl+Space opens autocomplete, and Ctrl+/
+              (Command+/ on a Mac) comments a line.
             </div>
 
             <Editor
@@ -568,10 +582,13 @@ export const MonacoEditorClient = memo(
           {/* Manual fullscreen implementation */}
           {showFullscreen && (
             <div
-              className="fixed inset-0 z-50 bg-card/80 backdrop-blur-sm"
+              className="fixed inset-0 z-50 bg-card/80 backdrop-blur-sm outline-none"
+              ref={fullscreenRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="fullscreen-editor-title"
+              aria-describedby="editor-help"
             >
               <div className="fixed inset-8 bg-card rounded-lg shadow-lg flex flex-col overflow-hidden border">
                 <div className="p-4 border-b flex items-center justify-between">

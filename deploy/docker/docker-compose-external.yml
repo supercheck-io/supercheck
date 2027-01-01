@@ -1,7 +1,7 @@
 # Supercheck - Production with External Managed Services
 #
 # Use this when connecting to external managed databases and storage:
-#   - External PostgreSQL (e.g., Neon, Supabase, AWS RDS)
+#   - External PostgreSQL 18 or later (e.g., Neon, Supabase, AWS RDS); older versions fail at the first start
 #   - External Redis (e.g., Upstash, Redis Cloud, AWS ElastiCache)
 #   - External S3 (e.g., AWS S3, Cloudflare R2, RustFS)
 #

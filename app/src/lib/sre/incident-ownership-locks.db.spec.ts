@@ -20,7 +20,7 @@ jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn(a
 jest.mock("@/sre/lib/auto-investigate", () => ({ maybeAutoInvestigateOnOpen: jest.fn(async () => undefined) }));
 jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn() }));
 
-import { acknowledgeIncident, getDefaultAssigneeId, isAssignableUser, unassignableProjectIds } from "./incident-lifecycle";
+import { acknowledgeIncident, getDefaultAssigneeId, isAssignableUser, listAssignableUsers, unassignableProjectIds } from "./incident-lifecycle";
 import { createManualIncident } from "./manual-incident";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -145,4 +145,22 @@ it("unassignableProjectIds answers like isAssignableUser for every org and proje
   expect(await unassignableProjectIds(org, ids, randomUUID(), mockDatabase as never)).toEqual(ids);
   expect(await unassignableProjectIds(org, ids, "not-a-uuid", mockDatabase as never)).toEqual(ids);
   select.mockRestore();
+});
+
+it("a suspended person cannot be given an incident until the suspension ends", async () => {
+  await client`UPDATE member SET role = 'project_editor' WHERE user_id = ${x}`;
+  await client`UPDATE project_members SET role = 'project_editor' WHERE user_id = ${x} AND project_id = ${project}`;
+  const answer = async () => {
+    const executor = mockDatabase as never;
+    const people = await listAssignableUsers(org, project, executor);
+    const assignable = await isAssignableUser(org, project, x, executor);
+    expect(people.some(({ id }) => id === x)).toBe(assignable);
+    expect(await unassignableProjectIds(org, [project], x, executor)).toEqual(assignable ? [] : [project]);
+    return assignable;
+  };
+  expect(await answer()).toBe(true);
+  for (const [banned, expires, expected] of [[true, null, false], [true, "tomorrow", false], [true, "yesterday", true], [false, null, true]] as const) {
+    await client`UPDATE "user" SET banned = ${banned}, ban_expires = ${expires}::timestamptz WHERE id = ${x}`;
+    expect({ banned, expires, assignable: await answer() }).toEqual({ banned, expires, assignable: expected });
+  }
 });

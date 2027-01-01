@@ -3,7 +3,7 @@ import { staleComponentIds } from "./stale-components";
 const now = Date.parse("2026-11-09T12:00:00Z");
 const ago = (minutes: number) => new Date(now - minutes * 60_000);
 const link = (componentId: string, over: Partial<Parameters<typeof staleComponentIds>[0][number]> = {}) => ({
-  componentId, enabled: true, status: "up", frequencyMinutes: 1, lastCheckAt: ago(1), createdAt: ago(10_000), ...over,
+  componentId, enabled: true, status: "up", frequencyMinutes: 1, lastCheckAt: ago(1), createdAt: ago(10_000), updatedAt: ago(10_000), ...over,
 });
 
 describe("staleComponentIds", () => {
@@ -30,6 +30,16 @@ describe("staleComponentIds", () => {
       link("mixed", { lastCheckAt: ago(600) }),
       link("mixed", { status: "paused", lastCheckAt: ago(1) }),
     ], now)).toEqual(new Set(["mixed"]));
+  });
+
+  it("counts from the resume while the first check after it is awaited, and only then", () => {
+    expect(staleComponentIds([
+      link("resumed", { status: "pending", lastCheckAt: ago(5000), updatedAt: ago(5) }),
+      link("silent", { status: "pending", lastCheckAt: ago(5000), updatedAt: ago(16) }),
+      link("slow", { status: "pending", frequencyMinutes: 60, lastCheckAt: ago(5000), updatedAt: ago(170) }),
+      // Checks came in after the resume: editing a monitor does not make its old result fresh.
+      link("edited", { status: "up", lastCheckAt: ago(600), updatedAt: ago(1) }),
+    ], now)).toEqual(new Set(["silent", "edited"]));
   });
 
   it("ages a never-checked monitor from its creation", () => {

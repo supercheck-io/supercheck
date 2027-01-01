@@ -1,8 +1,16 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { maintenanceWindows } from "@/db/schema";
+import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 
 type Executor = Pick<typeof db, "execute">;
+
+/**
+ * The new version for any write to a window: strictly later than the stored one even within the same
+ * millisecond, so the updated_at guard in unchanged() (windows.ts) always rejects a read taken before the write.
+ */
+export const nextVersion = sql`greatest(now(), date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) + interval '1 millisecond')`;
 
 /**
  * SQL that is true while a maintenance window, or a status-page scheduled maintenance, covers the monitor whose id
@@ -91,6 +99,8 @@ export async function isIncidentPagingSuppressed(incidentId: string, at: Date, e
 /**
  * On-call's rule: held only while maintenance covers every monitor that is failing (or, when none is failing any more,
  * every monitor behind the incident). A failing job, or an incident a person declared, is never held.
+ * A paused, disabled or deleted monitor or job no longer counts, like in incidentChecksSwitchedOff
+ * (lib/sre/incident-lifecycle.ts), which covers an incident that has no other check.
  */
 export async function isIncidentFullyInMaintenance(incidentId: string, at: Date, executor: Executor = db): Promise<boolean> {
   const result = await executor.execute(sql`
@@ -98,6 +108,10 @@ export async function isIncidentFullyInMaintenance(incidentId: string, at: Date,
       SELECT e.source_type, e.source_id, e.status = 'firing' AS firing FROM sre_incident_alerts a
         JOIN sre_alert_events e ON e.id = a.alert_event_id
         WHERE a.incident_id = ${incidentId}::uuid AND a.role IN ('trigger', 'related')
+          AND (e.source_type NOT IN ('monitor', 'job')
+            OR (e.source_type = 'monitor' AND EXISTS (SELECT 1 FROM monitors on_m
+              WHERE on_m.id = e.source_id AND on_m.status <> 'paused' AND on_m.enabled AND ${liveMonitor("on_m")}))
+            OR (e.source_type = 'job' AND EXISTS (SELECT 1 FROM jobs on_j WHERE on_j.id = e.source_id AND ${liveJob("on_j")})))
     ), counted AS (SELECT * FROM alerts WHERE firing OR NOT EXISTS (SELECT 1 FROM alerts WHERE firing))
     SELECT (
       EXISTS (SELECT 1 FROM sre_incident_alerts WHERE incident_id = ${incidentId}::uuid AND role = 'trigger')

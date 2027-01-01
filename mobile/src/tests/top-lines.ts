@@ -14,7 +14,7 @@ export const monitors = (change: Partial<Monitors> = {}): { data: Monitors } => 
 export const input = (change: Partial<TopLineInput> = {}): TopLineInput => ({
   userId: "me", project: { id: "p1", name: "Storefront" }, isCloud: true,
   can: { acknowledge: true, declare: true, createMonitor: true, runJobs: true },
-  monitors: monitors(), incident: { data: null }, failedJobs: { data: [] }, services: { data: [] }, openUpdates: { data: [] },
+  monitors: monitors(), incident: { data: null }, failedJobs: { data: [] }, jobResults: null, services: { data: [] }, openUpdates: { data: [] },
   nobodyOnCall: null, waiting: { data: { here: [], elsewhere: false } },
   ...change,
 });

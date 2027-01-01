@@ -40,7 +40,7 @@ export default function SettingsScreen() {
   const onCall = useOnCall().data;
   const shift = onCall ? turns(onCall).current[0] : undefined;
   const openPage = (url: string) => WebBrowser.openBrowserAsync(url).catch(() => toast.warn("Could not open the page."));
-  const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
+  const save = (change: Parameters<typeof settings.mutate>[0]) => void settings.mutateAsync(change).catch(toast.failed);
 
   const test = useMutation({
     mutationFn: async (alarm: boolean) => {
@@ -183,7 +183,7 @@ export default function SettingsScreen() {
                   selected={selected}
                   right={selected ? <Check size={20} color={colors.text} /> : null}
                   onPress={() => {
-                    save({ projectLevels: { ...device.projectLevels, [levelOf.id]: level } });
+                    save({ projectLevels: { ...settings.levels(device), [levelOf.id]: level } });
                     setLevelOf(null);
                   }}
                 />

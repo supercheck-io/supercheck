@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AI_TOO_LONG_MESSAGE } from "@/lib/ai/too-long-message";
 import { readAiStream } from "./read-ai-stream";
 import { Button } from "@/components/ui/button";
 import { Sparkles, Loader2 } from "lucide-react";
@@ -256,6 +257,12 @@ export function AIFixButton({
     } catch (error) {
       endStreamingSafely();
       if (controller.signal.aborted) return; // unmounted
+
+      // The service works: the reason and what to do is the whole message.
+      if (error instanceof Error && error.message === AI_TOO_LONG_MESSAGE) {
+        toast.error("AI fix was cut", { description: error.message });
+        return;
+      }
 
       // Provide specific error messages
       let errorDescription = "Please try again in a few moments or investigate manually.";

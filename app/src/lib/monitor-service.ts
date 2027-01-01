@@ -267,7 +267,10 @@ export async function updateMonitorHandler(
     updateData.status = "pending" as DBMonitorStatus;
   }
 
-  if (data.status !== undefined) updateData.status = data.status;
+  // A resumed monitor waits for its first check, whatever status the caller sends.
+  if (data.status !== undefined) {
+    updateData.status = existingMonitor.status === "paused" && data.status !== "paused" ? "pending" : data.status;
+  }
 
   // A cron heartbeat's interval is derived from its schedule, so a stale or hand-sent value cannot cause a false alert.
   if ((updateData.type ?? existingMonitor.type) === "heartbeat" && (data.config !== undefined || data.frequencyMinutes !== undefined)) {

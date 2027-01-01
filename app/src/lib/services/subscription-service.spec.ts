@@ -815,6 +815,18 @@ describe("SubscriptionService", () => {
           ).resolves.not.toThrow();
         });
 
+        it("reads only through the given transaction, also for a trial", async () => {
+          const query = {
+            organization: { findFirst: jest.fn().mockResolvedValue({ ...mockOrganization, polarCustomerId: null, subscriptionPlan: null, subscriptionStatus: "none" }) },
+            executionEntitlements: { findFirst: jest.fn().mockResolvedValue(undefined) },
+          };
+          await expect(service.blockUntilSubscribed(testOrgId, { database: { query } as never })).rejects.toThrow("Active subscription required");
+          expect(query.organization.findFirst).toHaveBeenCalledTimes(1);
+          expect(query.executionEntitlements.findFirst).toHaveBeenCalledTimes(1);
+          expect(mockDbQueryOrgFindFirst).not.toHaveBeenCalled();
+          expect(db.query.executionEntitlements.findFirst).not.toHaveBeenCalled();
+        });
+
         it("should not block in self-hosted mode", async () => {
           mockIsPolarEnabled.mockReturnValue(false);
 

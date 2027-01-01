@@ -1070,9 +1070,10 @@ export const pullCommand = new Command('pull')
       if (managedPaths.has(test.id)) continue
       const type = mapTestType(test.type)
       const defaultPath = testRelativePath(test.id, test.title, type)
-      const pattern = existing?.config.tests?.[type]?.testMatch
+      const pattern = existing && testPatterns(existing.config)[type]
       if (!pattern || matchGlob(defaultPath, pattern)) { managedPaths.set(test.id, defaultPath); continue }
-      const prefix = pattern.split('/').slice(0, pattern.split('/').findIndex((part) => /[*?]/.test(part))).join('/')
+      // Braces without a comma are literal text for matchGlob.
+      const prefix = pattern.split(/[*?]|\{[^{}]*,[^{}]*\}/)[0].split('/').slice(0, -1).join('/')
       let filename = defaultPath.split('/').pop()!
       if (type === 'playwright' && pattern.endsWith('.spec.ts')) filename = filename.replace(/\.pw\.ts$/, '.spec.ts')
       const candidate = [prefix, filename].filter(Boolean).join('/')
