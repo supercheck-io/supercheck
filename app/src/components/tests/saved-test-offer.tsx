@@ -22,10 +22,10 @@ export function SavedTestOffer({ test, loading, onClose }: { test?: Test; loadin
       <IconFact plain icon={CircleCheck} tone="text-success" label="Saved">
         {test?.title ?? "Your test"}
       </IconFact>
-      <p className="min-w-0 flex-1 text-sm sm:min-w-60">
+      <p className="min-w-0 flex-1 text-sm max-sm:-mr-8 sm:min-w-60">
         It runs only when someone presses Run.{canCreateJob && " Put it on a schedule to hear about it when it fails."}
       </p>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex flex-col gap-2 max-sm:-mr-8 sm:flex-row">
         {!test ? (
           <Skeleton className="h-9 w-full sm:w-44" />
         ) : (
