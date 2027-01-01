@@ -27,6 +27,8 @@ interface AIFixButtonProps {
   onStreamingStart?: () => void;
   onStreamingUpdate?: (text: string) => void;
   onStreamingEnd?: () => void;
+  /** The answer was cut: there is no fix to show. */
+  onAnswerCut?: () => void;
 }
 
 export function AIFixButton({
@@ -41,6 +43,7 @@ export function AIFixButton({
   onStreamingStart,
   onStreamingUpdate,
   onStreamingEnd,
+  onAnswerCut,
 }: AIFixButtonProps) {
   const [isProcessing, setIsProcessing] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -261,6 +264,7 @@ export function AIFixButton({
       // The service works: the reason and what to do is the whole message.
       if (error instanceof Error && error.message === AI_TOO_LONG_MESSAGE) {
         toast.error("AI fix was cut", { description: error.message });
+        onAnswerCut?.();
         return;
       }
 

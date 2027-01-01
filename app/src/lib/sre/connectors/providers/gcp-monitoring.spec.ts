@@ -122,6 +122,13 @@ describe("gcp provider", () => {
     expect(statsOf(records[0])).toMatchObject({ valuesAre: "mean per point", samples: 40, points: 2, latest: 4200, avg: 1117.5 });
   });
 
+  it("leaves a point without a usable mean out of the average and the sample count", async () => {
+    const point = (mean: number | string, count: string) => ({ interval: { endTime: "2026-10-27T11:59:00Z" }, value: { distributionValue: { count, mean } } });
+    const { http } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { timeSeries: [{ metric: { type: "a/b" }, resource: { type: "global", labels: {} }, points: [point(90, "10"), point("NaN", "30")] }] } }));
+    const { records } = await searchGcp(makeContext(http, cred), params(metricQuery));
+    expect(statsOf(records[0])).toMatchObject({ points: 1, samples: 10, avg: 90 });
+  });
+
   it("takes the latest value and its time from the same point when the newest one has no samples", async () => {
     const point = (t: string, distributionValue: object) => ({ interval: { endTime: t }, value: { distributionValue } });
     const { http } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { timeSeries: [{ metric: { type: "a/b" }, resource: { type: "global", labels: {} }, points: [point("2026-10-27T11:59:00Z", { count: "0" }), point("2026-10-27T11:58:00Z", { count: "10", mean: 90 })] }] } }));
