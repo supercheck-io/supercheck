@@ -692,7 +692,7 @@ export function SettingsTab({
           </div>
 
           {canChooseAddress(effectiveStatusPageDomain) ? (
-            <div className="md:col-span-2">
+            <div className="min-w-0 md:col-span-2">
               <Controller
                 control={control}
                 name="address"
