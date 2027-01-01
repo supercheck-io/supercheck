@@ -3872,6 +3872,8 @@ describe('MonitorService', () => {
             where: () => ({
               // The order check's subquery; ordering is covered in monitor-group-evaluation.pg.spec.ts.
               groupBy: () => ({ as: () => ({}) }),
+              // The newest row of another check (statusToGoOnFrom): none.
+              orderBy: () => ({ limit: () => limited([]) }),
               limit: () => {
                 if (table === schema.monitors) return limited([monitor]);
                 if (table === schema.monitorGroupEvaluations) {

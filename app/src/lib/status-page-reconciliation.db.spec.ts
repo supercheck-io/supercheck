@@ -37,10 +37,14 @@ const checkAndIncrement = jest.fn(async (..._args: unknown[]): Promise<Record<st
 const refund = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...args: unknown[]) => checkAndIncrement(...args), refund: (...args: unknown[]) => refund(...args) } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/lib/queue", () => ({ queueLogger: { warn: jest.fn(), error: jest.fn() } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/queue", () => ({ triggerDeletion: jest.fn() }));
 jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: jest.fn() }));
 jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
+import { PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR } from "@/lib/location-registry";
+import { recordSchedulingFailure } from "@/lib/monitor-scheduling-failure";
+import { statusAggregationService } from "@/lib/status-aggregation.service";
 import { reconcileStatusPages } from "./status-page-reconciliation";
 import { updateIncidentStatus } from "@/actions/update-incident-status";
 import { createStatusPageIncident, httpStatusForIncidentFailure, publishSreResolutionToStatusPages } from "./status-page-incident-core";
@@ -187,6 +191,45 @@ it("drives component health automatically and creates public incidents only when
   expect(
     (await mockDatabase.query.statusPageComponents.findFirst())?.status,
   ).toBe("operational");
+});
+
+describe("a monitor whose checks cannot run", () => {
+  const componentStatus = async () => (await mockDatabase.query.statusPageComponents.findFirst())?.status;
+  const setMonitor = (status: "up" | "down") => mockDatabase.update(schema.monitors).set({ status, lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  const result = (isUp: boolean) => mockDatabase.insert(schema.monitorResults).values({ monitorId, location: "eu", checkedAt: new Date(), status: isUp ? "up" : "down", isUp });
+  const couldNotRun = () => recordSchedulingFailure(monitorId, PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR);
+  beforeEach(async () => {
+    await mockDatabase.update(schema.monitors).set({ config: { locationConfig: { enabled: true, locations: ["eu"], threshold: 50, strategy: "majority" } } }).where(eq(schema.monitors.id, monitorId));
+    await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true }).where(eq(schema.statusPageComponents.id, componentId));
+  });
+
+  it("shows no outage and opens no incident, until a real check fails", async () => {
+    await result(true);
+    await couldNotRun();
+    await couldNotRun();
+    expect((await mockDatabase.query.monitors.findFirst())?.status).toBe("down");
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("operational");
+    expect(await mockDatabase.query.incidents.findMany()).toEqual([]);
+    expect(await statusAggregationService.calculateComponentStatus(componentId)).toBe("operational");
+
+    await result(false);
+    await mockDatabase.update(schema.statusPageComponents).set({ updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+    await setMonitor("down");
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("major_outage");
+    expect(await mockDatabase.query.incidents.findMany()).toHaveLength(1);
+  });
+
+  it("goes on showing an outage that a check saw before that", async () => {
+    await result(false);
+    await setMonitor("down");
+    await reconcileStatusPages();
+    await couldNotRun();
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("major_outage");
+    expect(await mockDatabase.query.incidents.findMany()).toMatchObject([{ status: "investigating" }]);
+  });
 });
 
 it("reads what it needs once per tick, however many components there are, and keeps each one's own status", async () => {

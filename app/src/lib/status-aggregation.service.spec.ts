@@ -1,5 +1,6 @@
 const findFirst = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { query: { statusPageComponents: { findFirst: (...args: unknown[]) => findFirst(...args) } } } }));
+jest.mock("@/lib/unchecked-monitors", () => ({ checkedStatuses: async () => new Map() }));
 import { StatusAggregationService, type ComponentStatus } from "./status-aggregation.service";
 const service = new StatusAggregationService();
 it("honors minimum failing monitor count", () => {

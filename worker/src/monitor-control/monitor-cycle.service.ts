@@ -22,6 +22,7 @@ import {
   nextSequenceCounters,
 } from './sequence-counters';
 import { lastResultsOf } from '../monitor/skipped-location';
+import { statusToGoOnFrom } from '../monitor/status-before-unchecked';
 import { markSuperseded, notSuperseded } from '../monitor/superseded-result';
 
 /** Bounded redelivery: repair backs off by one minute per failed attempt. */
@@ -332,7 +333,7 @@ export class MonitorCycleService {
         ...synthetic.map(() => inMaintenance),
       ];
       const evaluatedInMaintenance = judged.length > 0 && judged.every(Boolean);
-      const previousStatus = monitor.status;
+      const previousStatus = await statusToGoOnFrom(tx, monitor, cycle.id);
       const observedRows = decision.observed.map((location) =>
         latest.get(location)!,
       );
@@ -374,7 +375,7 @@ export class MonitorCycleService {
           status: decision.status,
           lastCheckAt: checkedAt,
           lastStatusChangeAt:
-            previousStatus !== decision.status ? checkedAt : undefined,
+            monitor.status !== decision.status ? checkedAt : undefined,
           ...(evaluation.alertState
             ? {
                 config: {

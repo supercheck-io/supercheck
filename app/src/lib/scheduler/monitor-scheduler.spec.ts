@@ -46,13 +46,16 @@ jest.mock("@/utils/db", () => {
   const database = {
     update: jest.fn(() => mockUpdate()),
     insert: jest.fn(() => mockInsert()),
-    select: jest.fn(() => ({ from: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), for: async () => {
-      const monitor = await mockMonitorsFindFirst(); return monitor ? [monitor] : [];
-    } })),
+    select: jest.fn(() => ({ from: jest.fn().mockReturnThis(), where: jest.fn(() => {
+      const rows = mockMonitorsFindFirst().then((monitor: unknown) => (monitor ? [monitor] : []));
+      return Object.assign(rows, { for: () => rows });
+    }) })),
     query: { monitors: { findFirst: jest.fn() }, monitorResults: { findFirst: jest.fn() } },
   };
   return { db: { ...database, transaction: jest.fn(async (callback: (tx: typeof database) => Promise<unknown>) => callback(database)) } };
 });
+
+jest.mock("@/lib/unchecked-monitors", () => ({ checkedStatuses: async () => new Map() }));
 
 jest.mock("@/db/schema", () => ({
   monitors: {},

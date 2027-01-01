@@ -2,21 +2,23 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import type { LocationConfig, MonitorConfig, MonitoringLocation } from "@/db/schema";
 import { monitors, monitorResults } from "@/db/schema";
 import { db } from "@/utils/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { queueLogger as logger } from "@/lib/queue";
 import { getFirstVisibleProjectRestrictionCode } from "@/lib/location-registry";
 import { isMonitorLocationResolutionError, resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
+import { checkedStatuses } from "@/lib/unchecked-monitors";
 
 /**
  * Mark a monitor as DOWN when its location setup leaves nowhere to run it: an operator switched a location off or
  * limited what it runs. Nothing was checked, so the row is marked `notChecked`: it tells the customer why, and
- * uptime leaves it out (monitor-result-filters.ts).
+ * uptime leaves it out (monitor-result-filters.ts). It is `superseded` too, so the next real check does not continue
+ * its counters, and `statusBefore` keeps the status that check goes on from (worker/src/monitor/status-before-unchecked.ts)
+ * and status pages show meanwhile (unchecked-monitors.ts).
  * Any other failure to enqueue (Redis, database) is ours: the target was not checked, so nothing is recorded.
  *
  * In addition to updating the monitor status, we insert a monitor_results row
- * for the monitor's first configured location. Per-location failure history
- * remains available when workers recover. Multi-location alert counters advance
- * only when workers complete an evaluable cycle, not on failed publication.
+ * for the monitor's first configured location. No alert counter advances: nobody
+ * is alerted about a check that never ran.
  *
  * We use the monitor's actual configured location (not a synthetic
  * 'scheduler' location) to avoid polluting location-scoped queries.
@@ -32,35 +34,14 @@ export async function recordSchedulingFailure(
   try {
     const now = new Date();
 
-    const monitor = await db.transaction(async (transaction) => {
-      const [current] = await transaction.select({
-        config: monitors.config, projectId: monitors.projectId, status: monitors.status, type: monitors.type,
-      }).from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor())).for("update");
-      if (!current) return;
-      await transaction.update(monitors).set({
-        // Not updatedAt: that is the time of the last edit, and an open edit form is refused when it moved.
-        status: 'down', lastCheckAt: now,
-        lastStatusChangeAt: current.status === "down" ? undefined : now,
-      }).where(eq(monitors.id, monitorId));
-      return current;
-    });
+    const [monitor] = await db.select({
+      config: monitors.config, projectId: monitors.projectId, type: monitors.type,
+    }).from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor()));
     if (!monitor) return;
 
     const monitorConfig = monitor?.config as MonitorConfig | null;
     const locationConfig = monitorConfig?.locationConfig as LocationConfig | null;
     const configuredLocations = locationConfig?.locations;
-
-    // Read the latest result to maintain consecutive failure counting
-    const lastResult = await db.query.monitorResults.findFirst({
-      where: and(eq(monitorResults.monitorId, monitorId), sql`${monitorResults.details} -> 'superseded' is distinct from 'true'::jsonb`),
-      orderBy: [desc(monitorResults.checkedAt)],
-      columns: {
-        location: true,
-        isUp: true,
-        consecutiveFailureCount: true,
-        alertsSentForFailure: true,
-      },
-    });
 
     let location: MonitoringLocation | undefined;
 
@@ -97,46 +78,50 @@ export async function recordSchedulingFailure(
       }
     }
 
-    if (!location && lastResult?.location) {
-      location = lastResult.location as MonitoringLocation;
-    }
-
     if (!location) {
-      logger.warn(
-        { monitorId, errorMessage },
-        "Scheduling failure — monitor marked as down without a result row because no valid location could be resolved"
-      );
-      return;
+      const lastResult = await db.query.monitorResults.findFirst({
+        where: eq(monitorResults.monitorId, monitorId),
+        orderBy: [desc(monitorResults.checkedAt)],
+        columns: { location: true },
+      });
+      location = (lastResult?.location ?? undefined) as MonitoringLocation | undefined;
     }
 
-    const consecutiveFailureCount = lastResult && !lastResult.isUp
-      ? (lastResult.consecutiveFailureCount ?? 0) + 1
-      : 1;
-    const alertsSentForFailure = lastResult && !lastResult.isUp
-      ? (lastResult.alertsSentForFailure ?? 0)
-      : 0;
-    const isStatusChange = lastResult ? lastResult.isUp : true;
-
-    await db.insert(monitorResults).values({
-      monitorId,
-      checkedAt: now,
-      location,
-      status: 'error',
-      isUp: false,
-      isStatusChange,
-      consecutiveFailureCount,
-      consecutiveSuccessCount: 0,
-      alertsSentForFailure,
-      alertsSentForRecovery: 0,
-      details: {
-        errorMessage: `Scheduling failure: ${errorMessage}`,
-        notChecked: true,
-      },
+    // Together, so a status page never reads the new status without the row that says nothing was checked.
+    const recorded = await db.transaction(async (transaction) => {
+      const [current] = await transaction.select({ status: monitors.status })
+        .from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor())).for("update");
+      if (!current) return false;
+      const wasDown = current.status === "down";
+      const unchecked = wasDown ? (await checkedStatuses([monitorId], transaction)).get(monitorId) : undefined;
+      await transaction.update(monitors).set({
+        // Not updatedAt: that is the time of the last edit, and an open edit form is refused when it moved.
+        status: 'down', lastCheckAt: now,
+        lastStatusChangeAt: wasDown ? undefined : now,
+      }).where(eq(monitors.id, monitorId));
+      if (location) await transaction.insert(monitorResults).values({
+        monitorId,
+        checkedAt: now,
+        location,
+        status: 'error',
+        isUp: false,
+        isStatusChange: !wasDown,
+        details: {
+          errorMessage: `Scheduling failure: ${errorMessage}`,
+          notChecked: true,
+          superseded: true,
+          statusBefore: unchecked ?? current.status,
+        },
+      });
+      return true;
     });
+    if (!recorded) return;
 
     logger.warn(
-      { monitorId, errorMessage, consecutiveFailureCount },
-      `Scheduling failure — monitor marked as down with result row (location=${location})`
+      { monitorId, errorMessage },
+      location
+        ? `Scheduling failure — monitor marked as down with result row (location=${location})`
+        : "Scheduling failure — monitor marked as down without a result row because no valid location could be resolved"
     );
   } catch (err) {
     logger.error(

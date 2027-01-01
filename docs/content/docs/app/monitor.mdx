@@ -296,6 +296,8 @@ On Supercheck Cloud, uptime monitors (HTTP, website/SSL, ping, port, MCP) run fr
 
 Synthetic monitors can only use locations that allow browser execution; others are shown but disabled.
 
+If none of a monitor's locations is available any more, its checks cannot run. The monitor shows **Down** with the reason and asks you to choose another location. These checks do not count toward uptime or alerts, and your status pages keep the last status a check saw.
+
 If one location has returned no result for three check intervals while the others keep reporting, the monitor page shows **No recent results from &lt;locations&gt;**. The **Location silent** alert notifies your channels once and again when the location reports back; turn it on or off in the monitor's alert settings. The monitor can still show Up while a location is silent.
 
 ## Alert configuration

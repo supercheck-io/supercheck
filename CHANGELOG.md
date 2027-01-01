@@ -139,7 +139,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Checks that could not start.** A monitor now skips a check that Supercheck could not start because of a short problem on Supercheck's side. It was shown as down before.
 - **Timeouts of requests with a secret.** An HTTP monitor whose login uses a variable now reports a slow site as a timeout, not as a system error.
 - **Uptime.** A check that ended without a result no longer counts as downtime because some of its locations did not answer.
-- **Location switched off.** When Supercheck turns off the location a monitor runs in, the checks that could not run no longer count as downtime. The message on the monitor now says what to do.
+- **Location switched off.** When Supercheck turns off the location a monitor runs in, the checks that could not run no longer count as downtime. The message on the monitor now says what to do. Your status page no longer shows an outage for them, and they no longer count toward an alert or send **Recovered** when the checks run again.
 - **Stopped Copilot answers.** An answer you stop, or leave by reloading or closing the tab, stays marked as interrupted. It used to look complete after a reload, and Copilot treated it as complete.
 - **Copilot errors.** When the AI service does not answer, or the connection drops partway through an answer, Copilot now says so.
 - **Changing a recurring maintenance window while it runs.** A new start that would be lost, or that falls before the running window ends, is now refused with a message to end it first. The window used to drop the new date or keep muting alerts after you ended it. Editing a recurring window after you end it no longer starts it again, unless you set its start to now.
