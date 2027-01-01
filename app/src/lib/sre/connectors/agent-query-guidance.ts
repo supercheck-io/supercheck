@@ -7,8 +7,34 @@ import {
 export const SRE_ERROR_QUERY_RULE =
   "To answer whether errors occurred, query for errors explicitly with the service's OTel name and an error filter, and read the result's truncated flag and message: a capped or unfiltered sample never proves that there were no errors.";
 
-export function getAgentConnectorQueryGuidance(connectorType: string) {
+/**
+ * How to search the service's own repository, from its Repository URL. Left out when the URL is not a plain repository
+ * address or belongs to the other host: a wrong name is worse than none.
+ */
+function repositoryHint(connectorType: "github" | "gitlab", repoUrl: string | null | undefined) {
+  if (!repoUrl || !URL.canParse(repoUrl)) return "";
+  const { hostname, pathname } = new URL(repoUrl);
+  if (hostname.includes(connectorType === "github" ? "gitlab" : "github")) return "";
+  const path = pathname.split("/-/")[0].split("/").filter(Boolean);
+  const names = (connectorType === "github" ? path.slice(0, 2) : path).map((name) => name.replace(/\.git$/, ""));
+  if (names.length < 2 || !names.every((name) => /^[\w.-]{1,100}$/.test(name))) return "";
+  return ` This service's repository: ${connectorType === "github" ? "repo" : "project"}:${names.join("/")}.`;
+}
+
+export function getAgentConnectorQueryGuidance(connectorType: string, repoUrl?: string | null) {
   switch (connectorType) {
+    case "github":
+      return `GitHub commit search. Always name the repository: repo:OWNER/NAME lists every commit in the window, and added words must be in the commit message, for example repo:acme/checkout rollback. Without repo:, org: or user: the search is refused. Never guess a repository name.${repositoryHint("github", repoUrl)}`;
+    case "gitlab":
+      return `GitLab commits of one project. project:ID-OR-PATH is required and lists every commit in the window; added words must be in the commit message, for example project:acme/checkout rollback. Never guess a project name.${repositoryHint("gitlab", repoUrl)}`;
+    case "sentry":
+      return "Sentry issue search, for example is:unresolved level:error, or error.type:TimeoutError. The project and the time window are applied automatically.";
+    case "tempo":
+      return 'TraceQL, for example { resource.service.name = "checkout" && status = error }, or the short form service:checkout minDuration:1s. Time window is applied automatically.';
+    case "aws_cloudwatch":
+      return "Alarms: prefix:START-OF-ALARM-NAME state:ALARM, or * for every alarm. One metric: namespace:AWS/ApplicationELB metric:HTTPCode_Target_5XX_Count dimension:LoadBalancer=app/checkout/123 stat:Sum period:60, with every dimension of the metric. Other words are read as an alarm name prefix, so SQL or Logs Insights queries find nothing.";
+    case "pagerduty":
+      return "PagerDuty incidents by status:triggered, status:acknowledged, status:resolved, urgency:high and words that must all be in the title or service name, for example status:triggered checkout. Use * for every incident in the window.";
     case "kubernetes":
       return "Kubernetes label selector only. Use an explicit namespace and * until evidence verifies a label mapping; never derive a label from the service name.";
     case "prometheus":
@@ -57,6 +83,19 @@ export function assertAgentConnectorQueryLanguage(
   const trimmed = query.trim();
 
   assertProviderQueryAllowed(connectorType, trimmed);
+
+  // GitHub answers an unscoped search from all public repositories: strangers' commits would become evidence.
+  if (connectorType === "github" && !/(?:^|\s)(?:repo|org|user):\S/i.test(trimmed)) {
+    throw new ConnectorQueryRejectedError(
+      "GitHub commit searches must name the repository with repo:<owner>/<name> (or org:/user:). If it is not known, report the gap",
+    );
+  }
+
+  if (connectorType === "gitlab" && !/(?:^|\s)project:\S/i.test(trimmed)) {
+    throw new ConnectorQueryRejectedError(
+      "GitLab queries require project:<project-id-or-path>. If it is not known, report the gap",
+    );
+  }
 
   if (connectorType === "prometheus" && looksLikeBareLabelSelector(trimmed)) {
     throw new ConnectorQueryRejectedError(

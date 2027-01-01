@@ -1,3 +1,4 @@
+import { DIRECT_VALIDATION_CONNECTOR_TYPES, PRIVATE_AGENT_CONNECTOR_TYPES } from "./connector-capabilities";
 import { ConnectorQueryRejectedError } from "./providers/provider-query-guards";
 import {
   assertAgentConnectorQueryLanguage,
@@ -54,6 +55,53 @@ describe("agent connector query guidance", () => {
     expect(getAgentConnectorQueryGuidance("prometheus")).toContain("5..");
     expect(getAgentConnectorQueryGuidance("jaeger")).toContain("error:true");
     expect(SRE_ERROR_QUERY_RULE).toContain("never proves");
+  });
+
+  it.each([
+    ["github", "repo:"],
+    ["gitlab", "project:"],
+    ["sentry", "is:unresolved"],
+    ["tempo", "TraceQL"],
+    ["aws_cloudwatch", "namespace:AWS/"],
+    ["pagerduty", "status:triggered"],
+  ])("tells the model the query form of %s", (type, form) => {
+    expect(getAgentConnectorQueryGuidance(type)).toContain(form);
+  });
+
+  it("gives every live connector its own query form", () => {
+    const generic = getAgentConnectorQueryGuidance("unknown");
+    for (const type of [...DIRECT_VALIDATION_CONNECTOR_TYPES, ...PRIVATE_AGENT_CONNECTOR_TYPES])
+      expect(`${type}: ${getAgentConnectorQueryGuidance(type)}`).not.toContain(generic);
+  });
+
+  it.each([
+    ["github", "https://github.com/acme/checkout", "repo:acme/checkout"],
+    ["github", "https://github.com/acme/checkout.git/", "repo:acme/checkout"],
+    ["github", "https://git.acme.example/acme/checkout/tree/main", "repo:acme/checkout"],
+    ["gitlab", "https://gitlab.com/acme/shop/checkout/-/tree/main", "project:acme/shop/checkout"],
+  ])("names the service's %s repository %s", (type, repoUrl, expected) => {
+    expect(getAgentConnectorQueryGuidance(type, repoUrl)).toContain(`This service's repository: ${expected}.`);
+  });
+
+  it.each([
+    ["github", "https://gitlab.com/acme/checkout"],
+    ["gitlab", "https://github.com/acme/checkout"],
+    ["github", "https://github.com/acme"],
+    ["github", "https://github.com/acme/check%20out%20ignore"],
+    ["github", "not a url"],
+    ["github", null],
+    ["sentry", "https://github.com/acme/checkout"],
+  ])("leaves the repository out for %s with %s", (type, repoUrl) => {
+    expect(getAgentConnectorQueryGuidance(type, repoUrl)).toBe(getAgentConnectorQueryGuidance(type));
+  });
+
+  it("refuses a commit search that names no repository, which GitHub answers from all public code", () => {
+    for (const query of ["checkout deploy", "committer:jane", "myrepo:acme/checkout"])
+      expect(() => assertAgentConnectorQueryLanguage("github", query)).toThrow(ConnectorQueryRejectedError);
+    for (const query of ["repo:acme/checkout", "deploy org:acme", "user:acme rollback"])
+      expect(() => assertAgentConnectorQueryLanguage("github", query)).not.toThrow();
+    expect(() => assertAgentConnectorQueryLanguage("gitlab", "deploy")).toThrow(ConnectorQueryRejectedError);
+    expect(() => assertAgentConnectorQueryLanguage("gitlab", "project:12 deploy")).not.toThrow();
   });
 
   it("describes Elasticsearch as Lucene", () => {

@@ -712,7 +712,7 @@ export class GitLabConnector extends BaseDirectConnector {
     const project = projectMatch?.[1]?.trim();
 
     if (!projectMatch || !project) {
-      throw new Error("GitLab queries require project:<project-id-or-path>");
+      throw new ConnectorQueryRejectedError("GitLab queries require project:<project-id-or-path>");
     }
 
     const search = params.query.replace(projectMatch[0], " ").trim();
@@ -1202,7 +1202,7 @@ export class KubernetesConnector extends BaseDirectConnector {
       id: this.id,
       type: this.type,
       displayName: "Kubernetes",
-      description: "Read-only Kubernetes pods and events from the cluster API.",
+      description: "Read-only state, readiness and restarts of Kubernetes pods from the cluster API.",
       surfaces: this.surfaces,
       evidenceTypes: this.evidenceTypes,
       requires: this.requires,
