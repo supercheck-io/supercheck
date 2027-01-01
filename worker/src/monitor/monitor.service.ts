@@ -154,11 +154,17 @@ export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
 /** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
 const MAX_GROUP_NOTIFY_ATTEMPTS = 5;
 
-/** Decodes with the charset of the Content-Type header; UTF-8 when it names none or an unknown one. */
+/** Decodes with the charset of the Content-Type header, else the one the page names itself; UTF-8 without a known one. */
 function decodeBody(body: Buffer, contentType: unknown): string {
-  const charset = /(?:^|;)\s*charset\s*=\s*["']?([^\s;"']+)/i.exec(
-    typeof contentType === 'string' ? contentType : '',
-  )?.[1];
+  const type = typeof contentType === 'string' ? contentType : '';
+  const charset =
+    /(?:^|;)\s*charset\s*=\s*["']?([^\s;"']+)/i.exec(type)?.[1] ??
+    // Like a browser: in the first 1024 bytes, and never UTF-16, since the tag itself could be read.
+    (!type || /html/i.test(type)
+      ? /<meta\s[^>]*?charset\s*=\s*["']?(?!utf-16)([^\s;"'/>]+)/i.exec(
+          body.toString('latin1', 0, 1024),
+        )?.[1]
+      : undefined);
   try {
     return new TextDecoder(charset).decode(body);
   } catch {
