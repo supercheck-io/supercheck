@@ -3,10 +3,11 @@
 import { columns } from "./columns";
 import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { useRouter } from "next/navigation";
 import { Test } from "./schema";
+import { SavedTestNote } from "./saved-test-note";
 import { Row } from "@tanstack/react-table";
 import { useTests } from "@/hooks/use-tests";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
@@ -102,6 +103,10 @@ export default function Tests() {
         titleAdornment={<PageHelp page="tests" />}
         actions={isEmpty ? undefined : createButton}
       />
+      {/* Suspense boundary required because SavedTestNote uses useSearchParams() */}
+      <Suspense fallback={null}>
+        <SavedTestNote tests={tests} />
+      </Suspense>
       <ListCapNote count={tests.length} cap={TESTS_LIST_CAP} />
       {isEmpty ? (
         <DashboardEmptyState

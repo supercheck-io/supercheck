@@ -76,6 +76,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await picker.getByRole('button', { name: 'Add selected tests', exact: true }).click();
     await expect(picker).toBeHidden();
     await next.click();
+    await expect(page.getByRole('heading', { name: /^Alert settings/ })).toBeVisible();
     await page.getByRole('button', { name: 'Create job', exact: true }).click();
 
     await expect(page).toHaveURL(/\/jobs$/);
@@ -92,6 +93,51 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     cleanup.add(`job ${created?.id}`, () => deleteJob(request, created?.id as string));
     const detail = (await (await request.get(`/api/jobs/${created?.id}`)).json()) as { tests: Array<{ id: string }> };
     expect(detail.tests.map((entry) => entry.id)).toEqual([seed.id]);
+  });
+
+  test.describe('from a new test to a schedule', () => {
+    test.use({ timezoneId: 'Asia/Kolkata' });
+
+    test('puts a saved test on a daily schedule with two presses and no typing @high @positive', async ({ projectAdminPage: page, cleanup }) => {
+      const request = page.request;
+      const saved = await createTest(request, { title: `E2E saved test ${Date.now()}`, type: 'browser' });
+      cleanup.add(`test ${saved.id}`, () => deleteTest(request, saved.id));
+
+      // Where saving a new test ends.
+      await page.goto(`/tests?saved=${saved.id}`);
+      await waitForHydration(page);
+      const note = page.getByRole('region', { name: 'Saved test' });
+      await expect(note).toContainText(saved.title);
+      await expect(note).toContainText('It runs only when someone presses Run.');
+      await note.getByRole('link', { name: 'Run it on a schedule', exact: true }).click();
+
+      await expect(page.getByLabel('Title')).toHaveValue(`${saved.title}, daily`);
+      await expect(page.getByTestId('schedule-in-words')).toContainText('Every day at 9:30 AM your time (India), which is 4:00 AM UTC.');
+      await expect(page.getByTestId('when-it-fails')).toContainText('incident');
+      await page.getByRole('button', { name: 'Create job', exact: true }).click();
+      await expect(page).toHaveURL(/\/jobs$/);
+
+      const find = async () => {
+        const body = (await (await request.get('/api/jobs', { params: { search: saved.title } })).json()) as { data: Array<{ id: string; name: string }> };
+        return body.data.find((job) => job.name === `${saved.title}, daily`)?.id;
+      };
+      await expect.poll(find).toEqual(expect.any(String));
+      const id = (await find()) as string;
+      cleanup.add(`job ${id}`, () => deleteJob(request, id));
+      expect(await (await request.get(`/api/jobs/${id}`)).json()).toMatchObject({
+        cronSchedule: '0 4 * * *',
+        alertConfig: { enabled: true, alertOnFailure: true },
+        tests: [{ id: saved.id }],
+      });
+    });
+
+    test('opens an empty form for a test that is not in the project @high @negative', async ({ projectAdminPage: page }) => {
+      await page.goto('/jobs/create/playwright?test=01900000-0000-7000-8000-000000000000');
+      await waitForHydration(page);
+      await expect(page.getByText('That test is not in this project')).toBeVisible();
+      await expect(page.getByLabel('Title')).toHaveValue('');
+      await expect(page.getByText('No tests selected')).toBeVisible();
+    });
   });
 
   test('cancels deletion of the exact job and leaves it persisted @high @positive', async ({ projectAdminPage: page, cleanup }) => {

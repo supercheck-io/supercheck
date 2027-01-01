@@ -4,6 +4,7 @@ import {
   MIN_DURATION_MINUTES,
   occurrenceAtOrAfter,
   zonedTimeToUtc,
+  zoneOffsetMinutes,
   type Occurrence,
   type WindowSchedule,
 } from "@/lib/maintenance/occurrence";
@@ -31,16 +32,6 @@ export function formatDuration(minutes: number): string {
   const hours = Math.floor((total % 1440) / 60);
   const mins = total % 60;
   return [days && `${days} d`, hours && `${hours} h`, mins && `${mins} min`].filter(Boolean).join(" ");
-}
-
-/** Minutes `timeZone` is ahead of UTC at `at`, read from the zone's wall clock. */
-function zoneOffsetMinutes(at: Date, timeZone: string): number {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
-      .formatToParts(at).map((p) => [p.type, Number(p.value)]),
-  );
-  const wallAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
-  return Math.round((wallAsUtc - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
 }
 
 /**

@@ -59,6 +59,11 @@ function wallMs(at: Date, zone: string) {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
 }
 
+/** Minutes `zone` is ahead of UTC at `at`, read from the zone's wall clock. */
+export function zoneOffsetMinutes(at: Date, zone: string): number {
+  return wallMs(at, zone) / MINUTE - Math.floor(at.getTime() / MINUTE);
+}
+
 /**
  * The UTC instant of a local wall-clock time. In a DST overlap the earlier instant wins; in a DST gap
  * (the time does not exist) the instant the clock before the change would show, so 02:30 on a spring-forward

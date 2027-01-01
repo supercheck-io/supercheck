@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { JobCreationWizardK6 } from "@/components/jobs/job-creation-wizard-k6";
+import { JobCreationWizard } from "@/components/jobs/job-creation-wizard";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 
@@ -14,7 +14,7 @@ export default function CreateK6JobPage() {
   return (
     <div data-fit-fill className="flex flex-1 flex-col">
       <PageBreadcrumbs items={breadcrumbs} />
-      {/* Suspense boundary required because JobCreationWizardK6 uses useSearchParams() */}
+      {/* Suspense boundary required because JobCreationWizard uses useSearchParams() */}
       <Suspense
         fallback={
           <div className="flex min-h-[400px] items-center justify-center">
@@ -22,7 +22,7 @@ export default function CreateK6JobPage() {
           </div>
         }
       >
-        <JobCreationWizardK6 />
+        <JobCreationWizard jobType="k6" />
       </Suspense>
     </div>
   );

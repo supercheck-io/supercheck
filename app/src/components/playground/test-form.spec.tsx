@@ -156,3 +156,10 @@ it("reports unsaved tags, but not a k6 location, which is never saved", () => {
   fireEvent.click(screen.getByText("pick tag"));
   expect(onDetailsChanged).toHaveBeenLastCalledWith(true);
 });
+
+it("opens the list with the new test, so the list can say what comes next", async () => {
+  saveTest.mockResolvedValue({ success: true, id: "new-1" });
+  const { container } = render(form({ testId: null }));
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/tests?saved=new-1"));
+});

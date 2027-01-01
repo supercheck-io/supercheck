@@ -9,6 +9,7 @@ jest.mock("@/hooks/use-tests", () => ({
 jest.mock("@/hooks/use-rbac-permissions", () => ({
   useTestPermissions: () => ({ canCreateTest: mockCanCreate }),
 }));
+jest.mock("./saved-test-note", () => ({ SavedTestNote: () => null }));
 jest.mock("./columns", () => ({ columns: [] }));
 jest.mock("./data-table", () => ({ DataTable: () => <div data-testid="table" /> }));
 

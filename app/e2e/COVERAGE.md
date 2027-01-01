@@ -35,7 +35,7 @@ For `e2e-full.yml`, `target=staging` needs `expected_build_sha` and publishes on
 | Invitations | Validation, public and auth contracts | Unknown invitation page | Issue, accept and cancel: each invitation sends a real email |
 | Sessions | Session contracts | Other sessions end, sign out everywhere | |
 | Six roles | Exact 401 and 403, project scope | Role-specific controls and routes | |
-| Tests, jobs, monitors | CRUD, validation, trigger, run, cancel, CI trigger key | Named rows, types and detail state, job wizard | |
+| Tests, jobs, monitors | CRUD, validation, trigger, run, cancel, CI trigger key | Named rows, types and detail state, job wizard, saved test to daily job | |
 | Organizations and projects | Create, update, soft delete, roles | Org admin list and edit | |
 | Playwright and k6 runs, locations | Status, cancel, isolation, secret masked in k6 output | Run visibility and metadata | Secret masked in the Playwright report (unit tests) |
 | Requirements | CRUD, auth, coverage metadata | Create, edit, reload, delete | |

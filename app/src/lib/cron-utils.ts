@@ -22,23 +22,3 @@ export function getNextRunDate(cronExpression: string | null | undefined): Date 
     return null;
   }
 }
-
-/**
- * Formats the next run date in a human-readable format
- * @param date The date to format
- * @returns A formatted string or "No date" if date is null
- */
-export function formatNextRunDate(date: Date | null): string {
-  if (!date) return "No date";
-  
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC', // the scheduler interprets cron in UTC
-    timeZoneName: 'short',
-  });
-  
-} 

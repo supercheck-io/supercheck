@@ -33,6 +33,7 @@ import { Loader2 } from "lucide-react";
 import NextRunDisplay from "./next-run-display";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
+import { cn } from "@/lib/utils";
 
 const jobFormSchema = z.object({
   name: z.string().min(1, "Title is required").max(255, "Title must be 255 characters or fewer"),
@@ -45,6 +46,14 @@ type FormData = z.infer<typeof jobFormSchema>;
 interface CreateJobProps {
   hideAlerts?: boolean;
   onSave?: (data: Record<string, unknown>) => void;
+  /** Wizard: creates the job with the alert settings as they stand. */
+  onCreate?: (data: Record<string, unknown>) => void;
+  /** Wizard: opens the alert step, also while the form is not finished. */
+  onChangeAlerts?: (data: FormData) => void;
+  /** Wizard: the "When it fails" line, with the button that opens the alert step. */
+  whenItFails?: (change: React.ReactNode) => React.ReactNode;
+  creating?: boolean;
+  createDisabled?: boolean;
   onCancel?: () => void;
   initialValues?: {
     name?: string;
@@ -59,6 +68,11 @@ interface CreateJobProps {
 export function CreateJob({
   hideAlerts = false,
   onSave,
+  onCreate,
+  onChangeAlerts,
+  whenItFails,
+  creating = false,
+  createDisabled = false,
   onCancel,
   initialValues = {},
   selectedTests = [], // Default to empty array
@@ -91,7 +105,7 @@ export function CreateJob({
   }, [initialValues.name, initialValues.description, initialValues.cronSchedule, form]);
 
   // Handle form submission
-  const onSubmit = form.handleSubmit(async (values: FormData) => {
+  const submitTo = (send?: (data: Record<string, unknown>) => void) => form.handleSubmit(async (values: FormData) => {
     if (hideAlerts && selectedTests.length === 0) {
       // Enter in a field submits without pressing the button.
       setTriedToGoOn(true);
@@ -109,8 +123,8 @@ export function CreateJob({
         jobType: (performanceMode ? "k6" : "playwright") as "playwright" | "k6",
       };
 
-      if (onSave) {
-        onSave(jobData);
+      if (send) {
+        send(jobData);
         return;
       }
 
@@ -156,7 +170,7 @@ export function CreateJob({
         </CardHeader>
         <CardContent className="space-y-6">
           <Form {...form}>
-            <form onSubmit={onSubmit} className="space-y-6">
+            <form onSubmit={submitTo(onSave)} className="space-y-6">
               {/* Main grid: Left column for Name/Desc, Right for Cron */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Left Column: Name and Description */}
@@ -240,7 +254,20 @@ export function CreateJob({
                 performanceMode={performanceMode}
               />
 
-              <div className="flex justify-end space-x-4 mt-6">
+              {whenItFails?.(
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Change what happens when it fails"
+                  disabled={creating}
+                  onClick={() => onChangeAlerts?.(form.getValues())}
+                >
+                  Change
+                </Button>,
+              )}
+
+              <div className="flex flex-wrap justify-end gap-x-2 gap-y-3 sm:gap-x-4">
                 <Button
                   type="button"
                   variant="outline"
@@ -248,14 +275,15 @@ export function CreateJob({
                     if (onCancel) onCancel();
                     else router.push("/jobs");
                   }}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || creating}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
-                  className="flex items-center"
-                  disabled={isSubmitting}
+                  variant={onCreate ? "outline" : "default"}
+                  className={cn("flex items-center", onCreate && "max-sm:grow")}
+                  disabled={isSubmitting || creating}
                   onClick={() => setTriedToGoOn(true)}
                 >
                   {isSubmitting ? (
@@ -269,6 +297,20 @@ export function CreateJob({
                       ? "Next: alert settings"
                       : "Create job"}
                 </Button>
+                {onCreate && (
+                  <Button
+                    type="button"
+                    className="max-sm:w-full"
+                    disabled={isSubmitting || creating || createDisabled}
+                    onClick={() => {
+                      setTriedToGoOn(true);
+                      void submitTo(onCreate)();
+                    }}
+                  >
+                    {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SaveIcon className="mr-2 h-4 w-4" />}
+                    {creating ? "Creating..." : "Create job"}
+                  </Button>
+                )}
               </div>
             </form>
           </Form>

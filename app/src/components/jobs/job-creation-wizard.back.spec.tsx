@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { renderToString } from "react-dom/server";
 import { hydrateRoot } from "react-dom/client";
 import { JobCreationWizard } from "./job-creation-wizard";
-import { JobCreationWizardK6 } from "./job-creation-wizard-k6";
+
+const JobCreationWizardK6 = () => <JobCreationWizard jobType="k6" />;
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1" }));
@@ -11,6 +12,8 @@ const mockParams = new URLSearchParams();
 jest.mock("next/navigation", () => ({ useRouter: () => mockRouter, useSearchParams: () => mockParams }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 jest.mock("@/actions/create-job", () => ({ createJob: jest.fn() }));
+jest.mock("@/hooks/use-new-alert-channels", () => ({ useNewAlertChannels: () => ({ providers: [], working: [], state: "ready", mayAddChannel: true }) }));
+jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: () => ({}) }));
 jest.mock("@/hooks/use-jobs", () => ({ invalidateJobCaches: jest.fn() }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxJobNotificationChannels: 5 }) }));
 jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));
@@ -27,7 +30,7 @@ const originalFetch = global.fetch;
 
 describe.each([
   { name: "Playwright", Wizard: JobCreationWizard, drafts: { "playwright-job-draft:p1": draft } },
-  { name: "k6", Wizard: JobCreationWizardK6, drafts: { "k6-job-draft:p1": draft, "k6-job-test-draft:p1": test } },
+  { name: "k6", Wizard: JobCreationWizardK6, drafts: { "k6-job-draft:p1": draft } },
 ])("$name job wizard", ({ Wizard, drafts, name }) => {
   beforeEach(() => {
     for (const [key, value] of Object.entries(drafts)) sessionStorage.setItem(key, JSON.stringify(value));

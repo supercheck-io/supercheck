@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { JobCreationWizard } from "./job-creation-wizard";
-import { JobCreationWizardK6 } from "./job-creation-wizard-k6";
+
+const JobCreationWizardK6 = () => <JobCreationWizard jobType="k6" />;
 
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
@@ -12,6 +13,7 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
+jest.mock("@/hooks/use-new-alert-channels", () => ({ useNewAlertChannels: () => ({ providers: [], working: [], state: "ready", mayAddChannel: true }) }));
 jest.mock("@/hooks/use-jobs", () => ({ invalidateJobCaches: jest.fn() }));
 jest.mock("@/hooks/use-app-config", () => ({
   useAppConfig: () => ({ maxJobNotificationChannels: 5 }),
@@ -52,10 +54,9 @@ describe.each([
   afterEach(() => sessionStorage.clear());
 
   it("shows the schedule warning alongside the created toast", async () => {
-    // Both wizards take the selected test from the per-project draft.
+    // The selected test comes from the per-project draft.
     const test = { id: "t1", name: "Checkout" };
-    sessionStorage.setItem("k6-job-test-draft:p1", JSON.stringify(test));
-    sessionStorage.setItem("playwright-job-draft:p1", JSON.stringify({ name: "", description: "", cronSchedule: "", tests: [test] }));
+    for (const type of ["playwright", "k6"]) sessionStorage.setItem(`${type}-job-draft:p1`, JSON.stringify({ name: "", description: "", cronSchedule: "", tests: [test] }));
     render(<Wizard />);
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));

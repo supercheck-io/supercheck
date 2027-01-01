@@ -23,6 +23,8 @@ export interface NotificationProvider {
   /** Live monitors and jobs that send to this channel, and whether the incident policy does. */
   usage?: { monitors: number; jobs: number; policy: boolean };
   isInUse?: boolean;
+  /** The stored settings cannot be read, so nothing can be sent. */
+  configUnavailable?: boolean;
   maskedFields?: string[];
   createdByName?: string | null;
   createdByImage?: string | null;

@@ -1,393 +1,319 @@
 "use client";
 
-import { channelsOptional } from "@/lib/incident-settings";
-import React, { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CreateJob } from "./create-job";
-import { AlertSettings } from "@/components/alerts/alert-settings";
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, SaveIcon } from "lucide-react";
-
 import { toast } from "sonner";
-import { Test } from "./schema";
+
+import { AlertSettings } from "@/components/alerts/alert-settings";
+import { WhenItFails } from "@/components/alerts/when-it-fails";
+import { emailChannel } from "@/components/first-run/first-monitor";
+import { SupercheckLoading } from "@/components/shared/supercheck-loading";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import type { AlertConfig } from "@/db/schema";
+import { useNewAlertChannels } from "@/hooks/use-new-alert-channels";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { SupercheckLoading } from "@/components/shared/supercheck-loading";
-import { useOpenedProjectId } from "@/hooks/use-project-context";
-import { PROJECT_HEADER } from "@/lib/project-header";
-import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
+import { useTest } from "@/hooks/use-tests";
 import { track } from "@/lib/analytics/track";
+import { everyMorning, viewerTimeZone } from "@/lib/describe-schedule";
+import { channelsOptional } from "@/lib/incident-settings";
+import { PROJECT_HEADER } from "@/lib/project-header";
+import { isUuid } from "@/lib/uuid";
+import { CreateJob } from "./create-job";
+import type { Test } from "./schema";
 
-interface FormData {
+type JobType = "playwright" | "k6";
+type Step = "job" | "alerts";
+
+interface JobDraft {
   name: string;
   description: string;
   cronSchedule: string;
   tests: Test[];
 }
 
-interface JobAlertConfig {
-  enabled: boolean;
-  notificationProviders: string[];
-  alertOnFailure: boolean;
-  alertOnSuccess: boolean;
-  alertOnTimeout: boolean;
-  failureThreshold: number;
-  recoveryThreshold: number;
-  customMessage?: string;
-  incidentEnabled?: boolean;
-  incidentSeverity?: "sev1" | "sev2" | "sev3" | "sev4";
-  autoResolveIncident?: boolean;
-  runbookUrl?: string;
-}
+const EMPTY: JobDraft = { name: "", description: "", cronSchedule: "", tests: [] };
+/** The longest title the form accepts. */
+const MAX_NAME = 255;
+
+const Loading = () => (
+  <div className="flex min-h-[400px] items-center justify-center">
+    <SupercheckLoading size="md" message="Loading job wizard..." />
+  </div>
+);
 
 /** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
-export function JobCreationWizard() {
+export function JobCreationWizard({ jobType = "playwright" }: { jobType?: JobType }) {
   const hydrated = useHydrated();
-  if (hydrated) return <JobCreationSteps />;
+  const searchParams = useSearchParams();
+  // Kept from the first render: the steps take it out of the address once the form is filled in.
+  const [testId] = useState(() => searchParams.get("test"));
+  if (!hydrated) return <Loading />;
+  return testId ? <JobForTest jobType={jobType} testId={testId} /> : <JobCreationSteps jobType={jobType} />;
+}
+
+/** `?test=`: a job that runs this test every day. Any test that this project or this kind of job cannot use opens the normal form. */
+function JobForTest({ jobType, testId }: { jobType: JobType; testId: string }) {
+  const known = isUuid(testId);
+  const { data: test, error, isLoading } = useTest(known ? testId : null, { fresh: true });
+  const usable = known && !isLoading && !error && test && (test.type === "performance") === (jobType === "k6") ? test : null;
+  const failed = Boolean(error && (error as { status?: number }).status !== 404);
+  const message = isLoading || usable ? null : failed ? "The test could not be loaded" : test && !error && known ? "This kind of job cannot run that test" : "That test is not in this project";
+
+  useEffect(() => {
+    if (message) toast.error(message, { id: "job-for-test", description: "Select a test below." });
+  }, [message]);
+
+  if (isLoading) return <Loading />;
+  if (!usable) return <JobCreationSteps jobType={jobType} />;
+  const title = usable.title || usable.name;
+  const ending = ", daily";
   return (
-    <div className="flex min-h-[400px] items-center justify-center">
-      <SupercheckLoading size="md" message="Loading job wizard..." />
-    </div>
+    <JobCreationSteps
+      jobType={jobType}
+      start={{
+        name: `${title.slice(0, MAX_NAME - ending.length)}${ending}`,
+        description: "",
+        cronSchedule: everyMorning(viewerTimeZone()),
+        tests: [{ id: usable.id, name: title, description: usable.description ?? null, type: usable.type as Test["type"], tags: usable.tags }],
+      }}
+    />
   );
 }
 
-function JobCreationSteps() {
+function readDraft<T>(key: string): T | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? "null") as T | null;
+  } catch {
+    return null;
+  }
+}
+
+function JobCreationSteps({ jobType, start }: { jobType: JobType; start?: JobDraft }) {
   const openedProjectId = useOpenedProjectId();
   // Drafts are per project, so a draft from another project never seeds this one.
-  const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
+  const jobKey = `${jobType}-job-draft:${openedProjectId}`;
+  const alertKey = `${jobType}-job-alert-draft:${openedProjectId}`;
   const router = useRouter();
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
-  const stepFromUrl = searchParams.get('step') as "job" | "alerts" | null;
+  const stepFromUrl = useSearchParams().get("step") as Step | null;
   const { maxJobNotificationChannels } = useAppConfig();
+  const channels = useNewAlertChannels();
 
-  // Default cron schedule: weekly on Sunday at midnight UTC
-  const DEFAULT_CRON_SCHEDULE = "";
+  const [currentStep, setCurrentStep] = useState<Step>(start ? "job" : stepFromUrl || "job");
+  const [job, setJob] = useState<JobDraft>(() => start ?? { ...EMPTY, ...readDraft<JobDraft>(jobKey) });
+  // Null until someone changes the alert step: until then the defaults follow the channels of the project.
+  const [alertEdit, setAlertEdit] = useState<AlertConfig | null>(() => {
+    const saved = start ? null : readDraft<AlertConfig & { edited?: boolean }>(alertKey);
+    if (!saved) return null;
+    const { edited, ...config } = saved;
+    // shortcut: can go once no tab is left open from before 1.9.0, when the form stored its switched-off default without anyone choosing it.
+    return edited || config.enabled ? config : null;
+  });
+  const [isCreating, setIsCreating] = useState(false);
+  // A second press arrives before the button is disabled.
+  const creatingRef = useRef(false);
+  // A late render must not bring the draft of the created job back.
+  const createdRef = useRef(false);
 
-  // Restore form data from sessionStorage if available (survives page refresh)
-  const getInitialFormData = () => {
-    if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem(draftKey('playwright-job-draft'));
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch {
-          return { name: "", description: "", cronSchedule: DEFAULT_CRON_SCHEDULE, tests: [] as Test[] };
-        }
-      }
-    }
-    return { name: "", description: "", cronSchedule: DEFAULT_CRON_SCHEDULE, tests: [] as Test[] };
+  const alertConfig: AlertConfig = alertEdit ?? {
+    enabled: true,
+    notificationProviders: channels.working.slice(0, maxJobNotificationChannels),
+    alertOnFailure: true,
+    alertOnSuccess: true,
+    alertOnTimeout: true,
+    failureThreshold: 1,
+    recoveryThreshold: 1,
   };
-
-  const getInitialAlertConfig = () => {
-    if (typeof window !== 'undefined') {
-      const saved = sessionStorage.getItem(draftKey('playwright-job-alert-draft'));
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch {
-          return {
-            enabled: false,
-            notificationProviders: [],
-            alertOnFailure: true,
-            alertOnSuccess: true,
-            alertOnTimeout: true,
-            failureThreshold: 1,
-            recoveryThreshold: 1,
-          };
-        }
-      }
-    }
-    return {
-      enabled: false,
-      notificationProviders: [],
-      alertOnFailure: true,
-      alertOnSuccess: true,
-      alertOnTimeout: true,
-      failureThreshold: 1,
-      recoveryThreshold: 1,
-    };
-  };
-
-  const [currentStep, setCurrentStep] = useState<"job" | "alerts">(stepFromUrl || "job");
-  const [formData, setFormData] = useState<FormData>(getInitialFormData());
-  const [alertConfig, setAlertConfig] = useState<JobAlertConfig>(getInitialAlertConfig());
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Persist form data to sessionStorage whenever it changes
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem(draftKey('playwright-job-draft'), JSON.stringify(formData));
-    }
-  }, [formData, draftKey]);
+  // The first channel of the project is made when the job is saved, and only when the form names it.
+  const newEmail = alertConfig.enabled && (alertConfig.alertOnFailure || alertConfig.alertOnTimeout) ? channels.firstEmail : undefined;
+  // Never save as "nobody is told" only because the list could not be read.
+  const channelsUnknown = channels.state === "loading" || (channels.state === "failed" && alertConfig.enabled && !alertConfig.notificationProviders.length);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      sessionStorage.setItem(draftKey('playwright-job-alert-draft'), JSON.stringify(alertConfig));
-    }
-  }, [alertConfig, draftKey]);
+    if (!createdRef.current) sessionStorage.setItem(jobKey, JSON.stringify(job));
+  }, [job, jobKey]);
 
-  // Clear sessionStorage on successful submission or navigation away
+  useEffect(() => {
+    if (createdRef.current) return;
+    if (alertEdit) sessionStorage.setItem(alertKey, JSON.stringify({ ...alertEdit, edited: true }));
+    else sessionStorage.removeItem(alertKey);
+  }, [alertEdit, alertKey]);
+
   const clearDraft = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      sessionStorage.removeItem(draftKey('playwright-job-draft'));
-      sessionStorage.removeItem(draftKey('playwright-job-alert-draft'));
-    }
-  }, [draftKey]);
+    sessionStorage.removeItem(jobKey);
+    sessionStorage.removeItem(alertKey);
+  }, [jobKey, alertKey]);
 
-  // Clear draft when navigating away from the job creation flow
-  // This uses beforeunload for full page navigations and a cleanup effect
-  // for client-side navigations away from /jobs/create
-  useEffect(() => {
-    // Track if we're staying within the wizard flow
-    const isWithinWizard = (url: string) => {
-      return url.includes('/jobs/create/playwright') || url.includes('step=alerts');
-    };
-
-    // Handle browser back/forward or full page navigation
-    const handleBeforeUnload = () => {
-      // Don't clear on page refresh or wizard navigation
-      // sessionStorage survives refresh, which is intentional
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    
-    // Cleanup function runs when component unmounts
-    return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      // Check if we're navigating away from the wizard
-      // Use setTimeout to let the navigation complete first
+  // A draft survives a page refresh, but not leaving the wizard.
+  useEffect(
+    () => () => {
+      // Let the navigation complete first.
       setTimeout(() => {
-        const currentPath = window.location.pathname + window.location.search;
-        if (!isWithinWizard(currentPath)) {
-          clearDraft();
-        }
+        if (!`${window.location.pathname}${window.location.search}`.includes(`/jobs/create/${jobType}`)) clearDraft();
       }, 0);
-    };
-  }, [clearDraft]);
+    },
+    [clearDraft, jobType],
+  );
 
-  // Sync URL with current step
+  // Keep the step in the address. The test is in the form by now, so a refresh restores the draft instead of starting over.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (currentStep === "job") {
-      params.delete('step');
-    } else {
-      params.set('step', currentStep);
-    }
-    const newUrl = params.toString() ? `?${params.toString()}` : window.location.pathname;
-    router.replace(newUrl, { scroll: false });
+    params.delete("test");
+    if (currentStep === "job") params.delete("step");
+    else params.set("step", currentStep);
+    router.replace(params.toString() ? `?${params}` : window.location.pathname, { scroll: false });
   }, [currentStep, router]);
 
-  const handleJobNext = (data: Record<string, unknown>) => {
-    // Validate that at least one test is selected
-    if (formData.tests.length === 0) {
-      toast.error("Validation Error", {
-        description: "Please select at least one test for the job"
-      });
-      return;
-    }
-
-    // The form hands over only the test ids. Keep the tests themselves, which Back shows again.
-    setFormData((prev) => ({
-      name: (data.name as string) || "",
-      description: (data.description as string) || "",
-      cronSchedule: (data.cronSchedule as string) || "",
-      tests: prev.tests,
-    }));
+  /** What the form holds. It hands over only the test ids, so the tests themselves stay, which Back shows again. */
+  const withForm = (data: { name?: unknown; description?: unknown; cronSchedule?: unknown }): JobDraft => ({
+    name: String(data.name ?? ""),
+    description: String(data.description ?? ""),
+    cronSchedule: String(data.cronSchedule ?? ""),
+    tests: job.tests,
+  });
+  const openAlerts = (data: Parameters<typeof withForm>[0]) => {
+    setJob(withForm(data));
     setCurrentStep("alerts");
   };
 
-  const handleAlertsNext = () => {
-    // Validate alert configuration before proceeding
-    if (alertConfig.enabled) {
-      if (
-        !alertConfig.notificationProviders?.length && !channelsOptional(alertConfig, "job")
-      ) {
-        toast.error("Validation Error", {
-          description:
-            "Select a notification channel or enable incidents for failures or timeouts",
-        });
-        return;
-      }
+  /** Why these alert settings cannot be saved. */
+  const alertProblem = () => {
+    if (!alertConfig.enabled) return null;
+    if (!alertConfig.notificationProviders.length && !newEmail && !channelsOptional(alertConfig, "job")) {
+      return "Select a notification channel or enable incidents for failures or timeouts";
+    }
+    if (alertConfig.notificationProviders.length > maxJobNotificationChannels) {
+      return `You can only select up to ${maxJobNotificationChannels} notification channels`;
+    }
+    if (!alertConfig.alertOnFailure && !alertConfig.alertOnSuccess && !alertConfig.alertOnTimeout) {
+      return "At least one alert type must be selected when alerts are enabled";
+    }
+    return null;
+  };
 
-      // Check notification channel limit
-      if (alertConfig.notificationProviders.length > maxJobNotificationChannels) {
-        toast.error("Validation Error", {
-          description: `You can only select up to ${maxJobNotificationChannels} notification channels`,
-        });
-        return;
-      }
-
-      // Check if at least one alert type is selected
-      const alertTypesSelected = [
-        alertConfig.alertOnFailure,
-        alertConfig.alertOnSuccess,
-        alertConfig.alertOnTimeout,
-      ].some(Boolean);
-
-      if (!alertTypesSelected) {
-        toast.error("Validation Error", {
-          description:
-            "At least one alert type must be selected when alerts are enabled",
-        });
-        return;
-      }
+  const createJob = async (draft: JobDraft) => {
+    if (creatingRef.current) return;
+    // "Change" opens the alerts before the form is finished.
+    if (!draft.name.trim() || !draft.tests.length) {
+      toast.error("Add a title and select a test first");
+      setCurrentStep("job");
+      return;
+    }
+    const problem = alertProblem();
+    if (problem) {
+      toast.error("Validation Error", { description: problem });
+      return;
     }
 
-    handleCreateJob();
-  };
-
-  const handleAlertsBack = () => {
-    setCurrentStep("job");
-  };
-
-  const handleCreateJob = async () => {
+    creatingRef.current = true;
+    setIsCreating(true);
     try {
-      setIsSubmitting(true);
-      const finalData = {
-        ...formData,
-        tests: formData.tests.map(({ id }) => ({ id })),
-        alertConfig: alertConfig,
-        jobType: "playwright" as const,
-      };
-
-      // Create job via API
+      let notificationProviders = alertConfig.notificationProviders;
+      if (newEmail && openedProjectId) {
+        notificationProviders = [await emailChannel(openedProjectId, newEmail)];
+        // A second try after a failure keeps using it.
+        if (alertEdit) setAlertEdit({ ...alertEdit, notificationProviders });
+        void channels.refresh();
+      }
       const response = await fetch("/api/jobs", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
-        body: JSON.stringify(finalData),
+        body: JSON.stringify({
+          ...draft,
+          tests: draft.tests.map(({ id }) => ({ id })),
+          alertConfig: { ...alertConfig, notificationProviders },
+          jobType,
+        }),
       });
-
       const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || result.message || "Failed to create job");
 
-      if (response.ok && result.success) {
-        toast.success("Success", {
-          description: `Job "${finalData.name}" has been created.`,
-          duration: 3000,
-        });
-        track("check_created", { kind: "job" });
-        if (result.job?.warning) {
-          toast.warning("Job created without a schedule", {
-            description: result.job.warning,
-          });
-        }
-        // Clear draft data from sessionStorage
-        clearDraft();
-
-        // Invalidate Jobs cache to ensure fresh data on jobs page
-        invalidateJobCaches(queryClient);
-
-        // Use router.push for proper navigation
-        router.push("/jobs");
-      } else {
-        const errorMessage =
-          result.error || result.message || "Failed to create job";
-        console.error("Failed to create job:", errorMessage);
-        toast.error("Failed to create job", {
-          description: errorMessage,
-        });
+      toast.success("Success", { description: `Job "${draft.name}" has been created.`, duration: 3000 });
+      track("check_created", { kind: "job" });
+      if (result.job?.warning) {
+        toast.warning("Job created without a schedule", { description: result.job.warning });
       }
+      createdRef.current = true;
+      clearDraft();
+      invalidateJobCaches(queryClient);
+      router.push("/jobs");
     } catch (error) {
       console.error("Failed to create job:", error);
-      toast.error("Error", {
-        description:
-          error instanceof Error
-            ? error.message
-            : "An unexpected error occurred",
-      });
+      toast.error("Failed to create job", { description: error instanceof Error ? error.message : "An unexpected error occurred" });
     } finally {
-      setIsSubmitting(false);
+      creatingRef.current = false;
+      setIsCreating(false);
     }
   };
 
-  // Step 1: Job Details
   if (currentStep === "job") {
     return (
       <CreateJob
-        onSave={handleJobNext}
+        hideAlerts
+        onSave={openAlerts}
+        onChangeAlerts={openAlerts}
+        onCreate={(data) => {
+          const draft = withForm(data);
+          setJob(draft);
+          void createJob(draft);
+        }}
+        creating={isCreating}
+        createDisabled={channelsUnknown}
+        whenItFails={(change) => (
+          <WhenItFails context="job" config={alertConfig} channels={channels.providers} state={channels.state} newEmail={newEmail} mayNotAddChannel={!channels.mayAddChannel} canConfigureOnCall={channels.mayConfigureOnCall} action={change} />
+        )}
         onCancel={() => router.push("/jobs/create")}
-        hideAlerts={true}
-        initialValues={formData}
-        selectedTests={formData.tests}
-        setSelectedTests={(tests) =>
-          setFormData((prev) => ({
-            ...prev,
-            tests: Array.isArray(tests) ? tests : [],
-          }))
-        }
+        initialValues={job}
+        selectedTests={job.tests}
+        // A k6 job runs one test.
+        setSelectedTests={(tests) => setJob((prev) => ({ ...prev, tests: jobType === "k6" ? tests.slice(0, 1) : tests }))}
+        performanceMode={jobType === "k6"}
       />
     );
   }
 
-  // Step 2: Alert Settings
-  if (currentStep === "alerts") {
-    return (
-      <div className="flex flex-1 flex-col p-4">
-        <Card className="flex-1">
-          <CardHeader>
-            <h1 className="text-2xl font-semibold leading-none tracking-tight">
-              Alert settings{" "}
-              <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                Optional
-              </span>
-            </h1>
-            <CardDescription>
-              Configure notifications for job execution events
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <AlertSettings
-              value={alertConfig}
-              onChange={(config) =>
-                setAlertConfig({
-                  enabled: config.enabled,
-                  notificationProviders: config.notificationProviders,
-                  alertOnFailure: config.alertOnFailure,
-                  alertOnSuccess: config.alertOnSuccess || false,
-                  alertOnTimeout: config.alertOnTimeout || false,
-                  failureThreshold: config.failureThreshold,
-                  recoveryThreshold: config.recoveryThreshold,
-                  customMessage: config.customMessage,
-                  incidentEnabled: config.incidentEnabled,
-                  incidentSeverity: config.incidentSeverity,
-                  autoResolveIncident: config.autoResolveIncident,
-                  runbookUrl: config.runbookUrl,
-                })
-              }
-              context="job"
-            />
-
-            <div className="flex justify-end gap-4 pt-4">
-              <Button variant="outline" onClick={handleAlertsBack} disabled={isSubmitting}>
-                Back
-              </Button>
-              <Button onClick={handleAlertsNext} disabled={isSubmitting}>
-                {isSubmitting ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <SaveIcon className="mr-2 h-4 w-4" />
-                )}
-                {isSubmitting ? "Creating..." : "Create job"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  // This should never be reached since we only have 2 steps now
-  return null;
+  return (
+    <div className="flex flex-1 flex-col p-4">
+      <Card className="flex-1">
+        <CardHeader>
+          <h1 className="text-2xl font-semibold leading-none tracking-tight">
+            Alert settings{" "}
+            <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span>
+          </h1>
+          <CardDescription>
+            {jobType === "k6" ? "Configure notifications for this performance job" : "Configure notifications for job execution events"}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {channels.state === "loading" ? (
+            // An edit made before the channels are known would save none of them.
+            <p role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading your channels...</p>
+          ) : (
+            <AlertSettings value={alertConfig} onChange={setAlertEdit} context="job" onChannelAdded={channels.refresh} />
+          )}
+          {channels.state === "failed" && channelsUnknown && (
+            <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>
+          )}
+          <div className="flex justify-end gap-4 pt-4">
+            <Button variant="outline" onClick={() => setCurrentStep("job")} disabled={isCreating}>
+              Back
+            </Button>
+            <Button onClick={() => void createJob(job)} disabled={isCreating || channelsUnknown}>
+              {isCreating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SaveIcon className="mr-2 h-4 w-4" />}
+              {isCreating ? "Creating..." : "Create job"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }

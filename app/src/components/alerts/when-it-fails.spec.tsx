@@ -34,3 +34,38 @@ it.each([
   rerender(line(false));
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+describe("for a job", () => {
+  const MAIL = { id: "c1", name: "Team mail", isEnabled: true };
+  const UNREADABLE = { id: "c2", name: "Old chat", isEnabled: true, configUnavailable: true };
+  const line = (config: object, channels: Array<typeof MAIL> = [MAIL]) =>
+    render(<WhenItFails context="job" config={{ enabled: true, alertOnFailure: true, alertOnTimeout: true, notificationProviders: channels.map(({ id }) => id), ...config }} channels={channels} state="ready" />);
+
+  beforeEach(() => { who = { paged: true, person: "Sam", target: "Phone" }; });
+
+  it("says who is told, the incident and who is paged when a run fails", () => {
+    line({});
+    const section = screen.getByRole("region", { name: "When it fails" });
+    expect(section).toHaveTextContent("TellsTeam mail");
+    expect(section).toHaveTextContent("OpensSEV2 incident");
+    expect(section).toHaveTextContent("PagesSam (Phone)");
+  });
+
+  it("names the timeout when only timeouts alert", () => {
+    line({ alertOnFailure: false });
+    const section = screen.getByRole("region", { name: "When it times out" });
+    expect(section).toHaveTextContent("TellsTeam mail");
+    expect(section).toHaveTextContent("OpensSEV1 incident");
+  });
+
+  it("opens no incident with alerts off, unlike a monitor", () => {
+    line({ enabled: false, incidentEnabled: true });
+    expect(screen.getByRole("region")).toHaveTextContent("Nobody is toldFailure alerts are off for this job");
+  });
+
+  it("does not promise a message when one channel that cannot be read stops the whole alert", () => {
+    line({}, [MAIL, UNREADABLE]);
+    expect(screen.getByRole("region")).not.toHaveTextContent("Team mail");
+    expect(screen.getByRole("region")).toHaveTextContent("Nobody is told");
+  });
+});

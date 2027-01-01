@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { TagSelector, type Tag } from "@/components/ui/tag-selector";
 import { priorities, types } from "@/components/tests/data";
+import { savedTestUrl } from "@/components/tests/saved-test-note";
 import { type PerformanceLocation } from "./performance-locations";
 import { ACTION_ICON } from "@/lib/action-icons";
 import { track } from "@/lib/analytics/track";
@@ -601,8 +602,8 @@ export function TestForm({
 
             toast.success("Test saved successfully.");
 
-            // Navigate to the tests page with the test ID
-            router.push("/tests/");
+            // The list says what comes next for the new test.
+            router.push(savedTestUrl(result.id));
           } else {
             console.error("Failed to save test:", result.error);
             const errorMessage = parseValidationErrors(

@@ -169,6 +169,8 @@ export default function () {
       })
       .toEqual(expect.any(String));
     cleanup.add(`test ${id}`, () => deleteTest(request, id as string));
+    // The list says what comes next for the new test.
+    await expect(page.getByRole('region', { name: 'Saved test' })).toContainText(title);
 
     await page.goto(`/playground/${id}`);
     await expect(page.getByPlaceholder('Enter test title')).toHaveValue(title);

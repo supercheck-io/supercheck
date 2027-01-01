@@ -1,4 +1,4 @@
-import { getNextRunDate, formatNextRunDate } from './cron-utils';
+import { getNextRunDate } from './cron-utils';
 
 describe('CronUtils', () => {
   describe('getNextRunDate', () => {
@@ -119,83 +119,14 @@ describe('CronUtils', () => {
       expect(nextDate?.getTime()).toBeGreaterThan(Date.now());
     });
   });
-
-  describe('formatNextRunDate', () => {
-    // Tests date formatting for display in UI
-
-    it('should return "No date" for null input', () => {
-      expect(formatNextRunDate(null)).toBe('No date');
-    });
-
-    it('should format date with month, day, year, hour, and minute', () => {
-      const date = new Date('2024-01-15T14:30:00Z');
-      const formatted = formatNextRunDate(date);
-      
-      // Should contain month abbreviation
-      expect(formatted).toMatch(/Jan/);
-      // Should contain day
-      expect(formatted).toMatch(/15/);
-      // Should contain year
-      expect(formatted).toMatch(/2024/);
-    });
-
-    it('should format in UTC regardless of the local timezone', () => {
-      expect(formatNextRunDate(new Date('2024-01-15T23:30:00Z'))).toMatch(/Jan 15, 2024.*11:30 PM UTC/);
-    });
-
-    it('should include time component', () => {
-      const date = new Date('2024-06-20T09:45:00Z');
-      const formatted = formatNextRunDate(date);
-      
-      // Should contain time
-      expect(formatted).toMatch(/\d{1,2}:\d{2}/);
-    });
-
-    it('should handle different months correctly', () => {
-      const dates = [
-        { date: new Date('2024-02-15T12:00:00Z'), expected: 'Feb' },
-        { date: new Date('2024-06-15T12:00:00Z'), expected: 'Jun' },
-        { date: new Date('2024-12-15T12:00:00Z'), expected: 'Dec' },
-      ];
-
-      dates.forEach(({ date, expected }) => {
-        expect(formatNextRunDate(date)).toContain(expected);
-      });
-    });
-
-    it('should handle midnight correctly', () => {
-      const date = new Date('2024-01-15T00:00:00Z');
-      const formatted = formatNextRunDate(date);
-      // Should show some time representation for midnight
-      expect(formatted).toBeDefined();
-      expect(formatted.length).toBeGreaterThan(0);
-    });
-
-    it('should handle end of day correctly', () => {
-      const date = new Date('2024-01-15T23:59:00Z');
-      const formatted = formatNextRunDate(date);
-      expect(formatted).toBeDefined();
-    });
-  });
 });
 
-describe('formatNextRunDate in a non-UTC viewer timezone', () => {
+describe('getNextRunDate in a non-UTC viewer timezone', () => {
   const original = process.env.TZ;
   afterEach(() => {
     if (original === undefined) delete process.env.TZ;
     else process.env.TZ = original;
   });
-
-  it.each(['America/Los_Angeles', 'Asia/Kolkata', 'Pacific/Auckland'])(
-    'shows the UTC wall time the scheduler uses when the browser is in %s',
-    (tz) => {
-      process.env.TZ = tz;
-      const out = formatNextRunDate(new Date('2024-01-15T09:00:00Z'));
-      expect(out).toContain('Jan 15, 2024');
-      expect(out).toContain('09:00');
-      expect(out).toContain('UTC');
-    },
-  );
 
   it('computes the next run from UTC wall time, not the local zone', () => {
     process.env.TZ = 'Pacific/Auckland';

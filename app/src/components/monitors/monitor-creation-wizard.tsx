@@ -31,12 +31,9 @@ import { rememberCreatedPingUrl } from "./heartbeat-ping-url-panel";
 import { hasWarningOn } from "@/lib/alerts/warning-kinds";
 import { WhenItFails } from "@/components/alerts/when-it-fails";
 import { emailChannel } from "@/components/first-run/first-monitor";
-import { useNotificationProviders } from "@/hooks/use-alerts";
-import { canConfigureOnCall, canCreateNotifications } from "@/lib/rbac/client-permissions";
-import { normalizeRole } from "@/lib/rbac/role-normalizer";
-import { useSession } from "@/utils/auth-client";
+import { useNewAlertChannels } from "@/hooks/use-new-alert-channels";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
+import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useSaveMonitorTags } from "@/hooks/use-tags";
@@ -192,12 +189,7 @@ function MonitorCreationWizardContent() {
   );
   // Null until someone changes the alert step: until then the defaults follow the channels of the project.
   const [alertEdit, setAlertEdit] = useState<AlertEdit | null>(getInitialAlertEdit);
-  const { providers, isLoading: channelsLoading, error: channelsError, invalidate: refreshChannels } = useNotificationProviders();
-  const { currentProject } = useProjectContext();
-  const mayAddChannel = canCreateNotifications(normalizeRole(currentProject?.userRole));
-  const session = useSession();
-  const myEmail = session.data?.user?.email;
-  const channelsState = channelsLoading || (!channelsError && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : channelsError ? "failed" as const : "ready" as const;
+  const { providers, working, state: channelsState, mayAddChannel, mayConfigureOnCall, firstEmail, refresh: refreshChannels } = useNewAlertChannels();
   const isMcp = searchParams?.get("type") === "mcp_server";
   /** Off for an http:// target, although the switch may still be on. */
   const sslChecked = (form: FormValues | undefined, payload: Record<string, unknown> | undefined) =>
@@ -207,7 +199,7 @@ function MonitorCreationWizardContent() {
   const alertConfigFor = (form: FormValues | undefined, payload: Record<string, unknown> | undefined, agentTest = onAgentTest(form)): AlertConfig => {
     const defaults: AlertConfig = {
       enabled: true,
-      notificationProviders: providers.filter((channel) => channel.isEnabled && !(channel as { configUnavailable?: boolean }).configUnavailable).slice(0, maxMonitorNotificationChannels).map(({ id }) => id),
+      notificationProviders: working.slice(0, maxMonitorNotificationChannels),
       alertOnFailure: true,
       alertOnRecovery: true,
       alertOnSslExpiration: false,
@@ -230,7 +222,7 @@ function MonitorCreationWizardContent() {
   };
   const alertConfig = alertConfigFor(monitorData, apiData);
   // The first channel of the project is made when the monitor is saved, and only when the form names it.
-  const newEmail = channelsState === "ready" && !providers.length && mayAddChannel && alertConfig.enabled && alertConfig.alertOnFailure ? myEmail : undefined;
+  const newEmail = alertConfig.enabled && alertConfig.alertOnFailure ? firstEmail : undefined;
   // Never save as "nobody is told" only because the list could not be read.
   const channelsUnknown = channelsState === "loading" || (channelsState === "failed" && alertConfig.enabled && !alertConfig.notificationProviders?.length);
   const [isCreating, setIsCreating] = useState(false);
@@ -581,7 +573,7 @@ function MonitorCreationWizardContent() {
           creating={isCreating}
           createDisabled={channelsUnknown || (locationsLoading && !isHeartbeat)}
           whenItFails={(change, agentTest) => (
-            <WhenItFails config={alertConfigFor(monitorData, apiData, agentTest)} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} canConfigureOnCall={canConfigureOnCall(normalizeRole(currentProject?.userRole))} action={change} />
+            <WhenItFails config={alertConfigFor(monitorData, apiData, agentTest)} channels={providers} state={channelsState} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} canConfigureOnCall={mayConfigureOnCall} action={change} />
           )}
           onCancel={handleCancel}
           hideAlerts={true}
