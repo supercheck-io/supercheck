@@ -938,7 +938,7 @@
         },
         "responses": {
           "200": {
-            "description": "Incident resolved; timeline and audit events recorded, assignee and project notification channels notified. With `publishToStatusPages`, the body also has `statusPages` (`published` and `failed` page names, `forbidden`), `statusPageMessage`, and `warning` when something was not published."
+            "description": "Incident resolved; timeline and audit events recorded, assignee and project notification channels notified. With `publishToStatusPages`, and when this call resolved the incident, the body also has `statusPages` (`published` and `failed` page names, `forbidden`), `statusPageMessage`, and `warning` when something was not published or subscribers were not notified."
           },
           "400": {
             "description": "Invalid ID or opening time, or missing/oversized resolution summary"
@@ -1717,7 +1717,7 @@
         },
         "responses": {
           "200": {
-            "description": "Server-sent event stream of named events (`event:` line, JSON `data:`): `conversation` `{ id, incidentId, status }`; `message` for the stored user message `{ id, role }`; `agent.step` per agent step (tool names and redacted argument summaries); `agent.fallback` `{ reason: \"ai_unavailable\" }` when the model failed and a fallback reply is stored; `message` for the reply `{ id, role, content, modelId }`. The stream always ends with `done` `{ ok: true }` or `error` `{ message }`."
+            "description": "Server-sent event stream of named events (`event:` line, JSON `data:`): `conversation` `{ id, incidentId, status }`; `message` for the stored user message `{ id, role }`; `agent.step` per agent step (tool names and redacted result summaries); `agent.fallback` `{ reason: \"ai_unavailable\" }` when the model failed and a fallback reply is stored; `message` for the reply `{ id, role, content, modelId }`. The stream always ends with `done` `{ ok: true }` or `error` `{ message }`."
           },
           "400": {
             "description": "The body is not a JSON object, or fails validation"
@@ -4321,7 +4321,7 @@
       "get": {
         "operationId": "getJob",
         "summary": "Get job details",
-        "description": "Retrieve full details for a job including its tests and last run information.",
+        "description": "Retrieve full details for a job including its tests. The last run comes only from `GET /api/jobs`.",
         "tags": [
           "Jobs"
         ],
@@ -5008,7 +5008,30 @@
                       "type": "boolean"
                     },
                     "apiKey": {
-                      "$ref": "#/components/schemas/TriggerKey"
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "jobId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "expiresAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
                     }
                   }
                 }
@@ -6349,6 +6372,10 @@
                     "runId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "cancellationComplete": {
+                      "type": "boolean",
+                      "description": "False while the run is still stopping."
                     }
                   }
                 }
@@ -6664,16 +6691,7 @@
                     "error": {
                       "type": "string"
                     },
-                    "message": {
-                      "type": "string"
-                    },
                     "details": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "status": {
                       "type": "string"
                     }
                   }
@@ -6975,7 +6993,7 @@
                       "type": "boolean"
                     },
                     "test": {
-                      "$ref": "#/components/schemas/Test"
+                      "$ref": "#/components/schemas/TestRecord"
                     }
                   }
                 }
@@ -7026,7 +7044,7 @@
       "get": {
         "operationId": "getTest",
         "summary": "Get test details",
-        "description": "Retrieve full details for a test including its script content. The response carries `id`, `title`, `description`, `script`, `priority`, `type`, `createdAt` and `updatedAt`; `name`, `tags`, `projectId`, `organizationId` and the creator fields come only from `GET /api/tests`.",
+        "description": "Retrieve full details for a test including its script content. The response carries `id`, `title`, `description`, `script`, `priority`, `type`, `createdAt` and `updatedAt`; `name`, `tags` and the creator fields come only from `GET /api/tests`.",
         "tags": [
           "Tests"
         ],
@@ -7116,7 +7134,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Test"
+                  "$ref": "#/components/schemas/TestRecord"
                 }
               }
             }
@@ -7246,7 +7264,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Test"
+                  "$ref": "#/components/schemas/TestRecord"
                 }
               }
             }
@@ -8716,7 +8734,22 @@
         ],
         "responses": {
           "200": {
-            "description": "Variable deleted"
+            "description": "Variable deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -21178,12 +21211,6 @@
             ],
             "format": "date-time"
           },
-          "scheduledJobId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "jobType": {
             "type": [
               "string",
@@ -21856,20 +21883,6 @@
             ],
             "description": "Test script content"
           },
-          "projectId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "organizationId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
           "tags": {
             "type": "array",
             "items": {
@@ -22372,7 +22385,7 @@
           },
           "value": {
             "type": "string",
-            "description": "Plaintext for regular variables and empty for file variables. For secrets, list and get responses omit `value`; create and update responses return `\"[ENCRYPTED]\"`."
+            "description": "Plaintext for regular variables and empty for file variables. For secrets, list responses and `GET /api/variables/{id}` omit `value`; create and update responses and `GET /api/projects/{id}/variables/{variableId}` return `\"[ENCRYPTED]\"`."
           },
           "isSecret": {
             "type": "boolean"
@@ -22394,13 +22407,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Returned only by `GET /api/projects/{id}/variables`."
           },
           "createdByImage": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Returned only by `GET /api/projects/{id}/variables`."
           },
           "fileName": {
             "type": [
@@ -22709,7 +22724,10 @@
             "type": "string"
           },
           "region": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "code": {
             "type": "string",
@@ -25921,6 +25939,13 @@
                   "properties": {
                     "orderPosition": {
                       "type": "integer"
+                    },
+                    "script": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Test script content, Base64-encoded in this response"
                     }
                   }
                 }
@@ -26815,7 +26840,7 @@
           },
           "note": {
             "type": "string",
-            "description": "Set when the check failed again after it had passed."
+            "description": "Why this page came again: the check is failing again, or paging started again after the incident was acknowledged."
           },
           "quiet": {
             "type": "boolean",
@@ -27139,6 +27164,81 @@
           "medianAcknowledgeMinutes",
           "people"
         ]
+      },
+      "TestRecord": {
+        "type": "object",
+        "description": "A test as returned when it is created or updated.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "Test priority"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "browser",
+              "api",
+              "performance",
+              "database",
+              "custom",
+              "agent"
+            ],
+            "description": "Test type. `browser` = Playwright, `performance` = k6"
+          },
+          "script": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Test script content"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       }
     }
   }
