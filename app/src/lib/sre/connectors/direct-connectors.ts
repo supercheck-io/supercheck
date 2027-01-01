@@ -1437,7 +1437,7 @@ export class SentryConnector extends BaseDirectConnector {
           item.shortId,
           item.culprit,
           item.status,
-          item.count ? `${item.count} event(s)` : null,
+          item.count ? `${item.count} event(s) since first seen` : null,
         ]
           .filter(Boolean)
           .join(" · "),

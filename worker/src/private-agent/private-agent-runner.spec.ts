@@ -1492,6 +1492,41 @@ describe('private agent connector execution', () => {
     expect(sent.get('source_content_type')).toBe('application/json');
   });
 
+  it('says that a Sentry count covers the whole life of the issue', async () => {
+    const { result } = await runWith(
+      { connectorType: 'sentry', query: 'is:unresolved' },
+      '[{"id":"1","title":"Timeout","count":"42"}]',
+    );
+    expect(result.evidence[0].summary).toBe('42 event(s) since first seen');
+  });
+
+  it.each([
+    [{ 'x-ratelimit-remaining': '0' }, 'rate limit reached (HTTP 403)'],
+    [{ 'retry-after': '60' }, 'rate limit reached (HTTP 403)'],
+    [{ 'x-ratelimit-remaining': '42' }, 'credentials rejected with HTTP 403'],
+  ])(
+    'tells a GitHub rate limit, also sent as 403, from a refused token (%j)',
+    async (headers, message) => {
+      global.fetch = jest.fn(
+        async () =>
+          new Response('{}', {
+            status: 403,
+            headers: headers as Record<string, string>,
+          }),
+      );
+      await expect(
+        executePrivateAgentConnectorJob({
+          ...baseJob,
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType: 'github',
+            endpointUrl: 'https://tool.internal',
+          },
+        }),
+      ).rejects.toThrow(message);
+    },
+  );
+
   it('says when the endpoint answers with a web page instead of data', async () => {
     await expect(
       runWith({ connectorType: 'prometheus' }, '<html>Sign in</html>'),

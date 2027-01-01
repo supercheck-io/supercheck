@@ -514,6 +514,8 @@ describe("direct connectors", () => {
       source: "sentry",
       title: "Sentry issue: Checkout timeout",
       sourceUri: "https://sentry.example.com/issues/123",
+      // Sentry's count covers the whole life of the issue, not the incident window.
+      summary: "CHECKOUT-1 · checkout.views.pay · unresolved · 42 event(s) since first seen",
       evidenceType: "event",
       metadata: expect.objectContaining({ severity: "error" }),
     });
@@ -1564,8 +1566,6 @@ describe("a 200 reply from something other than the provider", () => {
     await expect(connector(type).validate()).resolves.not.toMatchObject({ status: "valid" });
   });
 
-  it("fails CloudWatch validation and search on a sign-in page", async () => {
-    global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));
   it.each([
     [{ "x-ratelimit-remaining": "0" }, "unreachable", "rate limit reached (HTTP 403)"],
     [{ "retry-after": "60" }, "unreachable", "rate limit reached (HTTP 403)"],
@@ -1576,6 +1576,8 @@ describe("a 200 reply from something other than the provider", () => {
     await expect(connector("github").search({ ...search, query: "repo:acme/checkout" })).rejects.toThrow(message);
   });
 
+  it("fails CloudWatch validation and search on a sign-in page", async () => {
+    global.fetch = jest.fn(async () => new Response("<html>Sign in</html>"));
     await expect(connector("aws_cloudwatch").validate()).resolves.toMatchObject({
       message: expect.stringContaining("Check the URL and access"),
     });

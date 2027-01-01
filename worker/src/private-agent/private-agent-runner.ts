@@ -1196,7 +1196,7 @@ async function executeSentry(
           item.culprit,
           item.status,
           item.level,
-          item.count ? `${item.count} event(s)` : null,
+          item.count ? `${item.count} event(s) since first seen` : null,
         ]
           .filter(Boolean)
           .join(' - '),
