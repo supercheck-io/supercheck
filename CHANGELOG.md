@@ -90,7 +90,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Access of former members.** Leaving an organization, or being removed from it, now revokes your CLI tokens and disconnects your AI apps there. They used to work again when you were invited back. If you join again, create new tokens and connect your apps again.
 - **Installer network check.** `install.sh` now checks Docker Hub, where PostgreSQL, Redis and Traefik come from, before it changes anything. It no longer stops when it cannot reach the download servers of Docker or K3s that are already installed. The guides now say that an external PostgreSQL must be version 18 or later.
 - **Monitors that expect a redirect.** A monitor that accepts only redirect codes, such as `301,302`, now checks the redirect itself. It used to follow it and report the site as down. A monitor that also accepts a 2xx code still follows redirects.
-- **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found.
+- **Keyword checks.** Pages that are not in UTF-8 are now read in their own character set, so words with accents or in other alphabets are found. This also works when only the page itself names its character set.
+- **Redirects with accents.** A redirect to an address with letters such as `é`, which the server sends as they are, is now followed to the right page. The monitor got a 404 and was shown as down.
 - **Request body.** A monitor now sends the body exactly as you typed it.
 - **Tests marked `test.fail()`.** Such a test now counts as passed when it fails as expected, and as failed when it does not.
 - **Connector keys.** When you change a connector's server, or its tools were discovered again while you were choosing them, you are asked to allow the tools again. Jobs waiting for the old server are stopped. Changing only the key keeps a custom header name.

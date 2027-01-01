@@ -42,6 +42,9 @@ const redirects: Record<string, string> = {
   '/moved-to-missing': '/missing',
   '/moved-to-metadata': 'http://169.254.169.254/latest/meta-data',
   '/loop': '/loop',
+  // The bytes a server sends when it does not encode the address: UTF-8, and Latin-1.
+  '/moved-utf8': Buffer.from('/straße').toString('latin1'),
+  '/moved-latin1': '/straße',
   '/login': '/signin?next=%2F&token=s3cret#state=s3cret',
   '/login-absolute': 'https://id.example.com/signin?code=s3cret',
 };
@@ -57,6 +60,26 @@ const pages: Record<string, [contentType: string, body: Buffer]> = {
     Buffer.from('Verfügbar'),
   ],
   '/unknown-charset': ['text/html; charset=nope', Buffer.from('Verfügbar')],
+  '/meta': [
+    'text/html',
+    Buffer.from('<meta charset="iso-8859-1">Verfügbar', 'latin1'),
+  ],
+  '/meta-http-equiv': [
+    'text/html',
+    Buffer.from(
+      "<META http-equiv='Content-Type' content='text/html; charset=windows-1252'>Verfügbar",
+      'latin1',
+    ),
+  ],
+  '/meta-utf16': ['text/html', Buffer.from('<meta charset=utf-16>Verfügbar')],
+  '/meta-after-header': [
+    'text/html; charset=utf-8',
+    Buffer.from('<meta charset="iso-8859-1">Verfügbar'),
+  ],
+  '/meta-in-json': [
+    'application/json',
+    Buffer.from('{"page": "<meta charset=iso-8859-1>Verfügbar"}'),
+  ],
   '/json': ['application/json', Buffer.from('{"status": "ok"}')],
   '/huge': ['text/html; charset=iso-8859-1', Buffer.alloc(3_000_000, 'x')],
 };
@@ -195,6 +218,17 @@ describe('expected redirect status', () => {
     expect(result.details.responseHeaders).toMatchObject({ location: stored });
   });
 
+  it.each(['/moved-utf8', '/moved-latin1'])(
+    'follows an address the server did not encode: %s',
+    async (path) => {
+      expect((await check(path)).status).toBe('up');
+      expect(seen.map((request) => request.url)).toEqual([
+        path,
+        '/stra%C3%9Fe',
+      ]);
+    },
+  );
+
   it('still refuses to follow a redirect to a metadata address', async () => {
     const result = await check('/moved-to-metadata', {
       expectedStatusCodes: '200-399',
@@ -254,6 +288,11 @@ describe('response body charset', () => {
     ['/unknown-charset', 'Verfügbar', 10],
     ['/other-parameter', 'Verfügbar', 10],
     ['/json', '"status": "ok"', 16],
+    ['/meta', 'Verfügbar', 36],
+    ['/meta-http-equiv', 'Verfügbar', 83],
+    ['/meta-utf16', 'Verfügbar', 31],
+    ['/meta-after-header', 'Verfügbar', 37],
+    ['/meta-in-json', 'Verfügbar', 47],
   ])('%s matches the keyword %s', async (path, keywordInBody, size) => {
     const result = await check(path, { keywordInBody });
     expect(result.status).toBe('up');
