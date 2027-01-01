@@ -131,9 +131,9 @@ export async function roundsOver(run: RepeatingRun, position: number, at: Date, 
   const taken = position - run.firstPosition;
   if (taken <= 0 || taken % run.steps.length !== 0) return false;
   const rounds = taken / run.steps.length;
-  if (await onlyPerson(run, at, executor)) return rounds >= ONE_PERSON_ROUNDS;
+  if (rounds < ONE_PERSON_ROUNDS && (await onlyPerson(run, at, executor))) return false;
   const missing = await nextPersonMissing(run, position, at, executor);
   if (missing !== "new") return missing === "over" || rounds > run.repeatCount;
-  // Whoever was added while one person was paged again gets their page before paging ends. Once, so that changes to the schedule cannot keep the admins waiting.
+  // Whoever was added or came instead while one person was paged again gets their page before paging ends. Once, so that changes to the schedule cannot keep the admins waiting.
   return rounds > run.repeatCount && (rounds > ONE_PERSON_ROUNDS || (await extraRoundTaken(run, position, executor)));
 }
