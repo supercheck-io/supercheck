@@ -7284,7 +7284,46 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AlertHistoryEntry"
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  type:
+                    type: string
+                  message:
+                    type: string
+                  target:
+                    type: string
+                  targetType:
+                    type: string
+                  projectId:
+                    type: string
+                    format: uuid
+                  monitorId:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  jobId:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  provider:
+                    type: string
+                    description: ID of the notification channel
+                  status:
+                    type: string
+                  sentAt:
+                    type:
+                      - string
+                      - "null"
+                    format: date-time
+                  errorMessage:
+                    type:
+                      - string
+                      - "null"
         "400":
           description: Missing required fields
         "401":
@@ -8003,7 +8042,20 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/MonitorNotificationLink"
+                  type: object
+                  properties:
+                    providerId:
+                      type: string
+                      format: uuid
+                    providerType:
+                      type: string
+                    providerName:
+                      type: string
+                    createdAt:
+                      type:
+                        - string
+                        - "null"
+                      format: date-time
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -15355,7 +15407,9 @@ components:
           type: object
           properties:
             id:
-              type: string
+              type:
+                - string
+                - "null"
               format: uuid
             name:
               type:
@@ -15583,10 +15637,12 @@ components:
           type:
             - string
             - "null"
+          description: List responses only.
         createdByImage:
           type:
             - string
             - "null"
+          description: List responses only.
         name:
           type: string
         description:
@@ -15969,18 +16025,20 @@ components:
           type:
             - string
             - "null"
+          description: List responses only.
         createdByImage:
           type:
             - string
             - "null"
+          description: List responses only.
         createdAt:
           type: string
           format: date-time
         health:
           type: object
-          description: "Channel health from the newest delivery in the last 7 days.
-            auth_failed: the receiver rejected the integration key (HTTP
-            401/403, never retried)."
+          description: "List responses only. Channel health from the newest delivery in
+            the last 7 days. auth_failed: the receiver rejected the integration
+            key (HTTP 401/403, never retried)."
           properties:
             state:
               type: string
@@ -17120,15 +17178,17 @@ components:
     MonitorNotificationLink:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
         monitorId:
           type: string
           format: uuid
         notificationProviderId:
           type: string
           format: uuid
+        createdAt:
+          type:
+            - string
+            - "null"
+          format: date-time
     MonitorPermissionsResponse:
       type: object
       properties:
