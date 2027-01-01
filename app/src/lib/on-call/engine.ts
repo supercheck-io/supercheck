@@ -132,14 +132,10 @@ async function firstStep(tx: Tx, run: Run, now: Date): Promise<{ index: number; 
 
 /** Whether the steps from `position` on reach nobody before paging ends. */
 async function nobodyLeft(tx: Tx, run: Run, position: number, now: Date): Promise<boolean> {
-  let noNext = false;
   for (let tried = 0; tried < run.steps.length; position += 1, tried += 1) {
     if (await roundsOver(run, position, now, tx)) return true;
-    // `roundsOver` reads what was written, and these steps were not taken yet.
-    if (noNext && position % run.steps.length === 0 && !(await onlyPerson(run, now, tx))) return true;
     const target = await stepTarget(tx, run, position, now);
     if (target.reachable && ((await existing(tx, "user", target.userId)) ?? (await existing(tx, "notification_providers", target.channelId)))) return false;
-    noNext ||= Boolean(run.steps[position % run.steps.length]!.next);
   }
   return true;
 }

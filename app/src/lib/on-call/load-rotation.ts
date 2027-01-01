@@ -84,11 +84,18 @@ export async function pagedThisRound(run: RoundRun, position: number, executor: 
   return pages.flatMap((page) => (page.userId && page.status !== "nobody" ? [page.userId] : []));
 }
 
-/** Whether the round before `position` had a step with no next person. Another round would page the same people again, so the project admins are next. */
-async function noNextPerson(run: RoundRun, position: number, executor: Pick<typeof db, "select">): Promise<boolean> {
+/**
+ * Whether the round before `position` had a step that found no next person, so another round would page the same people
+ * again: "over". Or "new" when someone can be paged now who was not in it. Null when every such step paged someone.
+ */
+async function nextPersonMissing(run: RepeatingRun, position: number, at: Date, executor: Pick<typeof db, "select">): Promise<"over" | "new" | null> {
   const size = run.steps.length;
-  if (!run.steps.some((step) => step.next)) return false;
-  return (await roundPages(run, position - size, position, executor)).some((page) => page.status === "nobody" && run.steps[page.step % size]!.next);
+  if (!run.steps.some((step) => step.next)) return null;
+  const pages = (await roundPages(run, position - size, position, executor)).filter((page) => page.status !== "nobody");
+  const missing = run.steps.filter((step, index) => step.next && !pages.some((page) => page.step % size === index));
+  const paged = pages.flatMap((page) => page.userId ?? []);
+  for (const step of missing) if ((await scheduleTarget(run, step, at, paged, executor)).userId) return "new";
+  return missing.length ? "over" : null;
 }
 
 type RepeatingRun = RoundRun & Pick<typeof onCallRuns.$inferSelect, "organizationId" | "projectId" | "repeatCount">;
@@ -109,5 +116,7 @@ export async function roundsOver(run: RepeatingRun, position: number, at: Date, 
   if (taken <= 0 || taken % run.steps.length !== 0) return false;
   const rounds = taken / run.steps.length;
   if (await onlyPerson(run, at, executor)) return rounds >= ONE_PERSON_ROUNDS;
-  return rounds > run.repeatCount || (await noNextPerson(run, position, executor));
+  const missing = await nextPersonMissing(run, position, at, executor);
+  // Whoever was added while one person was paged again gets their page before paging ends, whatever the repeats.
+  return missing ? missing === "over" : rounds > run.repeatCount;
 }
