@@ -268,7 +268,7 @@ function describeAdvanced(
 export function AlertSettings({
   value = defaultConfig,
   onChange,
-  title = "Alert Settings",
+  title = "Alert settings",
   description = "Configure how you want to be notified when this check fails or recovers",
   hideTitle = true,
   context = "monitor",
@@ -733,7 +733,7 @@ export function AlertSettings({
                 <FormSheetTrigger asChild>
                   <Button variant="outline" size="sm" disabled={!canCreate}>
                     <Plus className="h-4 w-4 mr-2" />
-                    Add Channel
+                    Add channel
                   </Button>
                 </FormSheetTrigger>
                 <FormSheetContent>

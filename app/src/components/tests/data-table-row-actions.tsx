@@ -160,7 +160,7 @@ export function DataTableRowActions<TData>({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent onClick={(e) => e.stopPropagation()}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Test</AlertDialogTitle>
+            <AlertDialogTitle>Delete test</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the test <span className="font-semibold">&quot;{test.title}&quot;</span>. This action cannot be undone.
               <br /><br />

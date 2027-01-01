@@ -36,7 +36,7 @@ export function CancellationErrorPage({
           </div>
 
           <h1 className="text-3xl font-bold mb-3 text-foreground">
-            Execution Cancelled
+            Execution cancelled
           </h1>
 
           <p className="text-lg text-muted-foreground mb-6">
@@ -72,7 +72,7 @@ export function CancellationErrorPage({
               >
                 <Link href={backToUrl}>
                   <ArrowLeft className="h-4 w-4" />
-                  {backToLabel || "Go Back"}
+                  {backToLabel || "Go back"}
                 </Link>
               </Button>
             )}

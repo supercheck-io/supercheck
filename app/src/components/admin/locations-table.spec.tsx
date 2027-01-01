@@ -45,7 +45,7 @@ it("prevents disabling the default location from the table and explains how to c
 it("allows saving a legacy disabled default location by clearing its invalid default", async () => {
   render(<EditLocationDialog location={{ ...location, isEnabled: false }} open onOpenChange={jest.fn()} />);
   expect(screen.getByRole("switch", { name: "Default location" })).not.toBeChecked();
-  fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
     id: "region-1", isDefault: false,
   })));

@@ -82,7 +82,7 @@ const REQUIREMENTS_LIST_CAP = 500;
 const statusConfig = {
     covered: { label: "Covered", icon: CheckCircle, color: "text-success", bgColor: "bg-success/10" },
     failing: { label: "Failing", icon: XCircle, color: "text-failure", bgColor: "bg-failure/10" },
-    missing: { label: "Missing", icon: CircleDashed, color: "text-gray-400", bgColor: "bg-gray-400/10" },
+    missing: { label: "No test yet", icon: CircleDashed, color: "text-gray-400", bgColor: "bg-gray-400/10" },
 } as const;
 
 const priorityConfig = {
@@ -424,10 +424,10 @@ export default function RequirementsPage() {
                                             {/* Status */}
                                             <div className="space-y-2 bg-card p-4 rounded-lg border border-border/40">
                                                 <div className="flex items-center gap-1">
-                                                    <h3 className="text-xs font-medium text-muted-foreground">Coverage Status</h3>
+                                                    <h3 className="text-xs font-medium text-muted-foreground">Coverage status</h3>
                                                     <InfoPopover
                                                         label="Coverage info"
-                                                        title="Coverage Status"
+                                                        title="Coverage status"
                                                         description="Coverage updates when jobs run. Single test runs from the playground do not affect coverage."
                                                         className="h-5 w-5"
                                                         align="start"
@@ -469,7 +469,7 @@ export default function RequirementsPage() {
 
                                             {/* Source Document */}
                                             <div className="space-y-2 bg-card p-4 rounded-lg border border-border/40">
-                                                <h3 className="text-xs font-medium text-muted-foreground">Source Document</h3>
+                                                <h3 className="text-xs font-medium text-muted-foreground">Source document</h3>
                                                 {selectedRequirement.sourceDocumentName ? (
                                                     <div className="flex items-center gap-3">
                                                         <div className="w-8 h-8 rounded-lg bg-blue-500/10 flex items-center justify-center">
@@ -508,16 +508,16 @@ export default function RequirementsPage() {
                                         <div className="space-y-3 bg-card p-4 rounded-lg border border-border/40">
                                             <div className="flex items-center gap-1">
                                                 <h3 className="text-xs font-medium text-muted-foreground flex items-center gap-2">
-                                                    <Plus className="h-3 w-3" /> Create Test
+                                                    <Plus className="h-3 w-3" /> Create test
                                                 </h3>
                                                 <InfoPopover
                                                     label="Create test info"
-                                                    title="How to Create Tests"
+                                                    title="How to create tests"
                                                     description="Select a test type below to open the Playground with this requirement pre-loaded."
                                                     className="h-5 w-5"
                                                     items={[
-                                                        { icon: Chrome, iconClassName: "text-type-sky", title: "Browser Tests", description: "Use the Playwright Recorder to capture real user interactions for reliable, accurate tests." },
-                                                        { icon: Sparkles, iconClassName: "text-ai", title: "API, Database, Custom & Performance", description: "AI generates a prompt from this requirement. Review, customize, and generate your test script." },
+                                                        { icon: Chrome, iconClassName: "text-type-sky", title: "Browser tests", description: "Use the Playwright Recorder to capture real user interactions for reliable, accurate tests." },
+                                                        { icon: Sparkles, iconClassName: "text-ai", title: "API, database, custom & performance", description: "AI generates a prompt from this requirement. Review, customize, and generate your test script." },
                                                     ]}
                                                 >
                                                     <p className="border-t pt-2 text-xs text-muted-foreground">
@@ -676,7 +676,7 @@ export default function RequirementsPage() {
             <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Delete Requirement?</AlertDialogTitle>
+                        <AlertDialogTitle>Delete requirement?</AlertDialogTitle>
                         <AlertDialogDescription>
                             This will permanently delete this requirement and unlink all associated tests.
                             This action cannot be undone.

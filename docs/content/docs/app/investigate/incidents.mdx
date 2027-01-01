@@ -218,7 +218,7 @@ API, CLI and config-as-code details:
 | **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. Changing a resolved incident's status in **Edit** also reopens it, and clears its acknowledgement too. An incident you reopen this way stays open until you resolve it, or until its check fails and recovers again. An earlier AI conclusion stays on the page, marked as from before the reopen, until there is a new one |
 | **Open from delivery history** | **Open incident** on a monitor-down, job failed or timed-out alert joins the open incident or reopens a recently auto-resolved one, never a duplicate. An alert older than 30 minutes only joins an open incident |
 
-Set per check under **Alert Settings**: **Open an incident?**, **Severity** and, under **Advanced**, **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
+Set per check under **Alert settings**: **Open an incident?**, **Severity** and, under **Advanced**, **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 
 <Callout type="info">
 AI work is separate from opening incidents. A project's **Investigate new incidents automatically** starts AI work on new incidents. Manual triage needs a paid plan or active trial.

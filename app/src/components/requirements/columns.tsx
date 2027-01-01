@@ -241,9 +241,9 @@ export const columns: ColumnDef<Requirement>[] = [
             }[status] || CircleDashed;
 
             return (
-                <div className="flex items-center w-[120px]">
-                    <StatusIcon className={`h-4 w-4 mr-2 ${config.color}`} />
-                    <span>{config.label}</span>
+                <div className="flex items-center min-w-[120px]">
+                    <StatusIcon className={`h-4 w-4 mr-2 shrink-0 ${config.color}`} />
+                    <span className="whitespace-nowrap">{config.label}</span>
                     {linkedCount > 0 && (
                         <Badge variant="secondary" className="ml-2 text-xs text-muted-foreground whitespace-nowrap flex-shrink-0">
                             {linkedCount}

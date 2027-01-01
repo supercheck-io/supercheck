@@ -12,7 +12,7 @@ it("hides the instance URL box on app.supercheck.io, which the extension already
     configurable: true,
   });
   render(<RecordButton projectId="project-1" />);
-  fireEvent.click(screen.getByRole("button", { name: "Record Browser Test" }));
+  fireEvent.click(screen.getByRole("button", { name: "Record browser test" }));
   const dialog = await screen.findByRole("dialog", { name: "Install Supercheck Recorder" });
   expect(within(dialog).getByRole("link", { name: "Install for Chrome" })).toBeInTheDocument();
   expect(within(dialog).queryByText(/Already installed\?/i)).not.toBeInTheDocument();

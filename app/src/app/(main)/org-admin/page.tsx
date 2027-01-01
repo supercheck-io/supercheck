@@ -1089,7 +1089,7 @@ function OrgAdminDashboardContent() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <FolderOpen className="h-5 w-5" />
-                  Create New Project
+                  Create project
                 </DialogTitle>
                 <DialogDescription>
                   Create a new project in your organization. Both name and
@@ -1144,7 +1144,7 @@ function OrgAdminDashboardContent() {
                       Creating...
                     </>
                   ) : (
-                    "Create Project"
+                    "Create project"
                   )}
                 </Button>
                 {canCreateProjects(normalizeRole(currentUserRole)) && (
@@ -1173,7 +1173,7 @@ function OrgAdminDashboardContent() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <FolderOpen className="h-5 w-5" />
-                  Edit Project
+                  Edit project
                 </DialogTitle>
                 <DialogDescription>
                   Update your project details. Both name and description are
@@ -1228,7 +1228,7 @@ function OrgAdminDashboardContent() {
                       Updating...
                     </>
                   ) : (
-                    "Update Project"
+                    "Update project"
                   )}
                 </Button>
               </DialogFooter>
@@ -1444,7 +1444,7 @@ function OrgAdminDashboardContent() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="h-5 w-5" />
-              Rename Organization
+              Rename organization
             </DialogTitle>
             <DialogDescription>
               Update your organization&apos;s display name. This change is

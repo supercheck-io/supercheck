@@ -1190,7 +1190,7 @@ export function MonitorDetailClient({
                   <Home className="h-4 w-4" />
                 </Link>
                 <span className="mx-1 text-muted-foreground">/</span>
-                <span className="text-foreground">Monitor Report</span>
+                <span className="text-foreground">Monitor report</span>
               </div>
             </div>
             <NavUser />
@@ -1832,7 +1832,7 @@ export function MonitorDetailClient({
             <CardHeader className="flex-shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1">
-                  <CardTitle className="text-lg font-semibold">Recent Check Results</CardTitle>
+                  <CardTitle className="text-lg font-semibold">Recent check results</CardTitle>
                   <InfoPopover
                     label="About recent check results"
                     title="Recent check results"
@@ -2212,7 +2212,7 @@ export function MonitorDetailClient({
               <div className="p-4 border-b flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <PlaywrightLogo width={36} height={36} />
-                  <h2 className="text-xl font-semibold">Monitor Report</h2>
+                  <h2 className="text-xl font-semibold">Monitor report</h2>
                 </div>
                 <Button
                   aria-label="Close report"

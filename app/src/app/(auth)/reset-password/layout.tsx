@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Reset Password | Supercheck",
+  title: "Reset password | Supercheck",
   description: "Reset your Supercheck account password",
 };
 

@@ -1,8 +1,9 @@
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const plural = (n: number, unit: string) => (n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`);
+const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 const int = /^\d+$/;
 
-/** Plain-words form of the common 5-field cron shapes; anything else is returned as written. */
+/** Plain-words form of the common 5-field cron shapes; anything else is returned as written. Clock times are UTC and say so. */
 export function describeCron(cron: string): string {
   const f = cron.trim().split(/\s+/);
   if (f.length !== 5) return cron;
@@ -15,10 +16,13 @@ export function describeCron(cron: string): string {
     if (hour === "*" && even(step(min), 60)) return plural(step(min)!, "minute");
     if (hour === "*" && min === "0") return "Hourly";
     if (min === "0" && even(step(hour), 24)) return plural(step(hour)!, "hour");
-    if (int.test(min) && int.test(hour) && +min < 60 && +hour < 24) return `Daily at ${hour.padStart(2, "0")}:${min.padStart(2, "0")}`;
   }
-  if (dom === "*" && mon === "*" && int.test(dow) && +dow <= 7 && int.test(min) && int.test(hour) && +min < 60 && +hour < 24) {
-    return `${DAYS[+dow % 7]}s at ${hour.padStart(2, "0")}:${min.padStart(2, "0")}`;
+  if (dom === "*" && mon === "*" && int.test(min) && +min < 60 && /^\d+(,\d+)*$/.test(hour)) {
+    const hours = [...new Set(hour.split(",").map(Number))].sort((a, b) => a - b);
+    if (hours[hours.length - 1] > 23) return cron;
+    const times = `${list.format(hours.map((h) => `${String(h).padStart(2, "0")}:${min.padStart(2, "0")}`))} UTC`;
+    if (dow === "*") return `Daily at ${times}`;
+    if (int.test(dow) && +dow <= 7) return `${DAYS[+dow % 7]}s at ${times}`;
   }
   return cron;
 }

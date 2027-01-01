@@ -274,7 +274,7 @@ export function LocationsTable() {
         </Button>
         <Button onClick={() => setAddOpen(true)}>
           <Plus className="mr-2 h-4 w-4" />
-          Add Location
+          Add location
         </Button>
       </AdminListToolbar>
     ),

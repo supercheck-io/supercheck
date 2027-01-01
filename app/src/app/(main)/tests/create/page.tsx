@@ -42,7 +42,7 @@ export default function CreateTestPage() {
       <Card data-fit-fill className="m-4 shadow-sm hover:shadow-md transition-shadow duration-200 flex-1">
         <CardContent className="p-6">
           <div className="mb-8">
-            <h2 className="text-2xl font-semibold mb-1">Create new test</h2>
+            <h2 className="text-2xl font-semibold mb-1">Create test</h2>
             <p className="text-muted-foreground text-sm">
               Select the type of test you want to create
             </p>

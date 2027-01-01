@@ -38,7 +38,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "monitor-heartbeat": "Alert when a job stops pinging",
   "monitor-synthetic_test": "Run scheduled flows",
   "monitor-mcp_server": "Check an MCP server",
-  "monitor-ai_endpoint": "Check an AI chat API",
+  "monitor-ai_endpoint": "Check an AI endpoint",
   "test-browser": "Automate browser flows",
   "test-api": "Validate API behavior",
   "test-database": "Check database queries",
@@ -165,7 +165,7 @@ export function CreatePageContent({
               <div className="flex items-center justify-center w-8 h-8 rounded-full bg-warning/10">
                 <Chrome className="h-4 w-4 text-warning" />
               </div>
-              <span>Browser Not Supported</span>
+              <span>Browser not supported</span>
             </DialogTitle>
             <DialogDescription>
               The Supercheck Recorder extension requires a Chromium-based

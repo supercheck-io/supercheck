@@ -96,7 +96,7 @@ export function detectTimeoutError(
 export function getTimeoutErrorMessages(timeoutInfo: TimeoutErrorInfo) {
   if (!timeoutInfo.isTimeout) {
     return {
-      title: "Execution Failed",
+      title: "Execution failed",
       message: "The execution encountered an error.",
       suggestion: "Please check your script and try again.",
     };
@@ -108,7 +108,7 @@ export function getTimeoutErrorMessages(timeoutInfo: TimeoutErrorInfo) {
 
   if (timeoutInfo.timeoutType === "test") {
     return {
-      title: "Test Execution Timeout",
+      title: "Test execution timeout",
       message: `Your test script timed out after ${minutes} minute${
         minutes !== 1 ? "s" : ""
       }.`,
@@ -117,7 +117,7 @@ export function getTimeoutErrorMessages(timeoutInfo: TimeoutErrorInfo) {
     };
   } else if (timeoutInfo.timeoutType === "job") {
     return {
-      title: "Job Execution Timeout",
+      title: "Job execution timeout",
       message: `Your job execution timed out after ${minutes} minute${
         minutes !== 1 ? "s" : ""
       }.`,
@@ -126,7 +126,7 @@ export function getTimeoutErrorMessages(timeoutInfo: TimeoutErrorInfo) {
     };
   } else {
     return {
-      title: "Execution Timeout",
+      title: "Execution timeout",
       message: `The execution timed out after ${minutes} minute${
         minutes !== 1 ? "s" : ""
       }.`,

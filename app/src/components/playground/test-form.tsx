@@ -761,7 +761,7 @@ export function TestForm({
               target="_blank"
               rel="noopener noreferrer"
               className="text-muted-foreground hover:text-primary transition-colors shrink-0 flex items-center"
-              title={linkedReq.externalUrl ? "Open External Link" : "Open Requirement Details"}
+              title={linkedReq.externalUrl ? "Open external link" : "Open requirement details"}
             >
               <ExternalLink className={cn("h-4 w-4", ACTION_ICON.open)} />
             </a>
@@ -1111,7 +1111,7 @@ export function TestForm({
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Test</AlertDialogTitle>
+            <AlertDialogTitle>Delete test</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the test{" "}
               <span className="font-semibold">

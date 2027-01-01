@@ -1484,7 +1484,7 @@ export function MonitorForm({
         <Card className="flex-1">
           <CardHeader>
             <h1 className="text-2xl font-semibold leading-none tracking-tight">
-              Location Settings{" "}
+              Location settings{" "}
               <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                 Optional
               </span>
@@ -1516,7 +1516,7 @@ export function MonitorForm({
                 className="flex items-center"
               >
                 <SaveIcon className="mr-2 h-4 w-4" />
-                {isSubmitting ? "Updating..." : "Update Monitor"}
+                {isSubmitting ? "Updating..." : "Update monitor"}
               </Button>
             </div>
           </CardContent>
@@ -1532,7 +1532,7 @@ export function MonitorForm({
         <Card className="flex-1">
           <CardHeader>
             <h1 className="text-2xl font-semibold leading-none tracking-tight">
-              Alert Settings{" "}
+              Alert settings{" "}
               <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                 Optional
               </span>
@@ -1585,7 +1585,7 @@ export function MonitorForm({
                 className="flex items-center"
               >
                 <SaveIcon className="mr-2 h-4 w-4" />
-                {isSubmitting ? "Updating..." : "Update Monitor"}
+                {isSubmitting ? "Updating..." : "Update monitor"}
               </Button>
             </div>
           </CardContent>
@@ -1637,7 +1637,7 @@ export function MonitorForm({
                   )
               )}
               <h1 className="text-2xl font-semibold tracking-tight">
-                {title || (editMode ? "Edit Monitor" : "Create Monitor")}
+                {title || (editMode ? "Edit monitor" : "Create monitor")}
               </h1>
               <MonitorTypesPopover />
             </div>
@@ -1659,7 +1659,7 @@ export function MonitorForm({
                   className="flex items-center gap-2"
                 >
                   <MapPin className="h-4 w-4" />
-                  Configure Locations
+                  Configure locations
                 </Button>
               )}
               <Button
@@ -1670,7 +1670,7 @@ export function MonitorForm({
                 className="flex items-center gap-2"
               >
                 <BellIcon className="h-4 w-4" />
-                Configure Alerts
+                Configure alerts
               </Button>
             </div>
           )}
@@ -1709,13 +1709,13 @@ export function MonitorForm({
                       void form.trigger("syntheticConfig_testId");
                     }
                   }}
-                  buttonLabel="Select Test"
+                  buttonLabel="Select test"
                   emptyStateMessage="No test selected"
                   required={true}
                   hideButton={selectedTests.length > 0}
                   singleSelection
                   excludeTypes={["performance"]}
-                  dialogTitle="Select Test"
+                  dialogTitle="Select test"
                   dialogDescription="Choose a test to monitor"
                   maxSelectionLabel="Select 1 playwright test"
                 />
@@ -1909,7 +1909,7 @@ export function MonitorForm({
                             <FormLabel>Expected Status</FormLabel>
                             <InfoPopover
                               label="About port status monitoring"
-                              title="Port Status Monitoring"
+                              title="Port status monitoring"
                               items={[
                                 { title: "Port is Open", description: "Pass when port accepts connections." },
                                 { title: "Port is Closed", description: "Pass when port refuses connections (security monitoring)." },
@@ -2165,7 +2165,7 @@ export function MonitorForm({
                               </FormLabel>
                               <InfoPopover
                                 label="About custom HTTP headers"
-                                title="Custom HTTP Headers"
+                                title="Custom HTTP headers"
                                 bullets={[
                                   "Custom User-Agent to bypass bot detection",
                                   "Accept headers for content negotiation",
@@ -2374,11 +2374,11 @@ export function MonitorForm({
                       !hideAlerts && <SaveIcon className="mr-2 h-4 w-4" />
                     )}
                     {hideAlerts
-                      ? (nextStepLabel ?? "Next: Location Settings")
+                      ? (nextStepLabel ?? "Next: location settings")
                       : type === "mcp_server"
                         ? "Save and test"
                         : editMode
-                          ? "Update Monitor"
+                          ? "Update monitor"
                           : "Create"}
                   </Button>
                 )}

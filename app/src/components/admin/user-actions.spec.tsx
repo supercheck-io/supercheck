@@ -19,7 +19,7 @@ it("offers the reset only for another user with two-factor on, and confirms befo
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ success: true }) })) as unknown as typeof fetch;
   const { unmount } = render(<UserActions user={user("u1", false)} onUserUpdate={onUserUpdate} />);
   openMenu();
-  expect(await screen.findByText("Delete User")).toBeInTheDocument();
+  expect(await screen.findByText("Delete user")).toBeInTheDocument();
   expect(screen.queryByText("Reset two-factor")).not.toBeInTheDocument();
   unmount();
 
@@ -36,13 +36,13 @@ it("offers the reset only for another user with two-factor on, and confirms befo
 it("never offers a super admin a reset of their own account", async () => {
   render(<UserActions user={user("admin", true)} onUserUpdate={jest.fn()} />);
   openMenu();
-  expect(await screen.findByText("Can't Delete Yourself")).toBeInTheDocument();
+  expect(await screen.findByText("Can't delete yourself")).toBeInTheDocument();
   expect(screen.queryByText("Reset two-factor")).not.toBeInTheDocument();
 });
 
 it("disables impersonation for a super admin row", async () => {
   render(<UserActions user={{ ...user("u2", false), role: "super_admin" }} onUserUpdate={jest.fn()} />);
   openMenu();
-  const item = await screen.findByText("Can't Impersonate a Super Admin");
+  const item = await screen.findByText("Can't impersonate a Super Admin");
   expect(item.closest("[role=menuitem]")).toHaveAttribute("aria-disabled", "true");
 });

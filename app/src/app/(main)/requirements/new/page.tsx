@@ -11,7 +11,7 @@ export default function CreateRequirementPage() {
     const breadcrumbs = [
         { label: "Home", href: "/" },
         { label: "Requirements", href: "/requirements" },
-        { label: "New Requirement", isCurrentPage: true },
+        { label: "New requirement", isCurrentPage: true },
     ];
 
     return (

@@ -10,7 +10,7 @@ it("gives the reveal and copy icon buttons accessible names", async () => {
     json: async () => ({ apiKey: { id: "k1", name: "CI", key: "sck_secret" } }),
   }) as unknown as typeof fetch;
   render(<ApiKeyDialog jobId="j1" />);
-  fireEvent.click(screen.getByRole("button", { name: /Create Key/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Create key/ }));
   fireEvent.change(screen.getByLabelText("Key Name"), { target: { value: "CI" } });
   fireEvent.submit(screen.getByLabelText("Key Name").closest("form")!);
 

@@ -590,7 +590,7 @@ function MonitorCreationWizardContent() {
           onCancel={handleCancel}
           hideAlerts={true}
           // "When it fails" already leads to the alerts, so without a location step this is the only step.
-          nextStepLabel={(locationsLoading || hasMultipleLocations) && !isHeartbeat ? "Next: Location Settings" : null}
+          nextStepLabel={(locationsLoading || hasMultipleLocations) && !isHeartbeat ? "Next: location settings" : null}
           monitorType={type as MonitorType}
           aiEndpoint={isAiEndpoint}
           title={typeTitle}
@@ -609,7 +609,7 @@ function MonitorCreationWizardContent() {
         <Card className="flex-1">
           <CardHeader>
             <CardTitle>
-              Location Settings{" "}
+              Location settings{" "}
               <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                 Optional
               </span>
@@ -629,7 +629,7 @@ function MonitorCreationWizardContent() {
               <Button variant="outline" onClick={handleBackFromLocation}>
                 Back
               </Button>
-              <Button onClick={handleLocationNext}>Next: Alert Settings</Button>
+              <Button onClick={handleLocationNext}>Next: alert settings</Button>
             </div>
           </CardContent>
         </Card>
@@ -643,7 +643,7 @@ function MonitorCreationWizardContent() {
       <Card className="flex-1">
         <CardHeader>
           <CardTitle>
-            Alert Settings{" "}
+            Alert settings{" "}
             <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
               Optional
             </span>

@@ -306,7 +306,7 @@ it.each(["create", "edit"] as const)("keeps the %s button off for a viewer and s
       <RequirementForm mode={mode} defaultValues={mode === "edit" ? { id: "req-1", title: "Login works", priority: "medium" } : undefined} />
     </QueryClientProvider>,
   );
-  const button = await screen.findByRole("button", { name: mode === "create" ? "Create Requirement" : "Save Changes" });
+  const button = await screen.findByRole("button", { name: mode === "create" ? "Create requirement" : "Save changes" });
   expect(button).toBeDisabled();
   expect(button).toHaveAttribute("title", `Insufficient permissions to ${mode} requirements`);
   client.clear();

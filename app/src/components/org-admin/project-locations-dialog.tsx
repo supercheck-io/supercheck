@@ -173,7 +173,7 @@ export function ProjectLocationsDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="h-5 w-5" />
-            Location Restrictions
+            Location restrictions
           </DialogTitle>
           <DialogDescription>
             Control which locations are available for{" "}

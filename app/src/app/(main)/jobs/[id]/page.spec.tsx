@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 it.each(["abc", "0"])("treats %p as not found without querying the database", async (id) => {
-  await expect(generateMetadata(params(id))).resolves.toEqual({ title: "Job Not Found | Supercheck" });
+  await expect(generateMetadata(params(id))).resolves.toEqual({ title: "Job not found | Supercheck" });
   await expect(JobDetailPage(params(id))).rejects.toThrow("NEXT_NOT_FOUND");
   expect(mockSelect).not.toHaveBeenCalled();
 });

@@ -888,7 +888,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove Subscriber</AlertDialogTitle>
+              <AlertDialogTitle>Remove subscriber</AlertDialogTitle>
               <AlertDialogDescription>
                 Are you sure you want to remove this subscriber? They will no
                 longer receive notifications and their data will be permanently

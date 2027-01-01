@@ -409,7 +409,7 @@ export function VariableDialog({
           <FormSheetHeader>
             <FormSheetTitle className="flex items-center gap-2">
               {typeIcon}
-              {isEditing ? 'Edit Variable' : 'Add Variable'}
+              {isEditing ? 'Edit variable' : 'Add variable'}
             </FormSheetTitle>
             <FormSheetDescription>
               {isEditing
@@ -640,7 +640,7 @@ export function VariableDialog({
                 ? (isEditing ? 'Updating...' : 'Creating...')
                 : fetchingData
                   ? 'Loading...'
-                  : (isEditing ? 'Update Variable' : 'Add Variable')
+                  : (isEditing ? 'Update variable' : 'Add variable')
               }
             </Button>
           </FormSheetFooter>

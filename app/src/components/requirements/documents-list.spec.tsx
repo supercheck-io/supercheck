@@ -58,13 +58,13 @@ it("hides Delete Document when the user cannot delete requirements", async () =>
   const hidden = renderList({ canDelete: false });
   expect(await screen.findByText("Spec.pdf")).toBeInTheDocument();
   openMenu();
-  expect(screen.queryByText("Delete Document")).toBeNull();
+  expect(screen.queryByText("Delete document")).toBeNull();
   hidden.unmount();
 
   renderList({ canDelete: true });
   await screen.findAllByText("Spec.pdf");
   openMenu();
-  expect(await screen.findByText("Delete Document")).toBeInTheDocument();
+  expect(await screen.findByText("Delete document")).toBeInTheDocument();
 });
 
 it("invalidates the requirements cache after deleting a document", async () => {
@@ -74,7 +74,7 @@ it("invalidates the requirements cache after deleting a document", async () => {
   const invalidate = jest.spyOn(client, "invalidateQueries");
   expect(await screen.findByText("Spec.pdf")).toBeInTheDocument();
   openMenu();
-  fireEvent.click(await screen.findByText("Delete Document"));
+  fireEvent.click(await screen.findByText("Delete document"));
   fireEvent.click(await screen.findByRole("button", { name: /^delete$/i }));
 
   await waitFor(() => expect(deleteDocument).toHaveBeenCalledWith("d1"));
@@ -93,6 +93,6 @@ it.each([
   renderList();
   expect(await screen.findByText("Spec.pdf")).toBeInTheDocument();
   openMenu();
-  fireEvent.click(await screen.findByText("View Details"));
+  fireEvent.click(await screen.findByText("View details"));
   expect(await screen.findByRole("alert")).toHaveTextContent(message);
 });

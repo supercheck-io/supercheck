@@ -526,7 +526,7 @@ export default function Jobs() {
                     {/* Timing Information */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-0.5 bg-card p-4 rounded-lg border border-border/40">
-                        <h3 className="text-xs font-medium text-muted-foreground">Last Run</h3>
+                        <h3 className="text-xs font-medium text-muted-foreground">Last run</h3>
                         <div>
                           <p className="text-sm">
                             {formatDate(selectedJob.lastRunAt)}
@@ -538,7 +538,7 @@ export default function Jobs() {
                         </div>
                       </div>
                       <div className="space-y-0.5 bg-card p-4 rounded-lg border border-border/40">
-                        <h3 className="text-xs font-medium text-muted-foreground">Next Run</h3>
+                        <h3 className="text-xs font-medium text-muted-foreground">Next run</h3>
                         <div>
                           <p className="text-sm">
                             {formatDate(selectedJob.nextRunAt)}
@@ -583,7 +583,7 @@ export default function Jobs() {
                     <div className="space-y-4 bg-card p-4 rounded-lg border border-border/40">
                       <div className="flex items-center gap-2">
                         {/* <Key className="h-4 w-4 text-muted-foreground" /> */}
-                        <h3 className="text-xs font-medium text-muted-foreground">CI/CD Remote Job Trigger</h3>
+                        <h3 className="text-xs font-medium text-muted-foreground">CI/CD remote job trigger</h3>
                         <UrlTriggerTooltip jobId={selectedJob.id} />
                       </div>
 
@@ -647,7 +647,7 @@ export default function Jobs() {
                 >
                   <DialogContent>
                     <DialogHeader>
-                      <DialogTitle>Edit Test</DialogTitle>
+                      <DialogTitle>Edit test</DialogTitle>
                       <DialogDescription>
                         Update the test details.
                       </DialogDescription>
@@ -780,7 +780,7 @@ export default function Jobs() {
                       >
                         Cancel
                       </Button>
-                      <Button onClick={handleEditTest}>Save Changes</Button>
+                      <Button onClick={handleEditTest}>Save changes</Button>
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>

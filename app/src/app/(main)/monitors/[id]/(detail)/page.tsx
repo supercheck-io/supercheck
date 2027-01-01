@@ -153,11 +153,11 @@ export async function generateMetadata({ params }: MonitorDetailsPageProps): Pro
   const monitor = await getMonitorDetailsDirectly(id);
   if (!monitor) {
     return {
-      title: "Monitor Not Found | Supercheck",
+      title: "Monitor not found | Supercheck",
     };
   }
   return {
-    title: "Monitor Details | Supercheck",
+    title: "Monitor details | Supercheck",
     description: "Details and results for monitor",
   };
 }

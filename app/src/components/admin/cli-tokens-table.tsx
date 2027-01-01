@@ -581,7 +581,7 @@ export function CliTokensTable() {
                           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-green-500/10">
                             <CheckCircle className="h-4 w-4 text-green-500" />
                           </div>
-                          Token Created Successfully
+                          Token created successfully
                         </DialogTitle>
                         <DialogDescription>
                           Make sure to copy your token now. You won&apos;t be able to see it again.
@@ -695,7 +695,7 @@ export function CliTokensTable() {
                   ) : (
                     <>
                       <DialogHeader>
-                        <DialogTitle>Create CLI Token</DialogTitle>
+                        <DialogTitle>Create CLI token</DialogTitle>
                         <DialogDescription>
                           Generate a new token for CLI access and CI/CD integration.
                         </DialogDescription>
@@ -834,7 +834,7 @@ export function CliTokensTable() {
                 <div className="flex h-8 w-8 items-center justify-center rounded-full bg-red-500/10">
                   <AlertTriangle className="h-4 w-4 text-red-500" />
                 </div>
-                Delete CLI Token
+                Delete CLI token
               </AlertDialogTitle>
               <AlertDialogDescription className="pt-2">
                 Are you sure you want to delete this CLI token? Any CLI sessions
@@ -860,7 +860,7 @@ export function CliTokensTable() {
                     Deleting...
                   </>
                 ) : (
-                  "Delete Token"
+                  "Delete token"
                 )}
               </AlertDialogAction>
             </AlertDialogFooter>

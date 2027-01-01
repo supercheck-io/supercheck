@@ -32,7 +32,7 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
     const breadcrumbs = [
         { label: "Home", href: "/" },
         { label: "Requirements", href: "/requirements" },
-        { label: "Edit Requirement", isCurrentPage: true },
+        { label: "Edit requirement", isCurrentPage: true },
     ];
 
     // The form is filled once, and saving an earlier visit's copy over a newer change is refused.

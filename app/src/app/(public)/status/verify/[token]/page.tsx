@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { VerifySubscriberContent } from "@/components/status-pages/verify-subscriber-content";
 
 export const metadata = {
-  title: "Verify Subscription",
+  title: "Verify subscription",
   description: "Verify your status page subscription",
 };
 

@@ -40,7 +40,7 @@ describe("CreateStatusPageForm expected project", () => {
     mockCreateStatusPage.mockResolvedValue({ success: true, statusPage: { id: "s1" } });
     show(onSuccess);
     fireEvent.change(screen.getByLabelText(/Title/), { target: { value: "Status" } });
-    const create = screen.getByRole("button", { name: "Create Status Page" });
+    const create = screen.getByRole("button", { name: "Create status page" });
     fireEvent.click(create);
     fireEvent.click(create);
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());

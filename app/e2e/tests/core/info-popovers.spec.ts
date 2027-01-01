@@ -56,7 +56,7 @@ test.describe('Info popovers @core', () => {
 
     await page.goto(`/monitors/${id}/edit`);
     await waitForHydration(page);
-    await page.getByRole('button', { name: 'Configure Alerts' }).click();
+    await page.getByRole('button', { name: 'Configure alerts' }).click();
 
     await page.getByRole('button', { name: 'About incidents' }).click();
     const popover = page.getByRole('dialog', { name: 'About incidents' });

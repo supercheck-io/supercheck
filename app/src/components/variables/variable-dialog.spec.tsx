@@ -267,7 +267,7 @@ describe('VariableDialog', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Variable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add variable' }));
 
     expect(await screen.findByText('Variable name is required')).toBeTruthy();
     expect(global.fetch).not.toHaveBeenCalled();

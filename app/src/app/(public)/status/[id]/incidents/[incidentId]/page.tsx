@@ -64,7 +64,7 @@ export async function generateMetadata({
 
   if (!statusPage) {
     return {
-      title: "Incident Not Found",
+      title: "Incident not found",
     };
   }
 
@@ -75,7 +75,7 @@ export async function generateMetadata({
 
   if (!result.success || !result.incident) {
     return {
-      title: "Incident Not Found",
+      title: "Incident not found",
     };
   }
 

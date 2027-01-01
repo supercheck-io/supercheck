@@ -153,11 +153,11 @@ export async function generateMetadata({
   const monitor = await getMonitorDetailsDirectly(id).catch(() => null);
   if (!monitor) {
     return {
-      title: "Monitor Not Found | Supercheck",
+      title: "Monitor not found | Supercheck",
     };
   }
   return {
-    title: "Monitor Details | Supercheck",
+    title: "Monitor details | Supercheck",
     description: "Details and results for monitor",
   };
 }
@@ -168,7 +168,7 @@ function MonitorNotFound() {
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-4">
       <div className="flex flex-col items-center text-center">
         <AlertCircle className="h-16 w-16 text-amber-500 mb-4" />
-        <h1 className="text-3xl font-bold mb-2">Monitor Not Found</h1>
+        <h1 className="text-3xl font-bold mb-2">Monitor not found</h1>
         <p className="text-muted-foreground mb-6">
           This monitor is unavailable or you do not have access to view it.
         </p>
@@ -183,7 +183,7 @@ function MonitorError() {
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-4">
       <div className="flex flex-col items-center text-center">
         <AlertCircle className="h-16 w-16 text-red-500 mb-4" />
-        <h1 className="text-3xl font-bold mb-2">Error Loading Monitor</h1>
+        <h1 className="text-3xl font-bold mb-2">Error loading monitor</h1>
         <p className="text-muted-foreground">
           Unable to load this monitor. It may not exist or you may not have
           permission to view it.

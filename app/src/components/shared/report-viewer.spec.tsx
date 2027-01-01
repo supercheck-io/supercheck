@@ -105,7 +105,7 @@ describe("ReportViewer", () => {
     rerender(<ReportViewer reportUrl={reportUrl} isRunning={false} />);
 
     expect(screen.queryByText(/timed out/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Report Not Found")).not.toBeInTheDocument();
+    expect(screen.queryByText("Report not found")).not.toBeInTheDocument();
   });
 
   it("shows the failure reason instead of a report error when a failed run has no report", async () => {

@@ -127,7 +127,7 @@ describe("member actions cell", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Remove member/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("Primary in Checkout");
     expect(global.fetch).toHaveBeenCalledWith("/api/organizations/members/u2/on-call?", expect.anything());
-    fireEvent.click(screen.getByRole("button", { name: "Remove Member" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove member" }));
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("Primary: Nobody else is on call. Add someone to the schedule."));
   });
 });

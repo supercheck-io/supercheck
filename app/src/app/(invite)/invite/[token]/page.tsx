@@ -255,7 +255,7 @@ export default function InvitePage({
               onClick={() => router.push(`/sign-up${inviteQuery}`)}
               className="w-full"
             >
-              Create new account
+              Create account
             </Button>
           </Field>
         </FieldGroup>

@@ -405,7 +405,7 @@ export function UploadDocumentDialog({
                 <DialogHeader className="pb-2">
                     <DialogTitle className="flex items-center gap-2 text-xl">
                         <Sparkles className="h-6 w-6 text-ai" />
-                        Extract Requirements from Document
+                        Extract requirements from document
                     </DialogTitle>
                     <DialogDescription className="text-sm">
                         Upload a PRD, spec, or requirements document. Our AI will extract testable requirements.
@@ -541,7 +541,7 @@ export function UploadDocumentDialog({
                                 </div>
                                 {extractedRequirements.length > 0 && (
                                     <Button variant="ghost" size="sm" onClick={toggleAll}>
-                                        {extractedRequirements.every((r) => r.selected) ? "Deselect All" : "Select All"}
+                                        {extractedRequirements.every((r) => r.selected) ? "Deselect all" : "Select all"}
                                     </Button>
                                 )}
                             </div>
@@ -633,7 +633,7 @@ export function UploadDocumentDialog({
                             {extractedRequirements.length === 0 && (
                                 <div className="flex justify-center pt-4">
                                     <Button variant="outline" onClick={resetState}>
-                                        Try Another Document
+                                        Try another document
                                     </Button>
                                 </div>
                             )}
@@ -733,7 +733,7 @@ export function UploadDocumentDialog({
                             <p className="text-sm text-muted-foreground mb-5 max-w-md mx-auto">{error}</p>
                             <Button variant="outline" onClick={resetState} className="gap-2">
                                 <X className="h-4 w-4" />
-                                Try Again
+                                Try again
                             </Button>
                         </div>
                     )}

@@ -178,11 +178,11 @@ test.describe("Heartbeat monitor @monitors @heartbeat", () => {
 
     await page.goto(`/monitors/${id}/edit`);
     await waitForHydration(page);
-    await page.getByRole("button", { name: "Configure Alerts" }).click();
+    await page.getByRole("button", { name: "Configure alerts" }).click();
     const lateToggle = page.getByLabel("Ping is late");
     await expect(lateToggle).toBeChecked();
     await lateToggle.click();
-    await page.getByRole("button", { name: "Update Monitor" }).click();
+    await page.getByRole("button", { name: "Update monitor" }).click();
     await expect(page).toHaveURL(new RegExp(`/monitors/${id}$`));
 
     const read = await request.get(`/api/monitors/${id}`);

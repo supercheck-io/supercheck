@@ -43,7 +43,7 @@ export class StatusPagesPage extends BasePage {
 
     this.createButton = page
       .locator('[data-testid="create-status-page-button"]')
-      .or(page.locator('button:has-text("Create Status Page")'))
+      .or(page.locator('button:has-text("Create status page")'))
       .first();
 
     this.emptyState = page
@@ -82,7 +82,7 @@ export class StatusPagesPage extends BasePage {
       .or(this.createDialog.locator("textarea"));
 
     this.createDialogSubmit = this.createDialog
-      .locator('button:has-text("Create Status Page")')
+      .locator('button:has-text("Create status page")')
       .or(this.createDialog.locator('button[type="submit"]'));
 
     this.createDialogCancel = this.createDialog.locator(
@@ -420,7 +420,7 @@ export class StatusPageDetailPage extends BasePage {
 
     // Component actions
     this.createComponentButton = page
-      .locator('button:has-text("Add Component")')
+      .locator('button:has-text("Add component")')
       .or(page.locator('button:has-text("Create Component")'));
 
     this.componentTable = page
