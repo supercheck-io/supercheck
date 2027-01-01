@@ -12,7 +12,9 @@ jest.mock("drizzle-orm", () => ({
   and: (...parts: unknown[]) => ({ and: parts }),
   eq: (column: unknown, value: unknown) => ({ eq: [column, value] }),
   count: () => "count",
+  sql: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw({ raw: parts }, ...values),
 }));
+jest.mock("@/lib/mobile/home", () => ({ monitorState: (now: unknown) => (now instanceof Date ? "state now" : "no time") }));
 jest.mock("@/db/schema", () => ({ monitors: { status: "status", projectId: "projectId", organizationId: "organizationId" } }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn(async () => ({ organizationId: "org-a", project: { id: "project-a" } })),
@@ -33,7 +35,8 @@ describe("GET /api/monitors/down-count", () => {
     expect(await response.json()).toEqual({ down: 3 });
     expect(where).toHaveBeenCalledWith({
       and: [
-        { eq: ["status", "down"] },
+        // The Command Center's state: a monitor in planned maintenance or paused is not down.
+        "state now = 'down'",
         { eq: ["projectId", "project-a"] },
         { eq: ["organizationId", "org-a"] },
         "live",
