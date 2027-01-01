@@ -269,8 +269,12 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
     if (!underTest) {
       await closePreviousRecording(tab.incognito);
       // Still there when Chrome stopped this script during the recording it belongs to.
-      if (recordingContext && !recordingContext.pendingStart)
-        await chrome.storage.session.remove('recordingContext');
+      // Re-read so a start request stored meanwhile is not removed with the old one.
+      if (recordingContext && !recordingContext.pendingStart) {
+        const { recordingContext: latest } = await chrome.storage.session.get<{ recordingContext?: StoredRecordingContext }>('recordingContext');
+        if (latest?.startedAt === recordingContext.startedAt)
+          await chrome.storage.session.remove('recordingContext');
+      }
     }
 
     // Tests explicitly attach the supplied page. Interactive recordings use a
