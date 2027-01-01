@@ -1605,29 +1605,28 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
           Array.isArray(spanSet.spans) ? spanSet.spans : [],
         ),
       ];
-      const allAttributes = spans
-        .flatMap((span) => {
-          if (!span || typeof span !== 'object' || Array.isArray(span)) {
-            return [];
-          }
-          const attributes = (span as { attributes?: unknown[] }).attributes;
-          if (!Array.isArray(attributes)) return [];
-          return attributes
-            .map((attribute) => {
-              if (
-                !attribute ||
-                typeof attribute !== 'object' ||
-                Array.isArray(attribute)
-              ) {
-                return null;
-              }
-              const entry = attribute as { key?: unknown; value?: unknown };
-              const key = stringValue(entry.key);
-              const value = tempoAttributeValue(entry.value);
-              return key && value ? `${key}=${value}` : null;
-            })
-            .filter((attribute): attribute is string => Boolean(attribute));
-        });
+      const allAttributes = spans.flatMap((span) => {
+        if (!span || typeof span !== 'object' || Array.isArray(span)) {
+          return [];
+        }
+        const attributes = (span as { attributes?: unknown[] }).attributes;
+        if (!Array.isArray(attributes)) return [];
+        return attributes
+          .map((attribute) => {
+            if (
+              !attribute ||
+              typeof attribute !== 'object' ||
+              Array.isArray(attribute)
+            ) {
+              return null;
+            }
+            const entry = attribute as { key?: unknown; value?: unknown };
+            const key = stringValue(entry.key);
+            const value = tempoAttributeValue(entry.value);
+            return key && value ? `${key}=${value}` : null;
+          })
+          .filter((attribute): attribute is string => Boolean(attribute));
+      });
       const spanAttributes = allAttributes.slice(0, 12);
       const duration = durationSummary(item.durationMs);
 

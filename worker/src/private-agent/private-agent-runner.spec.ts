@@ -999,7 +999,9 @@ describe('private agent connector execution', () => {
 
   it('marks a Tempo trace as failed from its error spans, not from a name with error in it', async () => {
     const spans = (key: string, stringValue: string) => ({
-      spanSets: [{ spans: [{ attributes: [{ key, value: { stringValue } }] }] }],
+      spanSets: [
+        { spans: [{ attributes: [{ key, value: { stringValue } }] }] },
+      ],
     });
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -1509,7 +1511,7 @@ describe('private agent connector execution', () => {
     async (connectorType, query) => {
       global.fetch = jest.fn(async () =>
         Response.json({ error: 'Access denied' }),
-      ) as unknown as typeof fetch;
+      );
       await expect(
         executePrivateAgentConnectorJob({
           ...baseJob,
