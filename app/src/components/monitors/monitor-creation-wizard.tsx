@@ -181,6 +181,7 @@ function MonitorCreationWizardContent() {
     if (!monitor && typeof window !== "undefined") {
       sessionStorage.removeItem(STORAGE_KEYS.API_DATA);
       sessionStorage.removeItem(STORAGE_KEYS.LOCATION);
+      if (saved) sessionStorage.removeItem(alertDraftKey);
     }
     return { monitor, api: monitor ? getInitialApiData() : undefined, dropped: saved && !monitor };
   });
@@ -253,13 +254,14 @@ function MonitorCreationWizardContent() {
       if (monitorData) {
         sessionStorage.setItem(
           STORAGE_KEYS.MONITOR_DATA,
-          JSON.stringify(monitorData)
+          // The test it started from, so a refresh keeps the draft after another test is picked.
+          JSON.stringify({ ...monitorData, fromTest: searchParams?.get("fromTest") ?? undefined })
         );
       }
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [monitorData, STORAGE_KEYS]);
+  }, [monitorData, searchParams, STORAGE_KEYS]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !isMountedRef.current) return;

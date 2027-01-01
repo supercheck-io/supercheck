@@ -65,7 +65,9 @@ function JobCreationStepsK6({ offered }: { offered: OfferedTest }) {
       }
     };
     const draft = read('k6-job-draft') as FormData | null;
-    const restored = (draft?.fromTest ?? null) === offered.id;
+    // A blank one was left by a failed load: it must not hide the test once that loads.
+    const leftBlank = offered.test && !draft?.name && !draft?.cronSchedule;
+    const restored = (draft?.fromTest ?? null) === offered.id && !leftBlank;
     const test = (restored ? read('k6-job-test-draft') : offered.test) as Test | null;
     const empty: FormData = { name: "", description: "", cronSchedule: "", tests: [], fromTest: offered.id ?? undefined };
     const fresh = offered.test ? { ...empty, ...jobForTest(offered.test), tests: [offered.test] } : empty;

@@ -15,6 +15,9 @@ it.each([
   ["a weekly run on the local day before", "0 4 * * 0", "America/Phoenix", "Every Saturday at 9:00 PM your time (MST), which is 4:00 AM UTC on Sunday. Next run: tomorrow."],
   ["several weekdays", "0 20 * * 1,7", "Asia/Kolkata", "Every Monday and Tuesday at 1:30 AM your time (India), which is 8:00 PM UTC on Sunday and Monday. Next run: Monday, Jan 4."],
   ["hours that start at half past", "0 * * * *", "Asia/Kolkata", "Hourly. Next run: today at 4:30 PM your time (India), which is 11:00 AM UTC."],
+  ["one weekday of the month", "0 4 * * 1#2", "Asia/Kolkata", "Next run: Monday, Jan 11 at 9:30 AM your time (India), which is 4:00 AM UTC."],
+  ["the last weekday of the month", "0 4 * * 5L", "Asia/Kolkata", "Next run: Friday, Jan 29 at 9:30 AM your time (India), which is 4:00 AM UTC."],
+  ["a last weekday in a list", "0 4 * * 1,5L", "Asia/Kolkata", "Next run: Monday, Jan 4 at 9:30 AM your time (India), which is 4:00 AM UTC."],
   // The first in UTC is the last of the month before in Phoenix, so no local day of the month is claimed.
   ["a monthly run", "0 4 1 * *", "America/Phoenix", "Next run: Sunday, Jan 31 at 9:00 PM your time (MST), which is 4:00 AM UTC the day after."],
   ["a yearly run", "0 4 1 1 *", "Asia/Kolkata", "Next run: Saturday, Jan 1, 2028 at 9:30 AM your time (India), which is 4:00 AM UTC."],

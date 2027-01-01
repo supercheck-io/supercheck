@@ -134,6 +134,24 @@ describe.each([
     expect(screen.getByTestId("tests")).toBeEmptyDOMElement();
   });
 
+  it("fills in the form when a reload gets the test that failed to load", () => {
+    mockTest.error = new Error("down");
+    const first = render(<Wizard />);
+    first.unmount();
+    mockTest.error = null;
+    render(<Wizard />);
+    expect(screen.getByLabelText("Title")).toHaveValue("Sign in, daily");
+    expect(screen.getByTestId("tests")).toHaveTextContent("Sign in");
+  });
+
+  it("does not take over the alert choice of an older draft, not even after a refresh", () => {
+    sessionStorage.setItem(`${kind}-job-alert-draft:p1`, JSON.stringify({ enabled: false, notificationProviders: [], edited: true }));
+    const first = render(<Wizard />);
+    first.unmount();
+    render(<Wizard />);
+    expect(screen.getByRole("region", { name: "When it fails" })).toHaveTextContent("Team mail");
+  });
+
   it("names the person's email in a project without a channel, and makes the channel when the job is saved", async () => {
     mockChannels.providers = [];
     render(<Wizard />);

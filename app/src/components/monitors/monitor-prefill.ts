@@ -31,9 +31,9 @@ export function monitorPrefill(params: Pick<URLSearchParams, "get"> | null | und
  * A saved wizard draft yields to an explicit hand-off for another target, so "Monitor this"
  * and "Use it as a monitor" never open an older, unrelated draft. Returns the draft to restore, or undefined.
  */
-export function draftForHandoff<T extends { target?: unknown; syntheticConfig_testId?: unknown }>(draft: T | undefined, handoffUrl: string | null | undefined, handoffTestId?: string | null): T | undefined {
+export function draftForHandoff<T extends { target?: unknown; fromTest?: unknown }>(draft: T | undefined, handoffUrl: string | null | undefined, handoffTestId?: string | null): T | undefined {
   if (!draft) return undefined;
-  if (handoffTestId && draft.syntheticConfig_testId !== handoffTestId) return undefined;
+  if (handoffTestId && draft.fromTest !== handoffTestId) return undefined;
   return handoffUrl && draft.target !== handoffUrl ? undefined : draft;
 }
 

@@ -53,10 +53,12 @@ export function describeSchedule(cron: string, timeZone: string, now = new Date(
 
   // In the order of the local days, from Monday.
   const localDay = (day: number) => (day + shift + 7) % 7;
-  const weekdays = [...new Set(dayOfWeek.values.map((day) => Number(day) % 7))].sort((a, b) => ((localDay(a) + 6) % 7) - ((localDay(b) + 6) % 7));
+  const weekdays = [...new Set(dayOfWeek.values.map((day) => parseInt(String(day), 10) % 7))].sort((a, b) => ((localDay(a) + 6) % 7) - ((localDay(b) + 6) % 7));
+  // "1#2" and "5L" are one week of the month, not every week.
+  const weekly = !/[#L]/i.test(cron.trim().split(/\s+/).at(-1)!);
   const everyDay = weekdays.length === 7;
   const names = (days: number[]) => list.format(days.map((day) => DAYS[day]!));
-  const plain = minute.values.length === 1 && hour.values.length === 1 && dayOfMonth.isWildcard && month.isWildcard;
+  const plain = weekly && minute.values.length === 1 && hour.values.length === 1 && dayOfMonth.isWildcard && month.isWildcard;
 
   const otherDay = !shift ? "" : plain && !everyDay ? ` on ${names(weekdays)}` : shift > 0 ? " the day before" : " the day after";
   const time = inUtc ? `${clock(next)} UTC` : `${clock(local)} your time (${zoneName(next, timeZone)}), which is ${clock(next)} UTC${otherDay}`;

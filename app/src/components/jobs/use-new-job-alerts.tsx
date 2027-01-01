@@ -36,6 +36,7 @@ export function useNewJobAlerts(draftKey: string, restoreDraft: boolean) {
 
   useEffect(() => {
     if (edit) sessionStorage.setItem(draftKey, JSON.stringify({ ...edit, edited: true }));
+    else sessionStorage.removeItem(draftKey);
   }, [edit, draftKey]);
 
   const config: AlertConfig = edit ?? {
