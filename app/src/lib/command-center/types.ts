@@ -20,6 +20,8 @@ export interface CommandCenter {
   userId: string;
   project: { id: string; name: string };
   line: TopLine;
+  /** One for each of `line.pager`: whose picture it is, null for a channel or a group. */
+  pagerPictures?: Array<{ userId: string | null; image: string | null }>;
   /** Something is open or down, so setup steps make room. */
   broken: boolean;
   /** Incidents in other projects that wait for this person. `sent` is false while the page is still on its way. */

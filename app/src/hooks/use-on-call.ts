@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
 import type { CalendarShiftView, IncidentPaging, OnCallSettings, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
 import type { LostSchedule } from "@/lib/on-call/off-call";
-import { PROJECT_HEADER } from "@/lib/project-header";
+import { PICTURES_HEADER, PROJECT_HEADER } from "@/lib/project-header";
 import type { NotPaged, WhoIsPaged } from "@/lib/on-call/who-is-paged";
 import type { SreSeverity } from "@/lib/sre/alert-severity";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
@@ -65,16 +65,19 @@ export function useOffCallPreview(memberId: string | undefined, access: { role: 
   });
 }
 
-export const useSchedules = () => useOnCallQuery<{ schedules: Schedule[] }>("/api/on-call/schedules");
-export const useSchedule = (id: string) => useOnCallQuery<{ schedule: Schedule }>(`/api/on-call/schedules/${id}`);
-export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCallQuery<{ shifts: CalendarShift[] }>(`/api/on-call/schedules/${id}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
+/** For the reads whose people are shown with their picture. */
+const WITH_PICTURES = { init: { headers: { [PICTURES_HEADER]: "1" } } };
+
+export const useSchedules = () => useOnCallQuery<{ schedules: Schedule[] }>("/api/on-call/schedules", WITH_PICTURES);
+export const useSchedule = (id: string) => useOnCallQuery<{ schedule: Schedule }>(`/api/on-call/schedules/${id}`, WITH_PICTURES);
+export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCallQuery<{ shifts: CalendarShift[] }>(`/api/on-call/schedules/${id}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`, WITH_PICTURES);
 export const usePolicies = () => useOnCallQuery<{ policies: Policy[] } & OnCallSettings>("/api/on-call/policies");
-export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
+export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200", WITH_PICTURES);
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{
   people: Array<Person & { inProject: boolean; emailOnly?: boolean }>;
   viewersNotOnCall?: number;
   pendingInvitations?: number;
-}>("/api/on-call/people", { enabled, refetchInterval: false });
+}>("/api/on-call/people", { ...WITH_PICTURES, enabled, refetchInterval: false });
 /** `calls` is null where no phone calls are made. `noNumber`: people without a verified number. */
 export const useCallSetup = () => useOnCallQuery<{ calls: { included: boolean; noNumber: string[] } | null }>("/api/on-call/calls/setup", { refetchInterval: false });
 /** `live`: it needs someone. While it is `open` whoever took it may be asked if they are still on it. */

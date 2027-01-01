@@ -54,7 +54,7 @@ function Method({ page }: { page: Page }) {
 }
 function Paged({ page, currentUserId }: { page: Page; currentUserId: string | undefined }) {
   if (page.channel && !page.person) return <span className="flex min-w-0 items-center gap-2 font-medium"><MessageSquare className="mx-1 size-4 shrink-0 text-muted-foreground" aria-hidden /><span className="truncate">{page.channel.name}</span></span>;
-  return <UserCell name={personName(page.person, currentUserId)} userId={page.person?.id} emptyLabel="Nobody" className="font-medium" />;
+  return <UserCell name={personName(page.person, currentUserId)} userId={page.person?.id} image={page.person?.image} emptyLabel="Nobody" className="font-medium" />;
 }
 function PagedAt({ page }: { page: Page }) {
   const at = page.sentAt ?? page.at;
