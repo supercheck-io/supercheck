@@ -233,7 +233,10 @@ export async function POST(request: NextRequest) {
       recentResults: recentResults.map((r) => ({
         status: r.status as "up" | "down",
         responseTimeMs: r.responseTimeMs,
-        errorMessage: redactConnectorText(r.details?.errorMessage ?? "") || undefined,
+        errorMessage: redactConnectorText(
+          // As in alerts: without the page content a keyword check quotes.
+          (r.details?.errorMessage ?? "").replace(/\. Response: [\s\S]*$/, ""),
+        ) || undefined,
         mcpFailure: mcpFailureOf(r.details),
         checkedAt: r.checkedAt instanceof Date ? r.checkedAt.toISOString() : String(r.checkedAt),
         location: r.location || undefined,

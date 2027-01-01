@@ -162,8 +162,8 @@ describe("monitor AI analysis prompt", () => {
     hasPermissionForUser.mockResolvedValue(true);
     (usageTracker.consumeAICredit as jest.Mock).mockResolvedValue({ allowed: false, status: 402, reason: "stop" });
     const monitor = { id: MONITOR_ID, organizationId: "org-1", projectId: "project-9", type: "http_request", target: "https://example.com", status: "down", config: {} };
-    // What the worker stores for a failed check.
-    const result = { status: "down", responseTimeMs: 20, checkedAt: new Date(), details: { errorMessage: "Received status code: 503, expected: 200-299" } };
+    // As the worker stores it; the page content it quotes stays out of the prompt.
+    const result = { status: "down", responseTimeMs: 20, checkedAt: new Date(), details: { errorMessage: "Keyword 'ok' not found in response body. Response: <p>Jane Doe</p>" } };
     db.select
       .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [monitor] }) }) })
       .mockReturnValue({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [result] }) }) }) });
@@ -171,7 +171,7 @@ describe("monitor AI analysis prompt", () => {
     await post();
 
     expect(AIPromptBuilder.buildMonitorAnalyzePrompt).toHaveBeenCalledWith(expect.objectContaining({
-      recentResults: [expect.objectContaining({ errorMessage: "Received status code: 503, expected: 200-299" })],
+      recentResults: [expect.objectContaining({ errorMessage: "Keyword 'ok' not found in response body" })],
     }));
   });
 });
