@@ -26,7 +26,7 @@ export interface FirstSteps {
   alert?: { done: boolean; channelId: string | null; address: string | null };
   team?: { done: boolean; used: number; /** null = no limit */ limit: number | null };
   onCall?: { done: boolean; /** Schedules are for organization owners and admins. */ canSetUp: boolean };
-  statusPage?: { done: boolean };
+  statusPage?: { done: boolean; /** Suggested for the page that is still to be made. Left out when there is one, or no domain for addresses. */ newAddress?: string };
 }
 
 export type FirstScreenRole = "org_admin" | "project_admin" | "project_editor" | "project_viewer";

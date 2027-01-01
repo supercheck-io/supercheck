@@ -71,6 +71,12 @@ describe('applyStatusPage', () => {
     expect(JSON.stringify(calls)).not.toContain('subdomain')
   })
 
+  it('asks for the address with the page itself, so a taken one leaves no draft behind', async () => {
+    const { client, calls } = fakeClient()
+    await applyStatusPage(client, { action: 'create', name: 'Acme', definition: { name: 'Acme', address: 'acme-status', status: 'draft' }, deleteMissing: false, resolveMonitor })
+    expect(calls.map((c) => c.body)).toEqual([{ name: 'Acme', address: 'acme-status' }])
+  })
+
   it('does not send status for a draft create and skips the settings PUT when nothing else is set', async () => {
     const { client, calls } = fakeClient()
     await applyStatusPage(client, { action: 'create', name: 'Bare', definition: { name: 'Bare', status: 'draft' }, deleteMissing: false, resolveMonitor })
@@ -200,7 +206,7 @@ describe('applyStatusPage', () => {
 
 describe('status page mapping', () => {
   it('toApiSettings never includes subdomain or status', () => {
-    expect(toApiSettings({ name: 'A', subdomain: 'x', status: 'published', description: 'd' })).toEqual({ name: 'A', pageDescription: 'd' })
+    expect(toApiSettings({ name: 'A', subdomain: 'x', address: 'acme', status: 'published', description: 'd' })).toEqual({ name: 'A', address: 'acme', pageDescription: 'd' })
   })
 
   it('compareComponents is order-insensitive and reports adds, changes and extras', () => {

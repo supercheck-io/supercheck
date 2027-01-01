@@ -6,7 +6,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "@/db/schema";
-import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { RUN_CANCELLATION_MARKER, WORKER_INTERRUPTED_ERROR } from "@/lib/run-cancellation-marker";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
@@ -59,6 +59,7 @@ beforeAll(async () => {
     { key: "passedNew", status: "passed", at: hoursAgo(20), durationMs: 30_000 },
     { key: "blocked", status: "blocked", at: hoursAgo(15) },
     { key: "cancelled", status: "error", at: hoursAgo(10), durationMs: 99_000, errorDetails: RUN_CANCELLATION_MARKER },
+    { key: "interrupted", status: "failed", at: hoursAgo(12), durationMs: 88_000, errorDetails: WORKER_INTERRUPTED_ERROR },
     { key: "queued", status: "queued", at: hoursAgo(1) },
     { key: "ancient", status: "failed", at: hoursAgo(31 * 24), durationMs: 1_000 },
     { key: "foreign", status: "failed", at: hoursAgo(2), durationMs: 1_000, projectId: otherProjectId },
@@ -92,8 +93,8 @@ describe("loadJobRunSummary", () => {
   it("counts 30-day runs of this project; pass rate and duration use finished, non-cancelled runs", async () => {
     const summary = await loadJobRunSummary(jobId, projectId);
     // Excludes the 31-day-old run and the other project's run.
-    expect(summary.runs30d).toBe(7);
-    // passed x2, failed, error (the cancellation, blocked and queued runs are not finished).
+    expect(summary.runs30d).toBe(8);
+    // passed x2, failed, error (the cancellation, the run a worker restart cut off, blocked and queued runs are not finished).
     expect(summary.finished30d).toBe(4);
     expect(summary.passed30d).toBe(2);
     // Average of the positive durations of finished runs: 10s, 20s, 30s.

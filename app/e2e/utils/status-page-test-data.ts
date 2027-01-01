@@ -67,7 +67,9 @@ export async function createStatusPageThroughUi(
 
   // Keep this UI assertion after cleanup registration so a rendering
   // regression cannot leak another disposable status page.
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  // A new page opens on its own screen.
+  await page.waitForURL(`**/status-pages/${createdStatusPage.id}?*`);
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 
   expect(createdStatusPage).toEqual(
     expect.objectContaining({

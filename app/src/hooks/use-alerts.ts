@@ -102,6 +102,8 @@ export function useNotificationProviders() {
   return {
     providers: query.data ?? [],
     isLoading: isInitialLoading,
+    isFetching: query.isFetching,
+    isFetchedAfterMount: query.isFetchedAfterMount,
     error: query.error as Error | null,
     refetch: query.refetch,
     invalidate,

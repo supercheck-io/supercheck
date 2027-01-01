@@ -75,6 +75,7 @@ export function statusPageToDefinition(page: Rec, components?: Rec[]): Rec {
   const description = asString(page.pageDescription) ?? asString(page.description)
   const simple: Array<[string, unknown]> = [
     ['subdomain', page.subdomain],
+    ['address', page.address],
     ['status', page.status],
     ['description', description],
     ['headline', page.headline],
@@ -148,6 +149,7 @@ export function toApiSettings(def: Rec): Rec {
   const body: Rec = {}
   const copy = (from: string, to = from) => { if (def[from] !== undefined) body[to] = def[from] }
   copy('name')
+  copy('address')
   copy('headline')
   copy('description', 'pageDescription')
   copy('supportUrl')
@@ -331,7 +333,7 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
 
   if (opts.action === 'create') {
     const createBody: Rec = { name: settings.name }
-    for (const key of ['headline', 'pageDescription']) if (settings[key] !== undefined) createBody[key] = settings[key]
+    for (const key of ['address', 'headline', 'pageDescription']) if (settings[key] !== undefined) createBody[key] = settings[key]
     const { data } = await call(() => client.post<Rec>('/api/status-pages', createBody), true)
     const created = ((data as Rec).statusPage ?? data) as Rec
     if (typeof created.id !== 'string') {
@@ -340,6 +342,7 @@ export async function applyStatusPage(client: ApiClient, opts: ApplyStatusPageOp
     id = created.id
     opts.onCreated?.(id)
     delete settings.name
+    delete settings.address
     delete settings.headline
     delete settings.pageDescription
   } else {

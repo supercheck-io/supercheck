@@ -12,5 +12,7 @@ declare module "@tanstack/react-table" {
     fillMinClass?: string;
     /** Keep a created/created-by column on screens below 2xl, where those columns hide by default. */
     keepVisible?: boolean;
+    /** An audit column of a table with many columns: hides below 1700px instead of below `2xl`. */
+    wideOnly?: boolean;
   }
 }

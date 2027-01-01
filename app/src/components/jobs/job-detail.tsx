@@ -301,7 +301,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
             description: "The share of this job's finished runs in the last 30 days that passed.",
             bullets: [
               "Finished runs are passed, failed and error runs",
-              "Cancelled, blocked, queued and running runs are left out",
+              "Cancelled, interrupted, blocked, queued and running runs are left out",
               "Counts every trigger: manual, schedule and API",
             ],
             ariaLabel: "Learn how pass rate is calculated",

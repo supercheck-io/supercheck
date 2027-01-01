@@ -223,6 +223,8 @@ export const statusPageDefinitionSchema = z.object({
   name: z.string().min(1).max(255),
   /** Read-only: written by `pull`, never compared and never sent (the server generates it). */
   subdomain: z.string().optional(),
+  /** The name before the status page domain. "" goes back to the generated subdomain. The server has the list of reserved names. */
+  address: z.string().regex(/^$|^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/, 'Expected 3 to 40 lowercase letters, numbers or hyphens, such as "acme-status"').optional(),
   status: z.enum(['draft', 'published', 'archived']).optional(),
   description: z.string().max(2000).optional(),
   headline: z.string().max(255).optional(),

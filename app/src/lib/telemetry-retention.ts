@@ -99,6 +99,12 @@ export const TELEMETRY_RETENTION_RULES: readonly TelemetryRetentionRule[] = [
     timeColumn: "updated_at",
     defaultDays: 90,
   },
+  {
+    // Given-up status page addresses. Past the hold (ADDRESS_HOLD_DAYS) a row has no effect.
+    table: "status_page_released_addresses",
+    timeColumn: "released_at",
+    defaultDays: 31,
+  },
 ];
 
 /** Integer in [min, max] from a raw value; anything else (NaN, negative, too large) falls back with a warning. */
