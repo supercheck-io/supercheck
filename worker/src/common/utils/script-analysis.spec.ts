@@ -186,6 +186,7 @@ describe('script-analysis', () => {
       `const readFile = (path) => path; ['CONFIG'].map(readFile); getFile('DATA');`,
       `const csv: string = readFile('DATA'); // readFile gives text`,
       `if (typeof readFile === 'function') globalThis.readFile('DATA');`,
+      `type Files = { readFile: string }; const csv: string = readFile('DATA');`,
     ])('should not take another readFile for the helper: %s', (script) => {
       const result = filterFileVariablesToUsedKeys(allFiles, [script]);
       expect(Object.keys(result)).toEqual(['DATA']);
