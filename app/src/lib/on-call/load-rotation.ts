@@ -101,10 +101,10 @@ async function nextPersonMissing(run: RepeatingRun, position: number, at: Date, 
 type RepeatingRun = RoundRun & Pick<typeof onCallRuns.$inferSelect, "organizationId" | "projectId" | "repeatCount">;
 
 /** The one person who can be paged at `at` by every schedule whose next person a step asks for; null when there are more, or nobody. */
-export async function onlyPerson(run: Pick<RepeatingRun, "organizationId" | "projectId" | "steps">, at: Date, executor: Pick<typeof db, "select"> = db): Promise<string | null> {
+export async function onlyPerson(run: Pick<RepeatingRun, "organizationId" | "projectId" | "steps">, at: Date, executor: Pick<typeof db, "select"> = db, rotationOf = (id: string) => loadRotation(run, id, at, executor)): Promise<string | null> {
   const people = new Set<string>();
   for (const scheduleId of new Set(run.steps.flatMap((step) => (step.next ? [step.targetId] : [])))) {
-    const rotation = await loadRotation(run, scheduleId, at, executor);
+    const rotation = await rotationOf(scheduleId);
     for (const id of rotation ? pagingOrder(rotation, at) : []) people.add(id);
   }
   return people.size === 1 ? [...people][0]! : null;

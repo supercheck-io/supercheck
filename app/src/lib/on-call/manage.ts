@@ -473,13 +473,19 @@ async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<Pol
   if (!rows.length) return [];
   const ids = (type: EscalationStep["targetType"]) => [...new Set(rows.flatMap((row) => row.steps.filter((s) => s.targetType === type).map((s) => s.targetId)))];
   const now = new Date();
+  // Policies of one project often use the same schedule: it is read once.
+  const rotations = new Map<string, ReturnType<typeof loadRotation>>();
+  const rotationOf = (id: string) => {
+    if (!rotations.has(id)) rotations.set(id, loadRotation({ organizationId: actor.organizationId, projectId: actor.project.id }, id, now));
+    return rotations.get(id)!;
+  };
   const [people, schedules, channels, services, project, alone] = await Promise.all([
     names(ids("user")),
     ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.organizationId, actor.organizationId))) : [],
     ids("channel").length ? db.select({ id: notificationProviders.id, name: notificationProviders.name }).from(notificationProviders).where(and(inArray(notificationProviders.id, ids("channel")), eq(notificationProviders.projectId, actor.project.id))) : [],
     db.select({ id: sreServices.id, name: sreServices.name, policyId: sreServices.escalationPolicyId }).from(sreServices).where(and(eq(sreServices.projectId, actor.project.id), inArray(sreServices.escalationPolicyId, rows.map((row) => row.id)))).orderBy(asc(sreServices.name)),
     db.select({ policyId: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
-    Promise.all(rows.map((row) => onlyPerson(row, now))),
+    Promise.all(rows.map((row) => onlyPerson(row, now, db, rotationOf))),
   ]);
   const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
   return rows.map((row, index) => ({

@@ -691,6 +691,21 @@ it("names the channel or the person of the next step", async () => {
   expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ next: { type: "user", name: "sam" } });
 });
 
+it("reads a schedule once for a list of policies that all use it", async () => {
+  ok(await setUpOnCall(actor(), { timezone: "UTC", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, memberIds: [people.you], waitMinutes: 5 }));
+  const reads = async () => {
+    const select = jest.spyOn(mockDatabase, "select");
+    const { policies } = ok(await listPolicies(actor()));
+    const count = select.mock.calls.length;
+    select.mockRestore();
+    expect(policies.every((policy) => policy.onePersonRounds === 10)).toBe(true);
+    return { policies: policies.length, count };
+  };
+  const one = await reads();
+  for (const name of ["B", "C"]) await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps, repeat_count) SELECT ${randomUUID()}, organization_id, project_id, ${name}, steps, 0 FROM escalation_policies LIMIT 1`;
+  expect(await reads()).toEqual({ policies: one.policies + 2, count: one.count });
+});
+
 it("explains an expired hold in both page histories without counting a send", async () => {
   ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
   const id = await incident();
