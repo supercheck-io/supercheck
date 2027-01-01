@@ -300,3 +300,15 @@ it("does not give a monitor made from a test the alert choice of a dropped draft
   render(<MonitorCreationWizard />);
   expect(await line()).toHaveTextContent("Team mail");
 });
+
+it("starts over when browser history leads to another handed-over test", async () => {
+  mockType = "synthetic_test";
+  mockFrom = "&fromTest=t1";
+  sessionStorage.setItem("monitor-draft-data:p1", JSON.stringify({ type: "synthetic_test", fromTest: "t1" }));
+  sessionStorage.setItem("monitor-draft-alert:p1:synthetic_test", JSON.stringify({ enabled: false, edited: true }));
+  const view = render(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Failure alerts are off");
+  mockFrom = "&fromTest=t2";
+  view.rerender(<MonitorCreationWizard />);
+  expect(await line()).toHaveTextContent("Team mail");
+});

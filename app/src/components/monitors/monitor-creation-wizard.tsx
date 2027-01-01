@@ -73,7 +73,8 @@ const OLD_DEFAULTS = [
 
 export function MonitorCreationWizard() {
   const hydrated = useHydrated();
-  const type = useSearchParams()?.get("type") || "http_request";
+  const searchParams = useSearchParams();
+  const type = searchParams?.get("type") || "http_request";
   if (!hydrated) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -81,8 +82,8 @@ export function MonitorCreationWizard() {
       </div>
     );
   }
-  // The Create menu can switch the type while the wizard is open: start over.
-  return <MonitorCreationWizardContent key={type} />;
+  // The Create menu and the browser history can switch the type or the handed-over test while the wizard is open: start over.
+  return <MonitorCreationWizardContent key={`${type}:${searchParams?.get("fromTest") ?? ""}`} />;
 }
 
 function MonitorCreationWizardContent() {

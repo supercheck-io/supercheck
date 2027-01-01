@@ -40,13 +40,15 @@ export function describeSchedule(cron: string, timeZone: string, now = new Date(
   }
   const { minute, hour, dayOfMonth, month, dayOfWeek } = expression.fields;
   const local = wallClock(next, timeZone);
-  const shift = dayNumber(local) - dayNumber(next);
   const daysAhead = dayNumber(local) - dayNumber(wallClock(now, timeZone));
   const sameYear = local.getUTCFullYear() === wallClock(now, timeZone).getUTCFullYear();
   const when = daysAhead === 0 ? "today" : daysAhead === 1 ? "tomorrow" : local.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric", ...(!sameYear && { year: "numeric" }) });
 
+  const shiftAt = (at: Date) => dayNumber(wallClock(at, timeZone)) - dayNumber(at);
   // Each week of the coming year, since some zones change their clocks for a few weeks only.
-  const offsets = Array.from({ length: 53 }, (_, week) => offsetMinutes(new Date(next.getTime() + week * 7 * DAY_MS), timeZone));
+  const year = Array.from({ length: 53 }, (_, week) => new Date(next.getTime() + week * 7 * DAY_MS));
+  const offsets = year.map((at) => offsetMinutes(at, timeZone));
+  const shift = shiftAt(next);
   const moves = Math.max(...offsets) - Math.min(...offsets);
   const inUtc = !moves && offsets[0] === 0;
   const clocks = moves && !hour.isWildcard ? ` When the clocks change, your local time moves by ${moves === 60 ? "an hour" : `${moves} minutes`}.` : "";
@@ -58,11 +60,13 @@ export function describeSchedule(cron: string, timeZone: string, now = new Date(
   const weekly = !/[#L]/i.test(cron.trim().split(/\s+/).at(-1)!);
   const everyDay = weekdays.length === 7;
   const names = (days: number[]) => list.format(days.map((day) => DAYS[day]!));
-  const plain = weekly && minute.values.length === 1 && hour.values.length === 1 && dayOfMonth.isWildcard && month.isWildcard;
+  // Clock changes can move a weekly run to another local weekday: then only the next run is certain.
+  const sameDay = everyDay || year.every((at) => shiftAt(at) === shift);
+  const plain = weekly && sameDay && minute.values.length === 1 && hour.values.length === 1 && dayOfMonth.isWildcard && month.isWildcard;
 
   const otherDay = !shift ? "" : plain && !everyDay ? ` on ${names(weekdays)}` : shift > 0 ? " the day before" : " the day after";
   const time = inUtc ? `${clock(next)} UTC` : `${clock(local)} your time (${zoneName(next, timeZone)}), which is ${clock(next)} UTC${otherDay}`;
   if (plain) return `Every ${everyDay ? "day" : names(weekdays.map(localDay))} at ${time}. Next run: ${when}.${clocks}`;
-  const words = describeCron(cron);
+  const words = sameDay ? describeCron(cron) : cron;
   return `${words === cron ? "" : `${words}. `}Next run: ${when} at ${time}.${clocks}`;
 }

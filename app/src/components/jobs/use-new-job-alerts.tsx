@@ -27,7 +27,7 @@ function readEdit(draftKey: string): AlertConfig | null {
 export function useNewJobAlerts(draftKey: string, restoreDraft: boolean) {
   const openedProjectId = useOpenedProjectId();
   const { maxJobNotificationChannels } = useAppConfig();
-  const { providers, isLoading, error, invalidate: refreshChannels } = useNotificationProviders();
+  const { providers, isLoading, isFetching, isFetchedAfterMount, error, invalidate: refreshChannels } = useNotificationProviders();
   const role = normalizeRole(useProjectContext().currentProject?.userRole);
   const mayAddChannel = canCreateNotifications(role);
   const session = useSession();
@@ -49,7 +49,8 @@ export function useNewJobAlerts(draftKey: string, restoreDraft: boolean) {
     failureThreshold: 1,
     recoveryThreshold: 1,
   };
-  const state = isLoading || (!error && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : error ? "failed" as const : "ready" as const;
+  // An empty list can be an old copy: someone may have added a channel since.
+  const state = isLoading || (!providers.length && isFetching) || (!error && !providers.length && mayAddChannel && session.isPending) ? "loading" as const : error ? "failed" as const : "ready" as const;
   // The first channel of the project is made when the job is saved, and only when the form names it.
   const newEmail = state === "ready" && !providers.length && mayAddChannel && config.enabled && config.alertOnFailure ? session.data?.user?.email : undefined;
   // Never save as "nobody is told" only because the list could not be read.
@@ -81,14 +82,14 @@ export function useNewJobAlerts(draftKey: string, restoreDraft: boolean) {
     line: (change: ReactNode) => (
       <WhenItFails context="job" config={config} channels={providers} state={state} newEmail={newEmail} mayNotAddChannel={!mayAddChannel} canConfigureOnCall={canConfigureOnCall(role)} action={change} />
     ),
-    settings: state === "loading" ? (
+    // Stays open while the list is read again after a channel was added here.
+    settings: state === "loading" && !isFetchedAfterMount ? (
       // An edit made before the channels are known would save none of them.
       <p role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading your channels...</p>
+    ) : state === "failed" ? (
+      <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>
     ) : (
-      <>
-        <AlertSettings value={config} onChange={setEdit} context="job" onChannelAdded={refreshChannels} />
-        {unknown && <p role="alert" className="text-sm text-destructive">Could not load your channels. Reload the page to try again.</p>}
-      </>
+      <AlertSettings value={config} onChange={setEdit} context="job" onChannelAdded={refreshChannels} />
     ),
   };
 }

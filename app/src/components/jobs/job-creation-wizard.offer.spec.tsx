@@ -8,7 +8,8 @@ const MAIL = { id: "c1", name: "Team mail", isEnabled: true };
 const OFF = { id: "c2", name: "Old chat", isEnabled: false };
 let mockParams = new URLSearchParams();
 let mockTest: { data?: object; error?: Error | null; isLoading: boolean };
-let mockChannels: { providers: object[]; isLoading: boolean; error: Error | null };
+let mockChannels: { providers: object[]; isLoading: boolean; error: Error | null; isFetching?: boolean; isFetchedAfterMount?: boolean };
+let mockProject: string | undefined;
 let mockRole = "project_editor";
 let mockCanCreate = true;
 const mockUseTest = jest.fn();
@@ -21,7 +22,7 @@ jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 jest.mock("@/actions/create-job", () => ({ createJob: jest.fn() }));
 jest.mock("@/hooks/use-jobs", () => ({ invalidateJobCaches: jest.fn() }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ maxJobNotificationChannels: 2 }) }));
-jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => "p1", useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useOpenedProjectId: () => mockProject, useProjectContext: () => ({ currentProject: { userRole: mockRole } }) }));
 jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ ...mockChannels, invalidate: jest.fn() }) }));
 jest.mock("@/hooks/use-rbac-permissions", () => ({ useJobPermissions: () => ({ canCreateJob: mockCanCreate }) }));
 jest.mock("@/hooks/use-on-call", () => ({ useWhoIsPaged: (severity?: string) => (severity ? { data: { who: { paged: true, person: "Priya", target: "Shop" } } } : {}) }));
@@ -57,6 +58,7 @@ beforeEach(() => {
   mockParams = new URLSearchParams({ test: ID });
   mockTest = { data: { id: ID, title: "Sign in", type: "browser" }, error: null, isLoading: false };
   mockChannels = { providers: [MAIL, OFF], isLoading: false, error: null };
+  mockProject = "p1";
   mockRole = "project_editor";
   mockCanCreate = true;
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, job: { id: "j1" } }) });
@@ -150,6 +152,61 @@ describe.each([
     first.unmount();
     render(<Wizard />);
     expect(screen.getByRole("region", { name: "When it fails" })).toHaveTextContent("Team mail");
+  });
+
+  it("shows no settings to edit while the channels cannot be read, so no empty list is kept", () => {
+    mockChannels = { providers: [], isLoading: false, error: new Error("down") };
+    const view = render(<Wizard />);
+    press("Change what happens when it fails");
+    expect(screen.queryByRole("button", { name: "Alerts off" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load your channels");
+    mockChannels = { providers: [MAIL], isLoading: false, error: null };
+    view.rerender(<Wizard />);
+    press("Back");
+    expect(screen.getByRole("region", { name: "When it fails" })).toHaveTextContent("Team mail");
+  });
+
+  it("waits for the project, and never touches the draft of another one", () => {
+    mockProject = undefined;
+    const view = render(<Wizard />);
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    expect(sessionStorage).toHaveLength(0);
+    expect(mockUseTest).not.toHaveBeenCalledWith(ID, expect.anything());
+    mockProject = "p1";
+    view.rerender(<Wizard />);
+    press("Remove test");
+    const draft = sessionStorage.getItem(`${kind}-job-draft:p1`);
+    mockProject = "p2";
+    view.rerender(<Wizard />);
+    expect(screen.getByTestId("tests")).toHaveTextContent("Sign in");
+    expect(sessionStorage.getItem(`${kind}-job-draft:p1`)).toBe(draft);
+  });
+
+  it("drops an offered test that was deleted before a refresh, and says so", async () => {
+    const first = render(<Wizard />);
+    first.unmount();
+    mockTest = { error: Object.assign(new Error("Test not found"), { status: 404 }), isLoading: false };
+    render(<Wizard />);
+    expect(screen.getByTestId("tests")).toBeEmptyDOMElement();
+    expect(screen.getByRole("alert")).toHaveTextContent("That test is not in this project");
+    await act(async () => press("Create job"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("waits for the running fetch before it names an email for a project without a channel", async () => {
+    mockChannels = { providers: [], isLoading: false, error: null, isFetching: true, isFetchedAfterMount: false };
+    const view = render(<Wizard />);
+    expect(screen.getByRole("button", { name: "Create job" })).toBeDisabled();
+    expect(screen.queryByText("me@example.com")).toBeNull();
+    press("Change what happens when it fails");
+    expect(screen.queryByRole("button", { name: "Alerts off" })).toBeNull();
+    press("Back");
+    mockChannels = { providers: [MAIL], isLoading: false, error: null, isFetching: false, isFetchedAfterMount: true };
+    view.rerender(<Wizard />);
+    press("Create job");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(mockEmail).not.toHaveBeenCalled();
+    expect(sent().alertConfig.notificationProviders).toEqual(["c1"]);
   });
 
   it("names the person's email in a project without a channel, and makes the channel when the job is saved", async () => {

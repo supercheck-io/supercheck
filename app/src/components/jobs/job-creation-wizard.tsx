@@ -38,8 +38,9 @@ interface FormData {
 /** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
 export function JobCreationWizard() {
   const hydrated = useHydrated();
-  const offered = useOfferedTest(false);
-  if (hydrated && !offered.loading) return <JobCreationSteps key={offered.id} offered={offered} />;
+  const projectId = useOpenedProjectId();
+  const offered = useOfferedTest(false, projectId);
+  if (hydrated && !offered.loading) return <JobCreationSteps key={`${projectId}:${offered.id}`} offered={offered} />;
   return (
     <div className="flex min-h-[400px] items-center justify-center">
       <SupercheckLoading size="md" message="Loading job wizard..." />
@@ -72,9 +73,13 @@ function JobCreationSteps({ offered }: { offered: OfferedTest }) {
     const restored = (draft?.fromTest ?? null) === offered.id && !leftBlank;
     const empty: FormData = { name: "", description: "", cronSchedule: "", tests: [], fromTest: offered.id ?? undefined };
     const fresh = offered.test ? { ...empty, ...jobForTest(offered.test), tests: [offered.test] } : empty;
-    return { restored, form: (restored && draft) || fresh };
+    const form = (restored && draft) || fresh;
+    // The draft still holds the offered test after it was deleted.
+    const tests = offered.missing ? form.tests.filter(({ id }) => id !== offered.id) : form.tests;
+    return { restored, form: { ...form, tests }, notice: !tests.length || tests.length < form.tests.length ? offered.problem : null };
   });
   const [currentStep, setCurrentStep] = useState<"job" | "alerts">((initial.restored && stepFromUrl) || "job");
+  const [notice, setNotice] = useState(initial.notice);
   const [formData, setFormData] = useState<FormData>(initial.form);
   const alerts = useNewJobAlerts(draftKey('playwright-job-alert-draft'), initial.restored);
 
@@ -259,17 +264,18 @@ function JobCreationSteps({ offered }: { offered: OfferedTest }) {
         whenItFails={alerts.line}
         creating={isSubmitting}
         createDisabled={!canCreateJob || alerts.unknown}
-        notice={tests.length === 0 ? offered.problem : null}
+        notice={notice}
         onCancel={() => router.push("/jobs/create")}
         hideAlerts={true}
         initialValues={formData}
         selectedTests={formData.tests}
-        setSelectedTests={(tests) =>
+        setSelectedTests={(tests) => {
+          setNotice(null);
           setFormData((prev) => ({
             ...prev,
             tests: Array.isArray(tests) ? tests : [],
-          }))
-        }
+          }));
+        }}
       />
     );
   }

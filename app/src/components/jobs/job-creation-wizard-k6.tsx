@@ -36,8 +36,9 @@ interface FormData {
 /** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
 export function JobCreationWizardK6() {
   const hydrated = useHydrated();
-  const offered = useOfferedTest(true);
-  if (hydrated && !offered.loading) return <JobCreationStepsK6 key={offered.id} offered={offered} />;
+  const projectId = useOpenedProjectId();
+  const offered = useOfferedTest(true, projectId);
+  if (hydrated && !offered.loading) return <JobCreationStepsK6 key={`${projectId}:${offered.id}`} offered={offered} />;
   return (
     <div className="flex min-h-[400px] items-center justify-center">
       <SupercheckLoading size="md" message="Loading job wizard..." />
@@ -69,12 +70,15 @@ function JobCreationStepsK6({ offered }: { offered: OfferedTest }) {
     const leftBlank = offered.test && !draft?.name && !draft?.cronSchedule;
     const restored = (draft?.fromTest ?? null) === offered.id && !leftBlank;
     const test = (restored ? read('k6-job-test-draft') : offered.test) as Test | null;
+    // The draft still holds the offered test after it was deleted.
+    const gone = offered.missing && test?.id === offered.id;
     const empty: FormData = { name: "", description: "", cronSchedule: "", tests: [], fromTest: offered.id ?? undefined };
     const fresh = offered.test ? { ...empty, ...jobForTest(offered.test), tests: [offered.test] } : empty;
-    return { restored, form: (restored && draft) || fresh, test };
+    return { restored, form: (restored && draft) || fresh, test: gone ? null : test };
   });
   const [currentStep, setCurrentStep] = useState<"job" | "alerts">((initial.restored && stepFromUrl) || "job");
   const [selectedTest, setSelectedTest] = useState<Test | null>(initial.test);
+  const [notice, setNotice] = useState(initial.test ? null : offered.problem);
   const [formData, setFormData] = useState<FormData>(initial.form);
   const alerts = useNewJobAlerts(draftKey('k6-job-alert-draft'), initial.restored);
 
@@ -260,11 +264,12 @@ function JobCreationStepsK6({ offered }: { offered: OfferedTest }) {
           whenItFails={alerts.line}
           creating={isSubmitting}
           createDisabled={!canCreateJob || alerts.unknown}
-          notice={tests.length === 0 ? offered.problem : null}
+          notice={notice}
           onCancel={() => router.push("/jobs/create")}
           initialValues={formData}
           selectedTests={selectedTest ? [selectedTest] : []}
           setSelectedTests={(tests) => {
+            setNotice(null);
             // For k6 jobs, only allow single test
             if (tests.length > 0) {
               setSelectedTest(tests[0]);

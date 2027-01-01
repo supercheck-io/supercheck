@@ -35,6 +35,14 @@ it("uses the offset of the next run, and says that the local time moves with the
   expect(say("0 * * * *", "Europe/Berlin")).not.toContain("clocks");
 });
 
+it("names no weekday for a weekly run whose local weekday changes with the clocks", () => {
+  // Sunday 11 PM in winter, Monday midnight in summer.
+  expect(say("0 4 * * 1", "America/New_York")).toBe("Next run: Sunday, Jan 3 at 11:00 PM your time (ET), which is 4:00 AM UTC the day after. When the clocks change, your local time moves by an hour.");
+  expect(say("0 4 * * 1", "America/New_York", new Date("2027-07-01T10:00:00Z"))).toMatch(/^Next run: Monday, Jul 5 at 12:00 AM/);
+  expect(say("0 12 * * 1", "America/New_York")).toMatch(/^Every Monday at 7:00 AM/);
+  expect(say("0 4 * * *", "America/New_York")).toMatch(/^Every day at 11:00 PM/);
+});
+
 it("says nothing about a cron that does not run", () => {
   expect(say("bad", "UTC")).toBeNull();
   expect(say("0 0 31 2 *", "UTC")).toBeNull();
