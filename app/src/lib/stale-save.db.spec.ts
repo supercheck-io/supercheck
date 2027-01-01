@@ -113,7 +113,8 @@ describe("monitor", () => {
       .where(and(eq(schema.monitorResults.monitorId, id), eq(schema.monitorResults.isUp, false))).orderBy(schema.monitorResults.checkedAt);
     const unchecked = { consecutiveFailureCount: 0, alertsSentForFailure: 0, details: expect.objectContaining({ notChecked: true, superseded: true, statusBefore: before }) };
     expect(rows).toEqual([expect.objectContaining({ ...unchecked, isStatusChange: true }), expect.objectContaining({ ...unchecked, isStatusChange: false })]);
-    expect((await read(id)).status).toBe("down");
+    // The same time in both says that this row set the status.
+    expect(await read(id)).toMatchObject({ status: "down", lastCheckAt: rows[1].checkedAt });
   });
 
   it("lets the same save be retried after its schedule could not be updated", async () => {

@@ -48,8 +48,6 @@ function fakeGroupStore(
         then: thenable([]).then,
         // The order check's subquery; the pg spec covers ordering, so no row here reports `older`.
         groupBy: () => ({ as: () => ({}) }),
-        // The newest row of another check (statusToGoOnFrom): none.
-        orderBy: () => ({ limit: () => thenable([]) }),
         limit: () => {
           if (table === schema.monitors) return thenable([monitor]);
           if (table === schema.monitorGroupEvaluations) {

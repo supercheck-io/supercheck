@@ -3,7 +3,7 @@
  * fake channel layer. Skipped unless MONITOR_CYCLE_TEST_DATABASE_URL is set (CI sets it).
  */
 import postgres = require('postgres');
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schema from '../db/schema';
 import type { DbService } from '../db/db.service';
@@ -697,14 +697,15 @@ suite('alert order across cycles (PostgreSQL)', () => {
       };
       /** What the app stores when no location is left to run a check in (recordSchedulingFailure). */
       async function couldNotRun(minute: number, statusBefore: 'up' | 'down') {
+        const at = new Date(Date.UTC(2026, 9, 21, 10, minute));
         await db
           .update(schema.monitors)
-          .set({ status: 'down' })
+          .set({ status: 'down', lastCheckAt: at })
           .where(eq(schema.monitors.id, monitorId));
         await db.insert(schema.monitorResults).values({
           monitorId,
           location: 'eu',
-          checkedAt: new Date(Date.UTC(2026, 9, 21, 10, minute)),
+          checkedAt: at,
           status: 'error',
           isUp: false,
           details: {
@@ -745,21 +746,48 @@ suite('alert order across cycles (PostgreSQL)', () => {
         await check('w4', 4, true);
         expect(sent).toEqual(['monitor_failure', 'monitor_recovery']);
       });
+
+      it('sends no "Recovered" when a late result of an earlier check was stored meanwhile', async () => {
+        await check('x1', 1, true);
+        await couldNotRun(2, 'up');
+        await db
+          .update(schema.monitorResults)
+          .set({ checkedAt: new Date(Date.UTC(2026, 9, 21, 10, 3)) })
+          .where(
+            and(
+              eq(schema.monitorResults.executionGroupId, 'x1'),
+              eq(schema.monitorResults.location, locations.at(-1)!),
+            ),
+          );
+        await check('x4', 4, true);
+        expect(sent).toEqual([]);
+      });
+
+      it('sends the recovery of a failed check that was stored before and judged after', async () => {
+        await check('y1', 1, true);
+        const closeAt = await checkOf('y2', 2, false);
+        await couldNotRun(3, 'up');
+        expect(await service.closeCycle('y2', closeAt)).toBe('closed');
+        await service.notifyCycle('y2');
+        await check('y4', 4, true);
+        expect(sent).toEqual(['monitor_failure', 'monitor_recovery']);
+      });
     },
   );
 
   it('the group receipt path also goes on from the status before checks that could not run', async () => {
     const at = (minutesAgo: number) =>
       new Date(Date.now() - minutesAgo * 60_000);
+    const uncheckedAt = at(2);
     await db
       .update(schema.monitors)
-      .set({ status: 'down' })
+      .set({ status: 'down', lastCheckAt: uncheckedAt })
       .where(eq(schema.monitors.id, monitorId));
     const row = { monitorId, location: 'eu' };
     await db.insert(schema.monitorResults).values([
       {
         ...row,
-        checkedAt: at(2),
+        checkedAt: uncheckedAt,
         status: 'error' as const,
         isUp: false,
         details: {

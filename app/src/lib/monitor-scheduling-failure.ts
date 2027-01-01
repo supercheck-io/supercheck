@@ -32,8 +32,6 @@ export async function recordSchedulingFailure(
     return;
   }
   try {
-    const now = new Date();
-
     const [monitor] = await db.select({
       config: monitors.config, projectId: monitors.projectId, type: monitors.type,
     }).from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor()));
@@ -92,6 +90,8 @@ export async function recordSchedulingFailure(
       const [current] = await transaction.select({ status: monitors.status })
         .from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor())).for("update");
       if (!current) return false;
+      // Under the lock, and the same in both: it says which row set the status (unchecked-monitors.ts).
+      const now = new Date();
       const wasDown = current.status === "down";
       const unchecked = wasDown ? (await checkedStatuses([monitorId], transaction)).get(monitorId) : undefined;
       await transaction.update(monitors).set({

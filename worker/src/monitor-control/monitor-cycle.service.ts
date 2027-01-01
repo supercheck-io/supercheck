@@ -333,7 +333,7 @@ export class MonitorCycleService {
         ...synthetic.map(() => inMaintenance),
       ];
       const evaluatedInMaintenance = judged.length > 0 && judged.every(Boolean);
-      const previousStatus = await statusToGoOnFrom(tx, monitor, cycle.id);
+      const previousStatus = await statusToGoOnFrom(tx, monitor);
       const observedRows = decision.observed.map((location) =>
         latest.get(location)!,
       );

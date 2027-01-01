@@ -1393,11 +1393,7 @@ export class MonitorEvaluator {
         );
         if (superseded) return null;
       }
-      const previousStatus = await statusToGoOnFrom(
-        tx,
-        monitor,
-        executionGroupId,
-      );
+      const previousStatus = await statusToGoOnFrom(tx, monitor);
       const evaluation: GroupAlertEvaluation = {
         previousStatus,
         currentStatus,

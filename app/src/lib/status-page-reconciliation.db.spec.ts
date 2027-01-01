@@ -207,6 +207,8 @@ describe("a monitor whose checks cannot run", () => {
     await result(true);
     await couldNotRun();
     await couldNotRun();
+    // A late location of an earlier check: its result is stored, and changes no status.
+    await result(true);
     expect((await mockDatabase.query.monitors.findFirst())?.status).toBe("down");
     await reconcileStatusPages();
     expect(await componentStatus()).toBe("operational");

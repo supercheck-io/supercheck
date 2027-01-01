@@ -70,7 +70,7 @@ const UNFILTERED_OK: Record<string, string> = {
   'monitor/skipped-location.ts':
     'reads the last results of one monitor while its caller judges a check of that monitor',
   'monitor/status-before-unchecked.ts':
-    'reads the newest result of one monitor while its caller judges a check of that monitor',
+    'reads the result that set the status of one monitor while its caller judges a check of that monitor',
   'monitor/superseded-result.ts':
     'marks saved results by monitor id for a check or cycle its callers already vetted',
   'monitor-control/incident-signal-outbox.service.ts':
