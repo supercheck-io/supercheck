@@ -208,7 +208,7 @@ jobs:
             --json --outputFile="$RUNNER_TEMP/jest-app.json" --reporters=default --reporters=github-actions \
             2>&1 | tee "$RUNNER_TEMP/jest-app.log"
           if grep -qE "A worker process has failed to exit gracefully|Jest did not exit" "$RUNNER_TEMP/jest-app.log"; then
-            echo "::error::Jest reported a leaked handle (app): a spec left a client/timer open. Release certification runs in-band and would hang."
+            echo "::error::Jest reported a leaked handle (app): a spec left a client/timer open."
             exit 1
           fi
         env:
@@ -388,7 +388,7 @@ jobs:
             --json --outputFile="$RUNNER_TEMP/jest-worker.json" --reporters=default --reporters=github-actions \
             2>&1 | tee "$RUNNER_TEMP/jest-worker.log"
           if grep -qE "A worker process has failed to exit gracefully|Jest did not exit" "$RUNNER_TEMP/jest-worker.log"; then
-            echo "::error::Jest reported a leaked handle (worker): a spec left a client/timer open. Release certification runs in-band and would hang."
+            echo "::error::Jest reported a leaked handle (worker): a spec left a client/timer open."
             exit 1
           fi
         env:

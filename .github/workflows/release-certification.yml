@@ -71,8 +71,9 @@ jobs:
         id: tests
         timeout-minutes: 15
         working-directory: ${{ matrix.package }}
+        # Two processes, as in PR Validation: one process runs out of memory on the worker tests.
         run: >-
-          npm run test:cov -- --runInBand
+          npm run test:cov -- --maxWorkers=2
           --json --outputFile="$RUNNER_TEMP/jest.json" --reporters=default --reporters=github-actions
         env:
           NODE_ENV: test
