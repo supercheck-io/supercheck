@@ -170,6 +170,12 @@ describe("shift notices", () => {
     expect(mockSend.mock.calls[0]![0].text.replace(/,/g, "")).toContain(`until ${inBerlin(78).replace(/,/g, "")}`);
   });
 
+  it("says when cover of more than a month ends", async () => {
+    await cover(owner, "-1 hour", "35 days");
+    expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+    expect(mockSend.mock.calls[0]![0].text).toContain("until");
+  });
+
   it("marks a test as a test", async () => {
     await send({ kind: "test", userId: owner });
     expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "[Supercheck] Test page: on-call works", text: expect.stringMatching(/Nothing is broken, and there is nothing to\s+acknowledge/) });

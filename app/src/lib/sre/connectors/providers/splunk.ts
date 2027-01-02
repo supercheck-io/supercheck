@@ -109,7 +109,7 @@ function stripTimeModifiers(query: string) {
   // An escape or a single quote changes where a quote ends, and a subsearch can hand its text and fields to the outer
   // search as modifiers: with any of these, strip everywhere.
   const keep =
-    /[\\']/.test(query) || query.replace(/"[^"]*"/g, '').includes('[')
+    query.includes('\\') || /['[]/.test(query.replace(/"[^"]*"/g, ''))
       ? ''
       : `${KEEP}|`;
   let stripped = query;

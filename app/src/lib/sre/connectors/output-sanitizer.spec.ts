@@ -273,6 +273,7 @@ describe("redactConnectorText secret shapes", () => {
 
   it("redacts a number, also in a quoted JSON string, and keeps counts", () => {
     expect(redactConnectorText('{"password":482917,"pin":1,"token_count":5}')).toBe('{"password":"[REDACTED]","pin":1,"token_count":5}');
+    expect(redactConnectorText('[{"name":"DB_PASSWORD","value":482917},{"value":482917,"name":"DB_PASSWORD"},{"name":"RETRIES","value":3}]')).toBe('[{"name":"DB_PASSWORD","value":"[REDACTED]"},{"value":"[REDACTED]","name":"DB_PASSWORD"},{"name":"RETRIES","value":3}]');
     const quoted = String.raw`{\"password\": 482917, \"retries\": 3}`;
     expect(redactConnectorText(quoted)).toBe(String.raw`{\"password\": \"[REDACTED]\", \"retries\": 3}`);
   });

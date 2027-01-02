@@ -53,6 +53,7 @@ describe("splunk provider", () => {
     'index=main "job hoursago=5 done" error',
     'index=main "a | b earliest=5" error',
     'index=main "[billing]" "job hoursago=5 done"',
+    `index=main "O'Brien" "job hoursago=5 done"`,
     "index=main | eval hoursago=5 | stats count",
     "index=main | where daysago=3",
     'index=main | eval note="x | y", latest=5 | stats count',
