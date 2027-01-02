@@ -782,6 +782,7 @@ describe("Polar webhook helpers", () => {
 
     it.each([
       ["an end-of-period cancellation", { status: "active", cancel_at_period_end: true }, "canceled"],
+      ["a scheduled cancellation of an overdue subscription", { status: "past_due", cancel_at_period_end: true }, "past_due"],
       ["an immediate cancellation", { status: "canceled" }, "none"],
     ])("records %s with the matching local status", async (_, snapshot, expected) => {
       mockWebhookClaim();

@@ -316,16 +316,16 @@ describe("SubscriptionTab", () => {
     expect(screen.queryByText(/this organization only/)).not.toBeInTheDocument();
   });
 
-  it("names the renewal date and time zone next to the days left", async () => {
+  it.each([["active", "Renews"], ["canceled", "Ends"], ["past_due", "Period ends"]])("names the end date and time zone of %s plans next to the days left", async (status, verb) => {
     const end = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
     fetchMock.mockImplementation(async (url: string) => ({ ok: true, json: async () =>
-      url.endsWith("/current") ? { ...billing, subscription: { ...subscription, currentPeriodEnd: end } }
+      url.endsWith("/current") ? { ...billing, subscription: { ...subscription, status, currentPeriodEnd: end } }
         : url.endsWith("/pricing") ? pricing : { organizationId: "org_1", spending: { currentDollars: 0 } },
     }));
     render(<SubscriptionTab currentUserRole="org_owner" />);
     fireEvent.click(await screen.findByRole("button", { name: "Plan details" }));
     const expected = new Date(end).toLocaleString("en-US", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-    expect(await screen.findByText(`10 days left in this billing period. Renews ${expected}.`)).toBeInTheDocument();
+    expect(await screen.findByText(`10 days left in this billing period. ${verb} ${expected}.`)).toBeInTheDocument();
   });
 
   it("does not overstate Pro K6 cost at a floating-point boundary", async () => {

@@ -201,7 +201,7 @@ async function rejectUnboundCancel(
   }
   // Cancel at period end keeps the subscription paid until then: retiring it would refuse its late activation.
   // Throwing rolls back the ordering timestamp too, so an older activation that arrives next still binds.
-  if (eventType === "subscription.canceled" && getSubscriptionStatusFromPayload(payload) === "canceled") {
+  if (eventType === "subscription.canceled" && isScheduledCancellation(payload)) {
     throw new UnrecoverableWebhookError("Scheduled cancellation before activation; the activation or reconciliation applies it");
   }
   const organizationId = getPolarWebhookOrganizationId();
@@ -538,6 +538,15 @@ export function getSubscriptionStatusFromPayload(
     return status;
   }
   return undefined;
+}
+
+/**
+ * A cancellation that takes effect at the period end. The provider keeps the status until then, so an overdue
+ * subscription stays past_due. An immediate cancellation carries a terminal status, which maps to "none".
+ */
+function isScheduledCancellation(payload: PolarWebhookPayload): boolean {
+  const status = getSubscriptionStatusFromPayload(payload);
+  return status === "canceled" || status === "past_due";
 }
 
 /**
@@ -1277,8 +1286,10 @@ async function processSubscriptionCanceled(payload: PolarWebhookPayload) {
   // End-of-period cancellation stays "canceled" (access until period end).
   // An immediate cancellation arrives with Polar's terminal status, which maps
   // to "none": record it as such so a tied revocation snapshot still matches.
-  const canceledStatus = getSubscriptionStatusFromPayload(payload) === "none"
-    ? "none" : "canceled";
+  // An overdue subscription stays past_due, as the provider reports it: payment is still due.
+  const providerStatus = getSubscriptionStatusFromPayload(payload);
+  const canceledStatus = providerStatus === "none" || providerStatus === "past_due"
+    ? providerStatus : "canceled";
   await subscriptionService.updateSubscription(
     org.id,
     {
@@ -1841,13 +1852,12 @@ async function processSubscriptionUncanceled(payload: PolarWebhookPayload) {
   }
   const subscriptionDates = getSubscriptionDatesFromPayload(payload);
 
-  // Restore subscription to active status
-  // The subscription was canceled but now it's back to active
+  // The subscription was canceled but now it's back to active, or to past_due when a payment is still owed.
   await subscriptionService.updateSubscription(
     org.id,
     {
       subscriptionPlan: plan,
-      subscriptionStatus: "active",
+      subscriptionStatus: getSubscriptionStatusFromPayload(payload) === "past_due" ? "past_due" : "active",
       subscriptionId,
       polarCustomerId: customerId,
       // Update dates from payload
@@ -2043,7 +2053,7 @@ function orderedHandler(
         ignoreWhenReplaced: eventType === "subscription.active" ? undefined : {
           retry: withinOutOfOrderRetryWindow(payload),
           retire: eventType === "subscription.revoked" ||
-            (eventType === "subscription.canceled" && getSubscriptionStatusFromPayload(payload) !== "canceled"),
+            (eventType === "subscription.canceled" && !isScheduledCancellation(payload)),
         },
         // The organization can be deleted by an admin while this event waits for its row lock.
         organizationDeleted: subscriptionId ? () => belongsToDeletedOrganization(subscriptionId) : undefined,
