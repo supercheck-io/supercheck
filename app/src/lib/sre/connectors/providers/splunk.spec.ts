@@ -71,6 +71,9 @@ describe("splunk provider", () => {
     // A subsearch hands its fields, and the text of a "search" field, to the outer search.
     ["index=main [search index=a | eval earliest=0, daysago=90 | return earliest daysago]", "search index=main [search index=a | eval | return earliest daysago]"],
     ['index=main [| makeresults | eval search="earliest=-30d now" | return $search]', 'search index=main [| makeresults | eval search=" now" | return $search]'],
+    // Removing a value that holds a quote moves the later quotes, so this bracket is outside them afterwards.
+    ['index=a earliest=1" [ search index=a | eval earliest=0 | return earliest ] earliest=1"', "search index=a [ search index=a | eval | return earliest ]"],
+    ['index=a daysago=1" [ search index=a | eval earliest=0 | return earliest ] daysago=1"', "search index=a [ search index=a | eval | return earliest ]"],
     // Escapes and single quotes: this quote or pipe is not one for Splunk.
     ['index=main foo\\" earliest=-30d "x"', 'search index=main foo\\" "x"'],
     ["index=main error\\| where earliest=-30d", "search index=main error\\| where"],

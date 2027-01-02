@@ -108,16 +108,17 @@ const KEEP = '"[^"]*"|\\|\\s*(?:eval|where)\\b(?:"[^"]*"|[^"|])*';
 function stripTimeModifiers(query: string) {
   // An escape or a single quote changes where a quote ends, and a subsearch can hand its text and fields to the outer
   // search as modifiers: with any of these, strip everywhere.
-  const keep =
-    query.includes('\\') || /['[]/.test(query.replace(/"[^"]*"/g, ''))
-      ? ''
-      : `${KEEP}|`;
   let stripped = query;
   let previous: string;
   // Again until nothing changes: removing one modifier can join the parts of another.
   do {
     previous = stripped;
     for (const modifier of [STRIP_TIME_MODIFIER, STRIP_LEGACY_TIME_MODIFIER]) {
+      // Each time: a removed value can hold a quote, which moves the others.
+      const keep =
+        stripped.includes('\\') || /['[]/.test(stripped.replace(/"[^"]*"/g, ''))
+          ? ''
+          : `${KEEP}|`;
       stripped = stripped.replace(
         new RegExp(keep + modifier.source, 'gi'),
         (part) => (/^["|]/.test(part) ? part : ' '),

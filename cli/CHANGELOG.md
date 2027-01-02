@@ -34,7 +34,7 @@ This release adds on-call commands and makes `diff` and `deploy` safer. On-call 
 
 - **Half-applied deploys.** `diff` and `deploy` check every change first and exit with code `3` before anything is written. Ctrl+C finishes the change in progress, so the next deploy continues from there.
 - **Tests that could be deleted by mistake.** `deploy --delete` stops when a test it would delete still has a file. Tests are found on Windows, with `./` and `{pw,spec}` patterns, and when the config sets only `playwright` or only `k6`.
-- **Renamed files and recreated resources.** A renamed test file keeps its test if the title is the same. A resource made again in the app under the same name stops the deploy and shows its ID, instead of being created twice.
+- **Renamed files and recreated resources.** A renamed test file keeps its test if the title and type are the same. A resource made again in the app under the same name stops the deploy and shows its ID, instead of being created twice.
 - **Changes that never went away.** After `pull`, `diff` no longer keeps listing monitor locations, synthetic monitor targets, unusual titles, empty texts or Windows line endings as changed.
 - **Monitor locations.** `deploy` no longer switches off a monitor's selected locations after `pull`. If that already happened, deploy again with a config that lists them.
 - **Validation.** `validate`, `diff` and `deploy` report settings the server refuses: impossible job schedules, wrong targets, credentials in URLs and missing test IDs.
