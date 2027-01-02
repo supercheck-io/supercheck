@@ -74,7 +74,7 @@ flowchart TB
 ### Download the installer
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/install.sh -o install.sh
 ```
 
 Use the same release in the URL and `--version`. Add `--dry-run` to preview the plan.
@@ -86,11 +86,11 @@ Use the same release in the URL and `--version`. Add `--dry-run` to preview the 
 
 ```bash
 # Guided: asks for the domain and certificate email on a public install, and confirms before starting
-sudo bash install.sh --version 1.8.1
+sudo bash install.sh --version 1.9.0
 # Local, no prompts
-sudo bash install.sh --version 1.8.1 --local --yes
+sudo bash install.sh --version 1.9.0 --local --yes
 # Public HTTPS, no prompts
-sudo bash install.sh --version 1.8.1 --domain app.example.com --email you@example.com --yes
+sudo bash install.sh --version 1.9.0 --domain app.example.com --email you@example.com --yes
 ```
 
 This takes about 10 minutes. Re-running is safe: it keeps your `.env` and secrets. Run `sudo bash install.sh --help` for every option.
@@ -175,7 +175,7 @@ Your app domain gets a certificate automatically. Status pages on subdomains (`<
 
 ### Mobile app
 
-The iPhone and Android app is not in the app stores yet. It can sign in to your server once you turn it on:
+The iPhone and Android app is coming soon. It can sign in to your server once you turn it on:
 
 1. Give Supercheck an `https://` address with a trusted certificate that the phones can reach, from the internet or over a VPN.
 2. Set `MOBILE_APP_ENABLED=true` in `.env`, then run `sudo docker compose up -d --force-recreate app`.
@@ -201,11 +201,11 @@ If you turn the app off again, phones are signed out the next time the app opens
 Run the target release's installer with `--upgrade`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.9.0/deploy/docker/install.sh -o install.sh
 sudo bash install.sh --upgrade
 ```
 
-Replace `v1.8.1` with the release you want. If you installed in another directory, add `--dir <path>`. The upgrade backs up the database, keeps your `.env` and takes a few minutes of downtime. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers) if you have any.
+Replace `v1.9.0` with the release you want. If you installed in another directory, add `--dir <path>`. The upgrade backs up the database, keeps your `.env` and takes a few minutes of downtime. Then [upgrade remote workers](/docs/app/deployment/multi-server#upgrade-workers) if you have any.
 
 <Callout type="warn">
 Run `sudo bash backup.sh` from `/opt/supercheck/deploy/docker` first. Coming from before 1.7.0, history older than the retention windows is deleted. Coming from before 1.6.0, follow the [1.6.0 upgrade guide](https://github.com/supercheck-io/supercheck/blob/v1.6.0/docs/content/docs/app/deployment/self-hosted.mdx#upgrade) first. Never run `docker compose down -v`: it deletes your data.

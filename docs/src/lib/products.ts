@@ -279,7 +279,7 @@ export const products: Product[] = [
       },
       {
         question: "Is there a mobile app?",
-        answer: "Not in the app stores yet. Pages reach people by email and in your chat channels.",
+        answer: "An iPhone and Android app is coming soon. Until then, pages reach people by email, and in the chat channels you add to a policy.",
       },
       {
         question: "How many schedules can I have?",

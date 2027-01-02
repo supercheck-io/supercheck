@@ -174,7 +174,7 @@ supercheck incident list
 supercheck sre triage <incident-number-or-uuid>
 supercheck sre investigate <incident-number-or-uuid> --live-connectors
 supercheck sre ask "Summarize the strongest evidence" --incident <incident-number-or-uuid>
-supercheck on-call now    # needs a CLI newer than 0.9.0
+supercheck on-call now    # needs CLI 0.10.0 or later
 ```
 
 See the [CLI guide](cli/) and [command reference](https://supercheck.io/docs/cli/commands) for resource management, local execution, and CI/CD usage.
@@ -227,7 +227,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 | [`worker/`](worker/) | NestJS orchestration and execution worker | AGPL-3.0-only |
 | [`cli/`](cli/) | `@supercheck/cli` source and documentation | Apache-2.0 |
 | [`recorder/`](recorder/) | Browser recorder based on Playwright CRX | Apache-2.0 |
-| [`mobile/`](mobile/) | iPhone and Android app (not in the stores yet) | AGPL-3.0-only |
+| [`mobile/`](mobile/) | iPhone and Android app (coming soon) | AGPL-3.0-only |
 | [`docs/`](docs/) | Product and deployment documentation | AGPL-3.0-only |
 | [`deploy/`](deploy/) | Docker Compose deployment assets | AGPL-3.0-only |
 

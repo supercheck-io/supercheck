@@ -6,6 +6,10 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-03
+
+This release adds on-call commands, runbook links and tab completion, and makes `diff` and `deploy` safer. Some commands behave differently, so read **Changed** before you update scripts. On-call and status page addresses need Supercheck 1.9.0.
+
 ### Added
 
 - **On-call commands.** Manage shared organization schedules, cover, project escalation policies and paging with `supercheck on-call` and `supercheck incident paging/escalate/pass`. Each project chooses which severities page someone. Config deploys and teardown preserve shared schedules. `on-call log` says which pages were sent together. A policy step `next:<schedule>:<wait>` pages the next person in turn. `incident paging` also says why nobody was paged.
@@ -320,7 +324,8 @@ Requirements, status pages, test priority and tags work from the terminal and as
 
 - **First release.** First tracked release of `@supercheck/cli`.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.9.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/cli-v0.10.0...HEAD
+[0.10.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.9.0...cli-v0.10.0
 [0.9.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.8.0...cli-v0.9.0
 [0.8.0]: https://github.com/supercheck-io/supercheck/compare/cli-v0.7.0...cli-v0.8.0
 

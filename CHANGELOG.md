@@ -8,10 +8,14 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+## [1.9.0] - 2027-01-03
+
+This release adds on-call, a status page address you choose and clearer failed runs. It also reworks the Command Center and setup, and fixes false downtime, wrong alerts and incidents that stayed open.
+
 ### Added
 
 - **What broke in a failed run.** The page of a failed run now names the first test that failed and how many did, why, the line in its script and whether it passed the time before. It links to the job's open incident and has **Open test** and **Run again**.
-- **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Each project chooses which severities page someone. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. On-call is available in the app, the `supercheck on-call` commands and MCP.
+- **On-call.** Page the right person when an incident needs someone, and the next one when nobody acknowledges it. Schedules are shared across your organization, so every project can use the same rotation, while each project keeps its own escalation policies. Each project chooses which severities page someone. When one outage opens many incidents, each person is paged once for all of them. A check that keeps failing and passing does not ring the same person each time, and still reaches the next one when nobody acknowledges. When an acknowledged incident stays open, the person who took it is asked if they are still working on it, and paging starts again if nobody answers. The role picker says which roles can be on call. Before you change someone's access or remove them, you see which schedules would stop paging them, and they get an email if they were on call. Pages arrive by email and in the notification channels you add to a policy. The iPhone and Android app is coming soon. On-call is available in the web app, the `supercheck on-call` commands (CLI 0.10.0) and MCP.
 - **Set up on-call in one form.** Pick who takes turns, when the turn changes and how long to wait for an answer, then send a test page. If the person on call does not answer, the next person in turn is paged. With one person, they are paged again until someone acknowledges, up to 10 pages. You can use that step in your own escalation policies too.
 - **See who will be paged.** The alert settings of a monitor or job now say who its incidents page first, or why nobody is paged. **Severity** shows which level **Auto** gives.
 - **When it fails, on a monitor's page.** One line now says which channels a failure tells, which incident it opens, who is on call now and next, and which service and status pages use the monitor.
@@ -73,11 +77,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Fixed
 
 - **Testing a channel.** A test email now names addresses that were skipped because they cannot receive mail, instead of counting them as sent. A failed Telegram test shows the status when Telegram is down.
-- **Phone alerts that were missed.** When a phone alert has to be sent again, one that keeps failing no longer holds up the others or the warning that a phone is about to be signed out.
 - **Unsubscribing from a closed status page.** Someone who unsubscribes while the closing message is going out no longer gets it.
 - **Busy channels.** When Slack, Discord, Teams, Telegram or a webhook is busy or has a short error, an incident message is now sent again up to two times. Before, that message was lost.
 - **Long titles with emoji.** A title or message that is too long is no longer cut in the middle of an emoji, which left broken text in chat, webhook and email messages and on phones.
-- **Raised severity after a reopen.** When an incident reopens with a low severity and is then raised to SEV1 or SEV2, phones now ring. They stayed silent when the incident had already been that severe before it was resolved.
 - **Deleted monitors on status pages.** A component whose only monitor is deleted while it is down no longer stays at **Major outage**.
 - **Resumed monitors on status pages.** Resuming a paused monitor, or changing the monitors of a component, no longer ends the component's automatic outage, or tells subscribers it is over, before the first new check.
 - **Past incidents.** Finished maintenance is listed on the day it ran instead of the day it was announced, and an outage added from before the page was made is no longer left out.
@@ -674,7 +676,8 @@ This release adds an MCP server and brings requirements and status pages to the 
 - **Runs and reports.** Test runs with reports and results.
 - **Teams.** Projects, members and sign-in.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/supercheck-io/supercheck/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/supercheck-io/supercheck/compare/v1.6.0...v1.7.0

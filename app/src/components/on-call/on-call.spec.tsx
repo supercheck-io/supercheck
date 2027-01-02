@@ -136,7 +136,7 @@ describe("schedules", () => {
     expect(screen.getByText(/You can only be paged by email\./)).toBeInTheDocument();
   });
 
-  it.each([[true, "is not in the app stores yet"], [false, "is not turned on for this server"]])("never sends people to an app they cannot get (phone app on: %s)", async (appEnabled, reason) => {
+  it.each([[true, "is coming soon"], [false, "is not turned on for this server"]])("never sends people to an app they cannot get (phone app on: %s)", async (appEnabled, reason) => {
     mockAppEnabled = appEnabled;
     replies["/api/on-call/schedules/sch-1"] = { schedule: { ...schedule, noPhone: [me], shifts: [] } };
     show(<ScheduleDetail id="sch-1" canManage={false} />);
@@ -1215,7 +1215,7 @@ describe("setting up on-call", () => {
     expect(await screen.findByText("You and Sam take turns, one week each.")).toBeInTheDocument();
     expect(screen.getByText("Used for all of Storefront.")).toBeInTheDocument();
     expect(screen.getByText("Only email can reach you so far")).toBeInTheDocument();
-    expect(screen.getByText(/An email may not wake you at night\./)).toHaveTextContent("The Supercheck phone app, which rings for a page, is not in the app stores yet.");
+    expect(screen.getByText(/An email may not wake you at night\./)).toHaveTextContent("The Supercheck phone app, which rings for a page, is coming soon.");
     expect(sent("POST")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: /^Send test page/ }));
     expect(await screen.findByRole("heading", { name: "You are on call" })).toBeInTheDocument();

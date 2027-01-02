@@ -236,6 +236,7 @@ export default async function HomePage() {
                   "Asks again when an acknowledged incident stays open",
                 ]}
               />
+              <p className="mt-4 text-sm text-fd-muted-foreground">iPhone and Android app coming soon.</p>
               <Link href="/product/on-call" className={`${textLink} mt-6`}>
                 See how on-call works
                 <ArrowRight className="size-3.5" aria-hidden="true" />
