@@ -34,12 +34,12 @@ This release adds on-call, gives you a new Command Center and a one-form setup, 
 
 - **Command Center.** The home page now starts with what needs you: open incidents, other problems, service health and who is on call. It replaces the dashboard. Job trends moved to **Runs**, minutes to **Subscription** and coverage to **Requirements**.
 - **Setup in one form.** After sign-up, enter a website and an alert email and see the first result. Next steps then guide you to alerts, your team, on-call and a status page.
-- **Shorter monitor and job forms.** The first step is enough to save; the rest is under **Advanced**. New monitors and jobs start with alerts on. Monitors created in the app alert after 2 failures, so a short blip pages nobody. Existing ones stay as they are.
+- **Shorter monitor and job forms.** The first step is enough to save, and less common monitor settings are under **Advanced**. New monitors and jobs start with alerts on. Most monitors created in the app alert after 2 failures, so a short blip pages nobody. Existing ones stay as they are.
 - **Invitations.** They say who invited you, your role and your projects. You get one reminder before an invitation expires, you can decline it, and the inviter gets an email when you join.
 - **Clearer names.** Connectors are now **Integrations**, and the assistant is **Copilot** everywhere. Every main page explains what it is for.
 - **Faster pages.** Public status pages, the Runs and Jobs lists and monitor results load faster, also with a long history.
-- **Stricter API and MCP input.** Unknown fields, filters and arguments are refused instead of ignored. So are **SSL Check** on an `http://` address, maintenance windows in the past, targets on a whole-project window and job schedules that never run.
-- **Job updates keep what you leave out.** `PUT /api/jobs/{id}` no longer clears a schedule, description or alerts that the request does not mention. Send an empty value to clear one.
+- **Stricter API and MCP input.** Unknown fields and arguments, and invalid filter values, are refused instead of ignored. So are **SSL Check** on an `http://` address, one-time maintenance windows in the past, targets on a whole-project window and job schedules that never run.
+- **Job updates keep what you leave out.** `PUT /api/jobs/{id}` no longer clears a schedule, description or alerts that the request does not mention. To clear them, send an empty schedule or description, or alerts with `enabled: false`.
 - **Empty and expected failures.** A job fails when one of its scripts has no test in it. A test marked `test.fail()` passes when it fails as expected.
 - **New limits.** A status page can notify its subscribers 20 times in 10 minutes; automatic notices do not count. New saved queries run for at most 10 seconds. Supercheck Cloud refuses new monitors on ports 2379, 2380, 6443, 9100, 9345, 10250 and 10255, which it cannot reach.
 - **Plans.** Runs that we interrupt are not billed. Evidence briefs need a paid plan, as documented. Job runs past your plan's retention are now removed every hour.
@@ -47,7 +47,7 @@ This release adds on-call, gives you a new Command Center and a one-form setup, 
 ### Fixed
 
 - **False downtime.** A monitor no longer goes down because of a late check, a problem on our side, a slow IPv6 address, a redirect it was told to expect or an unusual but valid URL.
-- **Alerts.** You no longer get "Down" after "Recovered", or "Recovered" without "Down". A monitor still down after you resume it alerts again, messages are sent again when a channel is busy, and jobs that could not start now alert you. Every alert says what failed.
+- **Alerts.** You no longer get "Down" after "Recovered", or "Recovered" without "Down". A monitor still down after you resume it alerts again, messages are sent again when a channel is busy, and jobs that could not start now alert you. Failure alerts say what failed.
 - **Pages in other tools.** When a monitor recovers, its page in PagerDuty, Jira Service Management, Splunk On-Call, Better Stack or incident.io is resolved too.
 - **Incidents.** An incident closes when all of its checks have recovered, and one you reopen stays open. Escalations and reminders survive a restart, and no longer go to suspended people or come from deleted projects.
 - **Heartbeats.** Late and failed pings alert more reliably, and a ping is answered within seconds.

@@ -240,6 +240,14 @@ describe("organization deletion", () => {
     expect(Date.now() - new Date(row.state.anchorAt).getTime()).toBeLessThan(60_000);
   });
 
+  it("cancel is refused for an owner who has left meanwhile, so no active organization is left without members", async () => {
+    const seeded = await seedOrg();
+    await requestOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId, guard: { ownerUserId: seeded.ownerId } });
+    await client`DELETE FROM member WHERE organization_id = ${seeded.orgId}`;
+    await expect(cancelOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId })).rejects.toMatchObject({ status: 403 });
+    expect((await orgRow(seeded.orgId)).deletion_requested_at).not.toBeNull();
+  });
+
   it("cancel is refused once the window is over or the purge has started", async () => {
     const seeded = await seedOrg();
     await requestOrganizationDeletion({ organizationId: seeded.orgId, actorUserId: seeded.ownerId, guard: { ownerUserId: seeded.ownerId } });

@@ -242,6 +242,10 @@ export async function cancelOrganizationDeletion(input: { organizationId: string
     }).from(organization).where(eq(organization.id, input.organizationId)).for("update");
     if (!org?.pending) throw new OrganizationDeletionError("This organization is not scheduled for deletion", 409, "NOT_PENDING");
     if ((org.meta as DeletionMeta).purgeStartedAt || org.expired) throw tooLate();
+    // Asked again under the lock: an owner who deleted their account meanwhile would leave an active organization with nobody in it.
+    const [actor] = await tx.select({ role: member.role }).from(member)
+      .where(and(eq(member.organizationId, input.organizationId), eq(member.userId, input.actorUserId))).for("share");
+    if (actor?.role !== "org_owner") throw new OrganizationDeletionError("Only organization owners can cancel the deletion", 403, "NOT_OWNER");
     await tx.update(organization).set({ deletionRequestedAt: null, deletionPurgeAfter: null, deletionRequestedByUserId: null, deletionMeta: {} })
       .where(eq(organization.id, input.organizationId));
     // Pings were ignored while pending: heartbeats count their next deadline from the cancel, not from the last ping.

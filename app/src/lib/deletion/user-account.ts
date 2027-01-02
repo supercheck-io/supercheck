@@ -104,6 +104,8 @@ export async function deleteUserAccount(input: {
       // 0b. An ownership transfer can have made this user an owner since the caller's check. It locks the same member rows,
       // so once they are locked here the answer can't change before the user is gone.
       await tx.select({ id: member.id }).from(member).where(eq(member.userId, userId)).orderBy(asc(member.id)).for("update");
+      // The first sign-in creates an organization under this row's lock: wait for it, so the checks below see it.
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("key share");
       const soleOwned = await soleOwnedOrganization(userId, tx);
       if (soleOwned) throw new SoleOwnerDuringUserDeletionError(soleOwned);
       // Or the last other member left meanwhile: that organization needs their yes too, and a deletion window of its own.

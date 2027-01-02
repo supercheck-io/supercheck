@@ -1303,6 +1303,23 @@ describe("deleting an account", () => {
     expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
   });
 
+  it("asks again when the first sign-in creates an organization while the account is being deleted", async () => {
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, viewer));
+    let removal!: ReturnType<typeof remove>;
+    const created = await mockDatabase.transaction(async (tx) => {
+      await tx.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.id, viewer)).for("update");
+      const [own] = await tx.insert(schema.organization).values({ name: "Own", createdAt: new Date() }).returning();
+      await tx.insert(schema.member).values({ organizationId: own.id, userId: viewer, role: "org_owner", createdAt: new Date() });
+      removal = remove(viewer);
+      for (let waiting = 0; !waiting; await new Promise((resolve) => setTimeout(resolve, 10))) {
+        [{ waiting }] = await mockDatabase.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      }
+      return own;
+    });
+    expect(await removal).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: created.id }] });
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
+  });
+
   it("asks before an organization goes too, then schedules it", async () => {
     expect(await remove(outsider)).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: other.id }] });
     expect(await remove(outsider, [other.id])).toEqual({ ok: true });
