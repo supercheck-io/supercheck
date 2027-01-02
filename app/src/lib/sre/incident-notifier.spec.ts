@@ -429,6 +429,30 @@ it("still posts to channels when the assignee email fails", async () => {
   expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
 });
 
+it("does not send an email channel's copy to someone who just got the same message directly", async () => {
+  const team = [{ id: "assignee", name: "Ada", email: "ada@acme.io" }, people[1]];
+  const channel = (emails: string) => [{ id: "p1", type: "email", projectId: "project-1", config: { envelope: { emails } } }];
+  const sentTo = () => sendEmailToMultiple.mock.calls.map(([mail]) => mail.recipients);
+  const source = [{ sourceType: "monitor", sourceId: "mon-1" }];
+  selectQueue.push([incident], team, source, channel("Ada@acme.io, ops@acme.io"));
+  await notifyIncidentEvent(base);
+  expect(sentTo()).toEqual([["ada@acme.io"], ["ops@acme.io"]]);
+
+  sendEmailToMultiple.mockClear();
+  selectQueue.length = 0;
+  selectQueue.push([incident], team, source, channel("ada@acme.io"));
+  await notifyIncidentEvent(base);
+  expect(sentTo()).toEqual([["ada@acme.io"]]);
+
+  // Their own copy failed, so the channel's is the only one they can get.
+  sendEmailToMultiple.mockClear();
+  sendEmailToMultiple.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["ada@acme.io"], errors: {} });
+  selectQueue.length = 0;
+  selectQueue.push([incident], team, source, channel("ada@acme.io"));
+  await notifyIncidentEvent(base);
+  expect(sentTo()).toEqual([["ada@acme.io"], ["ada@acme.io"]]);
+});
+
 it("still posts to channels when the name lookup fails", async () => {
   selectQueue.push([incident]);
   const { db } = jest.requireMock("@/utils/db") as { db: { select: jest.Mock } };

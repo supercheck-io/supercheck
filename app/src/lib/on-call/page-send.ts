@@ -346,8 +346,10 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     if (!from || !shiftEndsAt || shiftEndsAt <= now) return null;
     // Their own turn or other cover may follow within that time: it ends there. Given back meanwhile: nothing to tell.
     const start = from > now ? from : now;
-    const back = shiftsBetween(rotation, start, shiftEndsAt).find((s) => s.userId === userId);
-    const to = back?.startsAt ?? shiftEndsAt;
+    // Per project, as pages are: someone who covers only some of the projects leaves them on call for the others.
+    const paged = await Promise.all(usedBy.map((project) => loadRotation({ organizationId: delivery.organizationId, projectId: project.id }, delivery.scheduleId!, now)));
+    const back = [rotation, ...paged].flatMap((one) => (one && shiftsBetween(one, start, shiftEndsAt).find((s) => s.userId === userId)?.startsAt) ?? []);
+    const to = new Date(Math.min(shiftEndsAt.getTime(), ...back.map(Number)));
     if (to <= start) return null;
     return {
       title: "Your on-call shift changed", message: `You are no longer on call${forSchedule} ${from > now ? `from ${at(from)} ` : ""}until ${at(to)}. Supercheck does not page you for it in that time.`, url,
@@ -379,7 +381,7 @@ async function notice(delivery: Delivery, userId: string): Promise<Notice | null
     if (!ends.size) return null;
     const places = [...ends].map(([until, names]) => names.join(", ") + until).join("; ");
     return {
-      title: "You are on call now", message: `You are on call${forSchedule} in ${places}, because someone else can no longer be paged there. Supercheck pages you when an incident needs someone.`, url,
+      title: "You are on call now", message: `You are on call${forSchedule} in ${places}, because the person whose turn it is cannot be paged there. Supercheck pages you when an incident needs someone.`, url,
       fields: [...(name ? [{ title: "Schedule", value: name }] : []), { title: "Projects", value: places }], sound: "normal",
     };
   }

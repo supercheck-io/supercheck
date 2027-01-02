@@ -620,14 +620,14 @@ export class JobNotificationService {
             await this.dbService.getSuccessAlertedProviders(runId);
           sendTo = sendTo.filter((provider) => !alerted.has(provider.id));
         } else if (
-          latestRuns.some(
+          latestRuns.filter(
             (run) =>
               run.status === 'passed' &&
               !!run.completedAt &&
               run.completedAt > redeliveredFor,
-          )
+          ).length >= (alertConfig.recoveryThreshold || 1)
         ) {
-          // The job has passed since: that pass sent no resolve, so a page opened now would stay open.
+          // The job has recovered since: that pass sent no resolve, so a page opened now would stay open.
           sendTo = sendTo.filter(
             (provider) => !isPagingPreset(provider.config?.preset),
           );

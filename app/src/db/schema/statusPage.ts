@@ -713,7 +713,8 @@ export const statusPageNotificationEvents = pgTable("status_page_notification_ev
   updateId: uuid("update_id").notNull().references(() => incidentUpdates.id, { onDelete: "cascade" }),
   isCreation: boolean("is_creation").default(false).notNull(),
   expandedAt: timestamp("expanded_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  // Subscribers get notices in this order. now() is when the transaction began, before it waited for the incident's lock.
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().$defaultFn(() => sql`clock_timestamp()`).notNull(),
 }, (table) => ({ updateUnique: uniqueIndex("status_page_notification_event_update_idx").on(table.updateId), incidentIdx: index("status_page_notification_events_incident_idx").on(table.incidentId), pendingIdx: index("status_page_notification_events_pending_idx").on(table.createdAt).where(sql`${table.expandedAt} is null`), expandedCreatedAtIdx: index("status_page_notification_events_expanded_created_at_idx").on(table.createdAt).where(sql`${table.expandedAt} is not null`) }));
 
 export const statusPageNotificationDeliveries = pgTable("status_page_notification_deliveries", {

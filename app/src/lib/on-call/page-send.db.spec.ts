@@ -263,6 +263,29 @@ describe("shift notices", () => {
     }
   });
 
+  it("tells nobody their shift was removed while another project still pages them", async () => {
+    const [second, helper, policy] = [randomUUID(), randomUUID(), randomUUID()];
+    await client`INSERT INTO projects (id, organization_id, name) VALUES (${second}, ${org}, 'Payments')`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${helper}, 'helper', 'helper@example.test', true, now(), now())`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${helper}, 'project_editor', now())`;
+    await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${second}, ${helper}, 'project_editor', now())`;
+    await client`INSERT INTO escalation_policies (id, organization_id, project_id, name, steps) VALUES (${policy}, ${org}, ${second}, 'Payments', ${JSON.stringify([{ targetType: "schedule", targetId: schedule, waitMinutes: 5 }])}::text::jsonb)`;
+    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${owner}, 0)`;
+    const removed = { kind: "removed" as const, userId: owner, scheduleId: schedule, shiftStartsAt: new Date(), shiftEndsAt: new Date(Date.now() + 3_600_000) };
+    try {
+      // The helper covers everything, but can be paged only for Payments.
+      await cover(helper, "-1 hour", "5 hours");
+      expect(await send(removed)).toBe("cancelled");
+      await client`INSERT INTO project_members (id, project_id, user_id, role, created_at) VALUES (${randomUUID()}, ${project}, ${helper}, 'project_editor', now())`;
+      expect(await send(removed)).toBe("sent");
+    } finally {
+      await client`DELETE FROM on_call_overrides`;
+      await client`DELETE FROM on_call_schedule_members`;
+      await client`DELETE FROM projects WHERE id = ${second}`;
+      await client`DELETE FROM "user" WHERE id = ${helper}`;
+    }
+  });
+
   it("says a removed shift ends where the person's next own time begins", async () => {
     await client`DELETE FROM on_call_overrides`;
     await cover(owner, "50 hours", "60 hours");

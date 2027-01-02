@@ -906,7 +906,6 @@ export async function setStatusPagePublished(
   const { userId, organizationId, projectId } = ctx;
   const publishing = target === "published";
   const verb = publishing ? "publish" : "unpublish";
-  let wasPublished = false;
   let wentOffline = false;
 
   try {
@@ -920,7 +919,6 @@ export async function setStatusPagePublished(
     } else {
       // SECURITY: Verify ownership
       const statusPage = await findOwnedStatusPage(ctx, statusPageId);
-      wasPublished = statusPage?.status === "published";
       if (!statusPage) {
         console.warn(
           `[SECURITY] User ${userId} attempted to ${verb} status page ${statusPageId} without ownership`
@@ -946,13 +944,12 @@ export async function setStatusPagePublished(
       updatedStatusPage = published.value;
     } else {
       // Only the request that moves the row out of "published" notifies, so two simultaneous unpublishes send one notice.
-      const [moved] = wasPublished
-        ? await db
-            .update(statusPages)
-            .set({ status: target, updatedAt: new Date() })
-            .where(and(eq(statusPages.id, statusPageId), eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published")))
-            .returning()
-        : [];
+      // Asked of the row itself: it can have been published since it was read above.
+      const [moved] = await db
+        .update(statusPages)
+        .set({ status: target, updatedAt: new Date() })
+        .where(and(eq(statusPages.id, statusPageId), eq(statusPages.organizationId, organizationId), eq(statusPages.status, "published")))
+        .returning();
       wentOffline = Boolean(moved);
       updatedStatusPage = moved ?? (await write(db));
     }

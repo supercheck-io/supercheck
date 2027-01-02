@@ -614,6 +614,14 @@ describe("a component without monitors after maintenance ends", () => {
     expect(await componentStatus()).toBe("operational");
   });
 
+  it("does not start maintenance that was moved to later just as the tick runs", async () => {
+    const window = await maintenance(5);
+    await makeDue(window, "scheduledFor");
+    await tickWithEditAfterListing(() => mockDatabase.update(schema.incidents).set({ scheduledFor: new Date(Date.now() + 60 * MINUTE), scheduledUntil: new Date(Date.now() + 120 * MINUTE) }).where(eq(schema.incidents.id, window)));
+    expect(await componentStatus()).toBe("operational");
+    expect((await mockDatabase.query.incidents.findFirst({ where: eq(schema.incidents.id, window) }))?.status).toBe("scheduled");
+  });
+
   it("does not return to an outage deleted while the maintenance ran", async () => {
     const outage = await post("investigating", "major_outage");
     const window = await maintenance();

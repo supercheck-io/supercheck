@@ -362,6 +362,18 @@ suite('Job alerts after a worker crash (PostgreSQL)', () => {
     expect(sentTo()).toEqual(['slack']);
   });
 
+  it('still opens the page when the passes since do not reach the recovery threshold', async () => {
+    providers = [
+      { id: 'slack', config: {} },
+      { id: 'pd', config: { preset: 'pagerduty' } },
+    ];
+    await newJob({ recoveryThreshold: 2 });
+    await finish('failed');
+    await worker().handleJobNotifications(await finish('passed'));
+    await sweep();
+    expect(sentTo()).toEqual(['slack', 'pd']);
+  });
+
   it('signals the recovery of a lost pass although a later run passed too', async () => {
     await worker().handleJobNotifications(await finish('failed'));
     const lost = await finish('passed');

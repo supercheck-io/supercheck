@@ -1481,6 +1481,20 @@ describe("shift notices", () => {
     expect(await client`SELECT 1 FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${people.sam}`).toHaveLength(1);
   });
 
+  it("tells whoever a project pages instead of a person without access to it, and not again at the next handover when it is them anyway", async () => {
+    const id = await schedule([otherDev, people.sam], 1, [project, otherProject]);
+    const shifts = () => told().filter((notice) => notice.startsWith("shift:"));
+    await onCallTick();
+    await again();
+    expect(shifts()).toEqual(["shift:otherDev", "shift:sam"]);
+    const [sams] = await client`SELECT project_id FROM on_call_deliveries WHERE schedule_id = ${id} AND kind = 'shift' AND user_id = ${people.sam}`;
+    expect(sams).toMatchObject({ project_id: project });
+    // Sam had yesterday's turn too, and is the only one this project can page.
+    await client`UPDATE on_call_deliveries SET created_at = created_at - interval '2 days' WHERE schedule_id = ${id}`;
+    await again();
+    expect(shifts()).toEqual(["shift:otherDev", "shift:sam"]);
+  });
+
   it("tells the next person once, the day before", async () => {
     await schedule([people.sam, people.priya]);
     await onCallTick();

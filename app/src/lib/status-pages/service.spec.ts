@@ -417,8 +417,9 @@ describe("status page service", () => {
     it("archives via the unpublish path and audits as archived", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId });
       chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "archived" }];
-      const chain = makeChain();
-      update.mockReturnValueOnce(chain);
+      const [notLive, chain] = [makeChain(), makeChain()];
+      (notLive.returning as jest.Mock).mockResolvedValueOnce([]);
+      update.mockReturnValueOnce(notLive).mockReturnValueOnce(chain);
       const result = await setStatusPagePublished(ctx, pageId, "archived");
       expect(result.ok).toBe(true);
       expect(chain.set).toHaveBeenCalledWith(expect.objectContaining({ status: "archived" }));
@@ -432,6 +433,14 @@ describe("status page service", () => {
       chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "draft" }];
       update.mockReturnValueOnce(makeChain());
       expect((await setStatusPagePublished(ctx, pageId, "draft")).ok).toBe(true);
+      expect(notifyStatusPageClosed).toHaveBeenCalledWith(pageId);
+    });
+
+    it("sends the closing notice for a page that was published after it was read", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, status: "draft" });
+      chainResult.value = [{ id: pageId, name: "n", subdomain: "s", status: "archived" }];
+      update.mockReturnValueOnce(makeChain());
+      expect((await setStatusPagePublished(ctx, pageId, "archived")).ok).toBe(true);
       expect(notifyStatusPageClosed).toHaveBeenCalledWith(pageId);
     });
 

@@ -547,7 +547,8 @@ export async function processScheduledJob(
         await db
           .update(runs)
           .set({
-            status: 'failed',
+            // Nothing ran, so the job keeps its last result, as with the other plan limits.
+            status: isAllowanceUsedUp(error) ? 'blocked' : 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
             ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
@@ -591,7 +592,8 @@ export async function processScheduledJob(
         await db
           .update(runs)
           .set({
-            status: 'failed',
+            // Nothing ran, so the job keeps its last result, as with the other plan limits.
+            status: isAllowanceUsedUp(error) ? 'blocked' : 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
             ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),

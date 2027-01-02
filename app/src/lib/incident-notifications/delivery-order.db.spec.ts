@@ -56,7 +56,7 @@ async function postIncident(count: number) {
   const [page] = await mockDatabase.insert(schema.statusPages)
     .values({ organizationId: organization.id, projectId: project.id, name: "Page", subdomain: randomUUID(), status: "published", allowEmailSubscribers: true })
     .returning();
-  await mockDatabase.insert(schema.statusPageSubscribers).values(
+  if (count) await mockDatabase.insert(schema.statusPageSubscribers).values(
     Array.from({ length: count }, (_, i) => ({ statusPageId: page.id, email: `s${i}@example.com`, mode: "email" as const, verifiedAt: new Date() })),
   );
   const [incident] = await mockDatabase.insert(schema.incidents).values({ statusPageId: page.id, name: "Outage", status: "investigating" }).returning();
@@ -142,6 +142,7 @@ it("does not send the closing message to someone who unsubscribed while it was g
     return { success: true };
   });
   let left: string | null = null;
+  await mockDatabase.update(schema.statusPages).set({ status: "draft" }).where(eq(schema.statusPages.id, pageId));
   try {
     await notifyStatusPageClosed(pageId);
   } finally {
@@ -150,4 +151,43 @@ it("does not send the closing message to someone who unsubscribed while it was g
   }
   expect(sentTo).toHaveLength(2);
   expect(sentTo).not.toContain(left);
+});
+
+it("stops the closing message when the page is published again while it is going out", async () => {
+  const event = await postIncident(3);
+  const [{ pageId }] = await mockDatabase.select({ pageId: schema.incidents.statusPageId }).from(schema.statusPageNotificationEvents)
+    .innerJoin(schema.incidents, eq(schema.incidents.id, schema.statusPageNotificationEvents.incidentId)).where(eq(schema.statusPageNotificationEvents.id, event));
+  const setStatus = (status: "draft" | "published") => mockDatabase.update(schema.statusPages).set({ status }).where(eq(schema.statusPages.id, pageId));
+  await setStatus("draft");
+  const env = process.env.SECRET_ENCRYPTION_KEY;
+  process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+  const log = jest.spyOn(console, "log").mockImplementation(() => {});
+  mockEmail.mockReset().mockImplementation(async () => {
+    await setStatus("published");
+    return { success: true };
+  });
+  try {
+    await notifyStatusPageClosed(pageId);
+  } finally {
+    log.mockRestore();
+    process.env.SECRET_ENCRYPTION_KEY = env;
+  }
+  expect(mockEmail).toHaveBeenCalledTimes(1);
+});
+
+it("orders notices by when they were written, not by when their transaction began", async () => {
+  const eventId = await postIncident(0);
+  const [{ incidentId }] = await mockDatabase.select({ incidentId: schema.statusPageNotificationEvents.incidentId }).from(schema.statusPageNotificationEvents).where(eq(schema.statusPageNotificationEvents.id, eventId));
+  const add = async (tx: Pick<typeof mockDatabase, "insert">, body: string) => {
+    const [update] = await tx.insert(schema.incidentUpdates).values({ incidentId, status: "monitoring", body }).returning();
+    const [event] = await tx.insert(schema.statusPageNotificationEvents).values({ incidentId, updateId: update.id }).returning();
+    return event.createdAt.getTime();
+  };
+  const [late, early] = await mockDatabase.transaction(async (waiting) => {
+    await waiting.select({ id: schema.incidents.id }).from(schema.incidents).limit(1);
+    // Someone else posts while this one waits for the incident.
+    const first = await add(mockDatabase, "first");
+    return [await add(waiting, "second"), first];
+  });
+  expect(late).toBeGreaterThan(early);
 });

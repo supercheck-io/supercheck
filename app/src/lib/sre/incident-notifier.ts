@@ -28,6 +28,7 @@ import {
 } from "@/emails/incident-update";
 import { emailAppUrl } from "@/emails/base-layout";
 import { renderIncidentUpdateEmail } from "@/lib/email-renderer";
+import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { EmailService } from "@/lib/email-service";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { cutText } from "@/lib/cut-text";
@@ -288,13 +289,13 @@ function runbookLines(message: Message) {
 }
 
 /** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. Resolves how many addresses were accepted (skipped undeliverable ones are not) and which ones failed. */
-async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL_RECIPIENTS): Promise<{ accepted: number; failed: string[] }> {
+async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL_RECIPIENTS): Promise<{ accepted: number; failed: string[]; reached: string[] }> {
   const all = [...new Set(recipients.map((r) => r.trim()).filter(Boolean))];
   if (all.length > max) {
     logger.warn({ recipients: all.length, max }, "Incident email recipient list truncated");
   }
   const unique = all.slice(0, max);
-  if (unique.length === 0) return { accepted: 0, failed: [] };
+  if (unique.length === 0) return { accepted: 0, failed: [], reached: [] };
   let failed: string[] = [];
   let accepted = 0;
   for (let index = 0; index < unique.length; index += MAX_EMAIL_RECIPIENTS) {
@@ -315,7 +316,7 @@ async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL
     }
     if (failed.length > 0) logger.warn({ incidentId: message.incident.id }, `Incident email failed for ${failed.length}/${unique.length} recipient(s)`);
   }
-  return { accepted, failed };
+  return { accepted, failed, reached: unique.filter((email) => !failed.includes(email) && !isUndeliverableRecipient(email)) };
 }
 
 async function sendEmailBatch(unique: string[], message: Message): Promise<{ failed: string[]; accepted: number }> {
@@ -369,15 +370,21 @@ const TEAMS_COLOR: Partial<Record<IncidentNotifyEvent, string>> = {
 export async function sendToProvider(
   provider: { type: string; config: PlainNotificationProviderConfig },
   message: Message,
+  /** Addresses this same message already reached. */
+  reached: ReadonlySet<string> = new Set(),
 ): Promise<boolean> {
   const config = provider.config as Record<string, unknown>;
   const color = INCIDENT_EVENT_COLOR[message.event] ?? "#1f2937";
   const heading = `#${message.incident.number} ${message.email.title}`;
   const runbooks = (message.runbooks ?? []).map((link, _, all) => ({ label: runbookLabel(link, all.length), url: link.url }));
   switch (provider.type) {
-    case "email":
+    case "email": {
+      const emails = String(config.emails ?? "").split(",").map((email) => email.trim()).filter(Boolean);
+      const left = emails.filter((email) => !reached.has(email.toLowerCase()));
+      if (emails.length > 0 && left.length === 0) return true;
       // All addresses skipped as undeliverable: nothing went out, so not delivered.
-      return (await sendEmail(String(config.emails ?? "").split(","), message)).accepted > 0;
+      return (await sendEmail(left, message)).accepted > 0 || left.length < emails.length;
+    }
     case "slack":
       await post(String(config.webhookUrl), {
         text: escapeSlack(`${message.headline}: ${heading}`),
@@ -825,13 +832,15 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const direct = await participantEmails(input, [...participantIds, ...escalateUserIds], (id) => person(id) ?? targetPeople.find((row) => row.id === id), token);
     const directEmails = [...direct.emails, ...watchers.map((watcher) => watcher.email)];
     let emailed = 0;
+    const reached = new Set<string>();
     if (directEmails.length > 0) {
       attempted += 1;
       try {
-        const { accepted, failed } = await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
+        const { accepted, failed, reached: got } = await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
         if (accepted > 0) {
           sent += 1;
           emailed += accepted;
+          for (const email of got) reached.add(email.toLowerCase());
           const missed = [...people, ...targetPeople, ...watchers].filter((row) => failed.includes(row.email)).map((row) => row.id);
           void releaseRecipients(input, [...direct.claimed, ...claimedWatchers].filter((id) => missed.includes(id)), token);
         } else void releaseRecipients(input, [...direct.claimed, ...claimedWatchers], token);
@@ -957,7 +966,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         try {
           if (provider.broken) throw new Error("config unreadable");
           validateProviderConfig(provider.type, provider.config, "send");
-          return await sendWithRetry({ type: provider.type, config: provider.config }, message);
+          return await sendWithRetry({ type: provider.type, config: provider.config }, message, reached);
         } catch (error) {
           logger.warn({ providerId: provider.id, type: provider.type, error: error instanceof Error ? error.message : "send failed" }, "Incident notification delivery failed");
           return null;
